@@ -7,7 +7,7 @@ import { PAINTS, VEHICLES, vehicleDef, type VehicleDef } from '../gameplay/vehic
 import { loadJournal, type Journal } from '../journal'
 import { loadProgress, type Progress } from '../save'
 import { DEFAULTS, loadSettings, saveSettings, type CarId, type RideId, type Settings } from '../settings'
-import { type Account, ApiError, createWorld, joinWorld, listWorlds, loadAccount, signIn, type WorldRow } from '../net/api'
+import { type Account, accountSlot, ApiError, createWorld, defaultName, enterWorld, findPublic, friendsSessions, joinWorld, listWorlds, loadAccount, type SessionKind, signIn, type WorldRow } from '../net/api'
 import './menu.css'
 
 /**
@@ -33,8 +33,12 @@ export interface MenuHandlers {
   onVehicle?: (ride: RideId, car: CarId) => void
   /** Pause: a setting changed — the game takes what it can at once (main.ts applySettings); key: which one. */
   onSettings?: (s: Settings, key: keyof Settings) => void
-  /** Title: into co-op world `world` (the CO-OP screen). */
-  onCoop?: (world: string) => void
+  /** Title: into co-op world `world`, a session of kind `kind` (the CO-OP screen). */
+  onCoop?: (world: string, kind: SessionKind) => void
+  /** Pause, in a co-op session: who's in it and what it is (the ONLINE screen) — null: playing alone. */
+  online?: () => OnlineInfo | null
+  /** Pause › ONLINE: a GPS route to player `sid`; a new public session; leave the session. */
+  onSession?: (what: 'gps' | 'public' | 'leave', sid?: number) => void
   /** Camp: its name and what you can do there. */
   heading?: string
   items?: MenuItem[]
@@ -42,7 +46,17 @@ export interface MenuHandlers {
 
 export interface MenuItem { label: string; note?: string; disabled?: boolean; go: () => void }
 
-type Screen = 'main' | 'garage' | 'settings' | 'journal' | 'coop'
+/** A co-op session as the pause menu's ONLINE shows it. */
+export interface OnlineInfo {
+  name: string; kind: SessionKind; code: string; max: number; ping: number
+  /** Why it's offline (reconnecting, or lost) — empty while connected. */
+  offline: string
+  /** (host: the session's — they alone set the time and the weather) */
+  players: { sid: number; name: string; colour: string; doing: string; dist: number; you: boolean; host: boolean }[]
+}
+const KIND_NAME: Record<string, string> = { public: 'Public session', friends: 'Closed friend session', invite: 'Invite-only session', solo: 'Solo session' }
+
+type Screen = 'main' | 'garage' | 'settings' | 'journal' | 'coop' | 'online'
 interface Opt<T> { v: T; label: string }
 interface Choice<K extends keyof Settings = keyof Settings> { key: K; label: string; help: string; options: Opt<Settings[K]>[] }
 
@@ -95,7 +109,7 @@ const RIDES: Ride[] = [
   { ride: 'moto', name: 'Motorbike', line: '450 cm³ · ~80 hp · 5 gears', img: rideImg('moto'), blurb: 'A motocross bike: 310 mm of travel, ~180 km/h, climbs faces to 70°. Wheelies (↓ + throttle), stoppies, jumps and flips. Your car waits where you take it out.' },
 ]
 
-const TABS: Record<Exclude<Screen, 'main'>, string[]> = { garage: ['Vehicle', 'Paint', 'Driving'], settings: ['Graphics', 'Audio', 'Play', 'Co-op', 'Controls'], journal: ['Journal'], coop: ['Worlds'] }
+const TABS: Record<Exclude<Screen, 'main'>, string[]> = { garage: ['Vehicle', 'Paint', 'Driving'], settings: ['Graphics', 'Audio', 'Play', 'Co-op', 'Controls'], journal: ['Journal'], coop: ['Sessions'], online: ['Players', 'Session'] }
 
 /** A ride's picture (a tile's, the side panel's): loaded when it comes into view, never dragged. */
 function picture(src: string, name: string, cls = 'oh-car-img'): HTMLImageElement {
@@ -141,6 +155,7 @@ export class Menu {
   }
 
   close(): void {
+    clearInterval(this.onlineTimer)
     window.removeEventListener('keydown', this.onKey, true)
     document.body.classList.remove('oh-panel-open')
     this.root.remove()
@@ -176,6 +191,7 @@ export class Menu {
   private draw(): void {
     if (this.screen === 'main') this.view.replaceChildren(...(this.mode === 'title' ? [this.brand()] : this.mode === 'camp' ? [this.brand(this.h.heading ?? 'Camp', 'Camp')] : []), this.mainList(), this.hints(['Enter', 'Select'], ...(this.mode !== 'title' ? [['Esc', this.mode === 'camp' ? 'Leave' : 'Resume'] as [string, string]] : [])))
     else if (this.screen === 'coop') this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Esc', 'Back']))
+    else if (this.screen === 'online') this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Q E', 'Tabs'], ['Esc', 'Back']))
     else this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['← →', 'Change'], ['Q E', 'Tabs'], ['Esc', 'Back']))
   }
 
@@ -186,8 +202,10 @@ export class Menu {
   private mainItems(): MenuItem[] {
     if (this.mode === 'camp') return this.h.items ?? []
     if (this.mode === 'pause') {
+      const on = this.h.online?.()
       return [
         { label: 'Resume', go: () => this.h.onResume?.() },
+        ...(on ? [{ label: 'Online', note: `${on.players.length} ${on.players.length === 1 ? 'player' : 'players'}${on.offline ? ' · offline' : ''}`, go: () => this.openOnline() }] : []),
         { label: 'Garage', go: () => this.open('garage') },
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
@@ -229,7 +247,7 @@ export class Menu {
     const scr = this.screen as Exclude<Screen, 'main'>
     const tabs = TABS[scr]
     const head = el('div', 'oh-head', [
-      el('h2', '', [scr === 'garage' ? 'Garage' : scr === 'journal' ? 'Journal' : scr === 'coop' ? 'Co-op' : 'Settings']),
+      el('h2', '', [scr === 'garage' ? 'Garage' : scr === 'journal' ? 'Journal' : scr === 'coop' ? 'Co-op' : scr === 'online' ? 'Online' : 'Settings']),
       el('div', 'oh-tabs', tabs.map((t, i) => {
         const b = el('button', 'oh-tab' + (i === this.tab ? ' sel' : ''), [t])
         b.addEventListener('click', () => { this.tab = i; this.sel = 0; this.render() })
@@ -248,7 +266,8 @@ export class Menu {
     if (t === 'Vehicle') return this.cars()
     if (t === 'Paint') return this.paints()
     if (t === 'Journal') return this.journal()
-    if (t === 'Worlds') return this.coop()
+    if (t === 'Sessions') return this.coop()
+    if (t === 'Players' || t === 'Session') return this.online()
     if (t === 'Controls') return [el('div', 'oh-list', [el('div', 'oh-side', [el('div', 'oh-keys', KEYS.flatMap(([k, d]) => [el('kbd', '', [k]), el('span', '', [d])]))])]), el('div', 'oh-side', [el('h4', '', ['Controls']), el('p', '', ['Keyboard, or the on-screen pads on a touch screen. The round button top right (Q) opens the action wheel: pause, map, minimap, bike, winch, reset, lights, time, weather, sound. A gamepad comes later.'])])]
     const rows = t === 'Driving' ? DRIVING : t === 'Graphics' ? GRAPHICS : t === 'Co-op' ? COOP : t === 'Play' ? PLAY : AUDIO
     this.sel = Math.min(this.sel, rows.length - 1)
@@ -351,19 +370,27 @@ export class Menu {
   }
 
   // ---------------------------------------------------------------------------------------------------- co-op
-  /** THE CO-OP SCREEN (docs/MULTIPLAYER.md): your name, HOST a new world, JOIN with a friend's code, your worlds (who's
-   *  in, their codes to share). The server's API (net/api.ts); the account is kept in this browser. */
-  private co = { account: null as Account | null, worlds: [] as WorldRow[], name: '', code: '', busy: '', msg: '', err: false, fresh: null as WorldRow | null }
+  /** THE CO-OP SCREEN, GTA Online's way (2026-11-28, the user: "no room creation option, no public room or private room
+   *  creation … it must work like GTA 5"): your name; FIND A PUBLIC SESSION (the server's matchmaking — anyone may be
+   *  put there); an INVITE-ONLY session (its code is the way in); a CLOSED FRIEND session (open to your friends: the
+   *  players you've shared a world with by its code); a SOLO session (yours alone); JOIN WITH A CODE; then your friends'
+   *  sessions you may drop into, and your own. Each choice drives you straight in. The server's API (net/api.ts); the
+   *  account is this tab's (one player a tab). */
+  private co = { account: null as Account | null, worlds: [] as WorldRow[], friends: [] as WorldRow[], name: '', code: '', busy: '', msg: '', err: false }
 
   private openCoop(): void {
-    const a = loadAccount()
-    this.co.account = a
-    this.co.name ||= a?.name ?? `Driver ${Math.floor(10 + Math.random() * 90)}`
     this.co.msg = ''
     this.open('coop')
     void this.coopRun('Connecting', async () => {
-      if (!this.co.account) return
-      this.co.worlds = await listWorlds(this.co.account)
+      await accountSlot()
+      const a = loadAccount()
+      this.co.account = a
+      this.co.name ||= a?.name ?? defaultName()
+      if (!a) return
+      const [mine, friends] = await Promise.all([listWorlds(a), friendsSessions(a).catch(() => [] as WorldRow[])])
+      // (public sessions are found, not kept: GTA's — your list holds the ones you host or were invited to)
+      this.co.worlds = mine.filter((w) => w.visibility !== 'public')
+      this.co.friends = friends
     })
   }
 
@@ -387,46 +414,54 @@ export class Menu {
     return this.co.account
   }
 
-  private coopHost(): void {
-    void this.coopRun('Making your world', async () => {
+  /** Into session `w` — the game starts in it. */
+  private coopIn(busy: string, get: (a: Account) => Promise<WorldRow>): void {
+    if (this.co.busy) return
+    void this.coopRun(busy, async () => {
       const a = await this.coopAccount()
-      const w = await createWorld(a, `${a.name}'s valley`.slice(0, 32))
-      this.co.worlds = await listWorlds(a)
-      this.sel = 3 + Math.max(0, this.co.worlds.findIndex((x) => x.id === w.id))
-      this.co.fresh = this.co.worlds.find((x) => x.id === w.id) ?? w
-      this.co.msg = `Made. Your friends join with the code ${w.code}.`
+      const w = await get(a)
+      if (w.visibility !== 'public' && w.online >= w.rules.max_players) throw new Error(w.visibility === 'solo' ? 'Your solo session is open in another tab' : 'That session is full')
+      this.co.busy = 'Starting'
+      this.render()
+      this.h.onCoop?.(w.id, w.visibility)
+    })
+  }
+
+  /** A new session of kind `k`, hosted by you (solo: your one solo session, made the first time). */
+  private coopHost(k: SessionKind): void {
+    this.coopIn(k === 'solo' ? 'Opening your solo session' : 'Making your session', async (a) => {
+      if (k === 'solo') { const mine = (await listWorlds(a)).find((w) => w.visibility === 'solo' && w.owner === a.id); if (mine) return mine }
+      const name = k === 'solo' ? `${a.name}'s valley` : k === 'friends' ? `${a.name}'s friends` : `${a.name}'s session`
+      return createWorld(a, name.slice(0, 32), 'valley', undefined, k)
     })
   }
 
   private coopJoin(): void {
     const code = this.co.code.trim().toUpperCase()
     if (code.length !== 6) { this.co.msg = 'A code is 6 letters and numbers.'; this.co.err = true; this.render(); return }
-    void this.coopRun('Joining', async () => {
-      const a = await this.coopAccount()
-      const w = await joinWorld(a, code)
-      this.co.code = ''
-      this.co.worlds = await listWorlds(a)
-      this.sel = 3 + Math.max(0, this.co.worlds.findIndex((x) => x.id === w.id))
-      this.co.fresh = this.co.worlds.find((x) => x.id === w.id) ?? w
-      this.co.msg = `You're in ${w.name}. Enter to drive in.`
-    })
+    this.coopIn('Joining', (a) => joinWorld(a, code))
   }
 
-  private coopPlay(w: WorldRow): void {
-    void this.coopRun('Starting', async () => {
-      await this.coopAccount()
-      this.h.onCoop?.(w.id)
-    })
-  }
-
-  private coopRows(): number { return 3 + this.co.worlds.length }
+  /** THE ROWS: 0 name · 1 public · 2 invite-only · 3 friends · 4 solo · 5 code · friends' sessions · yours. */
+  private static readonly HOST: [string, SessionKind, string, string][] = [
+    ['Find a public session', 'public', 'Join players online', 'You are put in the public session with the most players that still has room — a new one if every one is full. Anyone can be put in with you.'],
+    ['Invite-only session', 'invite', 'Host · a code', 'A session of your own. Only players you give its 6-letter code to can join — the code shows in the game (top right) and in the pause menu’s ONLINE.'],
+    ['Closed friend session', 'friends', 'Host · friends', 'A session your friends can drop into from their own CO-OP screen (FRIENDS’ SESSIONS) — no code needed. Your friends are the players you have shared a session with by its code.'],
+    ['Solo session', 'solo', 'Just you', 'Your own valley on the server: mark your land, gather and build — nobody else can come in.'],
+  ]
+  private coopRows(): number { return 6 + this.co.friends.length + this.co.worlds.length }
 
   private coopGo(i: number): void {
     if (this.co.busy) return
     if (i === 0) (this.view.querySelector('.oh-in-name') as HTMLInputElement | null)?.focus()
-    else if (i === 1) this.coopHost()
-    else if (i === 2) { if (this.co.code.trim().length === 6) this.coopJoin(); else (this.view.querySelector('.oh-in-code') as HTMLInputElement | null)?.focus() }
-    else { const w = this.co.worlds[i - 3]; if (w) this.coopPlay(w) }
+    else if (i >= 1 && i <= 4) { const [, k] = Menu.HOST[i - 1]; if (k === 'public') this.coopIn('Finding a session', (a) => findPublic(a)); else this.coopHost(k) }
+    else if (i === 5) { if (this.co.code.trim().length === 6) this.coopJoin(); else (this.view.querySelector('.oh-in-code') as HTMLInputElement | null)?.focus() }
+    else {
+      const f = this.co.friends[i - 6]
+      if (f) { this.coopIn('Joining', (a) => enterWorld(a, f.id)); return }
+      const w = this.co.worlds[i - 6 - this.co.friends.length]
+      if (w) this.coopIn('Starting', (a) => enterWorld(a, w.id))
+    }
   }
 
   private coop(): [HTMLElement, HTMLElement] {
@@ -434,6 +469,7 @@ export class Menu {
     this.sel = Math.min(this.sel, this.coopRows() - 1)
     const pick = (i: number, e: HTMLElement) => {
       e.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i && document.activeElement?.tagName !== 'INPUT') { this.sel = i; this.render() } })
+      if (e.tagName === 'BUTTON') e.addEventListener('click', () => { this.sel = i; this.coopGo(i) })
       return e
     }
     const input = (cls: string, value: string, ph: string, max: number, set: (v: string) => void) => {
@@ -448,25 +484,30 @@ export class Menu {
     const codeIn = input('oh-in-code', co.code, 'ABC123', 6, (v) => (co.code = v.toUpperCase()))
     const joinB = el('button', 'oh-btn', ['Join'])
     joinB.addEventListener('click', (e) => { e.stopPropagation(); this.coopJoin() })
+    const row = (i: number, kids: (Node | string)[], button = true) => pick(i, el(button ? 'button' : 'div', 'oh-row' + (this.sel === i ? ' sel' : ''), kids))
+    const session = (w: WorldRow, i: number, friend: boolean) => pick(i, el('button', 'oh-row oh-world' + (this.sel === i ? ' sel' : ''), [
+      el('span', '', [friend ? w.owner_name || w.name : w.name, el('small', '', [` · ${KIND_NAME[w.visibility] ?? w.visibility}`])]),
+      el('span', 'oh-val', [el('em', 'oh-online' + (w.online ? ' on' : ''), [w.online ? `${w.online} in` : 'empty']), ...(friend || w.visibility === 'solo' ? [] : [el('b', 'oh-code', [w.code])])]),
+    ]))
     const rows: HTMLElement[] = [
-      pick(0, el('div', 'oh-row' + (this.sel === 0 ? ' sel' : ''), [el('span', '', ['Your name']), el('span', 'oh-val', [nameIn])])),
-      pick(1, el('button', 'oh-row' + (this.sel === 1 ? ' sel' : ''), [el('span', '', ['Host a new world']), el('span', 'oh-val', [el('b', '', ['The Valley'])])])),
-      pick(2, el('div', 'oh-row' + (this.sel === 2 ? ' sel' : ''), [el('span', '', ['Join with a code']), el('span', 'oh-val', [codeIn, joinB])])),
-      el('div', 'oh-sub', [co.account ? (co.worlds.length ? 'Your worlds' : 'No worlds yet — host one, or join a friend') : 'Host a world or join a friend to begin']),
-      ...co.worlds.map((w, k) => pick(3 + k, el('button', 'oh-row oh-world' + (this.sel === 3 + k ? ' sel' : ''), [
-        el('span', '', [w.name, el('small', '', [` · ${w.map}`])]),
-        el('span', 'oh-val', [el('em', 'oh-online' + (w.online ? ' on' : ''), [w.online ? `${w.online} in` : 'empty']), el('b', 'oh-code', [w.code])]),
-      ]))),
+      row(0, [el('span', '', ['Your name']), el('span', 'oh-val', [nameIn])], false),
+      ...Menu.HOST.map(([label, , note], k) => row(1 + k, [el('span', '', [label]), el('span', 'oh-val', [el('b', '', [note])])])),
+      row(5, [el('span', '', ['Join with a code']), el('span', 'oh-val', [codeIn, joinB])], false),
+      ...(co.friends.length ? [el('div', 'oh-sub', ["Friends' sessions"]), ...co.friends.map((w, k) => session(w, 6 + k, true))] : []),
+      el('div', 'oh-sub', [co.worlds.length ? 'Your sessions' : co.account ? 'No sessions of your own yet' : 'Pick one above to begin']),
+      ...co.worlds.map((w, k) => session(w, 6 + co.friends.length + k, false)),
     ]
-    rows[1].addEventListener('click', () => { this.sel = 1; this.coopGo(1) })
-    co.worlds.forEach((_, k) => rows[4 + k].addEventListener('click', () => { this.sel = 3 + k; this.coopGo(3 + k) }))
-    // (the world picked — or the one just hosted / joined: its code is what you need now)
-    const w = this.sel >= 3 ? co.worlds[this.sel - 3] : co.fresh
+    // (the side: what the row picked means — a session: its code to share, who's in)
+    const i = this.sel
+    const w = i >= 6 ? (co.friends[i - 6] ?? co.worlds[i - 6 - co.friends.length]) : null
+    const friend = i >= 6 && i < 6 + co.friends.length
     const side = el('div', 'oh-side', [
-      ...(w ? [el('h4', '', [w.name]), el('div', 'oh-bigcode', [w.code]), el('p', '', [`Share this code: your friends type it under JOIN WITH A CODE. ${w.online ? `${w.online} playing now.` : 'Nobody in right now.'} Enter to drive in.`])]
-        : this.sel === 2 ? [el('h4', '', ['Join a friend']), el('p', '', ["Type the 6-letter code from a friend's CO-OP screen. Their world stays on your list."])]
-        : this.sel === 1 ? [el('h4', '', ['Host a world']), el('p', '', ['A valley of your own on the server. Mark your land, build, and bring friends in with its code. It keeps going when you leave.'])]
-        : [el('h4', '', ['Co-op']), el('p', '', ["Drive the valley with friends: everyone sees everyone. Mark your land with your flag and build on it — while you're on it, nobody can take your things."])]),
+      ...(w ? [el('h4', '', [w.name]), el('p', 'oh-kind', [`${KIND_NAME[w.visibility] ?? ''}${friend ? ` · hosted by ${w.owner_name}` : ''}`]),
+        ...(w.visibility === 'invite' || w.visibility === 'friends' ? [el('div', 'oh-bigcode', [w.code])] : []),
+        el('p', '', [`${w.online ? `${w.online} playing now.` : 'Nobody in right now.'} ${w.visibility === 'invite' ? 'Share the code: your friends type it under JOIN WITH A CODE.' : ''} Enter to drive in.`])]
+        : i >= 1 && i <= 4 ? [el('h4', '', [Menu.HOST[i - 1][0]]), el('p', '', [Menu.HOST[i - 1][3]])]
+        : i === 5 ? [el('h4', '', ['Join with a code']), el('p', '', ["Type the 6-letter code of a friend's session — it shows top right in their game and in their pause menu's ONLINE."])]
+        : [el('h4', '', ['Co-op']), el('p', '', ['Drive the valley with other players: everyone in their own car, everyone sees everyone. Get in beside them as a passenger (F by their car), mark your land and build on it.'])]),
       ...(co.busy ? [el('p', 'oh-note', [`${co.busy}…`])] : co.msg ? [el('p', co.err ? 'oh-note oh-err' : 'oh-note', [co.msg])] : []),
     ])
     return [el('div', 'oh-list', rows), side]
@@ -498,6 +539,79 @@ export class Menu {
     this.render()
   }
 
+  // ---------------------------------------------------------------------------------------------------- online
+  /** THE PAUSE MENU'S ONLINE (GTA's): PLAYERS — everyone in the session, what each is doing and how far (your own ping);
+   *  SESSION — its kind, its invite code, FIND A NEW PUBLIC SESSION, LEAVE THE SESSION. Kept fresh while it shows. */
+  private onlineTimer = 0
+  private openOnline(): void {
+    this.open('online')
+    clearInterval(this.onlineTimer)
+    this.onlineTimer = window.setInterval(() => { if (this.screen === 'online' && document.activeElement?.tagName !== 'INPUT') this.render(); else if (this.screen !== 'online') clearInterval(this.onlineTimer) }, 1000)
+  }
+  private onlineRows(): number {
+    const o = this.h.online?.()
+    if (!o) return 0
+    return this.tab === 0 ? o.players.length : 4
+  }
+  private onlineGo(i: number): void {
+    const o = this.h.online?.()
+    if (!o) return
+    if (this.tab === 0) { const p = o.players[i]; if (p && !p.you) this.h.onSession?.('gps', p.sid) ; return }
+    if (i === 1) { void navigator.clipboard?.writeText(o.code).catch(() => {}); this.onlineNote = `Code ${o.code} copied`; this.render() }
+    else if (i === 2) this.h.onSession?.('public')
+    else if (i === 3) this.h.onSession?.('leave')
+  }
+  private onlineNote = ''
+  private online(): [HTMLElement, HTMLElement] {
+    const o = this.h.online?.()
+    if (!o) return [el('div', 'oh-list', [el('div', 'oh-sub', ['Not in a session'])]), el('div', 'oh-side', [])]
+    this.sel = Math.min(this.sel, Math.max(0, this.onlineRows() - 1))
+    const pick = (i: number, e: HTMLElement) => {
+      e.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i) { this.sel = i; this.render() } })
+      e.addEventListener('click', () => { this.sel = i; this.onlineGo(i) })
+      return e
+    }
+    if (this.tab === 0) {
+      const rows = o.players.map((p, i) => {
+        const dot = el('i', 'oh-dot', [])
+        dot.style.background = p.colour
+        return pick(i, el('button', 'oh-row oh-player' + (this.sel === i ? ' sel' : ''), [
+          el('span', '', [dot, p.name, ...(p.host ? [el('small', '', [' · host'])] : []), ...(p.you ? [el('small', '', [' · you'])] : [])]),
+          el('span', 'oh-val', [el('em', '', [p.doing]), el('b', '', [p.you ? `${o.ping} ms` : p.dist < 1000 ? `${Math.round(p.dist)} m` : `${(p.dist / 1000).toFixed(1)} km`])]),
+        ]))
+      })
+      const p = o.players[this.sel]
+      const side = el('div', 'oh-side', [
+        el('h4', '', [`${o.players.length} ${o.players.length === 1 ? 'player' : 'players'}`]),
+        el('p', '', [`${o.name} · ${KIND_NAME[o.kind] ?? o.kind}`]),
+        ...((h) => (h ? [el('p', 'oh-note', [h.you ? 'You host this session: you set the time and the weather.' : `${h.name} hosts this session: only they set the time and the weather.`])] : []))(o.players.find((q) => q.host)),
+        ...(p && !p.you ? [el('p', '', [`${p.name}: ${p.doing.toLowerCase()}, ${Math.round(p.dist)} m from you.`]), el('p', 'oh-note', ['Enter: a GPS route to them on the map.'])] : []),
+        ...(this.onlineNote ? [el('p', 'oh-note', [this.onlineNote])] : []),
+      ])
+      return [el('div', 'oh-list', rows), side]
+    }
+    const rows = [
+      el('div', 'oh-row' + (this.sel === 0 ? ' sel' : ''), [el('span', '', ['Session']), el('span', 'oh-val', [el('b', '', [`${KIND_NAME[o.kind] ?? o.kind} · ${o.players.length}/${o.max}`])])]),
+      pick(1, el('button', 'oh-row' + (this.sel === 1 ? ' sel' : ''), [el('span', '', ['Invite code']), el('span', 'oh-val', [el('b', 'oh-code', [o.kind === 'solo' ? '—' : o.code])])])),
+      pick(2, el('button', 'oh-row' + (this.sel === 2 ? ' sel' : ''), [el('span', '', ['Find a new public session']), el('span', 'oh-val', [el('b', '', ['Public'])])])),
+      pick(3, el('button', 'oh-row' + (this.sel === 3 ? ' sel' : ''), [el('span', '', ['Leave the session']), el('span', 'oh-val', [el('b', '', ['To the title'])])])),
+    ]
+    rows[0].addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== 0) { this.sel = 0; this.render() } })
+    const help = ['What kind of session this is, and how many are in of how many it holds.', o.kind === 'solo' ? 'A solo session has no code: nobody else can come in.' : `Friends join with this code under CO-OP › JOIN WITH A CODE. Enter copies it.`, 'Leave this session for the public one with the most players (a new one if they are all full).', 'Leave the session — back to the title screen. Your land and what you built stay.'][this.sel] ?? ''
+    const side = el('div', 'oh-side', [el('h4', '', [o.name]), ...(o.kind !== 'solo' ? [el('div', 'oh-bigcode', [o.code])] : []), el('p', '', [help]), ...(this.onlineNote ? [el('p', 'oh-note', [this.onlineNote])] : []), ...(o.offline ? [el('p', 'oh-note oh-err', [o.offline])] : [])])
+    return [el('div', 'oh-list', rows), side]
+  }
+  private onlineKey(e: KeyboardEvent): void {
+    const c = e.code, n = Math.max(1, this.onlineRows())
+    if (c === 'Escape' || c === 'Backspace') { clearInterval(this.onlineTimer); this.screen = 'main'; this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === 'Online')); this.render(); e.preventDefault(); return }
+    if (c === 'KeyQ' || c === 'KeyE') { this.tab = (this.tab + 1) % 2; this.sel = 0; this.onlineNote = ''; this.render(); return }
+    if (c === 'ArrowDown' || c === 'KeyS') this.sel = (this.sel + 1) % n
+    else if (c === 'ArrowUp' || c === 'KeyW') this.sel = (this.sel + n - 1) % n
+    else if (c === 'Enter' || c === 'Space') { this.onlineGo(this.sel); e.preventDefault(); return }
+    else return
+    e.preventDefault()
+    this.render()
+  }
 
   private hints(...h: [string, string][]): HTMLElement {
     return el('footer', 'oh-hints', h.map(([k, t]) => {
@@ -513,6 +627,7 @@ export class Menu {
     if (this.view.querySelector('.oh-loading')) return
     e.stopPropagation() // (the game doesn't see keys while a menu is open)
     if (this.screen === 'coop') { this.coopKey(e); return }
+    if (this.screen === 'online') { this.onlineKey(e); return }
     if (this.screen === 'main') {
       const items = this.mainItems()
       if (c === 'ArrowDown' || c === 'KeyS') this.sel = nextEnabled(items, this.sel, 1)

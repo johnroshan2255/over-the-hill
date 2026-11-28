@@ -7,7 +7,7 @@ import type { MapData } from './MapData'
 import type { OthPhysics } from './Physics'
 import { MotoBike } from './Bike'
 import type { TerrainShadow } from './TerrainShadow'
-import { carSolid, RemoteCar } from './Vehicle'
+import { carPaint, carSolid, RemoteCar } from './Vehicle'
 import { carryHold, type TowCar } from './Winch'
 import { type CarDamage, DAMAGE_ON } from './Damage'
 import { FLAG_AIM, FLAG_HITCHED, Kind, Slot } from '../net/pose'
@@ -16,6 +16,8 @@ import type RAPIER from '@dimforge/rapier3d-compat'
 import type { Remote, Session } from '../net/Session'
 import { holdOther, isGun, type Model, standOther, type Target, type WeaponId, type Zone, weaponMaterial, weaponModel } from './Weapons'
 import type { DentKind, RopeState, WireWeapon } from '../net/wire'
+import { type SeatCar, SeatMove, type SeatSpot, seatsOf, seatWorld, sitAt } from './Seats'
+import { vehicleDef } from '../gameplay/vehicle/catalogue'
 
 /** A blow told of their car (`dent`), done to the copy we draw: a crash, a round, a hard landing, its going up, the repair. */
 function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy: number, dz: number, dv: number, kind: DentKind): void {
@@ -27,7 +29,7 @@ function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy:
 
 /**
  * THE OTHER PLAYERS (co-op — docs/MULTIPLAYER.md): each drawn as they are — in their car (the same models as ours, in
- * their colour), on the motorbike with the rider on it, or on foot (the same walker, its stride by their speed) with
+ * its paint as theirs has it — the `ride` event — and them at its wheel), on the motorbike with the rider on it, or on foot (the same walker, its stride by their speed) with
  * their car parked where they left it. Posed from the session's smoothed poses (net/Session.ts) every frame; a NAME TAG
  * over each (their colour, the distance), fading with distance.
  *
@@ -82,7 +84,17 @@ interface Avatar {
   ropeWas: RopeState
   ropeClips: boolean
   carry: () => void
+  /** A PASSENGER (Seats.ts): the car and seat we've sat them in (the car's root: sat again if it changes); the getting
+   *  in or out playing now. */
+  seatAt: { to: number; seat: number; root: GFX.Object3D } | null
+  move: SeatMove | null
+  /** AT THE WHEEL (2026-11-28 — the user: "one saw the other inside the car, the other didn't see him"): the car model
+   *  their walker was last sat in as its driver (sat again when it changes). */
+  drives: unknown
 }
+
+/** A car someone can sit in, as drawn here: where it is, its doors, its seats. */
+export interface SeatHost { car: SeatCar; seats: SeatSpot[]; speed: number; id: string; half: { x: number; z: number }; roof?: number }
 
 const TAG_FAR = 900 // m: no tag beyond
 /** Another's solids made within SOLID_NEAR m of us, let go past SOLID_FAR (Remotes.ourDist). */
@@ -162,6 +174,16 @@ export class Remotes {
   /** A player's walker (on foot, drawn), for the hook in their hand. */
   walker(sid: number): Character | null { const h = this.avatars.get(sid)?.hero; return h?.visible ? h : null }
 
+  /** EVERYONE IN THE SESSION as last drawn (the pause menu's ONLINE): who, where, on what (a pose kind; -1 not yet
+   *  seen), and whose car they ride in. */
+  players(): { sid: number; id: string; name: string; colour: string; x: number; z: number; kind: number; in: number }[] {
+    const S = this.session
+    return [...S.remotes.values()].map((r) => {
+      const a = this.avatars.get(r.sid)
+      return { sid: r.sid, id: r.id, name: r.name, colour: r.colour, x: a?.pos.x ?? NaN, z: a?.pos.z ?? NaN, kind: a?.shown ? a.kind : -1, in: S.seats.get(r.sid)?.to ?? 0 }
+    })
+  }
+
   /** Everyone else, for the map and the radar. */
   get list(): { x: number; z: number; heading: number; colour: string; name: string }[] {
     const out = []
@@ -198,7 +220,7 @@ export class Remotes {
     const arms: Avatar['arms'] = { models: new Map(), w: null, recoil: 0, pitch: 0, shotAt: -1e9, k: 0, clips: false, posed: false, gunL: new GFX.Matrix4(), ik: () => {} }
     // (asked as their walker is posed: the gun's place in his space, his hands on it)
     arms.ik = () => { const h = this.avatars.get(r.sid)?.hero; if (h && arms.w) { holdOther(h, arms.w, arms.pitch, arms.k, arms.recoil, arms.gunL); arms.posed = true } }
-    return { hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) } }
+    return { hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null }
   }
 
   /** Dents told before their car was in (a newcomer hears them all at once). */
@@ -367,13 +389,84 @@ export class Remotes {
     }
   }
 
+  /** OUR CAR as a passenger's (main.ts): where it is, its doors, its seats — the others who sit in it are drawn in it. */
+  ourCar: (() => SeatHost | null) | null = null
+  /** The ground under (x, z) near height `above` (main.ts: the physics' surface) — where one steps out of a car. */
+  ground: ((x: number, z: number, above: number) => number) | null = null
+
+  /** PLAYER sid'S CAR as drawn here (driven or parked) — the seats a passenger may take. */
+  seatHost(sid: number): SeatHost | null {
+    if (sid === this.session.me.sid) return this.ourCar?.() ?? null
+    const a = this.avatars.get(sid), m = a?.car.model
+    if (!a || !m || !a.car.root.userData.on) return null
+    const car = a.car
+    return { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(m, vehicleDef(car.id).seatHip), speed: car.speedNow, id: car.id, half: { x: m.half.x, z: m.half.z }, roof: car.box ? car.box.c.y + car.box.h.y : undefined }
+  }
+  /** Player sid's car's solid in our physics (a passenger's camera looks out past the car they sit in). */
+  solidOf(sid: number): RAPIER.RigidBody | null { return this.avatars.get(sid)?.solidCar?.body ?? null }
+  /** The other players' cars within `r` m of (x, z) — the nearest first (getting in: F). */
+  carsNear(x: number, z: number, r: number): number[] {
+    const out: [number, number][] = []
+    for (const [sid, a] of this.avatars) {
+      if (!a.car.root.userData.on || !a.car.model) continue
+      const p = a.car.root.position, d = Math.hypot(p.x - x, p.z - z)
+      if (d < r) out.push([d, sid])
+    }
+    return out.sort((p, q) => p[0] - q[0]).map(([, s]) => s)
+  }
+
+  /** A PASSENGER drawn in the car they sit in — getting in or out played as it changes (Seats.ts). */
+  private seated(a: Avatar): boolean {
+    const S = this.session, st = S.seats.get(a.r.sid) ?? null, hero = a.hero
+    if (!hero) { if (st) void this.people(a); return !!st }
+    const ground = this.ground ?? ((x: number, z: number) => this.map().height(x, z))
+    if (a.move) {
+      a.move.step()
+      if (a.move.done) a.move = null
+      else return true
+    }
+    if (st) {
+      const host = this.seatHost(st.to), spot = host?.seats.find((s) => s.seat === st.seat)
+      if (!host || !spot) { if (hero.visible && !hero.seated) hero.hide(); return true }
+      const same = a.seatAt && a.seatAt.to === st.to && a.seatAt.seat === st.seat
+      if (!same) {
+        // (in by its door — they were walking up to it, near and drawn: the clip; else seated at once)
+        const door = seatWorld(host.car, spot)
+        const near = hero.visible && !hero.seated && Math.hypot(hero.pos.x - door.x, hero.pos.z - door.z) < 6
+        a.seatAt = { to: st.to, seat: st.seat, root: host.car.root }
+        if (near) a.move = new SeatMove(hero, host.car, spot, 'enter', ground, () => {})
+        else sitAt(hero, host.car, spot)
+      } else if (!hero.seated && !a.move) sitAt(hero, host.car, spot)
+      else if (a.seatAt && a.seatAt.root !== host.car.root) { a.seatAt.root = host.car.root; sitAt(hero, host.car, spot) }
+      a.pos.copy(seatWorld(host.car, spot))
+      return true
+    }
+    if (a.seatAt) {
+      // (out: by their door, if the car is drawn — the clip; their walking poses take over after)
+      const was = a.seatAt
+      a.seatAt = null
+      const host = this.seatHost(was.to), spot = host?.seats.find((s) => s.seat === was.seat)
+      if (host && spot && hero.seated) { a.move = new SeatMove(hero, host.car, spot, 'exit', ground, () => {}); return true }
+    }
+    // (still telling us they sit — their own clip out still playing there: left standing where ours put them)
+    return a.kind === Kind.Seat && !hero.seated
+  }
+
   /** Every frame (after our own update): everyone posed where the session says they are. */
   /** (the cost A/B — scripts/harness/coopcost.mjs) nobody drawn or posed */
   off = false
+  /** (reconnected — Session.epoch) everyone made again: their cars, dents, weapons and seats come again */
+  private epoch = 0
 
   update(dt: number): void {
     if (this.off) return
     const S = this.session
+    if (S.epoch !== this.epoch) {
+      this.epoch = S.epoch
+      for (const a of this.avatars.values()) this.drop(a)
+      this.avatars.clear()
+      this.pendingDents.clear()
+    }
     for (const [sid, a] of this.avatars) if (!S.remotes.has(sid)) { this.drop(a); this.avatars.delete(sid) }
     const s = this.s, now = performance.now()
     for (const r of S.remotes.values()) {
@@ -392,15 +485,17 @@ export class Remotes {
       a.heading = Math.atan2(-this.v.x, -this.v.z)
       // (on foot, aimed: the rotation carries the aim's pitch too)
       const pitch = Math.asin(Math.max(-1, Math.min(1, this.v.y)))
-      if (kind === Kind.Foot || kind === Kind.Moto) void this.people(a)
+      // (driving too: their walker sits at its wheel — seen through the windows, from the seat beside them)
+      if (kind === Kind.Foot || kind === Kind.Moto || kind === Kind.Seat || kind === Kind.Jeep || kind === Kind.E30) void this.people(a)
       // the car: driven (the player entity), or parked (their second entity)
       if (kind === Kind.Jeep || kind === Kind.E30) {
-        void a.car.setCar(kind === Kind.Jeep ? r.car || 'offroader' : 'e30', r.colour)
+        // (in THEIR paint — what their garage has, else the car's own: the same on every screen, 2026-11-28)
+        { const id = kind === Kind.Jeep ? r.car || 'offroader' : 'e30'; void a.car.setCar(id, r.paint || carPaint(id)) }
         a.car.pose(s.p, s.q, s.speed, dt)
       } else if (parked?.last) {
         const ps = this.ps
         parked.at(t, ps)
-        void a.car.setCar(ps.kind === Kind.E30 ? 'e30' : r.car || 'offroader', r.colour)
+        { const id = ps.kind === Kind.E30 ? 'e30' : r.car || 'offroader'; void a.car.setCar(id, r.paint || carPaint(id)) }
         a.car.pose(ps.p, ps.q, 0, dt)
       }
       a.car.root.userData.on = kind === Kind.Jeep || kind === Kind.E30 || !!parked?.last
@@ -419,7 +514,9 @@ export class Remotes {
       } else a.solidCar = this.unsolid(a.solidCar)
       const md = this.ourDist(s.p[0], s.p[2])
       if (md > (a.solidMe ? SOLID_FAR : SOLID_NEAR)) a.solidMe = this.unsolid(a.solidMe)
-      else if (kind === Kind.Foot) a.solidMe = this.solid(a.solidMe, 'foot', () => R.ColliderDesc.capsule(0.55, 0.3).setTranslation(0, 0.85, 0), s.p, [0, 0, 0, 1], () => this.clear(s.p[0], s.p[2], 0, 0.3, 0.3))
+      // (their walker blocks OUR WALKER only — 2026-11-28: as a kinematic body it met our car too, and one walking up to
+      //  its door to ride with us shoved the two tonnes of it along, or over on its side)
+      else if (kind === Kind.Foot) a.solidMe = this.solid(a.solidMe, 'foot', () => [R.ColliderDesc.capsule(0.55, 0.3).setTranslation(0, 0.85, 0).setCollisionGroups(group(Groups.Static, Groups.Player)).setFriction(0.8)], s.p, [0, 0, 0, 1], () => this.clear(s.p[0], s.p[2], 0, 0.3, 0.3))
       else if (kind === Kind.Moto) a.solidMe = this.solid(a.solidMe, 'moto', () => R.ColliderDesc.cuboid(0.3, 0.55, 1.0).setTranslation(0, 0.6, 0), s.p, s.q, () => this.clear(s.p[0], s.p[2], a.heading, 0.3, 1.0))
       else a.solidMe = this.unsolid(a.solidMe)
       // their TRAILER: where they say, its wheels turning by how far it went, its jockey wheel up when it's hitched
@@ -448,6 +545,8 @@ export class Remotes {
         a.solidTr = this.unsolid(a.solidTr)
       }
       const hero = a.hero, moto = a.moto
+      // A PASSENGER: in the car they sit in, getting in or out as it changes — their walker is that, not their poses
+      const inSeat = this.seated(a)
       if (moto) {
         if (kind === Kind.Moto) {
           moto.puppet(s.p[0], s.p[1], s.p[2], s.q[0], s.q[1], s.q[2], s.q[3], a.heading)
@@ -455,8 +554,15 @@ export class Remotes {
         } else if (moto.root.visible) { moto.root.visible = moto.shadowMesh.visible = false }
       }
       if (hero) {
-        if (kind === Kind.Foot) hero.puppet(s.p[0], s.p[1], s.p[2], a.heading, s.speed, dt)
-        else if (kind !== Kind.Moto && hero.visible) hero.hide()
+        if (inSeat) { /* (Seats.ts has them) */ }
+        else if (kind === Kind.Foot) { hero.puppet(s.p[0], s.p[1], s.p[2], a.heading, s.speed, dt); a.drives = null }
+        else if ((kind === Kind.Jeep || kind === Kind.E30) && a.car.model) {
+          // AT THE WHEEL of their car, as ours sits in ours: the hips by the steering wheel, the hands on its rim
+          if (a.drives !== a.car.model || !hero.sittingIn(a.car.root)) {
+            const d = a.car.driverPlace()
+            if (d) { hero.sitIn(a.car.root, d.hips, d.hands); a.drives = a.car.model }
+          }
+        } else if (kind !== Kind.Moto && hero.visible) { hero.hide(); a.drives = null }
         // (what they hold: raised when they aim, at the pitch their pose carries — set before they're posed)
         const aimed = kind === Kind.Foot && !!((me.last.flags ?? 0) & FLAG_AIM)
         // (ANIMATION LOD: the skeleton posed every frame near, every 2nd beyond 30 m, every 4th beyond 80 m, never out of
@@ -474,6 +580,9 @@ export class Remotes {
         a.hpBar.style.width = `${Math.max(0, r.hp) * 0.6}px`
       }
     }
+    // (the passengers placed again now every car has moved — one of them posed before the car they sit in was a frame
+    //  behind it: 0.3 m at 60 km/h)
+    for (const a of this.avatars.values()) if (a.seatAt && !a.move && a.hero?.seated) a.hero.update(0)
   }
 
   /** Drawn only what's in view and not behind the hills; the name tags placed. */
@@ -494,6 +603,8 @@ export class Remotes {
       // the tag: over the head / the roof, its size and fade by the distance
       const d = a.shown ? camera.position.distanceTo(a.pos) : Infinity
       a.camDist = d
+      // (its steering wheel: drawn near — its driver's hands on it)
+      a.car.near = a.car.root.visible && camera.position.distanceTo(a.car.root.position) < 25
       a.inView = !!(a.hero?.root.visible || a.moto?.root.visible)
       if (d > TAG_FAR) { if (a.tag.style.display !== 'none') a.tag.style.display = 'none'; continue }
       this.v.copy(a.pos)

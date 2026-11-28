@@ -52,15 +52,29 @@ export class Track {
       const k = prev && prev.kind === a.kind && dt > 0 && dt <= 8 ? Math.min(3, Math.max(0, t - a.tick)) / dt : 0
       for (let j = 0; j < 3; j++) out.p[j] = a.p[j] + (prev ? (a.p[j] - prev.p[j]) * k : 0)
       for (let j = 0; j < 4; j++) out.q[j] = a.q[j]
-      out.speed = prev && dt > 0 ? Math.hypot(a.p[0] - prev.p[0], a.p[2] - prev.p[2]) / (dt * TICK_MS / 1000) : 0
+      out.speed = this.speedTo(n - 1)
       return
     }
     const f = Math.min(1, Math.max(0, (t - a.tick) / (b.tick - a.tick)))
     for (let j = 0; j < 3; j++) out.p[j] = a.p[j] + (b.p[j] - a.p[j]) * f
     slerp(a.q, b.q, f, out.q)
-    out.speed = Math.hypot(b.p[0] - a.p[0], b.p[2] - a.p[2]) / ((b.tick - a.tick) * TICK_MS / 1000)
+    out.speed = this.speedTo(Math.min(i + 1, n - 1))
+  }
+  /** THE SPEED arriving at pose `i` (m/s, flat): over the last SPEED_SPAN ticks at least — 2026-11-28: from one pose to
+   *  the next it swung 0 → 6 m/s with a car all but stopped (a pose's place is its physics' last step, a frame's
+   *  clock: a step's 16 ms in a 50 ms gap; two poses a few ms apart), and a passenger was told "wait for the car to
+   *  stop" by a car standing still — and the wheels and the walkers' stride shook with it. */
+  private speedTo(i: number): number {
+    const s = this.s, b = s[i]
+    let k = i - 1
+    while (k > 0 && b.tick - s[k].tick < SPEED_SPAN) k--
+    if (k < 0 || s[k].kind !== b.kind) return 0
+    const dt = b.tick - s[k].tick
+    return dt > 0.5 ? Math.hypot(b.p[0] - s[k].p[0], b.p[2] - s[k].p[2]) / (dt * TICK_MS / 1000) : 0
   }
 }
+/** (ticks) the least time a remote's speed is measured over — 200 ms. */
+const SPEED_SPAN = 4
 
 function slerp(a: number[], b: number[], t: number, out: number[]): void {
   let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
@@ -89,6 +103,8 @@ const newClock = (): Clock => ({ base: 0, last16: -1, off: NaN, gap: TICK_MS, la
  *  THE FIGHT (docs/WEAPONS.md): what's in their hands; their health; down (till the server's `up`). */
 export interface Remote {
   sid: number; id: string; name: string; colour: string; car: string; tracks: Map<number, Track>; clock: Clock
+  /** Their car's paint as their garage has it ("#rrggbb"; '' — the car's own) — the `ride` event: every screen alike. */
+  paint: string
   weapon: WireWeapon; hp: number; down: boolean
   /** Their TOW ROPE as last told (Tow.ts): null — on its drum; `at` when it was told (performance.now: the reel's
    *  length run on between their word). */
@@ -103,10 +119,29 @@ export function colourOf(id: string): string {
   return COLOURS[(h >>> 0) % COLOURS.length]
 }
 
+/** Why a connection ended for good — no use trying again (the server's words: another tab took over, it's full). */
+const FATAL = /somewhere else|full|solo|code first|no such world|unknown player/i
+
 export class Session {
   readonly world: WorldInfo
-  readonly me: PlayerView
+  /** Us — our session id is the server's for this connection: a new one after a reconnect. */
+  me: PlayerView
   inv: Inv
+  /** THE PASSENGERS (2026-11-28): player sid → the car (its player's sid) and the seat they're in (1 front passenger,
+   *  2 back left, 3 back right). Ours too. */
+  readonly seats = new Map<number, { to: number; seat: number }>()
+  /** RECONNECTING (2026-11-28 — GTA's: the line drops, the game tries again on its own): why, while it tries; '' else.
+   *  `epoch`: one more on each welcome after the first — everything drawn of the others made again (Remotes). */
+  reconnecting = ''
+  epoch = 0
+  /** (while a reconnect's state is brought in) the events told are the difference, not news: no toasts. */
+  resyncing = false
+  /** THE SESSION'S HOST (the server's `host`: the world's owner while in, else who's been in longest) — only they set
+   *  the hour and the weather; 0 till told. */
+  host = 0
+  get isHost(): boolean { return this.host === 0 || this.host === this.me.sid }
+  private ws: WebSocket
+  private tries = 0
   readonly remotes = new Map<number, Remote>()
   readonly claims = new Map<string, Claim>()
   readonly guards = new Map<string, boolean>()
@@ -146,7 +181,8 @@ export class Session {
     this.cells.set(claim, m)
   }
 
-  private constructor(private readonly ws: WebSocket, w: Extract<Ev, { t: 'welcome' }>) {
+  private constructor(ws: WebSocket, w: Extract<Ev, { t: 'welcome' }>, private readonly account: Account) {
+    this.ws = ws
     this.world = w.world
     this.me = w.you
     this.inv = w.inv
@@ -160,24 +196,39 @@ export class Session {
     for (const [id, list] of w.state.paint) this.paint.set(id, [...list])
     for (const t of w.state.stumps) this.stumps.set(t.tree, { x: t.x, z: t.z })
     for (const n of w.state.nodes) this.nodes.set(n.key, n.left)
+    this.listen(ws)
+  }
+
+  private listen(ws: WebSocket): void {
     ws.onmessage = (m) => this.message(new Uint8Array(m.data as ArrayBuffer))
     ws.onclose = (e) => this.ended(e.reason || 'The connection to the server was lost')
   }
 
-  /** Into world `world` (resolves on the server's welcome). */
-  static connect(a: Account, world: string): Promise<Session> {
+  /** A world's socket, open, and its welcome (rejects: the server's reason). */
+  private static open(a: Account, world: string): Promise<{ ws: WebSocket; w: Extract<Ev, { t: 'welcome' }>; early: Uint8Array[] }> {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(socketUrl(world, a))
       ws.binaryType = 'arraybuffer'
       const t = setTimeout(() => { ws.close(); reject(new Error("The server didn't answer")) }, 10000)
       ws.onmessage = (m) => {
-        const e = decodeEv(new Uint8Array(m.data as ArrayBuffer))
+        const b = new Uint8Array(m.data as ArrayBuffer), e = decodeEv(b)
         if (e?.t !== 'welcome') return
         clearTimeout(t)
-        resolve(new Session(ws, e))
+        // (what comes right after the welcome — the sky, each one's car — kept till the session listens)
+        const early: Uint8Array[] = []
+        ws.onmessage = (m2) => early.push(new Uint8Array(m2.data as ArrayBuffer))
+        resolve({ ws, w: e, early })
       }
       ws.onclose = (e) => { clearTimeout(t); reject(new Error(e.reason || "Can't reach the server")) }
     })
+  }
+
+  /** Into world `world` (resolves on the server's welcome). */
+  static async connect(a: Account, world: string): Promise<Session> {
+    const { ws, w, early } = await Session.open(a, world)
+    const s = new Session(ws, w, a)
+    for (const b of early) s.message(b)
+    return s
   }
 
   on(f: (e: Ev) => void): () => void {
@@ -240,16 +291,28 @@ export class Session {
 
   close(): void {
     this.closed = true
+    this.reconnecting = ''
     this.ws.onclose = null
     this.ws.close()
   }
 
-  /** OUR CAR, told to the others (the garage's id): on a change, and to each player who joins after. */
+  /** INTO ANOTHER'S CAR (their sid) at `seat` — or out, to 0. Resolves when the server takes it. */
+  seat(to: number, seat: number): Promise<void> {
+    return this.ask({ t: 'seat', to, seat })
+  }
+  /** Where player `sid` sits — null: not a passenger. */
+  seatOf(sid: number): { to: number; seat: number } | null { return this.seats.get(sid) ?? null }
+
+  /** OUR CAR, told to the others (the garage's id, its paint — "#rrggbb", '' the car's own): on a change, and to each
+   *  player who joins after. */
   private car = ''
-  ride(car: string): void {
-    if (car === this.car || this.closed) return
+  private carPaint = ''
+  ride(car: string, paint = ''): void {
+    paint = /^#[0-9a-f]{6}$/i.test(paint) ? paint.toLowerCase() : ''
+    if ((car === this.car && paint === this.carPaint) || this.closed) return
     this.car = car
-    this.send(encodeIntent({ t: 'ride', car }))
+    this.carPaint = paint
+    this.send(encodeIntent({ t: 'ride', car, paint }))
   }
 
   /** WHAT'S IN OUR HANDS, told to the others (and the server, who checks our hits against it): on a change. */
@@ -282,14 +345,105 @@ export class Session {
 
   private ended(why: string): void {
     if (this.closed) return
-    this.closed = true
     for (const p of this.pending.values()) p.fail('Disconnected')
     this.pending.clear()
-    this.onClose?.(why)
+    // (another tab took over, the session's full, it's gone: for good; else tried again — 1, 2, 4, 8 s … for a minute)
+    if (FATAL.test(why) || this.tries > 9) { this.closed = true; this.reconnecting = ''; this.onClose?.(why); return }
+    this.reconnecting = why
+    this.onReconnect?.(why)
+    const wait = Math.min(8000, 1000 * 2 ** this.tries++)
+    setTimeout(() => { void this.retry() }, wait)
+  }
+  /** (Coop.ts) told when the line drops and when it's back. */
+  onReconnect: ((why: string) => void) | null = null
+  onRejoined: (() => void) | null = null
+
+  private async retry(): Promise<void> {
+    if (this.closed) return
+    try {
+      const { ws, w, early } = await Session.open(this.account, this.world.id)
+      if (this.closed) { ws.close(); return }
+      this.ws = ws
+      this.tries = 0
+      this.rejoin(w)
+      this.listen(ws)
+      for (const b of early) this.message(b)
+      this.reconnecting = ''
+      this.onRejoined?.()
+    } catch (e) {
+      this.ended(e instanceof Error ? e.message : 'The connection to the server was lost')
+    }
+  }
+
+  /** BACK IN after a reconnect: the world as the new welcome says — each change told to the listeners as the event it
+   *  would have been (quietly: `resyncing`); everyone else made again (`epoch`: their cars, dents, weapons and seats
+   *  come again from the server); ours told again (the car we drive, the seat we sit in). */
+  private rejoin(w: Extract<Ev, { t: 'welcome' }>): void {
+    const evs: Ev[] = []
+    const oldMe = this.me.sid, mySeat = this.seats.get(oldMe) ?? null
+    this.me = w.you
+    this.inv = w.inv
+    evs.push({ t: 'inv', inv: w.inv })
+    this.epoch++
+    // the players: gone, come, and those still here started afresh
+    const now = new Set(w.state.players.filter((p) => p.sid !== w.you.sid).map((p) => p.sid))
+    for (const sid of [...this.remotes.keys()]) if (!now.has(sid)) { this.remotes.delete(sid); evs.push({ t: 'left', sid }) }
+    for (const p of w.state.players) {
+      if (p.sid === w.you.sid) continue
+      const r = this.remotes.get(p.sid)
+      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', weapon: 'fists', hp: 100, down: false, rope: null })
+      else { this.addPlayer(p.sid, p.id, p.name); evs.push({ t: 'joined', sid: p.sid, id: p.id, name: p.name }) }
+    }
+    this.seats.clear()
+    // the things: what went, what came or changed
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+    const claims = new Map(w.state.claims.map((c) => [c.id, c]))
+    for (const id of [...this.claims.keys()]) if (!claims.has(id)) { this.claims.delete(id); this.guards.delete(id); this.cells.delete(id); this.paint.delete(id); evs.push({ t: 'claim_gone', id }) }
+    for (const c of claims.values()) if (!same(this.claims.get(c.id), c)) { this.claims.set(c.id, c); evs.push({ t: 'claim', claim: c }) }
+    for (const [id, on] of w.state.guards) if (this.guards.get(id) !== on) { this.guards.set(id, on); evs.push({ t: 'guard', claim: id, on }) }
+    const pieces = new Map(w.state.pieces.map((p) => [p.id, p]))
+    for (const id of [...this.pieces.keys()]) if (!pieces.has(id)) { this.pieces.delete(id); evs.push({ t: 'piece_gone', id }) }
+    for (const p of pieces.values()) if (!same(this.pieces.get(p.id), p)) { this.pieces.set(p.id, p); evs.push({ t: 'piece', piece: p }) }
+    const drops = new Map(w.state.drops.map((d) => [d.id, d]))
+    for (const id of [...this.drops.keys()]) if (!drops.has(id)) { this.drops.delete(id); evs.push({ t: 'drop_gone', id }) }
+    for (const d of drops.values()) if (!same(this.drops.get(d.id), d)) { this.drops.set(d.id, d); evs.push({ t: 'drop', drop: d }) }
+    const ponds = new Map(w.state.ponds.map((p) => [p.id, p]))
+    for (const id of [...this.ponds.keys()]) if (!ponds.has(id)) { this.ponds.delete(id); evs.push({ t: 'pond_gone', id }) }
+    for (const p of ponds.values()) if (!same(this.ponds.get(p.id), p)) { this.ponds.set(p.id, p); evs.push({ t: 'pond', pond: p }) }
+    const stumps = new Map(w.state.stumps.map((t) => [t.tree, t]))
+    for (const id of [...this.stumps.keys()]) if (!stumps.has(id)) { this.stumps.delete(id); evs.push({ t: 'tree_back', tree: id }) }
+    for (const t of stumps.values()) if (!this.stumps.has(t.tree)) { this.stumps.set(t.tree, { x: t.x, z: t.z }); evs.push({ t: 'tree_cut', tree: t.tree, x: t.x, z: t.z, by: 0 }) }
+    const nodes = new Map(w.state.nodes.map((n) => [n.key, n.left]))
+    for (const k of [...this.nodes.keys()]) if (!nodes.has(k)) { this.nodes.delete(k); evs.push({ t: 'node_back', key: k }) }
+    for (const [k, left] of nodes) if (this.nodes.get(k) !== left) { this.nodes.set(k, left); evs.push({ t: 'node', key: k, left }) }
+    for (const [id, list] of w.state.cells) {
+      const was = this.cells.get(id) ?? new Map<number, number>(), want = new Map(list.map(([i, j, d]) => [i * 4096 + j, d]))
+      const diff: [number, number, number][] = []
+      for (const [k, d] of want) if (was.get(k) !== d) diff.push([Math.floor(k / 4096), k % 4096, d])
+      for (const k of was.keys()) if (!want.has(k)) diff.push([Math.floor(k / 4096), k % 4096, 0])
+      if (diff.length) { this.setCells(id, diff); evs.push({ t: 'cells', claim: id, cells: diff }) }
+    }
+    for (const [id, list] of w.state.paint) {
+      const was = this.paint.get(id) ?? []
+      for (const st of list.slice(was.length)) evs.push({ t: 'pave', claim: id, stroke: st })
+      this.paint.set(id, [...list])
+    }
+    this.resyncing = true
+    try { for (const e of evs) for (const f of this.listeners) f(e) } finally { this.resyncing = false }
+    // ours, told again: the car we drive, what's in our hands, the seat we sat in
+    if (this.car) this.send(encodeIntent({ t: 'ride', car: this.car, paint: this.carPaint }))
+    if (this.armed !== 'fists') this.send(encodeIntent({ t: 'arm', weapon: this.armed }))
+    if (mySeat) {
+      this.seat(mySeat.to, mySeat.seat).catch(() => {
+        // (the seat's gone — their car left, or another sat in it: out, as the server would have said)
+        const e: Ev = { t: 'seat', sid: this.me.sid, to: 0, seat: 0 }
+        for (const f of this.listeners) f(e)
+      })
+    }
   }
 
   private addPlayer(sid: number, id: string, name: string): void {
-    this.remotes.set(sid, { sid, id, name, colour: colourOf(id), car: '', tracks: new Map(), clock: newClock(), weapon: 'fists', hp: 100, down: false, rope: null })
+    this.remotes.set(sid, { sid, id, name, colour: colourOf(id), car: '', paint: '', tracks: new Map(), clock: newClock(), weapon: 'fists', hp: 100, down: false, rope: null })
   }
 
   private message(b: Uint8Array): void {
@@ -338,14 +492,16 @@ export class Session {
       // (someone new: they don't know our car yet — said again; the server tells them what's in our hands)
       case 'joined':
         this.addPlayer(e.sid, e.id, e.name)
-        if (this.car) this.send(encodeIntent({ t: 'ride', car: this.car }))
+        if (this.car) this.send(encodeIntent({ t: 'ride', car: this.car, paint: this.carPaint }))
         break
-      case 'ride': { const r = this.remotes.get(e.sid); if (r) r.car = e.car; break }
+      case 'ride': { const r = this.remotes.get(e.sid); if (r) { r.car = e.car; r.paint = e.paint } break }
+      case 'host': this.host = e.sid; break
       case 'armed': { const r = this.remotes.get(e.sid); if (r) r.weapon = e.weapon; break }
       case 'health': { if (e.sid === this.me.sid) this.hp = e.hp; const r = this.remotes.get(e.sid); if (r) r.hp = e.hp; break }
       case 'down': { if (e.sid === this.me.sid) { this.hp = 0; this.down = true } const r = this.remotes.get(e.sid); if (r) { r.hp = 0; r.down = true } break }
       case 'up': { if (e.sid === this.me.sid) { this.hp = 100; this.down = false } const r = this.remotes.get(e.sid); if (r) { r.hp = 100; r.down = false } break }
-      case 'left': this.remotes.delete(e.sid); break
+      case 'left': this.remotes.delete(e.sid); this.seats.delete(e.sid); break
+      case 'seat': { if (e.to) this.seats.set(e.sid, { to: e.to, seat: e.seat }); else this.seats.delete(e.sid); break }
       case 'sky': this.sky = e; break
       case 'rope': {
         if (e.sid === this.me.sid) break // (ours, changed by the server — their car gone: Tow.ts hears it)

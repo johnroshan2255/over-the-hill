@@ -68,7 +68,9 @@ fn events() -> Vec<Value> {
         Ev::Err { req: Some(4), msg: "too far away" },
         Ev::Err { req: None, msg: "slow down" },
         Ev::Pong { n: 123_456_789 },
-        Ev::Ride { sid: 2, car: "steppe" },
+        Ev::Ride { sid: 2, car: "steppe", paint: "#c8462d" },
+        Ev::Ride { sid: 3, car: "boar", paint: "" },
+        Ev::Host { sid: 2 },
         Ev::Armed { sid: 2, weapon: Weapon::Sniper },
         Ev::Armed { sid: 3, weapon: Weapon::Fists },
         Ev::Shot { sid: 2, weapon: Weapon::Ak47, x: 1.5, y: 70.25, z: -3.0, dx: 0.0, dy: 0.6, dz: -0.8 },
@@ -80,6 +82,8 @@ fn events() -> Vec<Value> {
         Ev::Dent { sid: 2, px: 0.0, py: 0.0, pz: 0.0, dx: 0.0, dy: 0.0, dz: 0.0, dv: 0.0, kind: overhill_server::proto::DentKind::Repair },
         Ev::Sky { hour: 15.5, weather: overhill_server::sky::Weather::Auto, spell: overhill_server::sky::Weather::Rain, left: 182.5, cloud: 0.75, rain: 0.25, wet: 0.5 },
         Ev::Rope { sid: 3, state: overhill_server::proto::RopeState::Hooked, to: 2, point: 1, len: 12.5, reel: true, x: 0.0, y: 0.0, z: 0.0 },
+        Ev::Seat { sid: 4, to: 300, seat: 2 },
+        Ev::Seat { sid: 4, to: 0, seat: 0 },
     ];
     evs.iter().map(|e| json!({ "hex": hex(&wire::encode_ev(e)), "json": serde_json::to_value(e).unwrap() })).collect()
 }
@@ -102,7 +106,7 @@ fn intents() -> Vec<Value> {
         json!({ "t": "pave", "req": 13, "mat": "planks", "x": 1.0, "z": 2.0, "r": 1.5 }),
         json!({ "t": "pond", "req": 14, "x": 1.0, "z": 2.0, "r": 6.0, "depth": 1.5 }),
         json!({ "t": "ping", "req": null, "n": 99 }),
-        json!({ "t": "ride", "req": null, "car": "fortyfive" }),
+        json!({ "t": "ride", "req": null, "car": "fortyfive", "paint": "#2f7fb8" }),
         json!({ "t": "arm", "req": null, "weapon": "sniper" }),
         json!({ "t": "arm", "req": null, "weapon": "fists" }),
         json!({ "t": "shot", "req": null, "weapon": "pistol", "x": 1.0, "y": 70.5, "z": -2.0, "dx": 1.0, "dy": 0.0, "dz": 0.0 }),
@@ -112,6 +116,8 @@ fn intents() -> Vec<Value> {
         json!({ "t": "sky", "req": 4, "hour": 6.5, "weather": "keep", "wait": true }),
         json!({ "t": "sky", "req": null, "hour": null, "weather": "cloudy", "wait": false }),
         json!({ "t": "rope", "req": null, "state": "hand", "to": 0, "point": 0, "len": 4.5, "reel": false, "x": 0.0, "y": 0.0, "z": 0.0 }),
+        json!({ "t": "seat", "req": 16, "to": 300, "seat": 1 }),
+        json!({ "t": "seat", "req": null, "to": 0, "seat": 0 }),
     ];
     v.into_iter().map(|j| json!({ "hex": hex(&wire::encode_intent(&j).unwrap_or_else(|e| panic!("{j}: {e}"))), "json": j })).collect()
 }

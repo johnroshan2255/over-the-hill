@@ -287,3 +287,84 @@ the rope against the ground every 10 cm. Gone over picture by picture; what was 
 
 Not done: a snatch strap (a line between two cars without a winch); the line doesn't wrap round things in its way (it
 goes straight through a tree); a winch on the motorbike; tried only on one machine, not on phones.
+
+## 10. Co-op as GTA Online: sessions, one player a tab, passengers, reconnecting (2026-11-28)
+
+The user: "no room creation option, no public or private room creation; joined players are not showing anywhere — no
+2 cars … it must work like GTA 5. If 10 people then 10 cars. Sit in other players' cars: open the left door; if there
+is a seat in the back the back door, and if the back left is filled the back right — like GTA."
+
+**Why nobody saw anybody.** The account was the browser's (localStorage): a second TAB was the same player — its name
+box showed the first's, renaming it renamed both, and driving in, the server let the first go ("joined from somewhere
+else": OFFLINE). Two separate browsers always saw each other. Now ONE PLAYER A TAB (`net/api.ts` `accountSlot`): each
+open tab holds a slot by the browser's Web Locks (a localStorage heartbeat where there are none — plain http on a LAN);
+slot 0 is the account as it always was, a second tab at once slot 1 ("Asha 2"), its own account; a reload keeps its slot.
+
+**The sessions** (GTA Online's kinds — the worlds' `visibility`, `backend/README.md`): the CO-OP screen is now FIND A
+PUBLIC SESSION (the server's matchmaking: the public world with the most players that still has room — none with anyone
+in: the newest empty one, so two who look at once meet; all full: a new one), INVITE-ONLY (by its code), CLOSED FRIEND
+SESSION (your friends drop in from FRIENDS' SESSIONS without a code — friends: players you've shared a non-public world
+with), SOLO (one player), JOIN WITH A CODE; then your friends' sessions and your own (public ones are found, not kept).
+Every choice drives you straight in. The pause menu has ONLINE (`Menu.ts`): PLAYERS — everyone, what each is doing
+(driving, on foot, in X's car), how far, your ping; Enter: a GPS route to them — and SESSION — its kind, the invite code
+(Enter copies it), FIND A NEW PUBLIC SESSION, LEAVE THE SESSION. A solo session shows no code.
+
+**Ten players, ten cars**: each joiner placed (sid − 1) mod 16 × 12 m along the start's track (was mod 8: the 9th stood
+on the 1st), then set clear of the others' cars once their poses are in (`spreadOut`).
+
+**PASSENGERS** (`oth/Seats.ts`; the wire's `seat` intent / event and pose kind 5 — `world.rs` keeps who sits where,
+tells newcomers, puts everyone out of a car whose player leaves or changes cars). A car's seats come from its doors: the
+driver's (the front left, its owner's); SEAT 1 the front passenger's (front right); SEAT 2 the back left and SEAT 3 the
+back right where the model has back doors (the off-roader, the grandwagon, the wagon63, the wayfarer, the boar). F by
+another player's stopped car (nearer than your own's door) takes the first free of 1, 2, 3 — "full" when they're all
+taken. You walk (jog, further than 4 m) to its door — round the end of the car to a door on the far side —, the door is
+pulled open by the hand and shut again in step with Mixamo's getting-in clip (the driver's own), sat with your hands on
+your knees; on the right-hand side the clips MIRRORED (`Character.mirrorClip`: each bone takes its partner's turn
+mirrored across his middle, put back on its own rest frame — the partner's rest is its mirror only nearly). The camera
+is the chase camera on their car (its rays leave out the car you sit in). F again, stopped: out by your door. The same
+moves are played on everyone's screen (`Remotes.ts`): the getting-in when the `seat` event comes, the getting-out when
+it's taken back; seated, a passenger is placed after the car they sit in has moved each frame.
+
+**The doors that open** (`Vehicle.ts` `DoorSet`): every door stays in the body's one mesh, its vertices marked
+`doorId`; opened, a copy of its part of the shell as it is then (its dents too) swings on a pivot at its hinge and the
+body's own is hidden in the vertex shader (`uDoorHide`). With every door shut nothing more is drawn than before —
+the cost is a vertex attribute and a compare per vertex of the car's body and glass (not A/B-measured).
+
+**Another player's walker** no longer meets our car (only our walker): as a kinematic body one walking up to its door
+shoved the two tonnes of it along — or over on its side.
+
+**RECONNECTING** (`Session.ts`): a dropped line is tried again on its own — 1, 2, 4, 8 s … for about a minute
+("Reconnecting" in the chip, a toast); back in (a new session id), the world as the new welcome says is told as the
+events it would have been (quietly — no toasts), everyone else is drawn again from scratch (`epoch`: their cars and
+dents come again), and ours told again (our car, what's in our hands, the seat we sat in — the server lets us back into
+it before our first pose). Not tried again: another tab took over, the session is full, it's gone.
+
+Checked (`scripts/harness/coopsession.mjs` — every step played; `seatlook.mjs` — frames of getting in and out):
+two tabs of one browser, two players who see each other; three strangers put in one public session; 10 players, 10 cars
+on every screen, the closest two 8.1 m apart; a 4-door's three seats filled in GTA's order, the fourth told "full", the
+car driven off with them aboard, one out by F, the others put out when the driver left; ONLINE's list; a dropped line
+back in 1–2 s, still in the seat; the server restarted — both players back by themselves in 12 s. One machine only:
+not on phones, not over a real network.
+
+**Round 2 (2026-11-28, the user played it on a phone and a PC: "car colour is different for each user; one player saw the
+other inside the car in first person, the other didn't; only the host should change the time and the weather; some sync
+issues")** — `scripts/harness/hostpaint.mjs`:
+- THE PAINT: `ride` carries the car's colour as its player's garage has it (`""`: the car's own — `Vehicle.carPaint`);
+  every screen paints it so (was: each player's name-tag colour, on every screen but their own).
+- THE DRIVER AT THE WHEEL: another player driving was drawn as an empty car (their walker hidden) — a passenger saw no
+  one beside them. Now their walker sits at its wheel as ours does (`RemoteCar.driverPlace`: the hips from the steering
+  wheel, the hands on its rim, turned as its front wheels are), and the steering wheel is drawn within 25 m (one draw).
+- A PASSENGER IN FIRST PERSON (V): from their own eyes in the seat, turned with the car, their head out of the view,
+  the near plane close (it was the on-foot camera — their own head in the way, the view not turning with the car).
+- THE HOST (GTA Online's — the server's `host` event): the world's owner while they're in it, else whoever has been in
+  longest; only they set the hour and the weather (G, Shift + G, [ ], K, a rest at camp) — a guest is told "Only the
+  host (Asha) can change …" and the server refuses it too; a guest's rest mends the car and saves, the clock stays.
+  ONLINE marks the host.
+- THE SYNC: another's speed (the wheels' spin, the walkers' stride, "is their car stopped?") came from one pose to the
+  next — a pose's place is its physics' last step stamped with the frame's clock, so it swung 0 → 6 m/s with a car all
+  but stopped, and a passenger was told "wait for the car to stop" again and again by a car standing still. Now over
+  200 ms at least (`Track.speedTo`): a standing car reads ≤ 0.9 m/s (its springs settling), and getting out works at once.
+  `syncplay.mjs`: lag 105–115 ms, jitter ≤ 0.042 m RMS (as before).
+
+Not done: no jacking a car (only its player drives it), no drive-bys from a seat, a 2-door's back seats are not used
+(only its doors' seats); the friends list is who you've shared a session with — there are no friend requests.

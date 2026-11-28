@@ -83,8 +83,11 @@ export class Coop {
     this.chip.className = 'oth-coop'
     document.body.appendChild(this.chip)
     this.off = session.on((e) => {
-      if (e.t === 'joined') { this.names.set(e.sid, e.name); this.toast(`${e.name} joined`, 3000) }
-      else if (e.t === 'left') { this.toast(`${this.names.get(e.sid) ?? 'Someone'} left`, 3000); this.names.delete(e.sid) }
+      // (back after a reconnect: what changed meanwhile comes as events — no toasts for it)
+      const quiet = session.resyncing
+      if (e.t === 'joined') { this.names.set(e.sid, e.name); if (!quiet) this.toast(`${e.name} joined`, 3000) }
+      else if (e.t === 'left') { if (!quiet) this.toast(`${this.names.get(e.sid) ?? 'Someone'} left`, 3000); this.names.delete(e.sid) }
+      else if (quiet) return
       else if (e.t === 'chat') this.toast(`${e.name}: ${e.text}`, 5000)
       // (someone took from OUR land while we were away)
       else if (e.t === 'raid' && e.owner === session.me.id) this.toast(`${e.by_name} took ${bagText(e.bag)} from your land!`, 6000)
@@ -92,6 +95,9 @@ export class Coop {
       else if (e.t === 'dent') this.remotes.dent(e.sid, e.px, e.py, e.pz, e.dx, e.dy, e.dz, e.dv, e.kind)
     })
     session.onClose = (why) => { this.toast(`Co-op: ${why}`, 6000); this.writeChip() }
+    // (the line dropped: tried again on its own — GTA's)
+    session.onReconnect = () => { this.toast('Connection lost — reconnecting…', 3000); this.writeChip() }
+    session.onRejoined = () => { this.toast('Reconnected', 2500); this.chipKey = ''; this.writeChip() }
     const n = session.remotes.size
     this.toast(`Co-op · ${session.world.name} · code ${session.world.code}${n ? ` · ${n} here` : ''}`, 4500)
     this.writeChip()
@@ -117,7 +123,7 @@ export class Coop {
 
   frame(dt: number, me: Local): void {
     const S = this.session
-    if (!S.closed) {
+    if (!S.closed && !S.reconnecting) {
       S.update(dt)
       this.sinceSend += dt
       const aim = !!me.aim && me.kind === Kind.Foot
@@ -157,18 +163,20 @@ export class Coop {
   }
 
   private chipKey = ''
+  /** The session's kind (the title screen's choice — net/api coopKind): a solo session has no code to show. */
+  kind = ''
   private writeChip(): void {
     const S = this.session, n = S.remotes.size + 1
     const land = this.claims.here, landText = land ? (land.owner === S.me.id ? 'On your land' : `On ${land.owner_name}'s land · ${S.guards.get(land.id) ? 'guarded' : 'open'}`) : ''
-    const key = S.closed ? 'off' : `${S.world.name}|${S.world.code}|${n}|${Math.round(S.rtt / 5) * 5}|${landText}`
+    const key = S.closed ? 'off' : S.reconnecting ? 're' : `${S.world.name}|${S.world.code}|${n}|${Math.round(S.rtt / 5) * 5}|${landText}`
     if (key === this.chipKey) return
     this.chipKey = key
-    this.chip.classList.toggle('off', S.closed)
+    this.chip.classList.toggle('off', S.closed || !!S.reconnecting)
     this.chip.replaceChildren(
-      el('b', S.closed ? 'Offline' : 'Co-op'),
+      el('b', S.closed ? 'Offline' : S.reconnecting ? 'Reconnecting' : 'Co-op'),
       el('span', S.world.name),
-      el('span', `Code ${S.world.code}`),
-      ...(S.closed ? [] : [el('span', `${n} ${n === 1 ? 'player' : 'players'}`), el('small', `${Math.round(S.rtt)} ms`)]),
+      ...(this.kind === 'solo' ? [] : [el('span', `Code ${S.world.code}`)]),
+      ...(S.closed || S.reconnecting ? [] : [el('span', `${n} ${n === 1 ? 'player' : 'players'}`), el('small', `${Math.round(S.rtt)} ms`)]),
       ...(landText ? [el('i', landText)] : []),
     )
   }

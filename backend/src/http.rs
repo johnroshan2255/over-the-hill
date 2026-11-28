@@ -20,7 +20,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{
     App, catalog,
-    db::PlayerRow,
+    db::{PlayerRow, Session},
     map::MAPS,
     proto, wire,
     util::{clean_name, hex, rand_code, rand_hex32, rand_id},
@@ -88,6 +88,9 @@ pub fn router(app: Shared) -> Router {
         .route("/v1/saves/{player}", get(get_save).put(put_save))
         .route("/v1/worlds", get(list_worlds).post(create_world))
         .route("/v1/worlds/join", post(join_world))
+        .route("/v1/worlds/{id}/enter", post(enter_world))
+        .route("/v1/sessions/public", post(find_public))
+        .route("/v1/sessions/friends", get(friends_sessions))
         .route("/v1/worlds/{id}/ws", get(ws))
         .layer(tower_http::cors::CorsLayer::permissive())
         .with_state(app)
@@ -141,17 +144,85 @@ async fn put_save(State(app): State<Shared>, Player(p): Player, Path(id): Path<S
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn world_json(app: &Shared, w: &WorldInfo) -> Value {
+async fn world_json(app: &Shared, s: &Session) -> Value {
+    let w = &s.info;
     json!({ "id": w.id, "code": w.code, "name": w.name, "map": w.map, "owner": w.owner, "rules": w.rules,
-            "online": app.hub.online(&w.id).await })
+            "online": app.hub.online(&w.id).await, "visibility": s.vis, "owner_name": s.owner_name })
+}
+
+async fn session_json(app: &Shared, id: &str) -> Res<Json<Value>> {
+    let s = app.db.session(id.to_string()).await?.ok_or(AppError(StatusCode::NOT_FOUND, "no such world".into()))?;
+    Ok(Json(world_json(app, &s).await))
 }
 
 async fn list_worlds(State(app): State<Shared>, Player(p): Player) -> Res<Json<Value>> {
     let mut out = vec![];
-    for w in app.db.worlds_of(p.id).await? {
-        out.push(world_json(&app, &w).await);
+    for s in app.db.worlds_of(p.id).await? {
+        out.push(world_json(&app, &s).await);
     }
     Ok(Json(Value::Array(out)))
+}
+
+/// THE SESSION KINDS (GTA Online's): PUBLIC — anyone is put in one (FIND A PUBLIC SESSION); FRIENDS — a closed friend
+/// session, open to the host's friends (the players they've shared a world with by its code); INVITE — by its code only;
+/// SOLO — yours alone (one player).
+const KINDS: [&str; 4] = ["public", "friends", "invite", "solo"];
+
+fn kind_of(v: Option<&str>) -> Res<&'static str> {
+    let v = v.unwrap_or("invite");
+    KINDS.iter().copied().find(|k| *k == v).ok_or(bad("no such kind of session"))
+}
+
+/// FIND A PUBLIC SESSION (GTA's matchmaking): the public world with the most players in it that still has room; none
+/// with anybody in — the newest empty one (two who look at once meet there); every one full, or none yet — a new one.
+async fn find_public(State(app): State<Shared>, Player(p): Player) -> Res<Json<Value>> {
+    let mut best: Option<(u32, Session)> = None;
+    let mut empty: Option<Session> = None;
+    for s in app.db.public_worlds().await? {
+        let n = app.hub.online(&s.info.id).await;
+        if n >= s.info.rules.max_players {
+            continue;
+        }
+        if n == 0 {
+            empty.get_or_insert(s);
+        } else if best.as_ref().is_none_or(|(m, _)| n > *m) {
+            best = Some((n, s));
+        }
+    }
+    let s = match best.map(|(_, s)| s).or(empty) {
+        Some(s) => s,
+        None => {
+            let info = WorldInfo { id: rand_id(10), code: rand_code(), name: "Public session".into(), map: "valley".into(), owner: p.id.clone(), rules: Rules::default() };
+            let info = app.db.create_world(info, "public").await?;
+            app.db.session(info.id).await?.ok_or(AppError(StatusCode::INTERNAL_SERVER_ERROR, "the session went".into()))?
+        }
+    };
+    app.db.add_member(s.info.id.clone(), p.id).await?;
+    Ok(Json(world_json(&app, &s).await))
+}
+
+/// The CLOSED FRIEND SESSIONS you may enter — your friends' — with who's in each now.
+async fn friends_sessions(State(app): State<Shared>, Player(p): Player) -> Res<Json<Value>> {
+    let mut out = vec![];
+    for s in app.db.friends_worlds(p.id).await? {
+        out.push(world_json(&app, &s).await);
+    }
+    Ok(Json(Value::Array(out)))
+}
+
+/// INTO A SESSION by its id: a public one — anyone; a friends' — the host's friends; an invite-only or solo one — only
+/// who's in it already (its code is the way in: JOIN).
+async fn enter_world(State(app): State<Shared>, Player(p): Player, Path(id): Path<String>) -> Res<Json<Value>> {
+    let s = app.db.session(id.clone()).await?.ok_or(AppError(StatusCode::NOT_FOUND, "no such world".into()))?;
+    let member = app.db.is_member(id.clone(), p.id.clone()).await?;
+    let ok = member
+        || s.vis == "public"
+        || (s.vis == "friends" && app.db.is_friend(p.id.clone(), s.info.owner.clone()).await?);
+    if !ok {
+        return Err(AppError(StatusCode::FORBIDDEN, if s.vis == "solo" { "that's a solo session".into() } else { "you need its code".into() }));
+    }
+    app.db.add_member(id, p.id).await?;
+    Ok(Json(world_json(&app, &s).await))
 }
 
 #[derive(Deserialize)]
@@ -161,6 +232,9 @@ struct NewWorld {
     map: String,
     #[serde(default)]
     rules: Option<Rules>,
+    /// public / friends / invite (the default) / solo
+    #[serde(default)]
+    visibility: Option<String>,
 }
 
 fn valley() -> String {
@@ -172,14 +246,15 @@ async fn create_world(State(app): State<Shared>, Player(p): Player, Json(b): Jso
     if !MAPS.contains(&b.map.as_str()) && !(cfg!(debug_assertions) && b.map == "flat") {
         return Err(bad("no such map"));
     }
+    let vis = kind_of(b.visibility.as_deref())?;
     let mut rules = b.rules.unwrap_or_default();
-    rules.max_players = rules.max_players.clamp(1, 16);
+    rules.max_players = if vis == "solo" { 1 } else { rules.max_players.clamp(1, 16) };
     rules.claim_min_r = rules.claim_min_r.clamp(4.0, 40.0);
     rules.claim_max_r = rules.claim_max_r.clamp(rules.claim_min_r, 120.0);
     rules.claims_per_player = rules.claims_per_player.clamp(1, 4);
     let info = WorldInfo { id: rand_id(10), code: rand_code(), name, map: b.map, owner: p.id, rules };
-    let w = app.db.create_world(info).await?;
-    Ok(Json(world_json(&app, &w).await))
+    let w = app.db.create_world(info, vis).await?;
+    session_json(&app, &w.id).await
 }
 
 #[derive(Deserialize)]
@@ -190,8 +265,12 @@ struct Code {
 async fn join_world(State(app): State<Shared>, Player(p): Player, Json(b): Json<Code>) -> Res<Json<Value>> {
     let code = b.code.trim().to_uppercase();
     let w = app.db.world_by_code(code).await?.ok_or(AppError(StatusCode::NOT_FOUND, "no world with that code".into()))?;
+    let s = app.db.session(w.id.clone()).await?.ok_or(AppError(StatusCode::NOT_FOUND, "no world with that code".into()))?;
+    if s.vis == "solo" && s.info.owner != p.id {
+        return Err(AppError(StatusCode::FORBIDDEN, "that's a solo session".into()));
+    }
     app.db.add_member(w.id.clone(), p.id).await?;
-    Ok(Json(world_json(&app, &w).await))
+    Ok(Json(world_json(&app, &s).await))
 }
 
 #[derive(Deserialize)]

@@ -5,11 +5,83 @@ import type { Rules, WorldInfo } from './wire'
  * THE SERVER'S API (backend/README.md) — the player's account and their worlds. The server is reached on the page's
  * own origin (`/v1`: the Vite dev / preview server passes it through — vite.config.ts), so a phone on the Wi-Fi gets it
  * the same way. The account is a name and a token kept in this browser (no passwords yet).
+ *
+ * ONE PLAYER A TAB (2026-11-28 — the user: "joined players are not showing anywhere"): the account was the browser's,
+ * so a second tab was the SAME player — its name box showed the first's, renaming it renamed both, and driving in the
+ * server let the first go ("joined from somewhere else"): nobody saw anybody. Now each open tab holds a SLOT (the
+ * browser's Web Locks; a heartbeat in localStorage where there are none — plain http on the LAN): the first tab is slot
+ * 0 (the account as it always was), a second at once slot 1 — its own account, kept for whichever tab holds slot 1 next.
+ * A reload keeps its slot.
  */
 export interface Account { id: string; name: string; token: string }
-export interface WorldRow extends WorldInfo { online: number }
+/** A session as the server lists it: who's in now, its kind (GTA's — public / friends / invite / solo), its host. */
+export type SessionKind = 'public' | 'friends' | 'invite' | 'solo'
+export interface WorldRow extends WorldInfo { online: number; visibility: SessionKind; owner_name: string }
 
-const KEY = 'overhill.player.v1'
+const BASE_KEY = 'overhill.player.v1'
+let KEY = BASE_KEY
+const SLOTS = 8
+const TAB_SLOT = 'overhill.slot'
+let slot = -1
+let slotting: Promise<number> | null = null
+
+/** This tab's player slot (0: the browser's first) — claimed once; every account call waits for it. */
+export function accountSlot(): Promise<number> {
+  return (slotting ??= claimSlot().then((k) => {
+    slot = k
+    KEY = k ? `${BASE_KEY}.${k}` : BASE_KEY
+    try { sessionStorage.setItem(TAB_SLOT, String(k)) } catch { /* (not kept) */ }
+    return k
+  }))
+}
+/** (sync, after accountSlot) the slot held: -1 before it's known. */
+export const heldSlot = (): number => slot
+
+async function claimSlot(): Promise<number> {
+  let want = 0
+  try { want = Math.max(0, Math.min(SLOTS - 1, Number(sessionStorage.getItem(TAB_SLOT)) || 0)) } catch { /* (none) */ }
+  const order = [want, ...Array.from({ length: SLOTS }, (_, i) => i).filter((i) => i !== want)]
+  const locks = (navigator as Navigator & { locks?: LockManager }).locks
+  if (locks?.request) {
+    for (const k of order) {
+      // (held for as long as the tab is open: the lock's callback never ends)
+      const got = await new Promise<boolean>((res) => {
+        locks.request(`overhill.player.slot.${k}`, { ifAvailable: true }, (lock) => {
+          if (!lock) { res(false); return undefined }
+          res(true)
+          return new Promise<void>(() => {})
+        }).catch(() => res(false))
+      })
+      if (got) return k
+    }
+    return 0
+  }
+  // (no Web Locks — plain http on a LAN address: a heartbeat each tab keeps fresh; let go as the page goes)
+  const me = Math.random().toString(36).slice(2)
+  const beat = (k: number) => `overhill.slot.beat.${k}`
+  const free = (k: number) => {
+    try {
+      const v = localStorage.getItem(beat(k))
+      if (!v) return true
+      const [who, t] = v.split(':')
+      return who === me || Date.now() - Number(t) > 6000
+    } catch { return true }
+  }
+  const k = order.find(free) ?? 0
+  const keep = () => { try { localStorage.setItem(beat(k), `${me}:${Date.now()}`) } catch { /* (not kept) */ } }
+  keep()
+  setInterval(keep, 2000)
+  addEventListener('pagehide', () => { try { localStorage.removeItem(beat(k)) } catch { /* (gone) */ } })
+  return k
+}
+
+/** A name for a new player here: the first tab's own with this tab's number, or "Driver NN". */
+export function defaultName(): string {
+  let first: Account | null = null
+  try { first = JSON.parse(localStorage.getItem(BASE_KEY) ?? 'null') as Account | null } catch { /* (none) */ }
+  if (slot > 0 && first?.name) return `${first.name.slice(0, 17)} ${slot + 1}`
+  return `Driver ${Math.floor(10 + Math.random() * 90)}`
+}
 
 export class ApiError extends Error {
   constructor(readonly status: number, msg: string) { super(msg) }
@@ -49,6 +121,7 @@ function keep(a: Account): Account {
 
 /** Signed in as `name`: the account kept here (renamed if the name changed), or a new one. */
 export async function signIn(name: string): Promise<Account> {
+  await accountSlot()
   const have = loadAccount()
   if (have) {
     try {
@@ -69,8 +142,10 @@ export async function signIn(name: string): Promise<Account> {
 /** THE BOT's account (oth/Bot.ts): its own name and token, kept beside ours — never ours (the server would see one
  *  player twice). Named after its owner ("Asha · bot", ≤ 20 characters: the server's limit); a fresh one if the
  *  server forgot it. */
-const BOT_KEY = 'overhill.bot.v1'
+const BOT_KEY0 = 'overhill.bot.v1'
 export async function botAccount(owner: string): Promise<Account> {
+  // (each tab's bot its own, as each tab's player is)
+  const BOT_KEY = (await accountSlot()) ? `${BOT_KEY0}.${slot}` : BOT_KEY0
   const name = `${owner.trim().slice(0, 14) || 'Player'} · bot`
   let have: Account | null = null
   try { have = JSON.parse(localStorage.getItem(BOT_KEY) ?? 'null') as Account | null } catch { /* (none) */ }
@@ -93,8 +168,14 @@ export async function botAccount(owner: string): Promise<Account> {
 export interface PieceInfo { kind: string; name: string; group: string; cost: Bag }
 export const getCatalog = () => call<{ pieces: PieceInfo[]; carry: number }>('GET', '/v1/catalog')
 export const listWorlds = (a: Account) => call<WorldRow[]>('GET', '/v1/worlds', undefined, a.token)
-export const createWorld = (a: Account, name: string, map = 'valley', rules?: Partial<Rules>) => call<WorldRow>('POST', '/v1/worlds', { name, map, rules }, a.token)
+export const createWorld = (a: Account, name: string, map = 'valley', rules?: Partial<Rules>, visibility: SessionKind = 'invite') => call<WorldRow>('POST', '/v1/worlds', { name, map, rules, visibility }, a.token)
 export const joinWorld = (a: Account, code: string) => call<WorldRow>('POST', '/v1/worlds/join', { code }, a.token)
+/** FIND A PUBLIC SESSION (the server's matchmaking: the fullest public one with room, else a new one) — joined. */
+export const findPublic = (a: Account) => call<WorldRow>('POST', '/v1/sessions/public', {}, a.token)
+/** Your friends' closed friend sessions (the server's friends: who you've shared a world with by its code). */
+export const friendsSessions = (a: Account) => call<WorldRow[]>('GET', '/v1/sessions/friends', undefined, a.token)
+/** Into a session by its id (public: anyone; friends': a friend of the host; else one you're in already). */
+export const enterWorld = (a: Account, id: string) => call<WorldRow>('POST', `/v1/worlds/${encodeURIComponent(id)}/enter`, {}, a.token)
 
 /** The world's WebSocket address (ws / wss as the page is). */
 export function socketUrl(world: string, a: Account): string {
@@ -103,8 +184,16 @@ export function socketUrl(world: string, a: Account): string {
 
 /** The co-op world to start in (the title screen's CO-OP → the game, across the module load). */
 const COOP = 'overhill.coop'
-export function requestCoop(world: string | null): void {
-  try { if (world) sessionStorage.setItem(COOP, world); else sessionStorage.removeItem(COOP) } catch { /* (not kept) */ }
+const COOP_KIND = 'overhill.coop.kind'
+export function requestCoop(world: string | null, kind?: SessionKind): void {
+  try {
+    if (world) sessionStorage.setItem(COOP, world); else sessionStorage.removeItem(COOP)
+    if (world && kind) sessionStorage.setItem(COOP_KIND, kind); else sessionStorage.removeItem(COOP_KIND)
+  } catch { /* (not kept) */ }
+}
+/** The kind of the co-op session asked for (the pause menu's ONLINE says it). */
+export function coopKind(): SessionKind | null {
+  try { return (sessionStorage.getItem(COOP_KIND) as SessionKind | null) ?? null } catch { return null }
 }
 export function coopRequested(): string | null {
   try { return new URLSearchParams(location.search).get('coop') ?? sessionStorage.getItem(COOP) } catch { return null }

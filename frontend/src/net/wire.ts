@@ -56,7 +56,8 @@ export type Ev =
   | { t: 'ok'; req: number }
   | { t: 'err'; req: number | null; msg: string }
   | { t: 'pong'; n: number }
-  | { t: 'ride'; sid: number; car: string }
+  | { t: 'ride'; sid: number; car: string; paint: string }
+  | { t: 'host'; sid: number }
   | { t: 'armed'; sid: number; weapon: WireWeapon }
   | { t: 'shot'; sid: number; weapon: WireWeapon; x: number; y: number; z: number; dx: number; dy: number; dz: number }
   | { t: 'health'; sid: number; hp: number; by: number; weapon: WireWeapon; zone: WireZone }
@@ -65,6 +66,8 @@ export type Ev =
   | { t: 'dent'; sid: number; px: number; py: number; pz: number; dx: number; dy: number; dz: number; dv: number; kind: DentKind }
   | { t: 'sky'; hour: number; weather: Weather; spell: Weather; left: number; cloud: number; rain: number; wet: number }
   | { t: 'rope'; sid: number; state: RopeState; to: number; point: number; len: number; reel: boolean; x: number; y: number; z: number }
+  /** (2026-11-28) player sid in player to's car at seat (1 front passenger, 2 back left, 3 back right) — to 0: out */
+  | { t: 'seat'; sid: number; to: number; seat: number }
 
 export type Store = 'carry' | 'trailer'
 export type Zone = 'head' | 'body' | 'limb'
@@ -75,7 +78,7 @@ export type SkySet = 'keep' | Weather
 export type RopeState = 'none' | 'hand' | 'hooked'
 export type Intent =
   | { t: 'chat'; text: string }
-  | { t: 'ride'; car: string }
+  | { t: 'ride'; car: string; paint: string }
   | { t: 'cut_tree'; tree: number; x: number; z: number; h: number }
   | { t: 'mine'; node: string; x: number; z: number; size: number }
   | { t: 'pick'; drop: string; to: Store }
@@ -97,6 +100,7 @@ export type Intent =
   | { t: 'dent'; px: number; py: number; pz: number; dx: number; dy: number; dz: number; dv: number; kind: DentKind }
   | { t: 'sky'; hour: number | null; weather: SkySet; wait: boolean }
   | { t: 'rope'; state: RopeState; to: number; point: number; len: number; reel: boolean; x: number; y: number; z: number }
+  | { t: 'seat'; to: number; seat: number }
 
 // ---- the schema, compiled once
 type Ty =

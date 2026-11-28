@@ -9,7 +9,8 @@
 //!   stutter (2026-11-24: at 20 a second each way, unsynchronised, two poses fell in one tick and none in the next).
 //! ENTITY (17 B): [meta u8] [x y z f32] [rotation u32]
 //!   meta: slot (bits 0–1: 0 the player — what they control, 1 their car parked while they're on foot, 2 the trailer)
-//!         | kind (bits 2–4: 0 on foot, 1 the jeep, 2 the E30, 3 the motorbike, 4 the trailer)
+//!         | kind (bits 2–4: 0 on foot, 1 the jeep, 2 the E30, 3 the motorbike, 4 the trailer, 5 seated in another's car —
+//!           a passenger: where is the seat's, which car and seat the `seat` event says)
 //!         | bit 5 teleported (no speed check) | bit 6 the trailer hitched | bit 7 aimed (on foot: the gun up)
 //!   rotation: the quaternion's "smallest three" — bits 30–31 which component is the largest (dropped, rebuilt from
 //!   the others, sign made +), then the other three in order, 10 bits each over ±1/√2 (≈ 0.08° steps).
@@ -58,7 +59,8 @@ pub enum ClientMsg {
     Chat { text: String },
     /// WHICH CAR the player drives (the garage's id — the game's catalogue, not the server's business): relayed to
     /// everyone as `Ev::Ride`, so they draw that car. Sent on joining, on a change, and again when someone joins.
-    Ride { car: String },
+    /// `paint`: its body colour as their garage has it ("#rrggbb"; "" — the car's own), so every screen paints it alike.
+    Ride { car: String, #[serde(default)] paint: String },
     /// A tree felled: its index in the map's tree list (the client's `Trees.data`), where it stood, how tall it was.
     CutTree { tree: u32, x: f32, z: f32, h: f32 },
     /// One hit on a rock or a scrap heap: `node` is the client's key ("rock:123", "scrap:mine"), `size` how much it holds.
@@ -104,7 +106,13 @@ pub enum ClientMsg {
     /// front right, 2 the rear) — or, `to` 0, onto a fixed thing at x y z (a vault's keystone); `reel`: the winch
     /// pulling in. Relayed to everyone as `rope`: they draw it, and the car it's hooked to is pulled in their game.
     Rope { state: RopeState, to: u32, point: u8, len: f32, reel: bool, x: f32, y: f32, z: f32 },
+    /// A SEAT IN ANOTHER'S CAR (2026-11-28, GTA's): into player `to`'s car at seat `seat` (1 the front passenger's, 2 the
+    /// back left, 3 the back right) — or out, `to` 0. Told to everyone as `seat`; a seat holds one.
+    Seat { to: u32, seat: u8 },
 }
+
+/// The passenger seats a car may have (1–3; the driver's, 0, is its owner's).
+pub const SEATS: u8 = 3;
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -179,6 +187,8 @@ pub const FLAG_AIM: u16 = 4;
 
 pub const KIND_FOOT: u8 = 0;
 pub const KIND_TRAILER: u8 = 4;
+/// A PASSENGER (2026-11-28): seated in another player's car — which one and which seat: the `seat` event.
+pub const KIND_SEAT: u8 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entity {
@@ -210,7 +220,7 @@ impl Entity {
         let flags = ((m >> 5) & 1) as u16 | (((m >> 6) & 1) as u16) << 1 | (((m >> 7) & 1) as u16) << 2;
         let f = |o: usize| f32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
         let p = [f(1), f(5), f(9)];
-        if slot > 2 || kind > 4 || !p.iter().all(|v| v.is_finite() && v.abs() < 1e5) {
+        if slot > 2 || kind > KIND_SEAT || !p.iter().all(|v| v.is_finite() && v.abs() < 1e5) {
             return None;
         }
         let q = unpack_quat(u32::from_le_bytes([raw[13], raw[14], raw[15], raw[16]]));

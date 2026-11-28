@@ -50,6 +50,13 @@ impl Db {
     pub fn open(path: &Path) -> anyhow::Result<Db> {
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
+        // (2026-11-28: a world's SESSION KIND — public / friends / invite / solo — GTA's; worlds made before were by
+        //  invitation: their code)
+        if let Err(e) = conn.execute("ALTER TABLE worlds ADD COLUMN visibility TEXT NOT NULL DEFAULT 'invite'", []) {
+            if !e.to_string().contains("duplicate column") {
+                return Err(e.into());
+            }
+        }
         let conn = Arc::new(Mutex::new(conn));
         let (tx, rx) = mpsc::channel::<Write>();
         let c = conn.clone();
@@ -137,16 +144,16 @@ impl Db {
 
     // ---- worlds
 
-    /// A new world (and its owner as a member); retries the join code if it's taken.
-    pub async fn create_world(&self, info: WorldInfo) -> anyhow::Result<WorldInfo> {
+    /// A new world (and its owner as a member) of session kind `vis`; retries the join code if it's taken.
+    pub async fn create_world(&self, info: WorldInfo, vis: &'static str) -> anyhow::Result<WorldInfo> {
         self.call(move |c| {
             let mut info = info;
             let rules = serde_json::to_string(&info.rules).expect("rules");
             for _ in 0..20 {
                 let tx = c.transaction()?;
                 let r = tx.execute(
-                    "INSERT INTO worlds (id, code, name, map, owner, rules, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    params![info.id, info.code, info.name, info.map, info.owner, rules, now_ms() as i64],
+                    "INSERT INTO worlds (id, code, name, map, owner, rules, created, visibility) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![info.id, info.code, info.name, info.map, info.owner, rules, now_ms() as i64, vis],
                 );
                 match r {
                     Ok(_) => {
@@ -188,17 +195,75 @@ impl Db {
         .await
     }
 
-    pub async fn worlds_of(&self, player: String) -> anyhow::Result<Vec<WorldInfo>> {
+    pub async fn worlds_of(&self, player: String) -> anyhow::Result<Vec<Session>> {
         self.call(move |c| {
-            let mut st = c.prepare(
-                "SELECT w.id, w.code, w.name, w.map, w.owner, w.rules FROM worlds w JOIN members m ON m.world = w.id
-                 WHERE m.player = ?1 ORDER BY m.joined DESC",
-            )?;
-            let rows = st.query_map([player], world_row)?;
+            let mut st = c.prepare(&format!("{SESSION} JOIN members m ON m.world = w.id WHERE m.player = ?1 ORDER BY m.joined DESC"))?;
+            let rows = st.query_map([player], session_row)?;
             rows.collect()
         })
         .await
     }
+
+    /// One world with its session kind and its owner's name.
+    pub async fn session(&self, id: String) -> anyhow::Result<Option<Session>> {
+        self.call(move |c| c.query_row(&format!("{SESSION} WHERE w.id = ?1"), [id], session_row).optional()).await
+    }
+
+    /// The PUBLIC sessions (GTA's: anyone may be put in one), the newest first.
+    pub async fn public_worlds(&self) -> anyhow::Result<Vec<Session>> {
+        self.call(move |c| {
+            let mut st = c.prepare(&format!("{SESSION} WHERE w.visibility = 'public' ORDER BY w.created DESC LIMIT 200"))?;
+            let rows = st.query_map([], session_row)?;
+            rows.collect()
+        })
+        .await
+    }
+
+    /// FRIENDS: the players `player` has shared a world with that wasn't public (a code passed between them).
+    pub async fn is_friend(&self, player: String, other: String) -> anyhow::Result<bool> {
+        if player == other {
+            return Ok(true);
+        }
+        self.call(move |c| {
+            c.query_row(
+                "SELECT 1 FROM members a JOIN members b ON a.world = b.world JOIN worlds w ON w.id = a.world
+                 WHERE a.player = ?1 AND b.player = ?2 AND w.visibility <> 'public' LIMIT 1",
+                [player, other],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|o| o.is_some())
+        })
+        .await
+    }
+
+    /// The CLOSED FRIEND SESSIONS `player` may enter: hosted by a friend (above), not their own.
+    pub async fn friends_worlds(&self, player: String) -> anyhow::Result<Vec<Session>> {
+        self.call(move |c| {
+            let mut st = c.prepare(&format!(
+                "{SESSION} WHERE w.visibility = 'friends' AND w.owner <> ?1 AND w.owner IN (
+                   SELECT b.player FROM members a JOIN members b ON a.world = b.world JOIN worlds x ON x.id = a.world
+                   WHERE a.player = ?1 AND x.visibility <> 'public') ORDER BY w.created DESC LIMIT 100"
+            ))?;
+            let rows = st.query_map([player], session_row)?;
+            rows.collect()
+        })
+        .await
+    }
+}
+
+/// A world as a SESSION: the world, its kind (public / friends / invite / solo), its owner's name.
+#[derive(Clone, Debug)]
+pub struct Session {
+    pub info: WorldInfo,
+    pub vis: String,
+    pub owner_name: String,
+}
+
+const SESSION: &str = "SELECT w.id, w.code, w.name, w.map, w.owner, w.rules, w.visibility, COALESCE(p.name, '') FROM worlds w LEFT JOIN players p ON p.id = w.owner";
+
+fn session_row(r: &rusqlite::Row) -> rusqlite::Result<Session> {
+    Ok(Session { info: world_row(r)?, vis: r.get(6)?, owner_name: r.get(7)? })
 }
 
 fn world_row(r: &rusqlite::Row) -> rusqlite::Result<WorldInfo> {

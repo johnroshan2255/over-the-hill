@@ -38,7 +38,7 @@ const FPP_SIT_UP = -0.4
 export type HandPose = 'open' | 'relaxed' | 'grip' | 'fist'
 /** THE TOW ROPE's clips (rope.glb — scripts/oth/fight.py SET=rope, made in Blender; Winch.ts). */
 export type RopeClip = 'hook_take' | 'hook_attach' | 'hook_detach' | 'hook_stow'
-export type ClipName = RopeClip | 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'jump_run' | 'fall' | 'land' | 'pickup' | 'grab_ledge' | 'climb_ledge' | 'open_door' | 'car_enter' | 'car_exit' | 'sit_drive' | 'turn_left' | 'turn_right' | 'getup_back' | 'getup_front' | 'chop' | 'mine' | 'carry' | FightClip
+export type ClipName = RopeClip | 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'jump_run' | 'fall' | 'land' | 'pickup' | 'grab_ledge' | 'climb_ledge' | 'open_door' | 'car_enter' | 'car_exit' | 'car_enter_r' | 'car_exit_r' | 'sit_drive' | 'turn_left' | 'turn_right' | 'getup_back' | 'getup_front' | 'chop' | 'mine' | 'carry' | FightClip
 /** THE FIGHT's clips (fight.glb — scripts/oth/fight.py, made in Blender; Character.loadClips). */
 export type FightClip = 'guard' | 'jab' | 'cross' | 'hook' | 'uppercut' | 'body_hook' | 'knee' | 'kick_front' | 'kick_round' | 'kick_low'
   | 'block' | 'block_hit' | 'dodge' | 'duck' | 'hit_head' | 'hit_head_l' | 'hit_head_r' | 'hit_body' | 'hit_leg' | 'stagger'
@@ -701,6 +701,57 @@ export class Character {
     const i = this.hipsIndex
     return { dx: this.lt[i * 3] - this.hipsRest[0], dz: this.lt[i * 3 + 2] - this.hipsRest[2], yaw: yawOf(this.lr, i * 4) - yawOf(this.bones[i].r) }
   }
+  /** A CLIP MIRRORED, LEFT FOR RIGHT (2026-11-28 — a passenger gets in by the car's right-hand doors; Mixamo's getting
+   *  in and out climb in on the left, the driver's side): each bone takes its partner's turn (Left… ↔ Right…) mirrored
+   *  across his middle (x → −x), as turns in his own space — then put back on the bone's own rest frame (the partner's
+   *  rest is its mirror only nearly: the difference, measured from the bind pose, taken out), and back into each bone's
+   *  parent; the hips' travel mirrored. Made once, sampled at 30 a second. False: no clip `src`. */
+  mirrorClip(src: ClipName, dst: ClipName): boolean {
+    if (this.clips.has(dst)) return true
+    const c = this.clips.get(src)
+    if (!c || !this.bones.length) return false
+    const nb = this.bones.length, B = this.bones
+    const bare = (i: number) => B[i].name.replace(/^.*:/, '')
+    const partner = B.map((_, i) => { const n = bare(i), m = n.startsWith('Left') ? 'Right' + n.slice(4) : n.startsWith('Right') ? 'Left' + n.slice(5) : n; return this.bi[m] ?? i })
+    // quaternions [x y z w] at offsets
+    const mul = (a: ArrayLike<number>, ao: number, b: ArrayLike<number>, bo: number, o: Float32Array, oo: number) => {
+      const ax = a[ao], ay = a[ao + 1], az = a[ao + 2], aw = a[ao + 3], bx = b[bo], by = b[bo + 1], bz = b[bo + 2], bw = b[bo + 3]
+      o[oo] = aw * bx + ax * bw + ay * bz - az * by; o[oo + 1] = aw * by - ax * bz + ay * bw + az * bx
+      o[oo + 2] = aw * bz + ax * by - ay * bx + az * bw; o[oo + 3] = aw * bw - ax * bx - ay * by - az * bz
+    }
+    const conj = (a: ArrayLike<number>, ao: number, o: Float32Array, oo: number) => { o[oo] = -a[ao]; o[oo + 1] = -a[ao + 1]; o[oo + 2] = -a[ao + 2]; o[oo + 3] = a[ao + 3] }
+    // (mirrored across x: a turn about x stays, about y and z reverses)
+    const mir = (a: ArrayLike<number>, ao: number, o: Float32Array, oo: number) => { o[oo] = a[ao]; o[oo + 1] = -a[ao + 1]; o[oo + 2] = -a[ao + 2]; o[oo + 3] = a[ao + 3] }
+    const worldQ = (R: ArrayLike<number>, W: Float32Array) => { for (let b = 0; b < nb; b++) { const p = B[b].parent; if (p < 0) for (let k = 0; k < 4; k++) W[b * 4 + k] = R[b * 4 + k]; else mul(W, p * 4, R, b * 4, W, b * 4) } }
+    const rest = new Float32Array(nb * 4), Wr = new Float32Array(nb * 4), D = new Float32Array(nb * 4), t4 = new Float32Array(4), t4b = new Float32Array(4)
+    for (let b = 0; b < nb; b++) rest.set(B[b].r, b * 4)
+    worldQ(rest, Wr)
+    // D: from the partner's rest mirrored to this bone's own rest
+    for (let b = 0; b < nb; b++) { mir(Wr, partner[b] * 4, t4, 0); conj(t4, 0, t4b, 0); mul(t4b, 0, Wr, b * 4, D, b * 4) }
+    const FPS = 30, n = Math.max(2, Math.ceil(c.dur * FPS) + 1)
+    const times = new Float32Array(n)
+    const rots = B.map(() => new Float32Array(n * 4)), hipsT = new Float32Array(n * 3)
+    const T = new Float32Array(nb * 3), R = new Float32Array(nb * 4), W = new Float32Array(nb * 4), W2 = new Float32Array(nb * 4)
+    for (let k = 0; k < n; k++) {
+      const t = Math.min(c.dur, k / FPS)
+      times[k] = t
+      this.sample({ clip: c, t }, T, R)
+      worldQ(R, W)
+      for (let b = 0; b < nb; b++) { mir(W, partner[b] * 4, t4, 0); mul(t4, 0, D, b * 4, W2, b * 4) }
+      for (let b = 0; b < nb; b++) {
+        const p = B[b].parent
+        if (p < 0) rots[b].set(W2.subarray(b * 4, b * 4 + 4), k * 4)
+        else { conj(W2, p * 4, t4, 0); mul(t4, 0, W2, b * 4, t4b, 0); rots[b].set(t4b, k * 4) }
+      }
+      const h = this.hipsIndex
+      hipsT[k * 3] = -T[h * 3]; hipsT[k * 3 + 1] = T[h * 3 + 1]; hipsT[k * 3 + 2] = T[h * 3 + 2]
+    }
+    const channels: Channel[] = B.map((_, b) => ({ bone: b, path: 'rotation' as const, times, values: rots[b] }))
+    channels.push({ bone: this.hipsIndex, path: 'translation', times, values: hipsT })
+    this.clips.set(dst, { name: dst, dur: c.dur, loop: c.loop, speed: c.speed, channels })
+    return true
+  }
+
   /** The hips' place at the start of clip `name` (model space): to line a one-off up with where it must start. */
   hipsAt(name: ClipName, t: number): [number, number, number] {
     const c = this.clips.get(name), ch = c?.channels.find((q) => q.bone === this.hipsIndex && q.path === 'translation')
@@ -1147,6 +1198,8 @@ export class Character {
     this.play('sit_drive', { fade: 0 })
   }
   get seated(): boolean { return this.state === 'seated' && !this.ride }
+  /** Seated (sitIn) in `car` — its root. */
+  sittingIn(car: GFX.Object3D): boolean { return this.seated && this.seat?.car === car }
   /** ON THE BIKE `b` (its root, its rider targets, its crash's thrown body): the seated clip as the base, the hips on
    *  the bike's, the body leant as the bike's rider leans, the arms to the grips and the legs to the pedals / pegs. */
   rideOn(b: { root: GFX.Object3D; riderT: { hip: number[]; lean: number; grips: number[][]; ankles: number[][] }; sim: { bail: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number } | null } | null }): void {

@@ -49,9 +49,12 @@ import { carKind, Coop, type Local } from './Coop'
 import { DEFAULT_VEHICLE, vehicleDef } from '../gameplay/vehicle/catalogue'
 import { Gather } from './Gather'
 import { GroundEdits } from './GroundEdits'
-import { Trailer } from './Trailer'
+import type { Trailer } from './Trailer'
 import { Bot } from './Bot'
-import { coopRequested, loadAccount, requestCoop } from '../net/api'
+import { accountSlot, coopKind, coopRequested, findPublic, loadAccount, requestCoop } from '../net/api'
+import { doorStand, firstFree, headingOf, SeatMove, type SeatSpot, seatsOf, seatWorld } from './Seats'
+import { colourOf } from '../net/Session'
+import type { OnlineInfo } from '../ui/Menu'
 import { Kind } from '../net/pose'
 import { Session } from '../net/Session'
 import { Companion, type CompanionKind } from './Companion'
@@ -130,13 +133,20 @@ async function boot() {
   if (atmos.dayMinutes) atmos.dayMinutes = runMinutes
   // (co-op: the hour and the weather are the world's — a change here is told to the server, which tells everyone;
   //  set once joined: `skyNet.set`)
-  const skyNet: { set?: (hour: number | null, weather: SkySet, wait: boolean) => void } = {}
+  //  THE HOST'S (2026-11-28 — GTA Online's): a guest can't change it — `guest` says who hosts, null when it's ours)
+  const skyNet: { set?: (hour: number | null, weather: SkySet, wait: boolean) => void; guest?: () => string | null } = {}
+  const skyLocked = (): boolean => {
+    const h = skyNet.guest?.()
+    if (h) toast(`Only the host (${h}) can change the time and the weather`)
+    return !!h
+  }
   // THE HOUR SET BY HAND (2026-11-27, the user: "it changes so suddenly … make it work like Genshin Impact's"): the
   // clock RUNS to the hour asked (Atmosphere.sweepTo — the day going by in a few seconds, onward; an hour's step the
   // short way), a DIAL showing it turn (`clockHud`); in co-op the world's clock is told, and runs there for everyone
   const clockHud = timeDial()
   const runSun = new GFX.Vector3()
   const timeTo = (hour: number, way: 'on' | 'near' = 'on') => {
+    if (skyLocked()) return
     const h = ((hour % 24) + 24) % 24
     atmos.sweepTo(h, way)
     skyNet.set?.(h, 'keep', false)
@@ -147,10 +157,10 @@ async function boot() {
     if (e.code === 'BracketRight') timeTo(atmos.hourAsked + 1, 'near')
     if (e.code === 'BracketLeft') timeTo(atmos.hourAsked - 1, 'near')
     if (e.code === 'KeyT') { if (atmos.followed) toast('The clock is the world\'s in co-op'); else atmos.dayMinutes = atmos.dayMinutes ? 0 : runMinutes }
-    if (e.code === 'KeyK') { toast(`Weather: ${atmos.stepWeather()}`); skyNet.set?.(null, atmos.weather, false) }
+    if (e.code === 'KeyK' && !skyLocked()) { toast(`Weather: ${atmos.stepWeather()}`); skyNet.set?.(null, atmos.weather, false) }
     // G: the next time of day (morning → noon → evening → night); Shift + G: the next weather (2026-11-02, the user)
     if (e.code === 'KeyG') {
-      if (e.shiftKey) { toast(`Weather: ${atmos.stepWeather()}`); skyNet.set?.(null, atmos.weather, false) }
+      if (e.shiftKey) { if (!skyLocked()) { toast(`Weather: ${atmos.stepWeather()}`); skyNet.set?.(null, atmos.weather, false) } }
       else {
         // (the next from the hour it is running to: pressed again on the way, it runs on to the one after)
         const P = [6.5, 12, 17.5, 21.5]
@@ -290,7 +300,8 @@ async function boot() {
       if (!fpp) return
       // (in the scope: slower by the lens's share — a hand's move covers the same of the glass)
       const k = 0.0035 * (arsenal.scopeFov ?? 55) / 55
-      if (onFoot) look.footYaw -= dx * k; else look.yaw = Math.atan2(Math.sin(look.yaw - dx * k), Math.cos(look.yaw - dx * k))
+      // (a passenger looks round from the seat, as the driver does: the car's turn and the look's)
+      if (onFoot && !seatedNow()) look.footYaw -= dx * k; else look.yaw = Math.atan2(Math.sin(look.yaw - dx * k), Math.cos(look.yaw - dx * k))
       look.pitch = Math.max(-1.2, Math.min(1.5, look.pitch - dy * k))
       look.idle = 0
     })
@@ -299,7 +310,7 @@ async function boot() {
     window.addEventListener('pointermove', (e) => {
       if (!fpp || e.pointerId !== dragId) return
       const k = 0.0045
-      if (onFoot) look.footYaw -= (e.clientX - lx) * k; else look.yaw -= (e.clientX - lx) * k
+      if (onFoot && !seatedNow()) look.footYaw -= (e.clientX - lx) * k; else look.yaw -= (e.clientX - lx) * k
       look.pitch = Math.max(-1.2, Math.min(1.5, look.pitch - (e.clientY - ly) * k))
       look.idle = 0
       lx = e.clientX; ly = e.clientY
@@ -313,12 +324,23 @@ async function boot() {
   const placeFpp = (dt: number) => {
     if (!onFoot) eyeAvgOn = false
     look.idle += dt
-    if (!onFoot && look.idle > 1.2) { const k = Math.min(1, dt * 3); look.yaw -= look.yaw * k; look.pitch -= look.pitch * k }
+    if ((!onFoot || seatedNow()) && look.idle > 1.2) { const k = Math.min(1, dt * 3); look.yaw -= look.yaw * k; look.pitch -= look.pitch * k }
     // (a jolt, in first person: the view rattled a degree or two, dying away)
     let jp = 0, jy = 0
     if (fppJolt > 0.004) { fppJoltT += dt; jp = Math.sin(fppJoltT * 67) * 0.03 * fppJolt; jy = Math.sin(fppJoltT * 53 + 1.7) * 0.025 * fppJolt; fppJolt *= Math.exp(-dt * 9) } else fppJolt = 0
     qPitch.setFromAxisAngle(RIGHT, look.pitch + jp)
-    if (onFoot) {
+    const pax = seatedNow() ? passengerHost() : null
+    if (pax) {
+      // A PASSENGER IN FIRST PERSON (2026-11-28 — the user: "one saw the other inside the car in first person, the other
+      // didn't"): from their own eyes in the seat, turned with the car they sit in — the driver beside them at the wheel
+      hero.headWorld(eye)
+      const root = pax.car.root, inv = root.quaternion.clone().invert(), lo = eye.clone().sub(root.position).applyQuaternion(inv)
+      lo.y = Math.min(lo.y, (pax.roof ?? lo.y + 0.2) - 0.2)
+      eye.copy(lo).applyQuaternion(root.quaternion).add(root.position)
+      qYaw.setFromAxisAngle(UP, look.yaw + jy)
+      qPitch.setFromAxisAngle(RIGHT, look.pitch + jp - FPP_TILT * 0.5)
+      camera.quaternion.copy(root.quaternion).multiply(qYaw).multiply(qPitch)
+    } else if (onFoot) {
       // (his eyes — with the stride's bob and sway steadied as GTA's: 25 % of the head's swing round its 0.6 s
       //  average; a run's head bobs 16 cm)
       hero.headWorld(eye)
@@ -408,16 +430,26 @@ async function boot() {
     camera.updateMatrixWorld()
     return true
   }
+  /** (co-op) A PASSENGER in player `to`'s car at `spot` (Seats.ts — below): walking to its door, getting in, sat,
+   *  getting out; where the seat is and how the car goes while sat. */
+  let passenger: { to: number; spot: SeatSpot; phase: 'walk' | 'in' | 'seated' | 'out'; move: SeatMove | null } | null = null
+  const passengerAt = new GFX.Vector3()
+  /** (sat) the car's own place — the chase camera frames it as its driver's does */
+  const passengerCar = new GFX.Vector3()
+  const passengerSim = { heading: 0, speed: 0 }
+  const seatedNow = () => passenger?.phase === 'seated'
   /** WHAT THE PLAYER IS ON — the car, or the bike while riding: the cameras, the map and the GPS, the
    *  pickups, the camp, the saved spot follow it. */
   const ride = {
     // (thrown off the bike: the camera follows the rider's body, not the bike — GTA's)
-    get pos(): GFX.Vector3 { const bl = riding ? two.sim?.bail : null; return onFoot ? hero.pos : bl ? bailAt.set(bl.x, bl.y - 0.9, bl.z) : riding ? two.pos : car.pos },
-    get sim() { return onFoot ? hero.sim : riding ? two.sim : car.sim },
-    get heading(): number { return onFoot ? hero.heading : riding ? two.heading : car.sim?.heading ?? 0 },
-    get speedKmh(): number { return onFoot ? hero.speed * 3.6 : riding ? two.speedKmh : car.speedKmh },
+    // (a PASSENGER in another's car: the car they sit in — Seats.ts)
+    get pos(): GFX.Vector3 { if (seatedNow()) return passengerCar; const bl = riding ? two.sim?.bail : null; return onFoot ? hero.pos : bl ? bailAt.set(bl.x, bl.y - 0.9, bl.z) : riding ? two.pos : car.pos },
+    get sim() { if (seatedNow()) return passengerSim; return onFoot ? hero.sim : riding ? two.sim : car.sim },
+    get heading(): number { if (seatedNow()) return passengerSim.heading; return onFoot ? hero.heading : riding ? two.heading : car.sim?.heading ?? 0 },
+    get speedKmh(): number { if (seatedNow()) return passengerSim.speed * 3.6; return onFoot ? hero.speed * 3.6 : riding ? two.speedKmh : car.speedKmh },
     get gear(): string { return onFoot ? '' : riding ? two.gear : car.gear },
-    get body() { return onFoot ? (hero.rigid as typeof car.sim.body | undefined) : riding ? two.sim?.body : car.sim?.body },
+    // (a passenger: the car they sit in — the camera's rays leave it out, as the driver's leave out his own)
+    get body() { if (passenger && coop) return (coop.remotes.solidOf(passenger.to) ?? undefined) as typeof car.sim.body | undefined; return onFoot ? (hero.rigid as typeof car.sim.body | undefined) : riding ? two.sim?.body : car.sim?.body },
     grounded: (): boolean => (onFoot ? hero.isGrounded() : riding ? two.grounded() : car.grounded()),
   }
   // (B in solo play: building is co-op's — a world on the server holds the land)
@@ -478,10 +510,12 @@ async function boot() {
     const L = coopLocal
     const out = onFoot || riding
     // (which car is ours: the others draw that one — sent when it changes, and to each who joins: Session.ride)
-    if (car.id) coop?.session.ride(car.id)
+    if (car.id) coop?.session.ride(car.id, car.paint ?? '')
     // (on foot with the gun up: the others raise it on our walker, at our aim's pitch — the rotation's)
     L.aim = onFoot && !cut && arsenal.aiming && arsenal.aimK > 0.5
-    if (onFoot) { L.kind = Kind.Foot; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)); if (L.aim) L.q.multiply(coopQ2.setFromAxisAngle(coopX, arsenal.aimPitch)) }
+    // (a passenger — getting in, sat, getting out: SEATED, at the seat, turned as the car is; which car, the `seat` event)
+    if (passenger && passenger.phase !== 'walk') { L.kind = Kind.Seat; L.aim = false; L.p.copy(seatedNow() ? passengerAt : hero.pos); const h = passengerHost(); L.q.copy(h ? h.car.root.quaternion : coopQ.setFromAxisAngle(coopUp, hero.heading)) }
+    else if (onFoot) { L.kind = Kind.Foot; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)); if (L.aim) L.q.multiply(coopQ2.setFromAxisAngle(coopX, arsenal.aimPitch)) }
     else if (riding) { L.kind = Kind.Moto; L.p.copy(two.root.position); L.q.copy(two.root.quaternion) }
     else { L.kind = carKind(car.id); L.p.copy(car.root.position); L.q.copy(car.root.quaternion) }
     if (out && car.sim) { coopParked.kind = carKind(car.id); coopParked.p.copy(car.root.position); coopParked.q.copy(car.root.quaternion); L.parked = coopParked }
@@ -885,10 +919,168 @@ async function boot() {
     toggleRide(which)
   }
   /** What F would do now (null: nothing) — the touch screen's DOOR button and, on foot, the prompt. */
+  // ---- A PASSENGER IN ANOTHER PLAYER'S CAR (co-op — Seats.ts; 2026-11-28, the user: "sit in other players' cars: open
+  // the door; if there's a seat in the back the back door, the back left taken then the back right — like GTA")
+  const passengerHost = () => (passenger && coop ? coop.remotes.seatHost(passenger.to) : null)
+  const surf = (x: number, z: number, above: number) => physics.surface(x, z, map.height(x, z), above)
+  /** The nearest other player's car you could get in (its door within reach) — and its player. */
+  const otherCarNear = (): { sid: number; name: string; d: number } | null => {
+    if (!coop || !onFoot) return null
+    for (const sid of coop.remotes.carsNear(hero.pos.x, hero.pos.z, 9)) {
+      const host = coop.remotes.seatHost(sid)
+      if (!host) continue
+      const p = host.car.root.position, d = Math.hypot(p.x - hero.pos.x, p.z - hero.pos.z)
+      return { sid, name: coop.session.remotes.get(sid)?.name ?? 'them', d }
+    }
+    return null
+  }
+  /** Our own car's driver's door, how far. */
+  const ownDoorD = (): number => {
+    if (!car.sim) return Infinity
+    const d = car.driverDoor, at = d ? toWorld(new GFX.Vector3(d.hinge.x - 0.4, d.hinge.y, d.hinge.z + d.length * 0.5)) : car.pos
+    return Math.hypot(at.x - hero.pos.x, at.z - hero.pos.z)
+  }
+  /** F by another player's car: into its first free seat (1 the front passenger's, then the back left, the back right) —
+   *  walked to its door, the door opened by the hand, sat; the camera on their car. */
+  const boardOther = (sid: number): boolean => {
+    if (!coop || cut || !onFoot || hero.state !== 'move') return false
+    const S = coop.session, host = coop.remotes.seatHost(sid)
+    if (!host) return false
+    const name = S.remotes.get(sid)?.name ?? 'Their'
+    if (!host.seats.length) { toast(`${name}'s car has no seat for a passenger`); return true }
+    if (host.speed > 2) { toast(`Wait for ${name} to stop`); return true }
+    const taken = new Set<number>()
+    for (const [p, st] of S.seats) if (st.to === sid && p !== S.me.sid) taken.add(st.seat)
+    const spot = firstFree(host.seats, taken)
+    if (!spot) { toast(`${name}'s car is full`); return true }
+    winch.letGo(); clearFallen()
+    const at = doorStand(hero, host.car, spot)
+    const fx = hero.pos.x, fz = hero.pos.z, fh = hero.heading
+    // THE WAY TO THE DOOR (GTA's): straight to it on its own side; a door on the far side — round the end of the car
+    // nearer it (two corners, clear of the body)
+    const way: [number, number][] = [[fx, fz]]
+    {
+      const R = host.car.root, h = headingOf(R), c = Math.cos(h), sn = Math.sin(h)
+      const local = (x: number, z: number): [number, number] => { const dx = x - R.position.x, dz = z - R.position.z; return [dx * c - dz * sn, dx * sn + dz * c] }
+      const world = (lx: number, lz: number): [number, number] => [R.position.x + lx * c + lz * sn, R.position.z - lx * sn + lz * c]
+      const [hx, hz] = local(fx, fz), [, dz] = local(at.x, at.z)
+      if (Math.sign(hx) !== spot.side) {
+        const ex = host.half.x + 0.9, ez = (host.half.z + 0.9) * (Math.abs(dz - (host.half.z + 0.9)) < Math.abs(dz + host.half.z + 0.9) ? 1 : -1)
+        way.push(world(Math.sign(hx || -spot.side) * ex, ez), world(spot.side * ex, ez))
+        void hz
+      }
+    }
+    way.push([at.x, at.z])
+    const legs = way.slice(1).map((p, i) => Math.hypot(p[0] - way[i][0], p[1] - way[i][1]))
+    const L = legs.reduce((a, b) => a + b, 0)
+    // (a few steps: walked; further: jogged)
+    const pace = L > 4 ? 3.4 : 1.7
+    hero.stage(fx, hero.pos.y, fz, fh)
+    hero.play(L > 4 ? 'run' : 'walk', { fade: 0.15 })
+    let t = 0
+    const walkT = Math.max(0.25, L / pace)
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+    /** Where along the way at distance s, and the way's heading there. */
+    const along = (s: number): [number, number, number] => {
+      let i = 0
+      while (i < legs.length - 1 && s > legs[i]) { s -= legs[i]; i++ }
+      const a = way[i], b = way[i + 1], f = legs[i] > 1e-4 ? Math.min(1, s / legs[i]) : 1
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, legs[i] > 0.3 ? Math.atan2(-(b[0] - a[0]), -(b[1] - a[1])) : fh]
+    }
+    let hNow = fh
+    const P: NonNullable<typeof passenger> = { to: sid, spot, phase: 'walk', move: null }
+    passenger = P
+    const giveUp = (why: string) => {
+      P.move?.cancel()
+      if (passenger === P) passenger = null
+      cut = null
+      hero.appear(hero.pos.x, hero.pos.z, hero.heading, undefined, hero.pos.y + 1.5)
+      footCam()
+      toast(why)
+    }
+    cut = (dt) => {
+      const h2 = coop?.remotes.seatHost(sid)
+      if (!h2 || h2.speed > 2.5) { if (P.phase === 'in') coop?.session.seat(0, 0).catch(() => {}); giveUp(`${name} drove off`); return }
+      t += dt
+      // (eased in and out over the whole way; turned along it, and to the car's side on the last steps)
+      const k = smooth(t / walkT), q = smooth((t / walkT - 0.75) / 0.25)
+      const [x, z, hw] = along(k * L)
+      hero.pos.set(x, surf(x, z, hero.pos.y + 1), z)
+      hNow += wrap(hw - hNow) * Math.min(1, dt * 10)
+      hero.heading = hNow + wrap(at.heading - hNow) * q
+      if (t < walkT) return
+      // at the door: the seat asked for (the server may say no — taken meanwhile) and the clip begun
+      P.phase = 'in'
+      S.seat(sid, spot.seat).catch((err) => { if (passenger === P) giveUp(err instanceof Error ? err.message : 'That seat is taken') })
+      const move = (P.move = new SeatMove(hero, h2.car, spot, 'enter', surf, () => {
+        P.move = null
+        P.phase = 'seated'
+        cut = seatedCut
+        chase.frame(9, 1.6); chase.snap()
+        toast(`In ${name}'s car — F to get out`, 2500)
+      }))
+      cut = () => {
+        const h3 = coop?.remotes.seatHost(sid)
+        if (!h3 || h3.speed > 3) { coop?.session.seat(0, 0).catch(() => {}); giveUp(`${name} drove off`); return }
+        move.step()
+      }
+    }
+    return true
+  }
+  /** Sat: the car's place and speed kept for the camera and the map; their car gone — out where we sat. */
+  const seatedCut = (dt: number) => {
+    const p = passenger, host = passengerHost()
+    if (!p) { cut = null; return }
+    if (!host) { leaveSeat(true); return }
+    const sp = host.seats.find((s) => s.seat === p.spot.seat) ?? p.spot
+    p.spot = sp
+    seatWorld(host.car, sp, passengerAt)
+    passengerCar.copy(host.car.root.position)
+    passengerSim.heading = headingOf(host.car.root)
+    passengerSim.speed += (host.speed - passengerSim.speed) * Math.min(1, dt * 6)
+  }
+  /** F sat in their car: out by our door (stopped); `forced` — put out (their car went, the server said): out now. */
+  const leaveSeat = (forced = false) => {
+    const p = passenger
+    if (!p || !coop) return
+    if (p.phase === 'out') return
+    if ((p.phase === 'walk' || p.phase === 'in') && !forced) return
+    const host = passengerHost()
+    if (!forced && host && host.speed > 3) { toast('Wait for the car to stop'); return }
+    if (!forced) coop.session.seat(0, 0).catch(() => {})
+    p.move?.cancel()
+    p.phase = 'out'
+    const done = (x: number, z: number, h: number, y?: number) => {
+      if (passenger === p) passenger = null
+      cut = null
+      hero.appear(x, z, h, undefined, y ?? passengerAt.y + 1.5)
+      footCam()
+    }
+    if (host && hero.seated) {
+      const move = (p.move = new SeatMove(hero, host.car, p.spot, 'exit', surf, (at) => done(at?.x ?? hero.pos.x, at?.z ?? hero.pos.z, at?.heading ?? hero.heading, hero.pos.y + 1.5)))
+      cut = () => move.step()
+    } else {
+      // (their car isn't drawn any more: out beside where we sat)
+      const h = passengerSim.heading + Math.PI / 2
+      done(passengerAt.x - Math.sin(h) * 1.4, passengerAt.z - Math.cos(h) * 1.4, passengerSim.heading)
+    }
+  }
+  /** F: out of a passenger seat; else into another's car by it (nearer than ours) — else ours (getIn), or out of ours. */
+  const pressF = () => {
+    if (passenger) { leaveSeat(); return }
+    if (onFoot) {
+      const o = otherCarNear()
+      if (o && o.d < 6 && o.d < ownDoorD() + 1 && boardOther(o.sid)) return
+      getIn()
+    } else getOut()
+  }
+
   const actionNow = (): string | null => {
+    if (passenger) return passenger.phase === 'seated' && passengerSim.speed < 3 ? 'Get out' : null
     if (cut || !car.sim || !driving) return null
     if (onFoot) {
       if (hero.state !== 'move') return null
+      { const o = otherCarNear(); if (o && o.d < 6 && o.d < ownDoorD() + 1) return `Ride with ${o.name}` }
       if (fallenNear()) return 'Get on'
       for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) return 'Get on'
       const d = car.driverDoor
@@ -901,7 +1093,7 @@ async function boot() {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !driving || pause) return
     // (F — GTA's: out of / into what's nearest. Which vehicle you have is chosen in the GARAGE — 2026-11-05, the user)
-    if (e.code === 'KeyF') { if (onFoot) getIn(); else getOut() }
+    if (e.code === 'KeyF') pressF()
     if (e.code === 'KeyR' && riding) two.reset()
     // (H: call the companion — to you on foot, into your car when you're stopped; J / U: a punch / a kick — the enemy's game)
     if (e.code === 'KeyH') companion?.call()
@@ -1179,7 +1371,7 @@ async function boot() {
       fly.place(camera.position.x, camera.position.z, camera.position.y - map.height(camera.position.x, camera.position.z), Math.atan2(-d.x, -d.z), Math.asin(d.y))
     } else chase.snap()
   })
-  const ui = driveUi(car, ride, twos, hero, () => onFoot, () => (onFoot ? getIn() : getOut()))
+  const ui = driveUi(car, ride, twos, hero, () => onFoot, () => pressF())
   // (the autopilot's button: over the speed, while a destination is set — amber while it drives)
   const apBtn = document.createElement('button')
   apBtn.className = 'oth-ap'
@@ -1270,6 +1462,38 @@ async function boot() {
   })
   document.addEventListener('visibilitychange', () => { if (document.hidden) save() })
 
+  // THE PAUSE MENU'S ONLINE (co-op): everyone in the session, what each is doing, how far; the session's kind and code
+  const onlineInfo = (): OnlineInfo | null => {
+    if (!coop) return null
+    const S = coop.session, here = ride.pos
+    const nameOf = (sid: number) => (sid === S.me.sid ? 'your' : `${S.remotes.get(sid)?.name ?? 'their'}'s`)
+    const doing = (kind: number, inCar: number) => inCar ? `In ${nameOf(inCar)} car` : kind === Kind.Foot ? 'On foot' : kind === Kind.Moto ? 'On the motorbike' : kind === Kind.Jeep || kind === Kind.E30 ? 'Driving' : 'Joining'
+    const myKind = passenger ? Kind.Seat : onFoot ? Kind.Foot : riding ? Kind.Moto : Kind.Jeep
+    const players = [
+      { sid: S.me.sid, name: S.me.name, colour: colourOf(S.me.id), doing: doing(myKind, passenger?.to ?? 0), dist: 0, you: true, host: S.isHost },
+      ...coop.remotes.players().map((p) => ({ sid: p.sid, name: p.name, colour: p.colour, doing: doing(p.kind, p.in), dist: Number.isNaN(p.x) ? 0 : Math.hypot(p.x - here.x, p.z - here.z), you: false, host: p.sid === S.host })),
+    ]
+    return { name: S.world.name, kind: coopKind() ?? 'invite', code: S.world.code, max: S.world.rules.max_players, ping: Math.round(S.rtt), players,
+      offline: S.closed ? 'Offline — the connection to the server is gone. Leave the session and join again.' : S.reconnecting ? `Reconnecting… (${S.reconnecting})` : '' }
+  }
+  const onlineDo = (what: 'gps' | 'public' | 'leave', sid?: number) => {
+    if (!coop) return
+    if (what === 'gps') {
+      const p = coop.remotes.players().find((q) => q.sid === sid)
+      if (!p || Number.isNaN(p.x)) { toast('Not seen yet'); return }
+      guide.set({ world: world.id, x: p.x, z: p.z, name: p.name }, ride.pos)
+      setPaused(false)
+      toast(`GPS: to ${p.name}`)
+      return
+    }
+    save()
+    if (what === 'leave') { requestContinue(false); requestCoop(null); location.href = location.pathname; return }
+    // (a new public session: the server's matchmaking, then the game started again in it)
+    const acct = loadAccount()
+    if (!acct) return
+    findPublic(acct).then((w) => { requestContinue(false); requestCoop(w.id, 'public'); location.reload() }).catch((e) => toast(`Co-op: ${e instanceof Error ? e.message : 'no session'}`))
+  }
+
   // PAUSE (Esc, or the ❚❚ button): the frame stops entirely — no physics, no clock, no drawing (the last picture stays
   // on screen under the menu): a paused game costs nothing
   let pause: Menu | null = null
@@ -1284,6 +1508,8 @@ async function boot() {
         onQuit: () => { save(); requestContinue(false); requestCoop(null); location.href = location.pathname },
         onVehicle: (r, carId) => { void applyRide(r, carId) },
         onSettings: (st, key) => applySettings(st, key),
+        online: () => onlineInfo(),
+        onSession: (what, sid) => onlineDo(what, sid),
       })
     } else {
       pause?.close()
@@ -1395,6 +1621,9 @@ async function boot() {
   // (co-op: the rest moves the world's clock — everyone's — and a wait clears everyone's sky)
   const rest = (hour: number | null) => {
     closeMenu()
+    // (a guest: rested — the car mended, the journey saved — but the hour and the sky are the host's)
+    const host = skyNet.guest?.()
+    if (host) { car.damage?.repair(); save(); toast(`Rested · progress saved — the time and the weather are the host's (${host})`); return }
     if (hour === null) { fadeThrough(() => { atmos.clearSky(); skyNet.set?.(null, 'keep', true); car.damage?.repair(); atmos.update(camera.position, clock.elapsedTime); save(); toast('Rested · progress saved') }); return }
     timeTo(hour)
     car.damage?.repair()
@@ -1564,6 +1793,8 @@ async function boot() {
     if (coop && car.damage && !car.damage.onHit) coopTellDamage?.()
     if (coopSpread > 0 && (coopSpread -= dt) <= 0) spreadOut()
     coop?.frame(dt, localNow())
+    // (a passenger: placed again in their car now it has moved this frame — Remotes posed it after our walker)
+    if (seatedNow() && cut === seatedCut) { seatedCut(0); hero.update(0) }
     if (trailerDue && car.sim) {
       // (stood a moment: every wheel on the ground, not dropping, not rolling — placed, the car is held in the air a
       //  while as the ground under it is made: still, and a tow ball found then was as low as before)
@@ -1637,7 +1868,7 @@ async function boot() {
     watchBail(dt)
     if (driving) {
       // (getting in or out: the door's camera; back to the chase camera after, from where it is)
-      if (!rising && (cut || (onFoot && hero.state === 'action'))) { if (doorCam === 0) doorCamFrom.copy(camera.position); if (!placeDoorCam(dt)) chase.update(dt) }
+      if (!rising && !passenger && (cut || (onFoot && hero.state === 'action'))) { if (doorCam === 0) doorCamFrom.copy(camera.position); if (!placeDoorCam(dt)) chase.update(dt) }
       // (no snap after it: from the door's camera — outside, by the car's flank — the chase camera eases round behind)
       else if (fpp) { if (doorCam > 0) doorCam = 0; placeFpp(dt) }
       else { if (doorCam > 0) doorCam = 0; chase.update(dt) }
@@ -1647,14 +1878,14 @@ async function boot() {
     chase.enabled = driving && !fpp; fly.enabled = !driving
     if (mouseLocked() && lookBlocked()) releaseMouse()
     // (first person: the head out of the way, the near plane close — the cabin's insides at arm's length)
-    const inFpp = fpp && driving && !cut
+    const inFpp = fpp && driving && (!cut || cut === seatedCut)
     hero.hideHead = inFpp && (onFoot || hero.seated || riding)
     car.inside = inFpp && !onFoot && !riding
     if (car.inside !== fppClass) { fppClass = car.inside; document.body.classList.toggle('oth-fpp', fppClass) } // (the camp prompt off the dials)
     { const dc = camera.position.distanceTo(car.pos); car.near = car.inside || dc < 14; car.close = car.inside || dc < 6 }
     const nearWant = inFpp ? 0.05 : 0.3
     // (on a bike in first person, a wider lens — 70° — as games give it: the bars and the hands in the bottom of the view)
-    const fovWant = arsenal.scopeFov ?? (inFpp && riding ? 70 : inFpp && !onFoot ? FPP_FOV : inFpp && arsenal.current ? FPP_ARMED_FOV : 55)
+    const fovWant = arsenal.scopeFov ?? (inFpp && riding ? 70 : inFpp && (!onFoot || seatedNow()) ? FPP_FOV : inFpp && arsenal.current ? FPP_ARMED_FOV : 55)
     if (camera.near !== nearWant || camera.fov !== fovWant) { camera.near = nearWant; camera.fov = fovWant; camera.updateProjectionMatrix() }
     ui.update(driving, atmos.clock)
     audio.update(dt, camera)
@@ -1749,12 +1980,19 @@ async function boot() {
   // PlayCanvas's frame loop: the game in its 'update', then it renders
   renderer.start(frame)
   if (coopWorld) {
+    await accountSlot()
     const acct = loadAccount()
     status.textContent = 'Joining the co-op world…'
     try {
       if (!acct) throw new Error('no account here — open CO-OP on the title screen')
       const session = await Session.connect(acct, coopWorld)
       coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, rope: ropeUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
+      coop.kind = coopKind() ?? ''
+      // (PASSENGERS — Seats.ts: the others who sit in OUR car are drawn in it, its doors opened for them)
+      coop.remotes.ourCar = () => (car.sim && car.model ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
+      coop.remotes.ground = surf
+      // (put out of their car by the server — they left, they changed cars; or a reconnect lost the seat)
+      session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && passenger && passenger.phase === 'seated') leaveSeat(true) })
       // (the tow ropes: the others' cars and walkers, ours told)
       { const R = coop.remotes; coopWinch = { carOf: (sid) => R.towCar(sid), walkerOf: (sid) => R.walker(sid) } }
       winch.joined(session)
@@ -1762,6 +2000,7 @@ async function boot() {
       if (session.sky) atmos.follow(session.sky, true)
       session.on((e) => { if (e.t === 'sky') atmos.follow(e) })
       skyNet.set = (h, w, wait) => session.setSky(h, w, wait)
+      skyNet.guest = () => (session.closed || session.isHost ? null : session.remotes.get(session.host)?.name ?? 'the host')
       // (our car's blows and its repair, told: the others dent the car they draw of ours)
       const tellDamage = () => {
         const dm = car.damage
@@ -1805,14 +2044,11 @@ async function boot() {
       }
       if (coop.build.builder) coop.build.builder.onPlace = (pl) => gather?.work('lay', pl.x, pl.z, () => {})
       coop.pieces.onDust = (x, y, z, r, soil) => dust.puff(x, y, z, r, soil ? 5 : Math.round(5 + r * 3), soil ? [0.3, 0.24, 0.18] : [0.46, 0.43, 0.38])
-      // THE TRAILER (Trailer.ts): behind the car, hitched, from the start
-      const tr = new Trailer(physics, () => world.map, car)
-      tr.onMessage = (m) => toast(m, 2200)
-      // (held asleep till the car stands — then set down behind it, hitched: the frame's `trailerDue`)
-      void tr.load(atmos, shadow, env.farGrid).then(() => { tr.body?.sleep(); trailerDue = tr; trailerStill = 0 })
-      car.onPlaced = () => { if (trailer?.hitched) { trailer.unhitch(true); trailerDue = trailer; trailerStill = 0 } }      // (each player 12 m on from the one before, along the start's track — back along it where it goes back, else on
+      // (THE TRAILER (Trailer.ts) is no longer set behind the car — taken off every car 2026-11-28 at the user's word;
+      //  `trailer` stays null, and Gather / Coop / the chase camera already go without one)
+      // (each player 12 m on from the one before, along the start's track — back along it where it goes back, else on
       //  ahead (the valley's start is the track's first point) — never all on the one spot; facing along the track)
-      const k = (session.me.sid - 1) % 8
+      const k = (session.me.sid - 1) % 16
       if (k && car.sim && !onFoot && !riding) {
         const L = map.meta.trails.lines[0]
         let i = 0
@@ -1866,7 +2102,7 @@ async function boot() {
     ride: () => toggleRide(moto),
     hero,
     /** F: out of the vehicle / back in. */
-    foot: () => (onFoot ? getIn() : getOut()),
+    foot: () => pressF(),
     /** the foot camera snapped behind him (a harness's walk: W then goes the way he faces) */
     footCam,
     get onFoot() { return onFoot },
@@ -1875,6 +2111,10 @@ async function boot() {
     get riding() { return riding },
     /** (co-op) the session and the others as drawn (scripts/harness/coop.mjs) */
     get coop() { return coop },
+    /** (co-op) a passenger in another's car: whose, which seat, getting in / sat / getting out (coopsession.mjs) */
+    get passenger() { return passenger ? { to: passenger.to, seat: passenger.spot.seat, door: passenger.spot.door, phase: passenger.phase } : null },
+    /** (co-op) the pause menu's ONLINE as it would show now */
+    online: () => onlineInfo(),
     /** (the helper bot — scripts/harness/bottest.mjs) */
     get bot() { return bot },
     /** (the companion — scripts/harness/companion.mjs) */
@@ -1883,6 +2123,8 @@ async function boot() {
     spectate: (x?: number, y = 1.2, z = 0, lookH = 1.1) => { spectate = x === undefined ? null : { x, y, z, lookH } },
     /** (the harness) the camera from (px py pz) at (tx ty tz) for the draws to come — none: back to play's */
     camAt: (c?: [number, number, number, number, number, number]) => { specAt = c ?? null },
+    /** (the harnesses) the look in first person — from the seat (yaw, pitch), held there a while. */
+    lookFrom: (yaw: number, pitch: number) => { look.yaw = yaw; look.pitch = pitch; look.idle = -30 },
     /** (a harness's: the companion made / changed / sent away — scripts/harness/weaponcost.mjs) */
     setCompanion: (kind: string | null) => setCompanion(companionKind(kind)),
     /** (the weapons — scripts/harness/weapons.mjs) */

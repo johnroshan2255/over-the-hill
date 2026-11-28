@@ -55,6 +55,6 @@ if (direct) {
   void start(continueRequested(), null)
 } else {
   status.style.visibility = 'hidden' // (the title screen shows the loading)
-  const menu: Menu = new Menu('title', { onPlay: (resume) => { requestCoop(null); void start(resume, menu) }, onCoop: (world) => { requestCoop(world); void start(false, menu) } })
+  const menu: Menu = new Menu('title', { onPlay: (resume) => { requestCoop(null); void start(resume, menu) }, onCoop: (world, kind) => { requestCoop(world, kind); void start(false, menu) } })
   preload()
 }

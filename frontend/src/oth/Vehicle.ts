@@ -67,7 +67,7 @@ export class Vehicle {
 
   constructor(private readonly map: MapData, private readonly physics: OthPhysics, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4) {
     this.uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 },
-      uCoat: this.coatU, uCoatColor: { value: this.coatColor }, uCarBase: this.baseU, uChar: this.charU, uCrack: crackU, ...this.rain.uniforms }
+      uCoat: this.coatU, uCoatColor: { value: this.coatColor }, uCarBase: this.baseU, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, ...this.rain.uniforms }
     // (the rain's drops on the cars: ULTRA on a PC — Drops.ts)
     dropsFor(tier)
     // PHONES AND WEAK GPUS: the cars' phone files and smaller textures (loadModels carDetail) — a phone-class chip, or
@@ -113,6 +113,15 @@ export class Vehicle {
   /** The driver's door: 0 shut … 1 open (main.ts eases it as the character gets in or out). */
   doorOpen = 0
   private doorPivot: GFX.Group | null = null
+  /** The other doors (a passenger getting in or out — Seats.ts): DoorSet. */
+  private doorSet: DoorSet | null = null
+  /** Door `k` (the model's index) open by `v` (0 shut … 1): the driver's is `doorOpen`. */
+  setDoor(k: number, v: number): void {
+    const d = this.model?.doors[k]
+    if (!d) return
+    if (d === driverDoor(this.model!)) this.doorOpen = v
+    else if (this.doorSet?.has(k)) this.doorSet.open[k] = v
+  }
   // THE COCKPIT (2026-11-05, the user: "the car needs its inside properly — the hands on the steering wheel — and P for
   // the wipers"): the model's own steering wheel, pedals, gear lever and wipers, drawn on their pivots (they were never
   // drawn) — the wipers always, the rest only near (the camera within 14 m, or inside: `inside`)
@@ -386,13 +395,26 @@ export class Vehicle {
     const fixed = truck.doors.filter((d) => d !== driver)
     const bodyGeo = mergeParts([truck.body, ...(truck.cabin ? [truck.cabin] : []), ...fixed.map((d) => atHinge(d.body, d.hinge))])
     const glassGeo = mergeParts([truck.glass, ...fixed.flatMap((d) => (d.glass ? [atHinge(d.glass, d.hinge)] : []))])
+    // (the other doors open too — a passenger's — DoorSet: each marked where it lies in the body and the glass)
+    const doorsOn = fixed.length > 0
+    const where = new Map<number, { b: number; g: number }>()
+    {
+      const first = truck.cabin ? 2 : 1
+      let gi = 1
+      fixed.forEach((d, j) => where.set(truck.doors.indexOf(d), { b: first + j, g: d.glass ? gi++ : -1 }))
+      if (doorsOn) {
+        markDoors(bodyGeo, first, fixed.map((d) => truck.doors.indexOf(d)))
+        markDoors(glassGeo, 1, fixed.filter((d) => d.glass).map((d) => truck.doors.indexOf(d)))
+      }
+    }
+    const doorDef: Record<string, string> = doorsOn ? { DOORS: '' } : {}
     // THE RAIN ON IT (Drops.ts): the drops on its shell and its glass (ULTRA on a PC), its texture's mud washed off
     // (every device) — each its own shader, drawn only while it is so (`RainShell`): dry and as painted, the car is
     // drawn by the shader it always had
     this.rain.setCar(truck)
     const mudOn = MUD_WASH && !!look.mud && !!truck.map
-    const bodyMat = (d: Record<string, string>) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(bodyGeo) })
-    const glassMat = (d: Record<string, string>) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false })
+    const bodyMat = (d: Record<string, string>) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(bodyGeo) })
+    const glassMat = (d: Record<string, string>) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false })
     const bodies = rainMats(bodyMat, mudOn, true), glasses = rainMats(glassMat, false, false)
     if (dm) { dm.attach(bodyGeo, false); dm.attach(glassGeo, true) }
     // (no depth written: the water — drawn after the glass, transparent too — showed nowhere through a window from
@@ -408,11 +430,13 @@ export class Vehicle {
     if (this.beams) { this.beams.frustumCulled = false; this.beams.renderOrder = 3; this.beams.visible = false; this.root.add(this.beams) }
     this.doorPivot?.removeFromParent()
     this.doorPivot = null
+    this.doorSet = doorsOn ? new DoorSet(truck, this.root, u.uDoorHide.value as GFX.Vector4, shellLook, { body: bodies, glass: glasses }, bodyGeo, glassGeo, where) : null
     if (driver) {
       const pv = (this.doorPivot = new GFX.Group())
       pv.position.set(...driver.hinge)
       // (damage: the door's skin and pane this car's own copies — the model's are every car's)
       const dbGeo = dm ? driver.body.clone() : driver.body, dgGeo = driver.glass ? (dm ? driver.glass.clone() : driver.glass) : null
+      if (doorsOn) { noDoor(dbGeo); if (dgGeo) noDoor(dgGeo) }
       if (dm) { dm.attach(dbGeo, false, driver.hinge); if (dgGeo) dm.attach(dgGeo, true, driver.hinge) }
       shellLook.add(pv, dbGeo, bodies, 0)
       if (dgGeo) shellLook.add(pv, dgGeo, glasses, 3)
@@ -725,8 +749,9 @@ export class Vehicle {
     this.pos.lerpVectors(this.prevP, this.curP, alpha)
     this.root.position.copy(this.pos)
     this.root.quaternion.slerpQuaternions(this.prevQ, this.curQ, alpha)
-    // the driver's door: swung out about its hinge (its rear edge to −x — the driver's side)
+    // the driver's door: swung out about its hinge (its rear edge to −x — the driver's side); the others (a passenger's)
     if (this.doorPivot) { const k = Math.min(1, Math.max(0, this.doorOpen)); this.doorPivot.rotation.set(0, -1.15 * k * k * (3 - 2 * k), 0) }
+    this.doorSet?.update()
     const w = this.sim.wheels, tr = this.model
     // the cockpit: the steering wheel at 14 : 1 to the front wheels, the pedals pressed, the wipers sweeping (P)
     {
@@ -1021,7 +1046,113 @@ function mergeParts(parts: GFX.BufferGeometry[]): GFX.BufferGeometry {
   })
   const merged = mergeGeometries(ready)
   if (!merged) throw new Error('the car parts would not merge')
+  // (where each part lies in it — DoorSet copies a door's out)
+  let v0 = 0, i0 = 0
+  merged.userData.parts = ready.map((g): PartRange => {
+    const r = { v0, vn: g.attributes.position.count, i0, in: g.index ? g.index.count : 0 }
+    v0 += r.vn; i0 += r.in
+    return r
+  })
   return merged
+}
+
+/** A part's place in a merged geometry: its vertices, its indices. */
+interface PartRange { v0: number; vn: number; i0: number; in: number }
+
+/** Each vertex's door (DoorSet): parts `first`… of the merged geometry are doors `ids` (their index in the model). */
+function markDoors(merged: GFX.BufferGeometry, first: number, ids: number[]): void {
+  const a = new Float32Array(merged.attributes.position.count)
+  const parts = merged.userData.parts as PartRange[]
+  ids.forEach((k, j) => { const r = parts[first + j]; if (r) a.fill(k + 1, r.v0, r.v0 + r.vn) })
+  merged.setAttribute('doorId', new GFX.BufferAttribute(a, 1))
+}
+/** A geometry drawn by the doors' materials that is no door of the body (the driver's own pivot): door 0 everywhere. */
+function noDoor(g: GFX.BufferGeometry): GFX.BufferGeometry {
+  if (!g.attributes.doorId) g.setAttribute('doorId', new GFX.BufferAttribute(new Float32Array(g.attributes.position.count), 1))
+  return g
+}
+/** A part of a merged geometry copied out, about `at` (a door's hinge): every attribute as it is now (its dents). */
+function slicePart(m: GFX.BufferGeometry, r: PartRange, at: readonly number[], into: GFX.BufferGeometry | null = null): GFX.BufferGeometry {
+  const g = into ?? new GFX.BufferGeometry()
+  for (const [name, a0] of Object.entries(m.attributes)) {
+    const a = a0 as GFX.BufferAttribute, n = a.itemSize, src = a.array as Float32Array
+    const out = src.slice(r.v0 * n, (r.v0 + r.vn) * n)
+    if (name === 'position') for (let i = 0; i < r.vn; i++) { out[i * 3] -= at[0]; out[i * 3 + 1] -= at[1]; out[i * 3 + 2] -= at[2] }
+    if (name === 'doorId') out.fill(0)
+    const have = g.attributes[name] as GFX.BufferAttribute | undefined
+    if (have && have.array.length === out.length) { (have.array as Float32Array).set(out); have.needsUpdate = true }
+    else g.setAttribute(name, new GFX.BufferAttribute(out, n))
+  }
+  if (!into && m.index && r.in) {
+    const idx = (m.index.array as ArrayLike<number>), out = new Uint32Array(r.in)
+    for (let i = 0; i < r.in; i++) out[i] = idx[r.i0 + i] - r.v0
+    g.setIndex(new GFX.BufferAttribute(out, 1))
+  }
+  g.computeBoundingSphere()
+  return g
+}
+
+/**
+ * THE DOORS THAT OPEN (2026-11-28 — a passenger getting in or out, GTA's: the front passenger's door, the back ones):
+ * each door stands in the body's one mesh, its vertices marked (`doorId` — VERT hides them while uDoorHide says that
+ * door is open); opened, the door is drawn on a pivot at its hinge — a copy of its part of the shell as it is right
+ * then, its dents too — swung out its own way (the left ones to −x, the right to +x); shut, the pivot is hidden and the
+ * body's own is drawn again. While every door is shut nothing more is drawn than before.
+ */
+class DoorSet {
+  readonly open: number[]
+  private readonly piv: (GFX.Group | null)[]
+  private readonly copies: ({ body: GFX.BufferGeometry; glass: GFX.BufferGeometry | null } | null)[]
+  private readonly was: boolean[]
+  constructor(
+    private readonly truck: TruckModel,
+    private readonly root: GFX.Object3D,
+    private readonly hide: GFX.Vector4,
+    private readonly shell: RainShell,
+    private readonly mats: { body: (GFX.ShaderMaterial | null)[]; glass: (GFX.ShaderMaterial | null)[] },
+    private readonly body: GFX.BufferGeometry,
+    private readonly glass: GFX.BufferGeometry,
+    /** door index → its part in the body (and the glass: -1 none) */
+    private readonly where: Map<number, { b: number; g: number }>,
+  ) {
+    this.open = truck.doors.map(() => 0)
+    this.piv = truck.doors.map(() => null)
+    this.copies = truck.doors.map(() => null)
+    this.was = truck.doors.map(() => false)
+    hide.set(0, 0, 0, 0)
+  }
+  /** Door `k` (the model's index) opens here (not the driver's, on our own car: its own pivot). */
+  has(k: number): boolean { return this.where.has(k) }
+  update(): void {
+    for (const [k, w] of this.where) {
+      const v = Math.min(1, Math.max(0, this.open[k])), on = v > 0.002, d = this.truck.doors[k]
+      if (on && !this.was[k]) {
+        // (opening: its copy taken from the shell as it is now — made the first time, refreshed after)
+        const bp = (this.body.userData.parts as PartRange[])[w.b], gp = w.g >= 0 ? (this.glass.userData.parts as PartRange[])[w.g] : null
+        let c = this.copies[k]
+        if (!c) {
+          c = this.copies[k] = { body: slicePart(this.body, bp, d.hinge), glass: gp ? slicePart(this.glass, gp, d.hinge) : null }
+          const pv = (this.piv[k] = new GFX.Group())
+          pv.position.set(...d.hinge)
+          this.shell.add(pv, c.body, this.mats.body, 0)
+          if (c.glass) this.shell.add(pv, c.glass, this.mats.glass, 3)
+          this.root.add(pv)
+        } else {
+          slicePart(this.body, bp, d.hinge, c.body)
+          if (c.glass && gp) slicePart(this.glass, gp, d.hinge, c.glass)
+        }
+      }
+      this.was[k] = on
+      const pv = this.piv[k]
+      if (pv) {
+        pv.visible = on
+        const e = v * v * (3 - 2 * v)
+        pv.rotation.set(0, d.side * 1.15 * e, 0)
+      }
+      const hv = on ? 1 : 0
+      if (k === 0) this.hide.x = hv; else if (k === 1) this.hide.y = hv; else if (k === 2) this.hide.z = hv; else if (k === 3) this.hide.w = hv
+    }
+  }
 }
 
 /** ?grain=0 (the cost A/B — scripts/harness/abgpu.mjs): the vehicles' paint grain off. */
@@ -1031,9 +1162,16 @@ export const GRAIN_OFF = typeof location !== 'undefined' && new URLSearchParams(
 // (muted, a little faded — worn paint, not a toy's: 2026-11-10, the user: "too cartoonish")
 // (the kit's cars: each its own colour — catalogue `stock.paint`)
 const OTH_PAINT: Record<string, string> = { g500: '#b8452e', e30: '#efe4cc' }
+/** Car `id`'s own paint (no garage colour chosen) — ours and the copy another player draws of it alike. */
+export function carPaint(id: string): string { return OTH_PAINT[id] ?? vehicleDef(id).stock.paint }
 
 const VERT = /* glsl */ `
 in float paintMask;
+#ifdef DOORS
+// (DoorSet) which door a vertex of the body is (its index + 1; 0: the body's own) — hidden while that door is open
+in float doorId;
+uniform vec4 uDoorHide;
+#endif
 #ifdef DAMAGE
 in float dmg;
 out float vDmg;
@@ -1064,6 +1202,10 @@ void main() {
   vDmg = dmg;
 #endif
   gl_Position = projectionMatrix * viewMatrix * w;
+#ifdef DOORS
+  int di = int(doorId + 0.5);
+  if (di > 0 && uDoorHide[di - 1] > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+#endif
 }
 `
 
@@ -1441,6 +1583,10 @@ export class RemoteCar {
   private wheelMesh: GFX.InstancedMesh | null = null
   /** Its model (its sizes: the winch's points — Winch.ts). */
   model: TruckModel | null = null
+  /** Its doors (a passenger getting in or out — Seats.ts). */
+  private doorSet: DoorSet | null = null
+  /** Door `k` (the model's index) open by `v` (0 shut … 1). */
+  setDoor(k: number, v: number): void { if (this.doorSet?.has(k)) this.doorSet.open[k] = v }
   private readonly wheel = new GFX.Object3D()
   private readonly e = new GFX.Euler()
   private readonly shadowBase: Float32Array
@@ -1457,6 +1603,12 @@ export class RemoteCar {
   private readonly v = new GFX.Vector3()
   /** The body's box in car space (centre, half size) — null until its model is in. */
   box: { c: GFX.Vector3; h: GFX.Vector3 } | null = null
+  /** Its speed as last posed (m/s): a passenger doesn't get in or out of a moving car. */
+  speedNow = 0
+  /** ITS STEERING WHEEL (co-op, 2026-11-28: its driver's hands are on it — driverPlace), turned as its front wheels are;
+   *  drawn only while the camera is near (`near`, Remotes.cull: within 25 m) — one small draw. */
+  private wheelPivot: GFX.Group | null = null
+  near = false
   /** DAMAGE (Damage.ts): set `damageOn` before its car is given — the companion's car takes blows; another player's
    *  (co-op) takes the blows their own game tells of (the `dent` event — Remotes.dent). */
   damageOn = false
@@ -1482,10 +1634,32 @@ export class RemoteCar {
     const [hx, hy, hz] = d.hinge
     return { hips: new GFX.Vector3(hx + 0.42, hy + d.bottom + 0.42, hz + d.length * 0.62), door: new GFX.Vector3(hx - 0.5, hy, hz + d.length * 0.5) }
   }
+  /** (co-op — another player at the wheel, Remotes.ts) THE DRIVER as ours sits (main.ts `seatDriver`): the hips from
+   *  the steering wheel (behind and under its hub — the catalogue's `seatHip`), the hands at ten to two on its rim,
+   *  turned as its front wheels are (14 : 1); a car without a wheel model: the door's seat, the hands on the knees. */
+  driverPlace(): { hips: GFX.Vector3; hands: () => [GFX.Vector3, GFX.Vector3] | null } | null {
+    const m = this.model
+    if (!m) return null
+    if (!m.steeringWheel) { const s = this.driverSeat; return s ? { hips: s.hips, hands: () => null } : null }
+    const hub = new GFX.Vector3(...m.steeringPivot), a = new GFX.Vector3(...m.steeringAxis).normalize(), r = m.steeringRadius
+    if (!m.body.boundingBox) m.body.computeBoundingBox()
+    const roof = m.body.boundingBox!.max.y
+    const hips = new GFX.Vector3(hub.x, Math.min(vehicleDef(this.id).seatHip ?? hub.y - 0.36, roof - 0.92), hub.z + 0.5)
+    const up = new GFX.Vector3(0, 1, 0).addScaledVector(a, -a.y).normalize(), right = new GFX.Vector3().crossVectors(a, up).normalize()
+    const hands: [GFX.Vector3, GFX.Vector3] = [new GFX.Vector3(), new GFX.Vector3()]
+    return {
+      hips,
+      hands: () => {
+        const turn = Math.max(-1.4, Math.min(1.4, this.steer * 14))
+        ;[150, 30].forEach((deg, i) => { const t = (deg * Math.PI) / 180 - turn; hands[i].copy(hub).addScaledVector(right, Math.cos(t) * r).addScaledVector(up, Math.sin(t) * r) })
+        return hands
+      },
+    }
+  }
 
   constructor(private readonly map: MapData, private readonly atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4) {
     this.uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 },
-      uCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.55, 0.45, 0.33) }, uCarBase: { value: 0 }, uChar: this.charU, uCrack: crackU, ...this.rain.uniforms }
+      uCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.55, 0.45, 0.33) }, uCarBase: { value: 0 }, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, ...this.rain.uniforms }
     const sg = new GFX.PlaneGeometry(1, 1, 8, 8).rotateX(-Math.PI / 2)
     this.shadow = new GFX.Mesh(sg, new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
@@ -1524,6 +1698,17 @@ export class RemoteCar {
     const at = (geo: GFX.BufferGeometry, h: [number, number, number]) => geo.clone().translate(...h)
     const bodyGeo = mergeParts([truck.body, ...(truck.cabin ? [truck.cabin] : []), ...truck.doors.map((d) => at(d.body, d.hinge))])
     const glassGeo = mergeParts([truck.glass, ...truck.doors.flatMap((d) => (d.glass ? [at(d.glass, d.hinge)] : []))])
+    // (its doors open — a passenger getting in or out: DoorSet; every one of them, the driver's too)
+    const doorsOn = truck.doors.length > 0
+    const where = new Map<number, { b: number; g: number }>()
+    if (doorsOn) {
+      const first = truck.cabin ? 2 : 1
+      let gi = 1
+      truck.doors.forEach((d, k) => where.set(k, { b: first + k, g: d.glass ? gi++ : -1 }))
+      markDoors(bodyGeo, first, truck.doors.map((_, k) => k))
+      markDoors(glassGeo, 1, truck.doors.flatMap((d, k) => (d.glass ? [k] : [])))
+    }
+    const doorDef: Record<string, string> = doorsOn ? { DOORS: '' } : {}
     const dm = (this.damage = this.damageOn ? new CarDamage(truck, this.charU) : null)
     const dmgDef: Record<string, string> = dm ? { DAMAGE: '' } : {}
     if (dm) { dm.attach(bodyGeo, false); dm.attach(glassGeo, true) }
@@ -1532,8 +1717,11 @@ export class RemoteCar {
     this.rain.setCar(truck)
     const mudOn = MUD_WASH && !!look.mud && !!truck.map
     const shellLook = (this.shellLook = new RainShell())
-    shellLook.add(this.root, bodyGeo, rainMats((d) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(bodyGeo) }), mudOn, true), 0)
-    shellLook.add(this.root, glassGeo, rainMats((d) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false }), false, false), 3)
+    const bodies = rainMats((d) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(bodyGeo) }), mudOn, true)
+    const glasses = rainMats((d) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false }), false, false)
+    shellLook.add(this.root, bodyGeo, bodies, 0)
+    shellLook.add(this.root, glassGeo, glasses, 3)
+    this.doorSet = doorsOn ? new DoorSet(truck, this.root, u.uDoorHide.value as GFX.Vector4, shellLook, { body: bodies, glass: glasses }, bodyGeo, glassGeo, where) : null
     this.wheelMesh = new GFX.InstancedMesh(truck.wheel, new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, WHEEL: '' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.wheel) }), 4)
     this.wheelMesh.frustumCulled = false
     this.wheelMesh.instanceMatrix.setUsage(GFX.DynamicDrawUsage)
@@ -1542,6 +1730,16 @@ export class RemoteCar {
     this.lamps = new CarLamps(truck)
     this.shell = { body: bodyGeo, glass: glassGeo }
     this.root.add(this.wheelMesh, this.lamps.mesh)
+    this.wheelPivot = null
+    if (truck.steeringWheel) {
+      const g = (this.wheelPivot = new GFX.Group())
+      g.position.set(...truck.steeringPivot)
+      const sm = new GFX.Mesh(truck.steeringWheel, new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.steeringWheel) }))
+      sm.frustumCulled = false
+      g.add(sm)
+      g.visible = false
+      this.root.add(g)
+    }
     this.shadowSize.set(truck.half.x * 2 + 1.0, 1, truck.half.z * 2 + 1.2)
     this.viewSphere.radius = Math.hypot(truck.half.x, truck.half.z) + 1.5
     // (its solid box for the others' physics — Remotes.ts: the body's bounds, car space)
@@ -1555,6 +1753,8 @@ export class RemoteCar {
     const tr = this.model
     this.root.position.set(p[0], p[1], p[2])
     this.root.quaternion.set(q[0], q[1], q[2], q[3])
+    this.doorSet?.update()
+    this.speedNow = speed
     if (!tr || !this.wheelMesh) return
     // (which way it's going: forward is -z)
     this.v.set(0, 0, -1).applyQuaternion(this.root.quaternion)
@@ -1586,6 +1786,10 @@ export class RemoteCar {
       this.wheelMesh!.setMatrixAt(k, this.wheel.matrix)
     })
     this.wheelMesh.instanceMatrix.needsUpdate = true
+    if (this.wheelPivot) {
+      this.wheelPivot.visible = this.near
+      if (this.near) this.wheelPivot.quaternion.setFromAxisAngle(this.v.set(...tr.steeringAxis).normalize(), Math.max(-2.6, Math.min(2.6, this.steer * 14)))
+    }
     this.uniforms.uCarBase.value = this.map.height(p[0], p[2])
     this.rain.update(Math.min(0.1, dt), this.atmos, speed, null, p[1])
     this.shellLook?.set(this.rain.wet, this.rain.washed)

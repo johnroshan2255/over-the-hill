@@ -59,6 +59,8 @@ const DENTS: usize = 160;
 /// How long a player's health is kept after they leave.
 const LOST_FOR: Duration = Duration::from_secs(600);
 const FAR_EVERY: u32 = 4;
+/// Getting into another's car: this near it (m) — the door's walk is the game's.
+const SEAT_REACH: f32 = 20.0;
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
@@ -257,7 +259,7 @@ pub enum Ev<'a> {
     Joined { sid: u32, id: &'a str, name: &'a str },
     Left { sid: u32 },
     Chat { sid: u32, name: &'a str, text: &'a str },
-    Ride { sid: u32, car: &'a str },
+    Ride { sid: u32, car: &'a str, paint: &'a str },
     Dent { sid: u32, px: f32, py: f32, pz: f32, dx: f32, dy: f32, dz: f32, dv: f32, kind: proto::DentKind },
     TreeCut { tree: u32, x: f32, z: f32, by: u32 },
     TreeBack { tree: u32 },
@@ -288,6 +290,11 @@ pub enum Ev<'a> {
     Up { sid: u32 },
     Sky { hour: f32, weather: Weather, spell: Weather, left: f32, cloud: f32, rain: f32, wet: f32 },
     Rope { sid: u32, state: proto::RopeState, to: u32, point: u8, len: f32, reel: bool, x: f32, y: f32, z: f32 },
+    /// Player `sid` in player `to`'s car at `seat` (1–3) — `to` 0: out of it (proto `Seat`).
+    Seat { sid: u32, to: u32, seat: u8 },
+    /// THE SESSION'S HOST now (GTA Online's): the world's owner while they're in it, else whoever has been in longest —
+    /// only they set the hour and the weather (`sky`). Told on joining and whenever it changes.
+    Host { sid: u32 },
 }
 
 pub enum Out {
@@ -328,9 +335,15 @@ struct Member {
     /// The car they drive (`ride`) and the blows it has taken since it was whole (`dent`, at most DENTS) — told again to
     /// whoever joins after (a newcomer saw everyone's car whole, and fists in every hand: 2026-11-24).
     car: String,
+    /// Its paint as their garage has it ("#rrggbb", "" the car's own).
+    paint: String,
+    /// When they came (the order of joining: the host passes to whoever has been in longest).
+    since: u64,
     dents: Vec<Dent>,
     /// Their tow rope as last told (none: on its drum).
     rope: Option<proto::Rope>,
+    /// A PASSENGER: in player .0's car at seat .1 (1–3) — told to whoever joins after.
+    seat: Option<(u32, u8)>,
 }
 
 type R = Result<(), String>;
@@ -367,6 +380,9 @@ pub struct World {
     lost: HashMap<String, (Fight, Instant)>,
     /// The hour and the weather (sky.rs): the world's, run here, told to everyone.
     sky: Sky,
+    /// Joins so far (each member's `since`), and the host last told (0: none).
+    joins: u64,
+    host_told: u32,
 }
 
 impl World {
@@ -392,6 +408,8 @@ impl World {
             guards: HashMap::new(),
             kicks: RefCell::new(vec![]),
             lost: HashMap::new(),
+            joins: 0,
+            host_told: 0,
         };
         for (kind, id, data) in rows {
             let ok = match kind.as_str() {
@@ -469,7 +487,8 @@ impl World {
                     }
                     None => Fight::new(),
                 };
-                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), dents: vec![], rope: None });
+                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), since: self.joins, dents: vec![], rope: None, seat: None });
+                self.joins += 1;
                 self.online.store(self.members.len() as u32, Ordering::Relaxed);
                 let m = &self.members[&sid];
                 let welcome = Ev::Welcome {
@@ -497,13 +516,16 @@ impl World {
                         continue;
                     }
                     if !om.car.is_empty() {
-                        self.to(sid, &Ev::Ride { sid: *o, car: &om.car });
+                        self.to(sid, &Ev::Ride { sid: *o, car: &om.car, paint: &om.paint });
                     }
                     for &(px, py, pz, dx, dy, dz, dv, kind) in &om.dents {
                         self.to(sid, &Ev::Dent { sid: *o, px, py, pz, dx, dy, dz, dv, kind });
                     }
                     if let Some(r) = om.rope {
                         self.to(sid, &rope_ev(*o, &r));
+                    }
+                    if let Some((to, seat)) = om.seat {
+                        self.to(sid, &Ev::Seat { sid: *o, to, seat });
                     }
                     let f = &om.fight;
                     if f.weapon != Weapon::Fists {
@@ -520,6 +542,12 @@ impl World {
                 self.others(sid, &ev);
                 let _ = reply.send(Ok(sid));
                 self.refresh_guards(None);
+                // (who hosts: the newcomer told whoever it is, everyone told if it's changed — the owner came back)
+                let was = self.host_told;
+                self.tell_host();
+                if self.host_told == was {
+                    self.to(sid, &Ev::Host { sid: was });
+                }
             }
             Cmd::Leave { sid } => self.leave(sid),
             Cmd::Pose { sid, t, ents } => self.pose(sid, t, ents),
@@ -556,7 +584,28 @@ impl World {
             self.all(&Ev::Left { sid });
             // (the ropes hooked to their car: off it — the hook back in the hand of whoever hooked it)
             self.unhook(sid);
+            // (their passengers: out of a car that's gone)
+            self.unseat(sid);
             self.refresh_guards(None);
+            self.tell_host();
+        }
+    }
+
+    /// THE HOST: the world's owner while they're in it, else whoever has been in longest (0: nobody in).
+    pub fn host(&self) -> u32 {
+        if let Some((s, _)) = self.members.iter().find(|(_, m)| m.pid == self.info.owner) {
+            return *s;
+        }
+        self.members.iter().min_by_key(|(_, m)| m.since).map(|(s, _)| *s).unwrap_or(0)
+    }
+    /// Everyone told when the host has changed.
+    fn tell_host(&mut self) {
+        let h = self.host();
+        if h != self.host_told {
+            self.host_told = h;
+            if h != 0 {
+                self.all(&Ev::Host { sid: h });
+            }
         }
     }
 
@@ -605,6 +654,51 @@ impl World {
         for e in &evs {
             self.all(e);
         }
+    }
+
+    /// The passengers in `sid`'s car out of it (they left, they changed cars): told to everyone.
+    fn unseat(&mut self, sid: u32) {
+        let mut out = vec![];
+        for (o, m) in self.members.iter_mut() {
+            if m.seat.is_some_and(|(to, _)| to == sid) {
+                m.seat = None;
+                out.push(*o);
+            }
+        }
+        for o in out {
+            self.all(&Ev::Seat { sid: o, to: 0, seat: 0 });
+        }
+    }
+
+    /// INTO ANOTHER'S CAR at a seat, or out (`to` 0) — a seat holds one; the car's own player can't sit in it.
+    fn seat(&mut self, sid: u32, to: u32, seat: u8) -> R {
+        if to == 0 {
+            let m = self.members.get_mut(&sid).ok_or("who?")?;
+            if m.seat.take().is_some() {
+                self.all(&Ev::Seat { sid, to: 0, seat: 0 });
+            }
+            return Ok(());
+        }
+        if to == sid || !self.members.contains_key(&to) {
+            return Err("no such car".into());
+        }
+        if !(1..=proto::SEATS).contains(&seat) {
+            return Err("no such seat".into());
+        }
+        if self.members.iter().any(|(o, m)| *o != sid && m.seat == Some((to, seat))) {
+            return Err("that seat is taken".into());
+        }
+        // (by the car: driven — their player entity is it —, or parked — their second; within reach of the door)
+        // (no place of ours yet — back in after a reconnect, sat as we were: the seat taken again before our first pose)
+        let car = self.ent(to, 0).filter(|e| e.kind == 1 || e.kind == 2).or_else(|| self.ent(to, 1)).map(|e| e.p);
+        if let Some(c) = car
+            && self.ent(sid, 0).is_some()
+        {
+            self.near(sid, c[0], c[2], SEAT_REACH)?;
+        }
+        self.members.get_mut(&sid).ok_or("who?")?.seat = Some((to, seat));
+        self.all(&Ev::Seat { sid, to, seat });
+        Ok(())
     }
 
     fn sky_ev(&self) -> Ev<'static> {
@@ -887,21 +981,28 @@ impl World {
             ClientMsg::Pave { mat, x, z, r } => self.pave(sid, mat, x, z, r),
             ClientMsg::Pond { x, z, r, depth } => self.pond(sid, x, z, r, depth),
             ClientMsg::Stow { from, to, bag } => self.stow(sid, from, to, bag),
-            ClientMsg::Ride { car } => {
+            ClientMsg::Ride { car, paint } => {
                 // (an id: short, letters / digits / _ - only — it's shown to nobody, only looked up in the game's garage)
                 if car.is_empty() || car.len() > 24 || !car.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') { return Err("no such car".into()) }
-                self.all(&Ev::Ride { sid, car: &car });
+                // (the paint: "" or "#rrggbb")
+                if !(paint.is_empty() || (paint.len() == 7 && paint.starts_with('#') && paint.bytes().skip(1).all(|b| b.is_ascii_hexdigit()))) { return Err("bad paint".into()) }
+                self.all(&Ev::Ride { sid, car: &car, paint: &paint });
+                if let Some(m) = self.members.get_mut(&sid) {
+                    m.paint = paint;
+                }
                 // (another car: whole — its dents were the last one's)
                 if let Some(m) = self.members.get_mut(&sid)
                     && m.car != car
                 {
                     m.car = car;
                     m.dents.clear();
-                    // (another car: the ropes hooked to the last one are off it)
+                    // (another car: the ropes hooked to the last one are off it, its passengers out)
                     self.unhook(sid);
+                    self.unseat(sid);
                 }
                 Ok(())
             }
+            ClientMsg::Seat { to, seat } => self.seat(sid, to, seat),
             ClientMsg::Arm { weapon } => {
                 let now = self.tick;
                 self.members.get_mut(&sid).ok_or("who?")?.fight.arm(weapon, now);
@@ -925,6 +1026,10 @@ impl World {
             ClientMsg::Sky { hour, weather, wait } => {
                 if hour.is_some_and(|h| !h.is_finite() || !(0.0..=24.0).contains(&h)) {
                     return Err("bad hour".into());
+                }
+                // (GTA Online's: the host's to set — the others are their guests)
+                if sid != self.host() {
+                    return Err("only the host can change the time and the weather".into());
                 }
                 self.sky.set(hour, weather.weather(), wait);
                 self.all(&self.sky_ev());
@@ -1634,6 +1739,48 @@ mod tests {
     }
 
     #[test]
+    fn passengers_in_anothers_car() {
+        let mut w = world();
+        let (a, mut ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let (c, mut rc) = join(&mut w, "c");
+        // a drives (the jeep at 0, 0); b and c on foot beside it
+        w.handle(Cmd::Pose { sid: a, t: 0, ents: vec![Entity::new(0, 1, proto::FLAG_TELEPORT, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])] });
+        on_foot(&mut w, b, 3.0, 0.0);
+        on_foot(&mut w, c, -3.0, 0.0);
+        // b into a's front passenger seat: everyone told
+        act(&mut w, b, ClientMsg::Seat { to: a, seat: 1 }).unwrap();
+        for r in [&mut ra, &mut rc] {
+            assert!(events(r).iter().any(|e| e["t"] == "seat" && e["sid"] == b && e["to"] == a && e["seat"] == 1));
+        }
+        // a seat holds one; not your own car; not a seat no car has
+        assert!(act(&mut w, c, ClientMsg::Seat { to: a, seat: 1 }).is_err());
+        assert!(act(&mut w, a, ClientMsg::Seat { to: a, seat: 2 }).is_err());
+        assert!(act(&mut w, c, ClientMsg::Seat { to: a, seat: 4 }).is_err());
+        act(&mut w, c, ClientMsg::Seat { to: a, seat: 2 }).unwrap();
+        // a newcomer is told both
+        let (_d, mut rd) = join(&mut w, "d");
+        assert_eq!(events(&mut rd).iter().filter(|e| e["t"] == "seat").count(), 2);
+        // too far: 60 m off, refused
+        let (e2, _re) = join(&mut w, "e");
+        on_foot(&mut w, e2, 60.0, 0.0);
+        assert!(act(&mut w, e2, ClientMsg::Seat { to: a, seat: 3 }).is_err());
+        // b gets out: told
+        let _ = events(&mut rc);
+        act(&mut w, b, ClientMsg::Seat { to: 0, seat: 0 }).unwrap();
+        assert!(events(&mut rc).iter().any(|e| e["t"] == "seat" && e["sid"] == b && e["to"] == 0));
+        // a changes cars: c is put out
+        let _ = events(&mut rb);
+        act(&mut w, a, ClientMsg::Ride { car: "steppe".into(), paint: String::new() }).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "seat" && e["sid"] == c && e["to"] == 0));
+        // in again, then a leaves: c is out of a car that's gone
+        act(&mut w, c, ClientMsg::Seat { to: a, seat: 3 }).unwrap();
+        let _ = events(&mut rb);
+        w.handle(Cmd::Leave { sid: a });
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "seat" && e["sid"] == c && e["to"] == 0));
+    }
+
+    #[test]
     fn the_sky_is_the_worlds() {
         let mut w = world();
         let (a, mut ra) = join(&mut w, "a");
@@ -1658,6 +1805,32 @@ mod tests {
             w.send_poses();
         }
         assert!(sky_of(&events(&mut rb)).is_some());
+        // only THE HOST sets it (GTA Online's): b is a guest — refused, nothing told
+        assert!(act(&mut w, _b, ClientMsg::Sky { hour: Some(3.0), weather: proto::SkySet::Keep, wait: false }).is_err());
+        assert!(sky_of(&events(&mut ra)).is_none_or(|s| (s["hour"].as_f64().unwrap() - 3.0).abs() > 0.5));
+    }
+
+    #[test]
+    fn the_host_is_the_owner_or_the_longest_in() {
+        let mut w = world();
+        let host_of = |evs: &[serde_json::Value]| evs.iter().rev().find(|e| e["t"] == "host").map(|e| e["sid"].as_u64().unwrap() as u32);
+        // b and c come before the owner: b hosts (in longest), c is told so
+        let (b, mut rb) = join(&mut w, "b");
+        assert_eq!(host_of(&events(&mut rb)), Some(b));
+        let (c, mut rc) = join(&mut w, "c");
+        assert_eq!(host_of(&events(&mut rc)), Some(b), "a newcomer is told who hosts");
+        // the owner comes: theirs — everyone told
+        let (a, mut ra) = join(&mut w, "a");
+        assert_eq!(host_of(&events(&mut ra)), Some(a));
+        assert_eq!(host_of(&events(&mut rc)), Some(a));
+        assert!(act(&mut w, b, ClientMsg::Sky { hour: Some(9.0), weather: proto::SkySet::Keep, wait: false }).is_err());
+        act(&mut w, a, ClientMsg::Sky { hour: Some(9.0), weather: proto::SkySet::Keep, wait: false }).unwrap();
+        // the owner goes: b (in longest) again; b goes: c
+        w.handle(Cmd::Leave { sid: a });
+        assert_eq!(host_of(&events(&mut rc)), Some(b));
+        w.handle(Cmd::Leave { sid: b });
+        assert_eq!(host_of(&events(&mut rc)), Some(c));
+        act(&mut w, c, ClientMsg::Sky { hour: None, weather: proto::SkySet::Rain, wait: false }).unwrap();
     }
 
     #[test]
@@ -1667,7 +1840,7 @@ mod tests {
         let (b, _rb) = join(&mut w, "b");
         on_foot(&mut w, a, 0.0, 0.0);
         on_foot(&mut w, b, 20.0, 0.0);
-        act(&mut w, a, ClientMsg::Ride { car: "steppe".into() }).unwrap();
+        act(&mut w, a, ClientMsg::Ride { car: "steppe".into(), paint: String::new() }).unwrap();
         act(&mut w, a, ClientMsg::Dent { px: 0.5, py: 0.5, pz: -2.0, dx: 0.0, dy: 0.0, dz: 1.0, dv: 12.0, kind: proto::DentKind::Crash }).unwrap();
         act(&mut w, a, ClientMsg::Arm { weapon: Weapon::Pistol }).unwrap();
         w.tick = 10;
@@ -1687,7 +1860,7 @@ mod tests {
         assert_eq!(w.members[&b2].fight.hp, hp);
         assert!(names(&mut rb2).iter().any(|g| g == "health"));
         // a new car: whole again — nobody joining after is told the old one's dents
-        act(&mut w, a, ClientMsg::Ride { car: "fortyfive".into() }).unwrap();
+        act(&mut w, a, ClientMsg::Ride { car: "fortyfive".into(), paint: "#2f7fb8".into() }).unwrap();
         let (_d, mut rd) = join(&mut w, "d");
         assert!(!names(&mut rd).iter().any(|g| g == "dent"));
     }
