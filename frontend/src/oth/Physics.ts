@@ -128,7 +128,11 @@ export class OthPhysics {
     for (const k of cols) {
       this.pw.world.createCollider(this.R.ColliderDesc.cuboid(k.h.x, k.h.y, k.h.z).setTranslation(k.c.x, k.c.y, k.c.z)
         .setRotation({ x: k.q.x, y: k.q.y, z: k.q.z, w: k.q.w })
-        .setCollisionGroups(group(k.ground ? Groups.Static | Groups.StaticMesh : Groups.Static, STATIC_MESH_FILTER)).setFriction(0.8), body)
+        // (a wall, a post, a building's box — Static, as a prop's: it meets the car's EXACT body too; only the ground
+        //  pieces — decks, floors — leave it out, as the static meshes do. Till 2026-11-28 every box left it out, and the
+        //  car's hulls meet the ground alone: a car drove through every place's walls — a repair shop's back wall)
+        // (and a big box — a wall, a building — a PLACE: the camera stops in front of it; a post, a leg, a rail: not)
+        .setCollisionGroups(k.ground ? group(Groups.Static | Groups.StaticMesh, STATIC_MESH_FILTER) : group(Groups.Static | (Math.max(k.h.x, k.h.z) >= 1 && k.h.y >= 0.8 ? Groups.Place : 0), 0xffff)).setFriction(0.8), body)
     }
   }
 

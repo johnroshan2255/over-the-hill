@@ -625,7 +625,9 @@ class GrassField {
     const r = this.renderer, target = r.getRenderTarget(), auto = r.autoClear
     r.setRenderTarget(this.rt)
     r.autoClear = false
-    r.render(this.scene, this.cam)
+    // (its pipeline compiled off the thread the first time — GFX.asyncDraws: not drawn till it's made, the whole
+    //  window baked at the next update)
+    if (GFX.asyncDraws(() => r.render(this.scene, this.cam))) this.wx = NaN
     r.setRenderTarget(target)
     r.autoClear = auto
   }

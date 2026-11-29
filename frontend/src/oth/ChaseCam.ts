@@ -42,6 +42,9 @@ export class ChaseCam {
   private room = 1e4
   /** 0 … 1: how far the camera has risen over the car (rock close behind it). */
   private lift = 0
+  /** ON FOOT (main.ts, each frame): the rise over what's followed when something's close behind it held lower — 34°,
+   *  not the car's 66° — on a rock slope the walker was seen from straight above (2026-11-29). */
+  foot = false
   /** How high over the vehicle it looks (m): the car's 1.6, the bike's lower. */
   private lookH = 1.6
   private lookHNow = 1.6
@@ -167,7 +170,7 @@ export class ChaseCam {
     this.look.set(p.x + sx, p.y + LH, p.z + sz)
     // (rock close behind — the car backed against a wall: the camera rises over the car instead of coming in to it)
     const po = Math.max(this.pitch, PITCH_LOW), tilt = PITCH_LOW - Math.min(this.pitch, PITCH_LOW)
-    const pe0 = po + Math.max(0, 1.15 - po) * this.lift
+    const pe0 = po + Math.max(0, (this.foot ? 0.6 : 1.15) - po) * this.lift
     const pe = pe0 + (Math.max(pe0, 0.7) - pe0) * ak
     const ux = Math.sin(a) * Math.cos(pe), uy = Math.sin(pe), uz = Math.cos(a) * Math.cos(pe)
     let dd = dist

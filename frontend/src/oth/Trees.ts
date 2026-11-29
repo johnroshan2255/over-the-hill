@@ -689,6 +689,9 @@ void main() {
     vec3 qc = aT0.xyz + vec3(0.0, 0.62 * H, 0.0) - uCamPos;
     float rho = 0.5 * H, tc = dot(qc, uSeeD.xyz), pc = sqrt(max(dot(qc, qc) - tc * tc, 0.0));
     if (tc > -rho && tc < uSeeK.y + rho && pc < uSeeK.x * max(tc + rho, 0.0) + rho) vFol = 2.0;
+    // (and a crown the camera is in or beside: its leaves at the lens cut — seeKeep — 2026-11-29: on foot by a tree the
+    //  screen went dark green)
+    if (dot(qc, qc) < (rho + 3.0) * (rho + 3.0)) vFol = 2.0;
   }
   vAo = color.r;
   vH = h01;
@@ -726,11 +729,13 @@ uniform vec4 uSeeK;
 // it (fading out over its last metre or so: the leaves beside the car stay)
 float seeKeep(vec3 p) {
   vec3 q = p - uCamPos;
+  // (the leaves at the lens — within ~2 m of the camera — cut, faded in over the next metre and a half)
+  float near = smoothstep(1.3, 2.8, length(q));
   float t = dot(q, uSeeD.xyz);
-  if (t <= 0.0 || t > uSeeK.y) return 1.0;
+  if (t <= 0.0 || t > uSeeK.y) return near;
   float R = uSeeK.x * t;
   float r = sqrt(max(dot(q, q) - t * t, 0.0) / (R * R));
-  return clamp(max(r, smoothstep(uSeeK.z, uSeeK.y, t)) * 4.0 - 3.0, 0.0, 1.0);
+  return min(near, clamp(max(r, smoothstep(uSeeK.z, uSeeK.y, t)) * 4.0 - 3.0, 0.0, 1.0));
 }
 
 void main() {

@@ -75,7 +75,9 @@
     "sky": [62, [["hour", "f32"], ["weather", "weather"], ["spell", "weather"], ["left", "f32"], ["cloud", "f32"], ["rain", "f32"], ["wet", "f32"]]],
     "rope": [63, [["sid", "var"], ["state", "rope"], ["to", "var"], ["point", "u8"], ["len", "f32"], ["reel", "bool"], ["x", "f32"], ["y", "f32"], ["z", "f32"]]],
     "seat": [64, [["sid", "var"], ["to", "var"], ["seat", "u8"]]],
-    "host": [65, [["sid", "var"]]]
+    "host": [65, [["sid", "var"]]],
+    "unlock": [66, [["sid", "var"], ["what", "u8"], ["id", "var"]]],
+    "fix": [67, [["sid", "var"], ["to", "var"]]]
   },
   "intents": {
     "chat": [10, [["text", "str"]]],
@@ -100,6 +102,8 @@
     "dent": [9, [["px", "f32"], ["py", "f32"], ["pz", "f32"], ["dx", "f32"], ["dy", "f32"], ["dz", "f32"], ["dv", "f32"], ["kind", "dent"]]],
     "sky": [8, [["hour", "f32n"], ["weather", "sky_set"], ["wait", "bool"]]],
     "rope": [7, [["state", "rope"], ["to", "var"], ["point", "u8"], ["len", "f32"], ["reel", "bool"], ["x", "f32"], ["y", "f32"], ["z", "f32"]]],
-    "seat": [6, [["to", "var"], ["seat", "u8"]]]
+    "seat": [6, [["to", "var"], ["seat", "u8"]]],
+    "unlock": [5, [["what", "u8"], ["id", "var"]]],
+    "fix": [4, [["to", "var"]]]
   }
 }

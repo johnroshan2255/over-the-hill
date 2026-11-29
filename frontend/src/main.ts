@@ -1,4 +1,4 @@
-import { continueRequested, requestContinue } from './save'
+import { continueRequested, eraseRequested, requestContinue, requestErase } from './save'
 import { coopRequested, requestCoop } from './net/api'
 import { loadSettings } from './settings'
 import { Menu } from './ui/Menu'
@@ -17,7 +17,11 @@ import { fullscreenButton } from './ui/fullscreen'
  */
 const url = new URLSearchParams(location.search)
 const status = document.getElementById('status')!
-const direct = ['tier', 'play', 'drive', 'x', 'z', 'hour', 'at', 'coop'].some((k) => url.has(k)) || continueRequested() || !!coopRequested() // (?at=cave: straight in, before the cave; ?coop=: into a co-op world)
+// (overhill.direct: once, straight in — a setting changed on the title that builds the world differently, oth/main.ts)
+// (a NEW GAME asked for on the title — save.ts: the progress erased before anything reads it, and straight in)
+const erased = eraseRequested()
+const directOnce = (() => { try { const d = sessionStorage.getItem('overhill.direct') === '1'; sessionStorage.removeItem('overhill.direct'); return d } catch { return false } })()
+const direct = ['tier', 'play', 'drive', 'x', 'z', 'hour', 'at', 'coop'].some((k) => url.has(k)) || continueRequested() || !!coopRequested() || directOnce || erased // (?at=cave: straight in, before the cave; ?coop=: into a co-op world)
 
 const MAP = '/oth/valley'
 const MAP_FILES = ['meta.json', 'height.pk', 'far.pk', 'mask.pk', 'trail.pk', 'mud.pk'] // (the packed grids — scripts/oth/pack.mjs)
@@ -28,9 +32,14 @@ function preload(): void {
     void import('./physics/PhysicsWorld').then((m) => m.PhysicsWorld.load())
     // (the car, at the size this device will draw it: the tier as the game will pick it — phones their own file)
     void Promise.all([import('./assets/loadModels'), import('./oth/quality')]).then(([m, q]) => { m.carDetailFor(q.pickTier()); return m.loadVehicle(loadSettings().car) }).catch(() => {})
+    // (the valley's map itself — fetched AND prepared in its worker: ~2 s of the load done while the title is up)
+    void Promise.all([import('./oth/MapData'), import('./oth/quality')]).then(([m, q]) => m.MapData.preload(MAP, q.pickTier().terrainLeaf)).catch(() => {})
     for (const f of MAP_FILES) void fetch(`${MAP}/${f}`, { priority: 'low' } as RequestInit).catch(() => {})
   })
 }
+
+/** (behind the title) lets the game, loading already, in — oth/main.ts titleGate */
+let letIn: (() => void) | null = null
 
 async function start(resume: boolean, menu: Menu | null): Promise<void> {
   requestContinue(resume)
@@ -44,8 +53,10 @@ async function start(resume: boolean, menu: Menu | null): Promise<void> {
     }
     const watch = new MutationObserver(feed)
     watch.observe(status, { childList: true, characterData: true, subtree: true })
-    window.addEventListener('overhill:started', () => { watch.disconnect(); menu.close() }, { once: true })
+    window.addEventListener('overhill:started', () => { watch.disconnect(); menu.close(); document.body.classList.remove('oth-behind') }, { once: true })
+    feed()
   }
+  letIn?.()
   await import('./oth/main')
 }
 
@@ -55,6 +66,15 @@ if (direct) {
   void start(continueRequested(), null)
 } else {
   status.style.visibility = 'hidden' // (the title screen shows the loading)
-  const menu: Menu = new Menu('title', { onPlay: (resume) => { requestCoop(null); void start(resume, menu) }, onCoop: (world, kind) => { requestCoop(world, kind); void start(false, menu) } })
-  preload()
+  const menu: Menu = new Menu('title', { onPlay: (resume) => { requestCoop(null); void start(resume, menu) }, onNewGame: () => { requestCoop(null); requestContinue(false); requestErase(); location.reload() }, onCoop: (world, kind) => { requestCoop(world, kind); void start(false, menu) } })
+  // BEHIND THE TITLE (2026-11-28, the loading pass): the whole game loaded while the title is up — the map, the
+  // world, the car, every shader — and let in when PLAY is pressed (oth/main.ts titleGate). ?behind=0: the old way,
+  // only the files fetched ahead.
+  if (url.get('behind') !== '0') {
+    ;(window as unknown as { __othGate?: Promise<void> }).__othGate = new Promise<void>((res) => { letIn = res })
+    document.body.classList.add('oth-behind')
+    // (the physics, the car and the map's files fetched alongside — the game's own load takes them one after another)
+    preload()
+    requestAnimationFrame(() => setTimeout(() => void import('./oth/main'), 0))
+  } else preload()
 }

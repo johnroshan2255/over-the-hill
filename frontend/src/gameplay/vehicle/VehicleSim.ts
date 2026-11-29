@@ -62,7 +62,8 @@ export interface WheelState {
 /** DAMAGE (oth/Damage.ts — docs/DAMAGE.md) as the physics takes it: the engine's power left (0 … 1) and, per wheel,
  *  its radius' share (a flat tyre on its rim, a bare hub), its grip's share, its toe (rad, + = right: a bent axle),
  *  its drag (N·m; a jammed wheel: more than the tyre can turn). `rev` moves whenever the wheels' numbers change. */
-export interface SimDamage { rev: number; power: number; radius: number[]; grip: number[]; toe: number[]; drag: number[] }
+/** (drag: N·m on each wheel; grind: a broken axle's or a bare hub's drag, as a share of the weight on that wheel) */
+export interface SimDamage { rev: number; power: number; radius: number[]; grip: number[]; toe: number[]; drag: number[]; grind: number[] }
 
 /** A massless collision piece: a convex hull of points (xyz…), a capsule a → b of radius r, a box, or the exact body
  *  as a triangle soup (xyz… per corner; Groups.VehicleMesh — the hulls then only meet terrain and formations). */
@@ -459,7 +460,7 @@ export class TruckSim extends VehicleBase {
     for (let i = 0; i < 4; i++) {
       // (the radius only — its mount stays: the corner sinks by what the tyre has lost)
       this.vc.setWheelRadius(i, r * d.radius[i])
-      D.dmgGrip[i] = d.grip[i]; D.toe[i] = d.toe[i]; D.dmgDrag[i] = d.drag[i]
+      D.dmgGrip[i] = d.grip[i]; D.toe[i] = d.toe[i]; D.dmgDrag[i] = d.drag[i]; D.dmgGrind[i] = d.grind[i]
     }
   }
   /**

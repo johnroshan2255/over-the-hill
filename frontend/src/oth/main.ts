@@ -1,10 +1,13 @@
 import * as GFX from './gfx'
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
-import { loadJournal, REWARD, saveJournal } from '../journal'
+import { KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
 import { lettersKnown, lettersTaught, wardenHtml } from './wardenScript'
 import { SECRET } from './Wardens'
 import { type Camp, continueRequested, loadProgress, requestContinue, saveProgress } from '../save'
 import { gameParams, loadSettings, type Settings } from '../settings'
+import { MapFog } from './MapFog'
+import { Survey } from './Survey'
+import { SurveyNote } from './SurveyNote'
 import { Menu } from '../ui/Menu'
 import { Atmosphere, LOOK } from './Atmosphere'
 import { Bike, MotoBike } from './Bike'
@@ -15,6 +18,12 @@ import { Character, type ClipName } from './Character'
 import charUrl from '../assets/models/human/character.glb?url'
 import fightUrl from '../assets/models/human/fight.glb?url'
 import ropeUrl from '../assets/models/human/rope.glb?url'
+import climbUrl from '../assets/models/human/climb.glb?url'
+import { burnAt, Regions, type RegionDef } from './Regions'
+import { Shops, type Shop } from './Shops'
+import { Climb, ladderFoot } from './Climb'
+import { SHOP } from './Locations'
+import type { Landmark } from './MapData'
 import { OthAudio } from './Audio'
 import { Dust } from './Dust'
 import DAMAGE from '../../../proto/damage.json'
@@ -61,6 +70,7 @@ import { Companion, type CompanionKind } from './Companion'
 import type RAPIER_NS from '@dimforge/rapier3d-compat'
 type RapierBody = RAPIER_NS.RigidBody
 import { Arsenal, FPP_ARMED_FOV, Pickups, type WeaponId, weaponMaterial } from './Weapons'
+import { WEAPONS_ON } from './features'
 import { aimLodEye, lodEye } from './LodEye'
 import type { SkySet, WireWeapon } from '../net/wire'
 
@@ -84,6 +94,18 @@ const saving = q.get('save') !== '0'
 const num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d)
 const tier = pickTier()
 const status = document.getElementById('status')!
+/** BEHIND THE TITLE (2026-11-28, the loading pass — the user: "make sure loading is lightning fast, because crazygames
+ *  needs that"): src/main.ts starts the game while the title screen is up — the map, the world, the car, every shader
+ *  made while the player reads it; PLAY (CONTINUE, CO-OP) only lets it in — `titleGate`. Till then nothing is saved,
+ *  no key reaches the game (the title's own come first), no sound plays, and the title is drawn over all of it
+ *  (body.oth-behind). */
+const titleGate = (window as unknown as { __othGate?: Promise<void> }).__othGate ?? null
+let behindTitle = !!titleGate
+if (behindTitle) {
+  const block = (e: Event) => { if (behindTitle) e.stopImmediatePropagation() }
+  window.addEventListener('keydown', block, true)
+  window.addEventListener('keyup', block, true)
+}
 
 async function boot() {
   // THE RENDERER (docs/MIGRATION.md): PlayCanvas, through the game's graphics layer (gfx/) — WebGPU on a desktop, WebGL2
@@ -106,9 +128,11 @@ async function boot() {
 
   // THE WORLD to start in (World.ts): the valley, or where the saved journey was (CONTINUE), or ?world=
   // CO-OP (docs/MULTIPLAYER.md — the title's CO-OP screen, or ?coop=<world>): joined below, once the world is built
-  const coopWorld = coopRequested()
-  const saved = continueRequested() && !coopWorld ? loadProgress() : null
-  requestContinue(false)
+  // (behind the title: read again at PLAY)
+  let coopWorld = coopRequested()
+  let saved = continueRequested() && !coopWorld ? loadProgress() : null
+  const settingsAtLoad = loadSettings()
+  if (!behindTitle) requestContinue(false)
   // (the one world since 2026-11-18 — the desert removed, the user: "delete the desert and the path to desert"; a
   //  journey saved there starts again in the valley)
   const startId: WorldId = 'valley'
@@ -119,6 +143,8 @@ async function boot() {
   const loading = (f: number) => { shown = Math.max(shown, Math.min(1, f)); status.textContent = `Loading ${WORLDS[startId].name}… ${Math.round(shown * 100)}%` }
   loading(0)
   const first = await MapData.load(WORLDS[startId].path, tier.terrainLeaf, (f) => loading(f * 0.4))
+  // (the map fog's noise volume begun in its own worker, alongside the world's making — MapFog.ts)
+  void MapFog.prepare().catch(() => {})
   const noise = createPaintTexture()
   const atmos = new Atmosphere(noise)
   atmos.uniforms.uFogRange.value.set(tier.fogNear, tier.haze)
@@ -177,7 +203,7 @@ async function boot() {
   const scene = new GFX.Scene()
   const shadow = new TerrainShadow(first)
   let shadowReady = false
-  shadow.onBaked = () => (shadowReady = true)
+  shadow.onBaked = () => { shadowReady = true; (window as unknown as { __shadowAt?: number }).__shadowAt ??= performance.now() }
   const sky = new Sky(atmos, false)
   const rain = new Rain(atmos, tier)
   const journal = loadJournal()
@@ -196,12 +222,16 @@ async function boot() {
   const enterWorld = (w: World) => {
     caveUniforms(atmos, w.places) // (the caves' dark: Sites.ts)
     w.landmarks.onDiscover = (l, n, total) => {
-      const pay = l.kind === 'camp' ? REWARD.camp : REWARD.place
+      const pay = l.kind === 'camp' ? REWARD.camp : l.kind === 'falls' || l.kind === 'meadow' ? REWARD.hidden : REWARD.place
+      // (co-op: found together — the others get it too, Session.unlock)
+      if (coop && !foundByFriend) coop.session.unlock(1, l.id)
       journal.coins += pay
       keepJournal()
       readouts.coins(journal.coins, pay)
       toast(`${SECRET.has(l.style ?? '') ? 'Secret place found' : 'Discovered'} · ${l.name}   +${pay} ◆   ${n} / ${total}`, 4200)
       audio.chime()
+      // (a place visited: a line of a region's survey note — done now?)
+      survey.check()
       // A BEACON reached: its crystal wakes (Wardens.light) — "light the chain"; the last one pays for them all
       if (l.kind === 'warden' && l.style === 'tower' && w.wardens) {
         w.wardens.light([l.id])
@@ -223,14 +253,36 @@ async function boot() {
     scene.add(w.group)
   }
   enterWorld(world)
+  // THE EXPLORER'S VALLEY (2026-11-28 — docs/PLAN_explore.md): the five REGIONS under fog, each unlocked by climbing its
+  // tower (Regions.ts, Climb.ts); the four REPAIR SHOPS (Shops.ts) — on the map once their region is open
+  const regions = new Regions(world.map, world.places)
+  // THE SURVEY NOTES (Survey.ts, SurveyNote.ts — docs/PLAN_explore.md): a region surveyed from its tower only once its
+  // note is done — its land explored, its places visited
+  const survey = new Survey(regions, () => world.places, (l) => world.landmarks.found.has(l.id), world.map.half, world.map.meta.id, saving)
+  const note = new SurveyNote()
+  // (where you've been: the fog thins there — Regions.seen, MapFog)
+  regions.seen = survey.cells
+  regions.seenRev++
+  survey.onSeen = (i, j) => regions.seenCell(i, j)
+  const shops = new Shops(world.places, atmos, shadow, tier, env.farGrid, (x, z) => world.map.height(x, z))
+  scene.add(shops.group)
+  world.landmarks.hide = (l) => regions.hides(l)
+  world.landmarks.noFind = (l) => !!regions.ofTower(l.id)
+  /** (a place told by a co-op friend: found here too — paid, but not sent back) */
+  let foundByFriend = false
   scene.add(sky.mesh, rain.mesh)
 
   // THE 4×4: the game's vehicle physics on this map's ground and rocks
   loading(0.82) // (the 4×4)
+  performance.mark('oth:world-built')
   const physics = await OthPhysics.create(world.map, world.rocks)
+  performance.mark('oth:physics')
+  // (the cave world MADE from here, alongside the car's and the walker's loading and the shaders' compiling; SHOWN
+  //  after the start, warmed in the background: World.loadCave / showCave)
+  let caveDone: Promise<void> = Promise.resolve()
+  const caveSoon = () => { if (world.caveJob) caveDone = world.loadCave(false).then((c) => { if (c) physics.addTrimesh(c.collider) }) }
   physics.trees = world.trees
   physics.addLandmarks(world.landmarks.colliders)
-  physics.addTrimesh(world.cave?.collider)
   physics.addPropColliders(world.props.colliders)
   const car = new Vehicle(map, physics, atmos, shadow, tier, env.farGrid)
   if (q.get('paint')) car.paint = '#' + q.get('paint')!.replace('#', '')
@@ -251,14 +303,30 @@ async function boot() {
     const l = world.places.find((p) => p.kind === 'cave')
     if (l) car.spawnAt = { x: l.x + Math.sin(l.rot) * 30, z: l.z + Math.cos(l.rot) * 30, heading: l.rot }
   }
+  // THE CAVE WORLD (World.loadCave — 2026-11-28, the loading pass): made after the game has begun, unless the game
+  // starts near it (its hill is ground: the car stood on nothing)
+  {
+    const cs = world.places.find((p) => p.kind === 'cave'), at = car.spawnAt ?? (() => { const L = world.map.meta.trails.lines[0], sp = world.map.meta.spawn; let k = 0; for (let i = 1; i < L.length; i++) if ((L[i][0] - sp.x) ** 2 + (L[i][1] - sp.z) ** 2 < (L[k][0] - sp.x) ** 2 + (L[k][1] - sp.z) ** 2) k = i; return { x: L[k][0], z: L[k][1] } })()
+    if (cs && Math.hypot(cs.x - at.x, cs.z - at.z) < 800) physics.addTrimesh((await world.loadCave())?.collider)
+  }
   await car.setCar(q.get('car') ?? DEFAULT_VEHICLE)
+  performance.mark('oth:car')
+  // (the cars cost ◆ now — docs/PLAN_explore.md §6: the one a journey was already in is kept, bought or not)
+  if (car.id && !owns(journal, car.id)) { journal.cars = [...(journal.cars ?? []), car.id]; keepJournal() }
   scene.add(car.root, car.shadowMesh)
   // THE MOUNTAIN BIKE (Bike.ts): carried on the car, taken out with B
   // THE MOTORBIKE (MotoSim.ts, the same Bike drawing): taken out with F (GTA's key) — 2026-11-05
   const moto = new MotoBike(map, physics, atmos, shadow, env.farGrid)
   moto.makeSim = (ph) => new MotoSim(ph.pw)
-  await moto.load(motoUrl, riderUrl)
-  scene.add(moto.root, moto.shadowMesh)
+  // (fetched and made AFTER the load — 2026-11-28, the loading pass: ~1 s of it for what's only taken out by hand;
+  //  warmed hidden, then on the car: no stall as it shows)
+  let motoReady = false
+  void moto.load(motoUrl, riderUrl).then(async () => {
+    await renderer.compileAsync(moto.root, camera, scene)
+    scene.add(moto.root, moto.shadowMesh)
+    motoReady = true
+  })
+  performance.mark('oth:moto')
   // (the two-wheeler: the MOTORBIKE — the bicycle taken out of the game, 2026-11-05, the user: "remove the cycle, we
   //  only need cars and the bike")
   const twos = [moto]
@@ -271,6 +339,9 @@ async function boot() {
   // and back in / on
   const hero = new Character(map, physics, atmos, shadow, env.farGrid)
   await hero.load(charUrl)
+  performance.mark('oth:hero')
+  // (the tower's ladder, its top, the survey — Climb.ts: fight.py SET=climb)
+  void hero.loadClips(climbUrl)
   // (its feet on what's solid under them: the terrain or a slab's top)
   // (from the terrain's own height: the slab's top if one stands there, else the terrain — asked from above, it
   //  answered with the height it was asked from)
@@ -515,6 +586,8 @@ async function boot() {
     L.aim = onFoot && !cut && arsenal.aiming && arsenal.aimK > 0.5
     // (a passenger — getting in, sat, getting out: SEATED, at the seat, turned as the car is; which car, the `seat` event)
     if (passenger && passenger.phase !== 'walk') { L.kind = Kind.Seat; L.aim = false; L.p.copy(seatedNow() ? passengerAt : hero.pos); const h = passengerHost(); L.q.copy(h ? h.car.root.quaternion : coopQ.setFromAxisAngle(coopUp, hero.heading)) }
+    // (on a tower's ladder: CLIMBING — the others play the ladder on us)
+    else if (onFoot && climb?.onRungs) { L.kind = Kind.Climb; L.aim = false; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)) }
     else if (onFoot) { L.kind = Kind.Foot; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)); if (L.aim) L.q.multiply(coopQ2.setFromAxisAngle(coopX, arsenal.aimPitch)) }
     else if (riding) { L.kind = Kind.Moto; L.p.copy(two.root.position); L.q.copy(two.root.quaternion) }
     else { L.kind = carKind(car.id); L.p.copy(car.root.position); L.q.copy(car.root.quaternion) }
@@ -602,24 +675,33 @@ async function boot() {
     othersOut.length = 0
     const who = coop?.remotes.list ?? companion?.list, marks = pickups?.marks()
     if (who) for (const o of who) othersOut.push(o)
-    if (marks) for (const o of marks) othersOut.push(o)
+    if (marks) for (const o of marks) if (regions.open(o.x, o.z)) othersOut.push(o)
     return othersOut
   }
   const charts = (w: World) => {
     const chart = new Chart(w.map, chartSize)
-    const o = { world: w.id, lm: w.landmarks, meta: w.map.meta, chart, guide, camera, carPos: () => ride.pos, carHeading: () => ride.heading, myCamp: () => myCamp, perfMarks: () => (perf.on ? perf.marks : []), others, claims: () => coop?.claims.list ?? [] }
+    const o = { regions, world: w.id, lm: w.landmarks, meta: w.map.meta, chart, guide, camera, carPos: () => ride.pos, carHeading: () => ride.heading, myCamp: () => myCamp, perfMarks: () => (perf.on ? perf.marks : []), others, claims: () => coop?.claims.list ?? [] }
     const mapView = new MapView(o)
-    return { chart, mapView, radar: q.get('radar') === '0' ? null : new Radar({ ...o, openMap: () => mapView.toggle() }) }
+    return { chart, mapView, radar: q.get('radar') === '0' ? null : new Radar({ ...o, openMap: () => mapView.toggle(), onMinimize: () => setRadar(false), onRestore: () => setRadar(true) }) }
   }
   let { chart, mapView, radar } = charts(world)
   // THE MAP BUTTON (2026-11-03, the user: "move the map on top side with an icon — if I click, the map shows; else no
   // need to show the minimap"): the minimap stays hidden until the round map button (top left) or N shows it, beside
   // the buttons; tapping the minimap opens the full map (Tab too). ?radar=1 starts with it shown (the nav harnesses
   // read its plate), ?radar=0 builds none — the button then opens the full map.
-  let radarOn = q.get('radar') === '1'
+  // (2026-11-29, the user: "always show the minimap unless it's turned off by the user, or give an option to minimize
+  //  it so clicking on it will show the minimap"): SHOWN from the start now; its corner's — (or N, or the wheel's
+  //  Minimap) tucks it away to a small MINIMAP tab in its place, the tab tapped brings it back — the choice kept in this
+  //  browser (`oth.radar`). ?radar=1 shows it whatever was chosen; ?radar=0 builds none.
+  const RADAR_KEY = 'oth.radar'
+  let radarOn = q.get('radar') === '1' || (() => { try { return localStorage.getItem(RADAR_KEY) !== '0' } catch { return true } })()
+  const setRadar = (on: boolean) => {
+    radarOn = on
+    try { localStorage.setItem(RADAR_KEY, on ? '1' : '0') } catch { /* (private mode: for this visit) */ }
+  }
   const toggleRadar = () => {
     if (!radar) { mapView.toggle(); return }
-    radarOn = !radarOn
+    setRadar(!radarOn)
   }
   window.addEventListener('keydown', (e) => { if (e.code === 'KeyN' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleRadar() })
   const chase = new ChaseCam(camera, map, ride, renderer.domElement)
@@ -628,13 +710,16 @@ async function boot() {
   {
     let ray: InstanceType<typeof physics.pw.R.Ray> | null = null
     // (and the cars: on foot the camera stops in front of the 4×4 too — its own body is left out while driving)
-    const camGroups = group(0xffff, Groups.StaticMesh | Groups.VehicleMesh)
+    const camGroups = group(0xffff, Groups.StaticMesh | Groups.VehicleMesh | Groups.Place)
+    // (ON FOOT the ground too — 2026-11-29, the on-foot camera: on a slope it was lifted over the walker by the ground
+    //  behind and looked straight down; now it comes in front of the hillside, as a wall)
+    const footGroups = group(0xffff, Groups.StaticMesh | Groups.VehicleMesh | Groups.Place | Groups.Terrain | Groups.TerrainMesh)
     chase.obstruct = (ox, oy, oz, dx, dy, dz, len) => {
       ray ??= new physics.pw.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 })
       ray.origin.x = ox; ray.origin.y = oy; ray.origin.z = oz
       ray.dir.x = dx; ray.dir.y = dy; ray.dir.z = dz
       // (solid false: a ray starting in rock finds where it leaves it, not 0)
-      const hit = physics.pw.world.castRay(ray, len, false, undefined, camGroups, undefined, ride.body)
+      const hit = physics.pw.world.castRay(ray, len, false, undefined, onFoot ? footGroups : camGroups, undefined, ride.body)
       return hit ? hit.timeOfImpact : null
     }
   }
@@ -677,6 +762,7 @@ async function boot() {
    *  in the car from it (the car brought to you from > 15 m away). */
   const toggleRide = (which: Bike = moto) => {
     if (!car.sim || !which.makeSim || cut) return
+    if (which === moto && !motoReady) { toast('The motorbike is on its way — a moment', 2000); return }
     if (onFoot) {
       // on foot: onto it where it's parked (near), or off the car beside you (it's carried on it)
       const pk = which.parkedAt
@@ -1028,10 +1114,13 @@ async function boot() {
     return true
   }
   /** Sat: the car's place and speed kept for the camera and the map; their car gone — out where we sat. */
+  /** (a passenger pressed F with the car moving: out when it slows) */
+  let exitWanted = false
   const seatedCut = (dt: number) => {
     const p = passenger, host = passengerHost()
-    if (!p) { cut = null; return }
+    if (!p) { cut = null; exitWanted = false; return }
     if (!host) { leaveSeat(true); return }
+    if (exitWanted && p.phase === 'seated' && host.speed <= 3) { leaveSeat(); return }
     const sp = host.seats.find((s) => s.seat === p.spot.seat) ?? p.spot
     p.spot = sp
     seatWorld(host.car, sp, passengerAt)
@@ -1046,7 +1135,9 @@ async function boot() {
     if (p.phase === 'out') return
     if ((p.phase === 'walk' || p.phase === 'in') && !forced) return
     const host = passengerHost()
-    if (!forced && host && host.speed > 3) { toast('Wait for the car to stop'); return }
+    // (moving: out as soon as it slows — GTA's: the press is kept, not refused)
+    if (!forced && host && host.speed > 3) { if (!exitWanted) toast('Getting out when the car slows'); exitWanted = true; return }
+    exitWanted = false
     if (!forced) coop.session.seat(0, 0).catch(() => {})
     p.move?.cancel()
     p.phase = 'out'
@@ -1068,7 +1159,10 @@ async function boot() {
   /** F: out of a passenger seat; else into another's car by it (nearer than ours) — else ours (getIn), or out of ours. */
   const pressF = () => {
     if (passenger) { leaveSeat(); return }
+    if (climb) { if (climb.atTop && !camHold) climb.down(); return }
     if (onFoot) {
+      const t = towerNear()
+      if (t) { startClimb(t); return }
       const o = otherCarNear()
       if (o && o.d < 6 && o.d < ownDoorD() + 1 && boardOther(o.sid)) return
       getIn()
@@ -1077,9 +1171,11 @@ async function boot() {
 
   const actionNow = (): string | null => {
     if (passenger) return passenger.phase === 'seated' && passengerSim.speed < 3 ? 'Get out' : null
+    if (climb) return climb.atTop && !camHold ? 'Climb down' : null
     if (cut || !car.sim || !driving) return null
     if (onFoot) {
       if (hero.state !== 'move') return null
+      { const t = towerNear(); if (t) return `Climb ${t.name}` }
       { const o = otherCarNear(); if (o && o.d < 6 && o.d < ownDoorD() + 1) return `Ride with ${o.name}` }
       if (fallenNear()) return 'Get on'
       for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) return 'Get on'
@@ -1113,7 +1209,8 @@ async function boot() {
   }
   const yourBox = { x: 0, z: 0, hx: 1, hz: 2.2, yaw: 0 }
   const STILL = { x: 0, y: 0, z: 0 }
-  const companionKind = (v: string | null | undefined): CompanionKind | null => (v === 'enemy' ? 'enemy' : v === 'friend' || v === '1' ? 'friend' : null)
+  // (no fights — features.ts: an "enemy" asked for, by an old setting or the URL, is no companion at all)
+  const companionKind = (v: string | null | undefined): CompanionKind | null => (v === 'enemy' ? (WEAPONS_ON ? 'enemy' : null) : v === 'friend' || v === '1' ? 'friend' : null)
   /** The companion as the setting says: made, changed (friend ↔ enemy) or sent away. Never in a co-op world. */
   const setCompanion = (kind: CompanionKind | null) => {
     if (!kind || coop || coopWorld) { companion?.dispose(); companion = null; return }
@@ -1190,13 +1287,13 @@ async function boot() {
     fists: (what) => { if (onFoot && !cut) companion?.attack(what === 'fire' ? 'punch' : 'kick') },
     fistsOn: () => companion?.kind === 'enemy',
   }, hero, camera, scene, map, physics, atmos, shadow, env.farGrid, saving && q.get('weapons') !== 'all')
-  if (q.get('weaponsites') !== '0') pickups = new Pickups(arsenal, {
+  if (WEAPONS_ON && q.get('weaponsites') !== '0') pickups = new Pickups(arsenal, {
     onFoot: () => onFoot && !cut,
     pos: () => ride.pos,
     toast: (m, ms) => toast(m, ms),
     surface: (x, z) => physics.surface(x, z, map.height(x, z), map.height(x, z) + 8),
   }, world.landmarks.list, map.meta.spawn, map.half, world.id, scene, atmos, shadow, env.farGrid, saving && q.get('weapons') !== 'all')
-  if (q.get('weapons') === 'all') {
+  if (WEAPONS_ON && q.get('weapons') === 'all') {
     for (const id of ['pistol', 'ak47', 'sniper'] as WeaponId[]) arsenal.give(id)
   }
   const landH = (x: number, z: number): number => map.height(x, z)
@@ -1271,6 +1368,157 @@ async function boot() {
   }
   const yourWheel = () => car.wheelPart, hisWheel = () => companion?.car.wheelPart ?? null
   let deadHint = 0
+  let edgeHint = 0
+  /** (the car badly hurt — said once till it's mended: a repair kit, or the tow) */
+  let hurtSaid = false
+  /** THE REPAIR KIT (2026-11-29 — the user: "when the car is damaged too much the user can buy a repair kit and use
+   *  it"): the wheel's — one carried is used, else one bought (KIT.price) and used; the car held while the spanners
+   *  work, then whole again — anywhere, as a shop's mending (dents, glass and all: a repair is one thing on the wire).
+   *  Not on a burning car, nor a burnt-out shell (the tow). `buyOnly`: one more for the boot (up to KIT.carry). */
+  let kitBusy = false
+  /** A KIT USED ON A FRIEND'S CAR (co-op — 2026-11-29, the user: "others can use their repair kit for another"): one
+   *  carried, else bought; their game mends it (the `fix` intent) and tells everyone the repair. */
+  const fixFriend = (sid: number, name: string) => {
+    const session = coop?.session
+    if (!session || session.closed || kitBusy) return
+    const n = journal.kits ?? 0
+    if (n <= 0) {
+      if (journal.coins < KIT.price) { toast(`A repair kit is ${KIT.price} ◆ — you have ${journal.coins}`, 3000); return }
+      journal.coins -= KIT.price; keepJournal(); readouts.coins(journal.coins, -KIT.price)
+    } else { journal.kits = n - 1; keepJournal(); readouts.kits(journal.kits) }
+    kitBusy = true
+    audio.toolwork(2.2)
+    toast(`Repairing ${name}'s car…`, 2300)
+    setTimeout(() => { kitBusy = false; session.fix(sid); audio.chime(); toast(`${name}'s car repaired with your kit`, 3200) }, 2300)
+  }
+  /** THE SPANNER OVER A CAR (on foot — 2026-11-29, the user: "when you get out of the car a spanner icon shows on the
+   *  car, which you can click to repair it"): over the nearest hurt car within 30 m — ours, or a friend's in co-op —
+   *  clicked or tapped: a repair kit used on it. Placed each frame from the car's roof to the screen. */
+  const fixBtn = document.createElement('button')
+  fixBtn.className = 'oth-fixbtn'
+  fixBtn.innerHTML = (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches ? '' : '<kbd>R</kbd>') + `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg><span></span>`
+  document.body.appendChild(fixBtn)
+  let fixTarget: { sid: number; name: string } | null = null, fixTxt = '', fixOn = false
+  const fixAt = new GFX.Vector3()
+  const fixGo = () => {
+    if (!fixTarget) return
+    if (fixTarget.sid < 0) useKit()
+    else fixFriend(fixTarget.sid, fixTarget.name)
+  }
+  fixBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fixGo() })
+  // (a keyboard: R — walking, the mouse is held by the view and the button can't be clicked; on foot R is free: the
+  //  car's reset is R inside it)
+  window.addEventListener('keydown', (e) => { if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && onFoot && fixOn) { e.preventDefault(); fixGo() } })
+  const fixMark = () => {
+    let best: { sid: number; name: string; pos: GFX.Vector3 } | null = null, bd = 30
+    if (onFoot && !cut && driving && !kitBusy && !mapView.isOpen) {
+      const p = hero.pos, dm = car.damage
+      if (dm && !dm.whole && !dm.wrecked && car.root.visible) { const d = Math.hypot(car.pos.x - p.x, car.pos.z - p.z); if (d < bd) { bd = d; best = { sid: -1, name: '', pos: car.pos } } }
+      if (coop) for (const h of coop.remotes.hurtCars()) { if (h.wrecked) continue; const d = Math.hypot(h.pos.x - p.x, h.pos.z - p.z); if (d < bd) { bd = d; best = h } }
+    }
+    let show = false
+    if (best) {
+      fixAt.set(best.pos.x, best.pos.y + 2.4, best.pos.z).project(camera)
+      if (fixAt.z < 1 && Math.abs(fixAt.x) < 0.95 && Math.abs(fixAt.y) < 0.95) {
+        show = true
+        fixBtn.style.transform = `translate(${((fixAt.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - fixAt.y) / 2 * innerHeight).toFixed(0)}px) translate(-50%, -100%)`
+        const n = journal.kits ?? 0
+        const t = (best.sid < 0 ? 'Repair' : `Repair ${best.name}'s car`) + (n > 0 ? ` · kit (${n})` : ` · ${KIT.price} ◆`)
+        if (t !== fixTxt) { fixTxt = t; (fixBtn.querySelector('span') as HTMLElement).textContent = t }
+      }
+    }
+    fixTarget = show && best ? { sid: best.sid, name: best.name } : null
+    if (show !== fixOn) { fixOn = show; fixBtn.classList.toggle('on', show) }
+  }
+  /** THE MAP'S FOG IN THE SKY'S COLOUR (Regions.tone): Atmosphere's haze (linear light) to display values; at night held
+   *  to a blue-grey (the haze goes near black — the fog on a map must still read as fog); its tops toward the horizon's
+   *  colour (golden, pink at dusk). Twice a second. */
+  let fogToneT = 0
+  /** THE FOG OVER THE LOCKED REGIONS in the world (Atmosphere's uRFog*): the towers, which are locked (the one opening
+   *  counted locked, its ring burning it back), off with none left — or ?worldfog=0 (the A/B). */
+  const WORLD_FOG = q.get('worldfog') !== '0'
+  const worldFog = () => {
+    const u = atmos.uniforms, t = (i: number) => regions.towerAt(regions.list[i])
+    const k = regions.revealK(), rv = k === null ? null : regions.reveal
+    let bits = 0
+    for (const r of regions.list) if (!regions.unlocked.has(r.id) || rv?.id === r.id) bits += 2 ** r.id
+    const on = WORLD_FOG && bits > 0 && world.id === 'valley'
+    u.uRFogA.value.set(t(0).x, t(0).z, t(1).x, t(1).z)
+    u.uRFogB.value.set(t(2).x, t(2).z, t(3).x, t(3).z)
+    u.uRFogC.value.set(t(4).x, t(4).z, bits, on ? 1 : 0)
+    u.uRFogOpen.value.set(rv?.id ?? 0, regions.ring() ?? 0, k ?? 0, rv ? 1 : 0)
+  }
+  const fogTone = () => {
+    const u = atmos.uniforms, d = (v: number) => Math.min(1, Math.max(0, v) ** (1 / 2.2))
+    const f = u.uFogColor.value, h = u.uSkyHorizon.value, FLOOR = [0.2, 0.23, 0.3]
+    const c = [d(f.r), d(f.g), d(f.b)].map((v, i) => Math.max(v, FLOOR[i]))
+    const hz = [d(h.r), d(h.g), d(h.b)]
+    regions.tone = { c, lit: c.map((v, i) => Math.min(1, v * 1.08 + (hz[i] - v) * 0.35)) }
+  }
+  /** THE NOTE'S MOMENTS (twice a second): the tracker for the region you're in while its note's open; a locked region's
+   *  tower reached — however you came, car, bike or on foot — its note shown, the first time each visit (40 m). */
+  const noteShownAt = new Set<number>()
+  survey.onDone = (id) => {
+    const s = survey.state(id)
+    toast(`${s.name}: your survey notes are done — climb ${s.tower} to survey the land`, 5200)
+    audio.chime()
+    if (note.isOpen) note.show(s)
+  }
+  note.onTick = () => audio.scribble()
+  note.onStamp = () => audio.stamp()
+  note.onTrack = () => { const r = regions.of(ride.pos.x, ride.pos.z); if (!regions.unlocked.has(r.id)) note.show(survey.state(r.id)) }
+  const surveyTick = () => {
+    if (behindTitle || !driving) { note.tracker(null); return }
+    const p = ride.pos, here = regions.of(p.x, p.z)
+    note.tracker(regions.unlocked.has(here.id) || mapView.isOpen ? null : survey.state(here.id))
+    if (cut || climb || mapView.isOpen || note.isOpen) return
+    for (const r of regions.list) {
+      if (regions.unlocked.has(r.id)) continue
+      const t = regions.towerAt(r), d = Math.hypot(t.x - p.x, t.z - p.z)
+      if (d > 60) noteShownAt.delete(r.id)
+      // (only once you're slow or on foot: popped up at speed it covered the road — and a phone's pads)
+      else if (d < 40 && !noteShownAt.has(r.id) && (onFoot || Math.abs(ride.speedKmh) < 15)) { noteShownAt.add(r.id); note.show(survey.state(r.id)) }
+    }
+  }
+  const kitLabel = () => {
+    const n = journal.kits ?? 0, dm = car.damage
+    if (!dm || dm.whole) return `Buy a repair kit · ${KIT.price} ◆ (${n}/${KIT.carry})`
+    return n > 0 ? `Use a repair kit (${n} left)` : `Repair kit · ${KIT.price} ◆`
+  }
+  const useKit = () => {
+    const dm = car.damage
+    if (!dm || kitBusy || cut) return
+    if (passenger) { toast('You are riding in a friend\'s car — get out by yours to use a kit on it', 3200); return }
+    const n = journal.kits ?? 0
+    if (dm.whole) {
+      if (n >= KIT.carry) { toast(`You carry ${KIT.carry} repair kits already`, 2600); return }
+      if (journal.coins < KIT.price) { toast(`A repair kit is ${KIT.price} ◆ — you have ${journal.coins}`, 3000); return }
+      journal.coins -= KIT.price; journal.kits = n + 1; keepJournal(); readouts.coins(journal.coins, -KIT.price); readouts.kits(journal.kits)
+      toast(`Repair kit bought — ${journal.kits} in the boot`, 2600)
+      return
+    }
+    if (dm.burning) { toast('The engine is on fire — get out!', 2600); return }
+    if (dm.wrecked) { toast('A burnt-out shell — no kit mends that: the wheel › Tow to a repair shop', 3800); return }
+    if (car.speedKmh > 5) { toast('Stop the car to use the repair kit', 2400); return }
+    if (n <= 0) {
+      if (journal.coins < KIT.price) { toast(`A repair kit is ${KIT.price} ◆ — you have ${journal.coins} (the wheel › Tow to a repair shop)`, 3800); return }
+      journal.coins -= KIT.price; keepJournal(); readouts.coins(journal.coins, -KIT.price)
+    } else { journal.kits = n - 1; keepJournal(); readouts.kits(journal.kits) }
+    // the work: the car held, the spanners heard, then mended
+    kitBusy = true
+    car.held = true
+    toast('Repairing…', 2300)
+    audio.toolwork(2.2)
+    setTimeout(() => {
+      kitBusy = false
+      car.held = false
+      if (car.damage !== dm) return
+      dm.repair()
+      hurtSaid = false
+      audio.chime()
+      toast(`Car repaired with a kit${journal.kits ? ` — ${journal.kits} left` : ''}`, 3200)
+    }, 2300)
+  }
   /** REPAIR (the wheel; a rest at camp mends it for nothing): the car as it left the works, for what it costs — or
    *  for what you have. */
   const repairCar = () => {
@@ -1282,6 +1530,292 @@ async function boot() {
     if (cost > 0) { journal.coins -= cost; keepJournal(); readouts.coins(journal.coins, -cost) }
     toast(cost > 0 ? `Car repaired   −${cost} ◆` : 'Car repaired')
   }
+  // ============================================================================ THE EXPLORER'S VALLEY (docs/PLAN_explore.md)
+  /** The camera held by a cut scene (the sweep round a tower, a repair shop's door) — the chase camera put back after. */
+  let camHold: ((dt: number) => void) | null = null
+  /** The climb under way (Climb.ts) — null on the ground. */
+  let climb: Climb | null = null
+  /** (the catwalk's camera: where it looks, eased) */
+  const topLook = new GFX.Vector3()
+  const cineEl = document.createElement('div')
+  cineEl.className = 'oth-cine'
+  cineEl.innerHTML = '<i></i><i></i><div></div>'
+  document.body.appendChild(cineEl)
+  const cineOn = (on: boolean) => {
+    cineEl.classList.toggle('on', on)
+    document.body.classList.toggle('oth-cine-on', on)
+    if (on) requestAnimationFrame(() => cineEl.classList.add('in'))
+    else cineEl.classList.remove('in', 'title')
+  }
+  /** The tower whose ladder's foot he stands at (on foot, free) — null: none. */
+  const towerNear = (): Landmark | null => {
+    if (!onFoot || hero.state !== 'move' || cut) return null
+    for (const r of regions.list) {
+      const l = world.places.find((p) => p.id === r.tower)
+      if (!l) continue
+      const f = ladderFoot(l)
+      if (Math.hypot(f.x - hero.pos.x, f.z - hero.pos.z) < 1.3 && Math.abs(hero.pos.y - f.y) < 3) return l
+    }
+    return null
+  }
+  const startClimb = (l: Landmark) => {
+    const r = regions.ofTower(l.id)
+    const c = (climb = new Climb(l, hero))
+    cut = (dt) => c.step(dt)
+    c.onTop = () => {
+      // (the survey only once the region's note is done — Survey.ts; else its note, what's left on it)
+      if (r && !regions.unlocked.has(r.id) && !survey.done(r.id)) { toast(`Your notes for ${r.name} aren't done yet — F: climb down`, 4200); note.show(survey.state(r.id)) }
+      else if (r && !regions.unlocked.has(r.id)) { toast('Survey the land', 2200); c.survey() }
+      else toast(`${r?.name ?? l.name} is mapped already — F: climb down`, 3500)
+    }
+    c.onSurvey = (stage) => { if (stage === 'up' && r) reveal3d(l, r) }
+    c.onDown = () => { if (cut && climb === c) cut = null; climb = null; footCam() }
+  }
+  /**
+   * THE REVEAL IN THE WORLD (2026-11-29 — docs/PLAN_explore.md §F; the user: "when we unlock a place we show an
+   * animation — not the minimap's, the game's — it needs real fog to be cleared", "move the camera towards the hidden
+   * places like in Far Cry"): from the tower top the camera cranes out, the region's FOG burns back from the tower
+   * (Atmosphere's locked-region fog, its ring the map's), and the camera turns and ZOOMS to its places one by one —
+   * nearest first, so the ring has passed each before it's looked at — an amber BEAM rising at each, its NAME; then
+   * back out over the tower: "surveyed". The scope's detail eye keeps the far places sharp (LodEye). Seen once, it can
+   * be skipped (Space held, a tap). The map isn't opened: it is simply up to date. 3 places on a phone, 4 else.
+   */
+  let cineFov: number | null = null
+  /** (the reveal's shot) the detail eye's lens — ONE value a shot, set as its zoom begins: eased with the picture's
+   *  zoom, it chose the trees' and rocks' detail again every frame (90 ms hitches — revealft.mjs) */
+  let cineLens = 1
+  const BEAM = document.createElement('div')
+  BEAM.className = 'oth-beam'
+  BEAM.innerHTML = '<i></i><div><b></b><span></span></div>'
+  document.body.appendChild(BEAM)
+  const SKIP = document.createElement('div')
+  SKIP.className = 'oth-skip'
+  SKIP.textContent = isMobileDevice() ? 'Tap — skip' : 'Hold Space — skip'
+  document.body.appendChild(SKIP)
+  const KIND_NAME: Record<string, string> = { falls: 'Waterfall', mine: 'Mine', sawmill: 'Sawmill', hamlet: 'Hamlet', cave: 'Cave', view: 'Viewpoint', ruin: 'Ruin', meteorite: 'Crater', cabin: 'Cabin', ghost: 'Old house', wreck: 'Wreck', dock: 'Dock', camp: 'Camp', shelter: 'Shelter', meadow: 'Meadow', ranger: 'Ranger post', research: 'Research hut', shack: 'Shack', shop: 'Repair shop', garage: 'Garage' }
+  const BIG = ['falls', 'mine', 'sawmill', 'hamlet', 'cave', 'view', 'ruin', 'meteorite', 'ghost', 'wreck', 'cabin', 'shop', 'garage', 'dock', 'camp', 'shelter', 'meadow', 'ranger', 'research', 'shack']
+  const reveal3d = (l: Landmark, r: RegionDef) => {
+    const few = isMobileDevice() || !!tier.weakGpu
+    const t = regions.towerAt(r), deckY = l.y + 13.6
+    // the places: the region's, its tower not one; the landmarks first, then the nearest; 30° apart at least
+    const cand = world.places.filter((p) => !regions.ofTower(p.id) && regions.of(p.x, p.z).id === r.id)
+      .map((p) => ({ p, d: Math.hypot(p.x - t.x, p.z - t.z), a: Math.atan2(p.x - t.x, p.z - t.z), rank: BIG.indexOf(p.kind) < 0 ? 99 : BIG.indexOf(p.kind) }))
+      .filter((c) => c.d > 60)
+      .sort((a, b) => a.rank - b.rank || a.d - b.d)
+    // (seen from the tower top: the ground sampled along the line — a place behind a hill is a shot of the hill)
+    const eye0 = new GFX.Vector3(t.x, deckY + 10, t.z)
+    const inSight = (x: number, y: number, z: number) => { for (let k = 1; k < 32; k++) { const f = k / 32, px = eye0.x + (x - eye0.x) * f, pz = eye0.z + (z - eye0.z) * f, py = eye0.y + (y - eye0.y) * f; if (world.map.height(px, pz) > py - 1.5) return false } return true }
+    const picked: typeof cand = []
+    for (const c of cand) {
+      if (!inSight(c.p.x, (c.p.y ?? world.map.height(c.p.x, c.p.z)) + 8, c.p.z)) continue
+      if (picked.length >= (few ? 3 : 4)) break
+      if (picked.every((q) => Math.abs(Math.atan2(Math.sin(q.a - c.a), Math.cos(q.a - c.a))) > 0.52)) picked.push(c)
+    }
+    picked.sort((a, b) => a.d - b.d)
+    // the eye: over the deck, a little back from the places' side
+    let ax = 0, az = 0
+    for (const c of picked) { ax += Math.sin(c.a); az += Math.cos(c.a) }
+    const al = Math.hypot(ax, az) || 1
+    const eye = new GFX.Vector3(t.x - (ax / al) * 9, deckY + 10, t.z - (az / al) * 9)
+    const CRANE = 1.8, PAN = 1.1, HOLD = 1.9, BACK = 2.6, SHOT = PAN + HOLD
+    const total = CRANE + picked.length * SHOT + BACK
+    // the burn's length: its ring past each place a moment before its shot (burnAt: where the ring is when)
+    const reach = regions.reachOf(r.id) + 120
+    let R = (total - BACK * 0.5) * 1000
+    picked.forEach((c, i) => { const tS = (CRANE + i * SHOT + PAN * 0.6) * 1000, need = burnAt((c.d + 90) / reach); if (need > 0.02) R = Math.min(R, tS / need) })
+    if (!regions.unlock(r.id, true, Math.max(2500, R))) return
+    coop?.session.unlock(0, r.id)
+    const targets = picked.map((c) => new GFX.Vector3(c.p.x, (c.p.y ?? world.map.height(c.p.x, c.p.z)) + 6, c.p.z))
+    const b = regions.bounds(r.id), mid = new GFX.Vector3((b.x0 + b.x1) / 2, world.map.height((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2), (b.z0 + b.z1) / 2)
+    const from = camera.position.clone(), look = new GFX.Vector3(), lookFrom = new GFX.Vector3(), lookTo = new GFX.Vector3()
+    camera.getWorldDirection(lookFrom).multiplyScalar(60).add(camera.position)
+    const fovOf = (p: GFX.Vector3) => GFX.MathUtils.clamp((2 * Math.atan(48 / eye.distanceTo(p)) * 180) / Math.PI, few ? 26 : 14, 48)
+    const ease = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * (3 - 2 * x) }
+    const seen = (() => { try { return localStorage.getItem('oth.revealSeen') === '1' } catch { return false } })()
+    let tt = 0, skipHeld = 0, shotWas = -1
+    cineEl.querySelector('div')!.innerHTML = `<b>${r.name}</b>Surveyed from ${l.name}`
+    cineOn(true)
+    SKIP.classList.toggle('on', seen)
+    const card = BEAM.querySelector('b') as HTMLElement, kind = BEAM.querySelector('span') as HTMLElement
+    const end = () => {
+      camHold = null
+      cineFov = null
+      cineLens = 1
+      cineOn(false)
+      BEAM.classList.remove('on')
+      SKIP.classList.remove('on')
+      window.removeEventListener('keydown', kd, true); window.removeEventListener('keyup', ku, true); window.removeEventListener('pointerdown', pd, true)
+      try { localStorage.setItem('oth.revealSeen', '1') } catch { /* (not kept) */ }
+      // (the burn finished at once if it hadn't)
+      if (regions.reveal?.id === r.id) regions.reveal.t0 = performance.now() - regions.reveal.ms * 1.2
+      audio.chime()
+      toast(`${r.name} surveyed — its places are on the map (Tab)`, 4200)
+    }
+    const kd = (e: KeyboardEvent) => { if (e.code === 'Space' && seen) { e.preventDefault(); e.stopPropagation(); skipHeld = Math.max(skipHeld, 0.001) } }
+    const ku = (e: KeyboardEvent) => { if (e.code === 'Space') skipHeld = 0 }
+    const pd = (e: PointerEvent) => { if (seen && e.pointerType !== 'mouse') { e.preventDefault(); e.stopPropagation(); end() } }
+    window.addEventListener('keydown', kd, true); window.addEventListener('keyup', ku, true); window.addEventListener('pointerdown', pd, true)
+    const v = new GFX.Vector3()
+    camHold = (dt) => {
+      tt += dt
+      if (skipHeld > 0 && (skipHeld += dt) > 0.5) { end(); return }
+      let fov = 55
+      if (tt < CRANE) {
+        // out and up from the deck, turning to the first place
+        const k = ease(tt / CRANE)
+        camera.position.copy(from).lerp(eye, k)
+        lookTo.copy(targets[0] ?? mid)
+        look.copy(lookFrom).lerp(lookTo, k)
+        lookFrom.copy(look)
+      } else if (tt < CRANE + picked.length * SHOT) {
+        const i = Math.min(picked.length - 1, Math.floor((tt - CRANE) / SHOT)), u = tt - CRANE - i * SHOT
+        camera.position.copy(eye)
+        if (i !== shotWas) { shotWas = i; lookFrom.copy(look); BEAM.classList.remove('on') }
+        const kp = ease(u / PAN)
+        look.copy(lookFrom).lerp(targets[i], kp)
+        // zoomed in over the hold, out again on the pan: the next place's turn wide
+        const zf = fovOf(targets[i]), kz = ease((u - PAN * 0.6) / (HOLD * 0.7))
+        fov = 55 + (zf - 55) * kz
+        cineLens = u > PAN * 0.6 ? Math.max(1, Math.round((55 / zf) * 2) / 2) : 1
+        if (u > PAN * 0.85 && !BEAM.classList.contains('on')) {
+          card.textContent = picked[i].p.name
+          kind.textContent = KIND_NAME[picked[i].p.kind] ?? ''
+          BEAM.classList.add('on')
+          audio.scribble()
+        }
+      } else {
+        // back out: over the tower, the whole region below, clear
+        const k = ease((tt - CRANE - picked.length * SHOT) / BACK)
+        if (shotWas !== -2) { shotWas = -2; lookFrom.copy(look); BEAM.classList.remove('on'); cineEl.classList.add('title'); cineLens = 1 }
+        camera.position.copy(eye).add(v.set(0, 22 * k, 0))
+        look.copy(lookFrom).lerp(mid, k)
+        if (tt >= total) { camera.lookAt(look); camera.updateMatrixWorld(); end(); return }
+      }
+      const g = world.map.height(camera.position.x, camera.position.z) + 2
+      if (camera.position.y < g) camera.position.y = g
+      cineFov = fov
+      camera.lookAt(look)
+      camera.updateMatrixWorld()
+      // the beam: from the place on the screen, up
+      if (BEAM.classList.contains('on') && shotWas >= 0) {
+        v.copy(targets[shotWas]).setY(targets[shotWas].y - 6).project(camera)
+        BEAM.style.transform = `translate(${((v.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - v.y) / 2 * innerHeight).toFixed(0)}px)`
+        BEAM.style.visibility = v.z < 1 ? 'visible' : 'hidden'
+      }
+    }
+  }
+  /** A REGION UNLOCKED here (its tower surveyed): paid, the map opened on it burning open, the friends told. */
+  const unlockRegion = (r: RegionDef) => {
+    if (!regions.unlock(r.id, true)) return
+    coop?.session.unlock(0, r.id)
+    const b = regions.bounds(r.id)
+    mapView.revealRegion(r.name, (b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, Math.min(world.map.half, Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 220), `+${REWARD.tower} ◆`)
+    audio.chime()
+    setTimeout(() => { if (mapView.isOpen && !regions.reveal) mapView.toggle() }, 7500)
+  }
+  regions.onUnlock = (r) => {
+    // (the tower's own place found with it; the money — each player's, in co-op too)
+    const l = world.places.find((p) => p.id === r.tower)
+    if (l) world.landmarks.markFound(l)
+    journal.coins += REWARD.tower
+    keepJournal()
+    readouts.coins(journal.coins, REWARD.tower)
+    toast(`${r.name} unlocked · ${regions.unlocked.size} / ${regions.list.length} regions   +${REWARD.tower} ◆`, 5000)
+  }
+
+  // ---- THE REPAIR SHOPS (GTA's): driven into slowly, the door rolled down, the car mended, the price paid
+  let shopLast: Shop | null = null
+  /** (the harness) the last repair's price and what was paid */
+  let lastRepair: { cost: number; paid: number } | null = null
+  const shopWatch = () => {
+    if (cut || camHold || !driving || onFoot || riding || !car.sim) { if (!camHold) shopLast = null; return }
+    // (driven in at a crawl or up to 25 km/h: the shop takes it — the brakes on in the bay, as GTA's does)
+    const s = car.speedKmh < 25 ? shops.bayAt(car.pos.x, car.pos.z) : null
+    if (s === shopLast) return
+    shopLast = s
+    if (!s) return
+    const dm = car.damage
+    if (!dm || dm.whole) { toast(`${s.l.name} · nothing to mend — the car's in fine shape`, 3000); return }
+    shopRepair(s, 0)
+  }
+  /** What the car's mending costs here, and towed (+ the truck). */
+  const towPrice = () => Math.min((car.damage?.cost ?? 0) + REWARD.tow, journal.coins)
+  /** Mended at shop `s`: held in the bay, the door rolled down while the camera waits outside, the car mended, paid
+   *  (what it costs, or all you have), the door up again. `extra`: the tow. */
+  const shopRepair = (s: Shop, extra: number) => {
+    const dm = car.damage
+    if (!dm) return
+    car.held = true
+    const cr = Math.cos(s.l.rot), sr = Math.sin(s.l.rot), D = SHOP.d / 2
+    const W = (lx: number, ly: number, lz: number) => new GFX.Vector3(s.l.x + lx * cr + lz * sr, s.l.y + ly, s.l.z - lx * sr + lz * cr)
+    const eye = W(3.2, 3.0, D + 10.5), at = W(0, 1.8, D)
+    let t = 0, mended = false
+    cineOn(true)
+    cut = () => {}
+    camHold = (dt) => {
+      t += dt
+      camera.position.copy(eye)
+      camera.lookAt(at)
+      camera.updateMatrixWorld()
+      shops.setDoor(s, t < 0.4 ? 0 : t < 1.7 ? (t - 0.4) / 1.3 : t < 3.4 ? 1 : 1 - (t - 3.4) / 1.3)
+      if (!mended && t > 2.4) {
+        mended = true
+        const cost = Math.min(dm.cost + extra, journal.coins)
+        lastRepair = { cost: dm.cost + extra, paid: cost }
+        dm.repair()
+        if (cost > 0) { journal.coins -= cost; keepJournal(); readouts.coins(journal.coins, -cost) }
+        audio.chime()
+        toast(cost > 0 ? `${s.l.name} · repaired   −${cost} ◆` : `${s.l.name} · repaired`, 4000)
+      }
+      if (t > 4.9) {
+        shops.setDoor(s, 0)
+        car.held = false
+        camHold = null
+        cut = null
+        cineOn(false)
+        chase.snap()
+      }
+    }
+  }
+  /** THE FIRST STEP: nothing mapped yet — a few seconds in, the nearest tower named and the GPS set to it. */
+  let hintT = q.get('hint') === '0' ? -1 : 6
+  let fogWarm = false
+  /** The nearest tower to the car (the first step's). */
+  const nearestTower = (): Landmark | null => {
+    const p = ride.pos
+    let best: Landmark | null = null, bd = Infinity
+    for (const r of regions.list) { const l = world.places.find((q) => q.id === r.tower); if (l) { const d = Math.hypot(l.x - p.x, l.z - p.z); if (d < bd) { bd = d; best = l } } }
+    return best
+  }
+  /** (behind the loading: the route search takes ~75 ms) the GPS set to the nearest tower, nothing mapped yet */
+  const firstStepGps = () => {
+    if (regions.unlocked.size || guide.waypoint || q.get('hint') === '0') return
+    const best = nearestTower()
+    if (best) { const f = ladderFoot(best); guide.set({ world: world.id, x: f.x, z: f.z, name: best.name }, ride.pos) }
+  }
+  const exploreHint = (dt: number) => {
+    if (behindTitle || hintT < 0 || (hintT -= dt) > 0) return
+    // (not over a scene — a shop's door, a climb: a little later)
+    if (cut || camHold || mapView.isOpen) { hintT = 1.5; return }
+    hintT = -1
+    if (regions.unlocked.size) return
+    const best = nearestTower()
+    if (best) toast(`The valley is unmapped — climb ${best.name} (♜ on the map) and survey the land`, 7000)
+  }
+  /** THE TOW (the wheel): the car taken to the nearest shop (one in a region you've opened, if any) and mended there. */
+  const towToShop = () => {
+    const p = car.pos
+    const s = shops.nearest(p.x, p.z, (q) => regions.open(q.l.x, q.l.z)) ?? shops.nearest(p.x, p.z)
+    if (!s || !car.sim) return
+    const at = shops.spot(s)
+    void fadeAround(() => {
+      physics.follow(at.x, at.z)
+      car.sim!.place(at.x, physics.surface(at.x, at.z, world.map.height(at.x, at.z)) + 0.6, at.z, at.heading)
+      shopLast = s
+      shopRepair(s, REWARD.tow)
+    }, 'The tow truck…')
+  }
+
   /** (`?lodeye=0`: the scope as a bare lens — the A/B of LodEye.ts) */
   const LODEYE = q.get('lodeye') !== '0'
   /** (a harness's eye — scripts/harness/weaponshots.mjs) the frame drawn from [right, up, back] m off what's followed,
@@ -1371,7 +1905,7 @@ async function boot() {
       fly.place(camera.position.x, camera.position.z, camera.position.y - map.height(camera.position.x, camera.position.z), Math.atan2(-d.x, -d.z), Math.asin(d.y))
     } else chase.snap()
   })
-  const ui = driveUi(car, ride, twos, hero, () => onFoot, () => pressF())
+  const ui = driveUi(car, ride, twos, hero, () => onFoot, () => pressF(), () => useKit(), () => !!passenger)
   // (the autopilot's button: over the speed, while a destination is set — amber while it drives)
   const apBtn = document.createElement('button')
   apBtn.className = 'oth-ap'
@@ -1394,9 +1928,11 @@ async function boot() {
   }
   // SOUND: the engine, the tyres, the music and the valley's ambience (starts on the first key / tap — Audio.ts)
   const audio = new OthAudio(map, car, atmos)
+  audio.hold = behindTitle // (no sound under the title — PLAY releases it)
   audio.moto = moto
   audio.fires = world.props.fires
   const readouts = gameHud(journal.coins)
+  readouts.kits(journal.kits ?? 0)
   if (q.get('sound') === '0') audio.muted = true
 
   // THE CLOUD ON THE PASS (PassMist.ts): thickening up the Great Cliff's ledge road, thickest at its top
@@ -1438,7 +1974,7 @@ async function boot() {
   if (myCamp) world.props.pitch(myCamp)
   const lastPos = new GFX.Vector3().copy(ride.pos)
   const save = () => {
-    if (Number.isNaN(safe.x) || !saving || coop) return
+    if (behindTitle || Number.isNaN(safe.x) || !saving || coop) return
     saveProgress({ v: 1, map: map.meta.id, car: car.id, x: safe.x, z: safe.z, heading: safe.heading, hour: atmos.hour, travelled, playSeconds, savedAt: Date.now(), camp: myCamp, camps: { ...camps, [world.id]: myCamp } })
   }
   addEventListener('pagehide', save)
@@ -1467,7 +2003,7 @@ async function boot() {
     if (!coop) return null
     const S = coop.session, here = ride.pos
     const nameOf = (sid: number) => (sid === S.me.sid ? 'your' : `${S.remotes.get(sid)?.name ?? 'their'}'s`)
-    const doing = (kind: number, inCar: number) => inCar ? `In ${nameOf(inCar)} car` : kind === Kind.Foot ? 'On foot' : kind === Kind.Moto ? 'On the motorbike' : kind === Kind.Jeep || kind === Kind.E30 ? 'Driving' : 'Joining'
+    const doing = (kind: number, inCar: number) => inCar ? `In ${nameOf(inCar)} car` : kind === Kind.Climb ? 'Climbing a tower' : kind === Kind.Foot ? 'On foot' : kind === Kind.Moto ? 'On the motorbike' : kind === Kind.Jeep || kind === Kind.E30 ? 'Driving' : 'Joining'
     const myKind = passenger ? Kind.Seat : onFoot ? Kind.Foot : riding ? Kind.Moto : Kind.Jeep
     const players = [
       { sid: S.me.sid, name: S.me.name, colour: colourOf(S.me.id), doing: doing(myKind, passenger?.to ?? 0), dist: 0, you: true, host: S.isHost },
@@ -1506,7 +2042,19 @@ async function boot() {
         onResume: () => setPaused(false),
         onRestart: () => { save(); requestContinue(true); location.reload() },
         onQuit: () => { save(); requestContinue(false); requestCoop(null); location.href = location.pathname },
-        onVehicle: (r, carId) => { void applyRide(r, carId) },
+        // (the car chosen: swapped as the menu closes, behind a fade — 2026-11-28: built while the menu was open, a new car
+        //  froze it ~600 ms)
+        onVehicle: (r, carId) => { rideAfterMenu = { r, carId } },
+        journal: () => journal,
+        // (a car bought in the pause menu's garage: from the game's own purse)
+        onBuy: (carId, price) => {
+          if (journal.coins < price) return false
+          journal.coins -= price
+          journal.cars = [...(journal.cars ?? []), carId]
+          keepJournal()
+          readouts.coins(journal.coins, -price)
+          return true
+        },
         onSettings: (st, key) => applySettings(st, key),
         online: () => onlineInfo(),
         onSession: (what, sid) => onlineDo(what, sid),
@@ -1518,6 +2066,12 @@ async function boot() {
       if (restartPending) { save(); requestContinue(true); location.reload(); return }
       clock.getDelta() // (no jump: the paused time never reaches the physics)
       perf.hold(3000)
+      if (rideAfterMenu) {
+        const want = rideAfterMenu
+        rideAfterMenu = null
+        const swap = want.r === 'car' ? car.id !== want.carId || onFoot || riding : !riding
+        if (swap) void fadeAround(() => applyRide(want.r, want.carId), 'Getting the car…')
+      }
       lockMouse() // (Resume was a click: the mouse turns the camera again at once)
       last = performance.now()
     }
@@ -1527,6 +2081,8 @@ async function boot() {
   // the sound, the FPS overlay, the resolution, FSR; Quality and Anti-aliasing build the world differently: the game
   // restarts right here when you resume. (The page's own URL switches still win, as at boot — the harnesses.)
   let restartPending = false
+  /** (the pause menu's garage) the ride chosen, taken as the menu closes */
+  let rideAfterMenu: { r: 'car' | 'moto'; carId: string } | null = null
   const applySettings = (st: Settings, key: keyof Settings) => {
     const url = new URLSearchParams(location.search)
     if (key === 'gearbox' || key === 'aids' || key === 'offroadAssist') car.setDriving({ manual: st.gearbox === 'manual', aids: st.aids, offroadAssist: st.offroadAssist })
@@ -1573,7 +2129,9 @@ async function boot() {
       { id: 'autopilot', label: () => (autopilot.on ? 'Autopilot off' : 'Autopilot'), icon: ICONS.pilot, key: 'O', run: toggleAutopilot, on: () => autopilot.on, show: () => driving && !riding && !onFoot },
       { id: 'reset', label: 'Reset', icon: ICONS.reset, key: 'R', run: () => { if (riding) two.reset(); else car.reset() }, show: () => driving && !onFoot },
       // (car damage — Damage.ts: shown once there is something to mend)
-      { id: 'repair', label: () => `Repair · ${Math.min(car.damage?.cost ?? 0, journal.coins)} ◆`, icon: ICONS.repair, run: repairCar, show: () => driving && !riding && !!car.damage && !car.damage.whole },
+      // (2026-11-28: mended at a REPAIR SHOP now — GTA's; the wheel calls the tow truck that takes you to the nearest)
+      { id: 'kit', label: kitLabel, short: () => { const n = journal.kits ?? 0; return !car.damage || car.damage.whole ? `Buy kit (${n})` : n > 0 ? `Use kit (${n})` : `Kit · ${KIT.price} ◆` }, icon: ICONS.kit, run: useKit, show: () => driving && !riding && !onFoot && !passenger && !cut && !kitBusy && !!car.damage && (!car.damage.whole || (journal.kits ?? 0) < KIT.carry) },
+      { id: 'repair', label: () => `Tow to a repair shop · ${towPrice()} ◆`, short: () => `Tow · ${towPrice()} ◆`, icon: ICONS.repair, run: towToShop, show: () => driving && !riding && !onFoot && !cut && !!car.damage && !car.damage.whole },
       { id: 'lights', label: 'Lights', icon: ICONS.lights, key: 'L', run: press('KeyL'), show: () => !riding && !onFoot },
       // (the wipers — the rain's drops on the windscreen, Drops.ts: a phone has no P)
       { id: 'wipers', label: () => (car.wipers ? 'Wipers off' : 'Wipers'), icon: ICONS.wipers, key: 'P', run: press('KeyP'), on: () => car.wipers, show: () => driving && !riding && !onFoot },
@@ -1582,12 +2140,12 @@ async function boot() {
       { id: 'weather', label: 'Weather', icon: ICONS.weather, key: 'Shift G', run: press('KeyG', true) },
       { id: 'sound', label: () => (audio.muted ? 'Sound off' : 'Sound'), icon: () => (audio.muted ? ICONS.mute : ICONS.sound), key: 'M', run: press('KeyM') },
       // (the views — on every device: a phone has no V — 2026-11-05, the user)
-      { id: 'view', label: () => (fpp ? 'Third person' : 'First person'), icon: () => (fpp ? ICONS.tpp : ICONS.eye), key: 'V', run: press('KeyV'), show: () => driving },
-      { id: 'freecam', label: () => (driving ? 'Free camera' : 'Back to play'), icon: ICONS.camera, key: 'Shift V', run: press('KeyV', true), on: () => !driving },
+      { id: 'view', label: () => (fpp ? 'Third person' : 'First person'), short: () => (fpp ? '3rd person' : '1st person'), icon: () => (fpp ? ICONS.tpp : ICONS.eye), key: 'V', run: press('KeyV'), show: () => driving },
+      { id: 'freecam', label: () => (driving ? 'Free camera' : 'Back to play'), short: () => (driving ? 'Free cam' : 'Back'), icon: ICONS.camera, key: 'Shift V', run: press('KeyV', true), on: () => !driving },
     ], keyboard)
     // (its second mode — the small button under the ring: the weapons you've found; a sector puts that one in your hands)
     const WICON: Record<string, string> = { pistol: ICONS.pistol, ak47: ICONS.rifle, sniper: ICONS.scope }
-    wheel.weapons = () => arsenal.list().map((w) => ({ id: `w:${w.id}`, label: w.name.split(' — ')[0], icon: w.id ? WICON[w.id] : ICONS.fist, on: () => w.on, run: () => { if (!onFoot) toast('Weapons are for when you are on foot'); arsenal.equip(w.id) } }))
+    if (WEAPONS_ON) wheel.weapons = () => arsenal.list().map((w) => ({ id: `w:${w.id}`, label: w.name.split(' — ')[0], icon: w.id ? WICON[w.id] : ICONS.fist, on: () => w.on, run: () => { if (!onFoot) toast('Weapons are for when you are on foot'); arsenal.equip(w.id) } }))
   }  // THE API BADGE (2026-11-05, the user: "a small icon in the top-right corner for WebGPU or WebGL"): a tag on the
   // menu button's corner — amber GPU, grey GL2
   {
@@ -1623,10 +2181,10 @@ async function boot() {
     closeMenu()
     // (a guest: rested — the car mended, the journey saved — but the hour and the sky are the host's)
     const host = skyNet.guest?.()
-    if (host) { car.damage?.repair(); save(); toast(`Rested · progress saved — the time and the weather are the host's (${host})`); return }
-    if (hour === null) { fadeThrough(() => { atmos.clearSky(); skyNet.set?.(null, 'keep', true); car.damage?.repair(); atmos.update(camera.position, clock.elapsedTime); save(); toast('Rested · progress saved') }); return }
+    // (2026-11-28 — docs/PLAN_explore.md §5: a rest no longer mends the car — the REPAIR SHOPS do)
+    if (host) { save(); toast(`Rested · progress saved — the time and the weather are the host's (${host})`); return }
+    if (hour === null) { fadeThrough(() => { atmos.clearSky(); skyNet.set?.(null, 'keep', true); atmos.update(camera.position, clock.elapsedTime); save(); toast('Rested · progress saved') }); return }
     timeTo(hour)
-    car.damage?.repair()
     resting = true
   }
   const openCamp = () => {
@@ -1771,7 +2329,7 @@ async function boot() {
     moto.wet = car.wet
     cut?.(dt)
     car.doorOpen += Math.max(-dt * 1.8, Math.min(dt * 1.8, doorTo - car.doorOpen))
-    if (rideAsk && car.sim && driving && (rideWait += dt) > 0.8) { if (rideAsk === 'foot') getOut(); else toggleRide(moto); rideAsk = null }
+    if (rideAsk && car.sim && driving && (rideAsk === 'foot' || motoReady) && (rideWait += dt) > 0.8) { if (rideAsk === 'foot') getOut(); else toggleRide(moto); rideAsk = null }
     passMist.update(dt, camera.position)
     {
       // (on foot, W walks away from the camera)
@@ -1793,6 +2351,10 @@ async function boot() {
     if (coop && car.damage && !car.damage.onHit) coopTellDamage?.()
     if (coopSpread > 0 && (coopSpread -= dt) <= 0) spreadOut()
     coop?.frame(dt, localNow())
+    shopWatch()
+    exploreHint(dt)
+    // (the map's fog made a slice a frame once the world's in — its first opening pays nothing: Regions.warm)
+    if (!fogWarm && shadowReady && q.get('fogwarm') !== '0') fogWarm = regions.warm(3)
     // (a passenger: placed again in their car now it has moved this frame — Remotes posed it after our walker)
     if (seatedNow() && cut === seatedCut) { seatedCut(0); hero.update(0) }
     if (trailerDue && car.sim) {
@@ -1847,7 +2409,18 @@ async function boot() {
       if (coop) for (const o of coop.remotes.damaged()) damageFx.car(dt, o.car.damage!, o.car.root, o.vx, 0, o.vz, o.car.paintColor, () => o.car.wheelPart)
       damageFx.update(dt)
       // (the gas pressed in a car whose engine is gone: told why nothing happens — once every 8 s)
-      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — repair it: the wheel › Repair, or rest at a camp' : 'The engine is dead — repair it: the wheel › Repair, or rest at a camp', 4200) }
+      // (the valley's edge — Vehicle.edge eases the car to a stop before it)
+      if ((edgeHint -= dt) <= 0 && ((car.edgeNear && !onFoot && !riding) || (riding && two.edgeNear))) { edgeHint = 7; toast('Turn back — the rest of the country comes later', 3500) }
+      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — the wheel › Tow to a repair shop' : 'The engine is dead — the wheel › Use a repair kit, or tow to a repair shop', 4200) }
+      // (badly hurt — the engine smoking, a wheel jammed, gone or two flat: told once what mends it)
+      {
+        const dm = car.damage
+        if (dm?.whole) hurtSaid = false
+        else if (dm && !hurtSaid && !dm.dead && !onFoot && !riding && !cut && (dm.smoke >= 2 || dm.wheels.some((w) => w.jam || w.off) || dm.wheels.filter((w) => w.flat).length >= 2)) {
+          hurtSaid = true
+          toast(`The car is badly damaged — the wheel › ${(journal.kits ?? 0) > 0 ? 'Use a repair kit' : `Repair kit (${KIT.price} ◆)`}, or a repair shop`, 5200)
+        }
+      }
     }
     // (the meadow pressed flat under the car — its blades grew up through the floor and the dash)
     if (car.sim && car.root.visible) world.grass.car(car.root.position.x, car.root.position.z, car.sim.heading, car.half.x + 0.1, car.half.z + 0.1)
@@ -1866,12 +2439,27 @@ async function boot() {
     for (const b of twos) b.skinned = hero.loaded
     if (riding && !cut && two.sim && hero.loaded && !hero.ridingOn(two.root)) hero.rideOn(two)
     watchBail(dt)
-    if (driving) {
-      // (getting in or out: the door's camera; back to the chase camera after, from where it is)
-      if (!rising && !passenger && (cut || (onFoot && hero.state === 'action'))) { if (doorCam === 0) doorCamFrom.copy(camera.position); if (!placeDoorCam(dt)) chase.update(dt) }
+    if (driving && camHold) camHold(dt)
+    // (on the tower's catwalk: the camera out beside him past the rail — the chase camera stood in the cab's roof)
+    else if (driving && climb && (climb.phase === 'over' || climb.phase === 'turn' || climb.phase === 'top' || climb.phase === 'survey')) {
+      const l = climb.tower, c = Math.cos(l.rot), sn = Math.sin(l.rot), d = new GFX.Vector3(l.x, l.y + 13.24, l.z)
+      // (tower-local: +x to its side, +z its ladder's face — out in the air before him and to one side, a little over
+      //  the rail, looking back at him at the rail with the cab behind)
+      const L = (x: number, y: number, z: number) => d.clone().add(new GFX.Vector3(x * c + z * sn, y, -x * sn + z * c))
+      const want = L(2.6, 1.5, 5.6), look = L(-0.2, 1.05, 1.5)
+      const k = Math.min(1, dt * 3)
+      if (topLook.distanceTo(look) > 80) topLook.copy(look)
+      camera.position.lerp(want, k)
+      topLook.lerp(look, k)
+      camera.lookAt(topLook)
+      camera.updateMatrixWorld()
+    }
+    else if (driving) {
+      // (getting in or out: the door's camera; back to the chase camera after, from where it is — not on a ladder)
+      if (!rising && !passenger && !climb && (cut || (onFoot && hero.state === 'action'))) { if (doorCam === 0) doorCamFrom.copy(camera.position); if (!placeDoorCam(dt)) chase.update(dt) }
       // (no snap after it: from the door's camera — outside, by the car's flank — the chase camera eases round behind)
       else if (fpp) { if (doorCam > 0) doorCam = 0; placeFpp(dt) }
-      else { if (doorCam > 0) doorCam = 0; chase.update(dt) }
+      else { if (doorCam > 0) doorCam = 0; chase.foot = onFoot; chase.update(dt) }
     } else fly.update(dt)
     arsenal.afterCamera()
     // (the mouse turns the camera in use only; a menu, the map or the wheel takes the cursor back — mouseLook.ts)
@@ -1885,9 +2473,14 @@ async function boot() {
     { const dc = camera.position.distanceTo(car.pos); car.near = car.inside || dc < 14; car.close = car.inside || dc < 6 }
     const nearWant = inFpp ? 0.05 : 0.3
     // (on a bike in first person, a wider lens — 70° — as games give it: the bars and the hands in the bottom of the view)
-    const fovWant = arsenal.scopeFov ?? (inFpp && riding ? 70 : inFpp && (!onFoot || seatedNow()) ? FPP_FOV : inFpp && arsenal.current ? FPP_ARMED_FOV : 55)
+    const fovWant = cineFov ?? arsenal.scopeFov ?? (inFpp && riding ? 70 : inFpp && (!onFoot || seatedNow()) ? FPP_FOV : inFpp && arsenal.current ? FPP_ARMED_FOV : 55)
     if (camera.near !== nearWant || camera.fov !== fovWant) { camera.near = nearWant; camera.fov = fovWant; camera.updateProjectionMatrix() }
     ui.update(driving, atmos.clock)
+    fixMark()
+    fogToneT -= dt
+    if (fogToneT <= 0) { fogToneT = 0.5; fogTone(); surveyTick() }
+    worldFog()
+    if (!behindTitle && driving && !cut) survey.update(dt, ride.pos.x, ride.pos.z)
     audio.update(dt, camera)
     atmos.tick(dt)
     clockHud.update(atmos, dt)
@@ -1927,7 +2520,8 @@ async function boot() {
       } else rain.setCave(false)
     }
     mapView.update(dt)
-    radar?.update(dt, radarOn && driving && !mapView.isOpen, ride.speedKmh)
+    // (not while a scene holds the camera — the reveal: hidden then, and its fog redrawn for nothing as the region opened)
+    radar?.update(dt, radarOn && driving && !mapView.isOpen && !camHold, ride.speedKmh, !radarOn && driving && !mapView.isOpen && !camHold)
     winch.update(dt, camera)
     // (the clock run to an hour: the shadows fade out, the bake asked for the hour it ends on — TerrainShadow.update)
     shadow.update(atmos.uniforms.uSunDir.value, dt, atmos.sweeping ? atmos.lightAt(atmos.hourAsked, runSun) : null)
@@ -1949,7 +2543,7 @@ async function boot() {
       camera.updateMatrixWorld()
     }
     // (THE SCOPE — LodEye.ts: the world's detail measured from the sight line, not from where you stand)
-    aimLodEye(camera, LODEYE ? arsenal.lens : 1, dt, landH)
+    aimLodEye(camera, LODEYE && cineLens > 1 ? cineLens : LODEYE ? arsenal.lens : 1, dt, landH)
     ;(atmos.uniforms.uLodPos.value as GFX.Vector3).set(lodEye.bx, lodEye.by, lodEye.bz)
     atmos.uniforms.uLens.value = lodEye.on ? Math.pow(lodEye.k, -0.7) : 1
     world.update(camera, FREEZE ? 0 : dt, FREEZE ? 100 : clock.elapsedTime, atmos.uniforms.uLamps.value, atmos.uniforms.uFire.value, ride.pos.x, ride.pos.z)
@@ -1979,6 +2573,9 @@ async function boot() {
   })
   // PlayCanvas's frame loop: the game in its 'update', then it renders
   renderer.start(frame)
+  performance.mark('oth:loop-start')
+  // (behind the title: joined once PLAY is pressed)
+  const joinCoop = async () => {
   if (coopWorld) {
     await accountSlot()
     const acct = loadAccount()
@@ -1986,7 +2583,7 @@ async function boot() {
     try {
       if (!acct) throw new Error('no account here — open CO-OP on the title screen')
       const session = await Session.connect(acct, coopWorld)
-      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, rope: ropeUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
+      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, rope: ropeUrl, climb: climbUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
       coop.kind = coopKind() ?? ''
       // (PASSENGERS — Seats.ts: the others who sit in OUR car are drawn in it, its doors opened for them)
       coop.remotes.ourCar = () => (car.sim && car.model ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
@@ -1999,6 +2596,31 @@ async function boot() {
       // THE SKY (sky.rs): the world's hour and weather, followed — told on joining, every 5 s, at once on a change
       if (session.sky) atmos.follow(session.sky, true)
       session.on((e) => { if (e.t === 'sky') atmos.follow(e) })
+      // (a friend's repair kit used on our car — fixFriend there: mended here, and the repair told to everyone)
+      session.on((e) => {
+        if (e.t !== 'fix' || e.to !== session.me.sid || session.resyncing) return
+        const dm = car.damage
+        if (!dm || dm.whole) return
+        dm.repair()
+        hurtSaid = false
+        audio.chime()
+        toast(`${session.remotes.get(e.sid)?.name ?? 'A friend'} repaired your car with their kit`, 3600)
+      })
+      // FOUND TOGETHER (docs/PLAN_explore.md §4): a friend's tower climbed, a place they found — ours too, paid in full
+      session.on((e) => {
+        if (e.t !== 'unlock' || session.resyncing) return
+        const who = session.remotes.get(e.sid)?.name ?? 'A friend'
+        if (e.what === 0) { const r = regions.list[e.id]; if (r && regions.unlock(r.id, false)) toast(`${who} unlocked ${r.name}   +${REWARD.tower} ◆`, 5000) }
+        else {
+          const l = world.places.find((p) => p.id === e.id)
+          if (l && !world.landmarks.found.has(l.id)) {
+            world.landmarks.markFound(l)
+            foundByFriend = true
+            try { world.landmarks.onDiscover?.(l, world.landmarks.found.size, world.landmarks.list.length) } finally { foundByFriend = false }
+            toast(`${who} found ${l.name}`, 3000)
+          }
+        }
+      })
       skyNet.set = (h, w, wait) => session.setSky(h, w, wait)
       skyNet.guest = () => (session.closed || session.isHost ? null : session.remotes.get(session.host)?.name ?? 'the host')
       // (our car's blows and its repair, told: the others dent the car they draw of ours)
@@ -2062,32 +2684,158 @@ async function boot() {
       toast(`Co-op: ${e instanceof Error ? e.message : 'no connection'} — driving alone`, 6000)
     }
   }
+  }
+  if (!behindTitle) await joinCoop()
   // THE WARM-UP behind the loading text (gfx/scene.ts): every shader and pipeline of the world made now, 12 a frame —
   // not a stall each time a new kind of thing first comes into view (2026-11-08, the perf marks). In play it goes on
   // at 2 a frame for what's added later (a crossing's world: compileAsync, a new car, a variant)
   {
     loading(0.85)
-    GFX.warm.perFrame = 12
+    performance.mark('oth:warm-start')
+    // (all of them at once: nothing is shown while it loads, and the compiles run off the thread, in parallel)
+    GFX.warm.perFrame = 100000
+    // THE OVERLAYS WARMED too (2026-11-28, the smoothness pass): the first time the map, the coins' pop, a toast, the
+    // sweep's bars or the unlock's banner was drawn over the 3D view the browser made its own drawing programs and
+    // layers for it — a stall of 100–580 ms in play (explore.mjs FT=1). Each is drawn here once, all but invisible
+    // (body.oth-warming), behind the loading; taken down with it.
+    // (under a black cover, the loading's words over it: each overlay drawn and animated as in play, unseen)
+    const warmUi = q.get('warmui') !== '0'
+    const cover = Object.assign(document.createElement('div'), { className: 'oth-warm-cover' })
+    document.body.appendChild(cover)
+    status.classList.add('over-cover')
+    firstStepGps()
+    if (warmUi && !mapView.isOpen) mapView.toggle()
+    if (warmUi) readouts.coins(journal.coins, 0)
+    // (the symbols the toasts and the map use — ♜ ⚒ ◆ − · — none in the UI's font: the first one shown sent the
+    //  browser looking through the system's fonts, ~100 ms)
+    if (warmUi) { toast('Warming up', 600); cineEl.classList.add('on', 'in', 'title') }
+    const warmBanner = Object.assign(document.createElement('div'), { className: 'oth-map-unlock', innerHTML: '<b>Valley</b><span>Region unlocked</span><em>+0 ◆</em>' })
+    document.body.appendChild(warmBanner)
+    // (THE WHOLE SCENE HIDDEN while it's warmed — 2026-11-28, the loading pass: shown, the main camera drew every
+    //  mesh the warm hadn't reached yet and each made its pipeline the blocking way — 56 of them, a GPU queue of ~9 s
+    //  that froze the first frames. Hidden, all of them are compiled off the thread, in parallel; shown once done.)
+    scene.visible = false
+    // (ONLY WHAT WILL BE SEEN at the start: the hidden — interiors, effects, the things not out yet — warmed after,
+    //  in the background; ~180 pipelines from 4.5 MB of shader code, 3–6 s each for the big ones on a cold cache)
+    // (WebGL2 — the phones — warms ALL of it: there a hidden thing warmed later links its program on the main thread
+    //  — the car's cabin, its damage parts: 0.5–1.8 s each, in play. WebGPU compiles those off the thread.)
+    GFX.warm.onlyVisible = renderer.backend === 'webgpu'
+    GFX.warm.hiddenMs = 200
+    // (the cave world MADE once the warm has handed its pipelines to the GPU — ~2 s of the main thread while the GPU
+    //  compiles and it would idle)
+    setTimeout(caveSoon, 250)
+    const warmCap = Number(q.get('warmcap') ?? 5)
     const t0 = performance.now()
+    // (?warmlog=1: the warm's counts each frame — window.__warmLog)
+    const warmLog: number[][] | null = q.get('warmlog') === '1' ? ((window as unknown as { __warmLog: number[][] }).__warmLog = []) : null
     let p0 = 0
     await new Promise<void>((res) => {
       let n = 0
       const tick = () => {
         n++
-        p0 = Math.max(p0, GFX.warm.pending)
-        if (p0 > 0) loading(0.85 + 0.15 * (1 - GFX.warm.pending / p0))
-        if ((n > 3 && GFX.warm.pending === 0) || performance.now() - t0 > 20000) res(); else requestAnimationFrame(tick)
+        const left = GFX.warm.pending + GFX.warm.hidden + GFX.warm.inflight
+        if (warmLog) warmLog.push([Math.round(performance.now() - t0), GFX.warm.pending, GFX.warm.hidden, GFX.warm.inflight, GFX.warm.count])
+        p0 = Math.max(p0, left)
+        if (p0 > 0) loading(0.85 + 0.15 * (1 - left / p0))
+        // (shown once all are made — or after WARM_CAP s: what's still compiling then is drawn the moment it's ready,
+        //  never waited on — scene.ts skips a draw whose pipeline is compiling; ?warmcap= s, 0: wait for all)
+        const cap = warmCap > 0 && GFX.warm.pending + GFX.warm.hidden + GFX.warm.needed === 0 && performance.now() - t0 > warmCap * 1000
+        if ((n > 3 && left === 0 && GFX.warm.count === 0) || cap || performance.now() - t0 > 25000) res(); else requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
     })
+    performance.mark('oth:warm-done')
+    await caveDone
+    // (WebGL2: the cave shown — its programs linked — here, in the load: after the start its rock shader froze the
+    //  first frames ~2 s. WebGPU compiles it off the thread after the start.)
+    if (renderer.backend !== 'webgpu') await world.showCave()
+    performance.mark('oth:cave-done')
+    GFX.warm.onlyVisible = false
+    GFX.warm.hiddenMs = null
+    scene.visible = true
     GFX.warm.perFrame = 1
+    // (a few frames more for the overlays, then down)
+    // (long enough for each to come and go as in play: the toast's 0.35 s each way, the coins' 1.4 s pop, the banner's)
+    // (long enough for the toast to come and go once — 0.35 s each way; the pop and the banner start their programs at once)
+    if (warmUi) await new Promise<void>((res) => setTimeout(res, 700))
+    if (mapView.isOpen) mapView.toggle()
+    cineEl.classList.remove('on', 'in', 'title')
+    warmBanner.remove()
+    cover.remove()
   }
+  // PLAY PRESSED (behind the title): what was chosen on the title taken — where the journey starts, its car, its
+  // settings, the co-op world — before the first frames below
+  if (titleGate) {
+    status.textContent = `Loading ${WORLDS[startId].name}… 100%`
+    await titleGate
+    performance.mark('oth:play')
+    behindTitle = false
+    coopWorld = coopRequested()
+    const st = loadSettings(), was = settingsAtLoad
+    // (Quality, anti-aliasing, damage, the rain changed on the title: the world is built differently — the page again,
+    //  straight in, as APPLY & RESTART does)
+    if (st.quality !== was.quality || st.antialias !== was.antialias || st.damage !== was.damage || st.rain !== was.rain) {
+      try { sessionStorage.setItem('overhill.direct', '1') } catch { /* private mode: the title again */ }
+      location.reload()
+      await new Promise<void>(() => {})
+    }
+    saved = continueRequested() && !coopWorld ? loadProgress() : null
+    requestContinue(false)
+    // (the time under the title isn't the journey's)
+    playSeconds = saved?.playSeconds ?? 0
+    travelled = saved?.travelled ?? 0
+    for (const k of ['gearbox', 'aids', 'offroadAssist', 'paints', 'sound', 'fpsOverlay', 'resolution', 'upscale', 'companion', 'bot'] as const) {
+      if (JSON.stringify(st[k]) !== JSON.stringify(was[k])) applySettings(st, k)
+    }
+    if (coopWorld) setCompanion(null)
+    if (st.car !== car.id) await applyRide('car', st.car)
+    // CONTINUE: back where the journey was saved, at its hour, its camp pitched
+    if (saved && saved.map === map.meta.id) {
+      car.placeAt(saved.x, saved.z, saved.heading)
+      lastPos.copy(car.pos)
+      if (!q.has('hour')) atmos.hour = saved.hour
+      Object.assign(camps, saved.camps ?? {}, saved.camp && saved.map ? { [saved.map]: saved.camp } : {})
+      myCamp = camps[world.id] ?? null
+      if (myCamp) world.props.pitch(myCamp)
+      // (a frame for the car to stand and the sun to move: the camera put behind it, and the land's shadow — baked
+      //  again for the new hour — waited for below)
+      await new Promise<void>((res) => requestAnimationFrame(() => requestAnimationFrame(() => res())))
+      chase.snap()
+      if (shadow.baking) shadowReady = false
+    }
+    audio.release()
+    await joinCoop()
+  }
+  // THE FIRST FRAMES BEHIND THE LOADING TOO (2026-11-28, the smoothness pass): the terrain's shadow baked and the
+  // pipelines the view makes as it first draws — a GPU stall of up to 10 s. The valley's map shrunk, the loading ended
+  // before it, and the game stood frozen on screen that long (scripts: gapcmp — the old build hid it, loading 9 s
+  // longer). Held till the shadow is in and 20 frames in a row come under 60 ms (30 s at most).
+  status.textContent = 'Getting the valley ready…'
+  performance.mark('oth:overlays-done')
+  await new Promise<void>((res) => {
+    const t0 = performance.now()
+    let lastT = t0, good = 0
+    const t = () => {
+      const now = performance.now()
+      good = now - lastT < 60 ? good + 1 : 0
+      lastT = now
+      if ((shadowReady && good >= 20) || now - t0 > 30000) res(); else requestAnimationFrame(t)
+    }
+    requestAnimationFrame(t)
+  })
   status.remove()
+  performance.mark('oth:shown')
   dispatchEvent(new Event('overhill:started')) // (the title screen closes)
+  // (the cave world, made during the load: warmed in the background and shown — World.showCave)
+  void world.showCave()
 
   // the shot harness
   ;(window as unknown as { __oth: unknown }).__oth = {
     get ready() { return shadowReady },
+    /** (behindtest.mjs) the hour, and the sound — off / suspended / running */
+    get hour() { return atmos.hour },
+    set hour(h: number) { atmos.hour = h },
+    get sound() { return audio.state },
     tier: tier.name,
     /** (quality.ts) drawn the weak GPU's way — and the resolution share the adaptive resolution is at */
     weakGpu: !!tier.weakGpu,
@@ -2123,6 +2871,35 @@ async function boot() {
     spectate: (x?: number, y = 1.2, z = 0, lookH = 1.1) => { spectate = x === undefined ? null : { x, y, z, lookH } },
     /** (the harness) the camera from (px py pz) at (tx ty tz) for the draws to come — none: back to play's */
     camAt: (c?: [number, number, number, number, number, number]) => { specAt = c ?? null },
+    /** (the explorer's valley — scripts/harness/explore.mjs) */
+    regions, shops,
+    get climb() { return climb },
+    get coins() { return journal.coins },
+    get camHeld() { return !!camHold },
+    get mapOpen() { return mapView.isOpen },
+    get lastRepair() { return lastRepair },
+    /** (the harness) a region unlocked as a survey would (the money, the map, co-op told); ◆ given */
+    unlockRegion: (id: number) => unlockRegion(regions.list[id]),
+    giveCoins: (n: number) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
+    get carsOwned() { return [...(journal.cars ?? [])] },
+    towToShop,
+    useKit,
+    get kits() { return journal.kits ?? 0 },
+    /** (the harness) the survey notes: a region's as it stands; one filled — its land explored, its places marked found */
+    survey: {
+      state: (id: number) => survey.state(id),
+      fill: (id: number) => {
+        const need = survey.state(id).need.places
+        for (const l of world.places) {
+          if (survey.state(id).found.length >= need) break
+          if (!regions.ofTower(l.id) && regions.of(l.x, l.z).id === id && !world.landmarks.found.has(l.id)) world.landmarks.markFound(l)
+        }
+        survey.fill(id)
+      },
+      get noteOpen() { return note.isOpen },
+    },
+    /** (the harness) a scene holding the controls, a kit at work */
+    get busy() { return { cut: !!cut, kit: kitBusy, onFoot, driving } },
     /** (the harnesses) the look in first person — from the seat (yaw, pitch), held there a while. */
     lookFrom: (yaw: number, pitch: number) => { look.yaw = yaw; look.pitch = pitch; look.idle = -30 },
     /** (a harness's: the companion made / changed / sent away — scripts/harness/weaponcost.mjs) */
@@ -2250,7 +3027,9 @@ async function boot() {
 function gameHud(coins0: number) {
   const coins = document.createElement('div')
   coins.className = 'oth-coins'
-  coins.textContent = `${coins0} ◆`
+  // (THE REPAIR KITS CARRIED beside the money — 2026-11-29, the user: "show the repair kits on screen, how many you have")
+  coins.innerHTML = `<span class="c">${coins0} ◆</span><span class="k none" title="Repair kits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18v10H3z M8 9V6h8v3 M3 13h18 M10 12v2 M14 12v2"/></svg><b>0</b></span>`
+  const coinsN = coins.querySelector('.c') as HTMLElement, kitsEl = coins.querySelector('.k') as HTMLElement, kitsN = kitsEl.querySelector('b') as HTMLElement
   const sign = document.createElement('div')
   sign.className = 'oth-sign'
   const note = document.createElement('div')
@@ -2266,8 +3045,13 @@ function gameHud(coins0: number) {
   prompt.addEventListener('pointerdown', (e) => { if (!promptTap) return; e.preventDefault(); e.stopPropagation(); promptTap() })
   const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖']
   return {
+    /** The repair kits carried (dimmed at none). */
+    kits(n: number) {
+      kitsN.textContent = String(n)
+      kitsEl.classList.toggle('none', n <= 0)
+    },
     coins(n: number, delta: number) {
-      coins.textContent = `${n} ◆`
+      coinsN.textContent = `${n} ◆`
       coins.dataset.d = delta < 0 ? `−${-delta}` : `+${delta}`
       coins.classList.remove('pop')
       void coins.offsetWidth // (restart the animation)
@@ -2338,6 +3122,20 @@ function timeDial(): { show: () => void; update: (a: { hour: number; sweeping: b
   }
 }
 
+/** Black over the view while `work` runs (a new car built: its stall unseen), then away. */
+async function fadeAround(work: () => Promise<void> | void, text = ''): Promise<void> {
+  const f = document.createElement('div')
+  f.className = 'oth-fade'
+  f.textContent = text
+  document.body.appendChild(f)
+  requestAnimationFrame(() => f.classList.add('on'))
+  await new Promise((r) => setTimeout(r, 650))
+  try { await work() } finally {
+    // (two frames drawn with it before the black lifts: what was built is on screen)
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    f.classList.remove('on'); setTimeout(() => f.remove(), 700)
+  }
+}
 function fadeThrough(mid: () => void): void {
   const f = document.createElement('div')
   f.className = 'oth-fade'
@@ -2348,10 +3146,10 @@ function fadeThrough(mid: () => void): void {
 }
 
 /** The driving HUD (speed, gear, keys) and, on touch screens, the pedals and steering buttons. */
-function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear: string; readonly sim: unknown }, twos: Bike[], hero: Character, onFoot: () => boolean, doAct: () => void): { update: (driving: boolean, time: string) => void; action: (label: string | null) => void } {
+function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear: string; readonly sim: unknown }, twos: Bike[], hero: Character, onFoot: () => boolean, doAct: () => void, fix: () => void, aboard: () => boolean): { update: (driving: boolean, time: string) => void; action: (label: string | null) => void } {
   const box = document.createElement('div')
   box.id = 'drive'
-  box.innerHTML = '<div class="spd"><b>0</b><span>km/h</span><i></i><em></em></div><div class="help">W A S D drive · Space handbrake · Shift boost · E winch · F get out · C camp · R reset · B build · Tab map · O autopilot · Q menu · Esc pause</div>'
+  box.innerHTML = '<div class="spd"><u class="fix" title="Car damaged — tap: a repair kit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg></u><b>0</b><span>km/h</span><i></i><em></em></div><div class="help">W A S D drive · Space handbrake · Shift boost · E winch · F get out · C camp · R reset · B build · Tab map · O autopilot · Q menu · Esc pause</div>'
   // THE GEARS (2026-11-08, the user: "the manual gear shift — arrows for it in game; on mobile a small gear section"):
   // with the Manual gearbox, a small box by the speed — ▲ up, the gear, ▼ down — clicked or tapped (the keys X / Z
   // shown beside them on a keyboard); hidden on the bike, on foot and with the automatic
@@ -2434,6 +3232,11 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
   // (2026-11-07, docs/PERF.md: written only when it CHANGES — the same text set again still replaces the text node, and
   //  the page re-lays out and repaints the HUD: every frame at 500 fps, ~0.3 ms of the frame's main thread)
   const spdBox = box.querySelector('.spd') as HTMLElement
+  // THE DAMAGE LIGHT (2026-11-29, the user: "when the car is broken show a spanner on the speedometer"): amber, the car
+  // hurt; red and blinking, badly (the engine smoking, a wheel jammed or gone, two flat, dead); tapped — a repair kit
+  const fixEl = box.querySelector('.spd .fix') as HTMLElement
+  fixEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fix() })
+  let fixShown = -1
   let shown = '', free: boolean | null = null, spdTxt = '', gearTxt = '', clkTxt = '', spdShown = ''
   return {
     action: (label) => {
@@ -2441,6 +3244,9 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
       actLabel = label
       door.classList.toggle('on', !!label)
       ;(door.querySelector('span') as HTMLElement).textContent = label ?? ''
+      // (a ladder's climb: a ladder on the button, not the car's door)
+      const ladder = !!label && /^Climb/.test(label)
+      ;(door.querySelector('path') as SVGPathElement).setAttribute('d', ladder ? 'M7 2v20 M17 2v20 M7 6h10 M7 10h10 M7 14h10 M7 18h10' : 'M4 21V5l9-2v18 M13 4h5v17 M10 12h.01 M2 21h20')
     },
     update: (driving, time: string) => {
       const disp = driving ? 'block' : 'none'
@@ -2464,6 +3270,10 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
       const sd = onFoot() ? 'none' : ''
       if (sd !== spdShown) { spdShown = sd; spdBox.style.display = sd }
       if (time !== clkTxt) { clkTxt = time; clk.textContent = time }
+      // (in our own car — not on the bike, not a passenger in a friend's)
+      const dm = car.damage, inCar = !onFoot() && !twos.some((b) => !!b.sim) && !aboard()
+      const hurt = !dm || dm.whole || !inCar ? 0 : dm.dead || dm.smoke >= 2 || dm.wheels.some((w) => w.jam || w.off) || dm.wheels.filter((w) => w.flat).length >= 2 ? 2 : 1
+      if (hurt !== fixShown) { fixShown = hurt; fixEl.className = 'fix' + (hurt === 2 ? ' bad' : hurt === 1 ? ' on' : '') }
     },
   }
 }

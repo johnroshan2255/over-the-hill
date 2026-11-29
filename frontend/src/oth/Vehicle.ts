@@ -567,6 +567,9 @@ export class Vehicle {
       c.lift = 0
       c.parked = false
     }
+    this.edge(dt, t, c)
+    // (HELD — in a repair shop's bay while its door is down, Shops.ts: the brakes on, the controls let go)
+    if (this.held) { c.throttle = 0; c.steer = 0; c.brake = true; c.handbrake = true; c.boost = false }
     // (a worn engine MISFIRES: it cuts out for a tenth of a second or two — the worse it is, the more often)
     const dm = this.damage
     if (dm) {
@@ -625,6 +628,38 @@ export class Vehicle {
   /** Before a step's own forces: what the LAST world step did to the body beyond its own forces and gravity — what
    *  it ran into did that. From `crash.minDv` m/s: a blow, where the contacts say it landed. And the wheels that came
    *  down on their stops. */
+  /** Held where it stands (a repair shop's bay — main.ts): the controls ignored, the brakes on. */
+  held = false
+  /** Within EDGE_WARN m of the valley's edge, heading out (main.ts says "turn back"). */
+  edgeNear = false
+  /**
+   * THE VALLEY'S EDGE (2026-11-28 — the map shrunk to the box, docs/PLAN_explore.md §1): the walls at the playable
+   * land's edge stood as they were, and driven into at 89 km/h the car crashed and its engine caught fire. Now, within
+   * EDGE_SLOW m of a wall, the car's speed OUTWARD is held under a cap that falls to nothing 8 m short of it — taken off
+   * smoothly (≤ 9 m/s², no blow: Damage's crash is a step's change of 4 m/s and more), the gas cut while it pushes out;
+   * along the edge or back in it drives as ever.
+   */
+  private edge(dt: number, t: { x: number; z: number }, c: { throttle: number }): void {
+    const B = this.map.play - 40, body = this.sim.body
+    let near = false
+    for (const axis of [0, 2] as const) {
+      const p = axis === 0 ? t.x : t.z, n = Math.sign(p) || 1, d = B - Math.abs(p)
+      if (d > EDGE_WARN) continue
+      const v = body.linvel(), out = (axis === 0 ? v.x : v.z) * n
+      if (out > 0.5) near = true
+      if (d > EDGE_SLOW) continue
+      const cap = Math.max(0, (d - 8) * 0.32)
+      if (out > cap) {
+        const cut = Math.min(out - cap, 9 * dt) * n
+        body.setLinvel(axis === 0 ? { x: v.x - cut, y: v.y, z: v.z } : { x: v.x, y: v.y, z: v.z - cut }, true)
+        // (the gas that drives it outward cut: forward, or in reverse)
+        const h = this.sim.heading, f = (axis === 0 ? -Math.sin(h) : -Math.cos(h)) * n
+        if ((f > 0.3 && c.throttle > 0) || (f < -0.3 && c.throttle < 0)) c.throttle = 0
+      }
+    }
+    this.edgeNear = near
+  }
+
   private crashWatch(dt: number): void {
     const dm = this.damage, s = this.w0
     if (!dm || !s.on) return
@@ -1161,6 +1196,8 @@ export const GRAIN_OFF = typeof location !== 'undefined' && new URLSearchParams(
 /** Paint per car on this map: the off-roader in rust red (the shelved G500 too), the shelved E30 in cream. */
 // (muted, a little faded — worn paint, not a toy's: 2026-11-10, the user: "too cartoonish")
 // (the kit's cars: each its own colour — catalogue `stock.paint`)
+/** (the valley's edge — Vehicle.edge: "turn back" within EDGE_WARN m heading out; slowed within EDGE_SLOW m) */
+const EDGE_WARN = 160, EDGE_SLOW = 75
 const OTH_PAINT: Record<string, string> = { g500: '#b8452e', e30: '#efe4cc' }
 /** Car `id`'s own paint (no garage colour chosen) — ours and the copy another player draws of it alike. */
 export function carPaint(id: string): string { return OTH_PAINT[id] ?? vehicleDef(id).stock.paint }
@@ -1774,10 +1811,11 @@ export class RemoteCar {
     }
     tr.wheelPos.forEach(([x, y, z], k) => {
       const right = k === 1 || k === 3, front = k < 2
-      // (damage: a bent axle's wheel leans and points out of line, a jammed one doesn't turn, a flat one sits on its
+      // (damage: a bent axle's wheel leans and points out of line, a jammed one grinds round, a flat one sits on its
       //  rim, one torn off isn't there)
       const wd = dm ? dm.wheels[k] : null
-      const spin = wd && (wd.jam || wd.off) ? 0 : this.spin
+      // (a jammed wheel GRINDS round since 2026-11-29 — Damage.ts: drawn turning, or the car seemed to skid on it)
+      const spin = wd && wd.off ? 0 : this.spin
       this.e.set(right ? spin : -spin, (right ? Math.PI : 0) - (front ? this.steer : 0) - (dm ? dm.sim.toe[k] : 0), wd ? -wd.bend : 0, 'YZX')
       this.wheel.position.set(x, y - (wd && wd.flat ? r * 0.18 : 0), z)
       this.wheel.quaternion.setFromEuler(this.e)

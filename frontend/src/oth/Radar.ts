@@ -4,6 +4,7 @@ import { type Chart, drawOutPlace, drawPaths, drawPin, drawPlace, drawRoads, dra
 import type { Landmarks } from './Landmarks'
 import type { MapMeta } from './MapData'
 import { fmtDist, fmtTime, type Guide, turnArrow } from './Nav'
+import type { Regions } from './Regions'
 
 /**
  * THE RADAR (2026-11-03, the user: "like GTA 5 … using the map we can get there"): the minimap, top left beside the
@@ -30,10 +31,15 @@ export interface RadarOptions {
   myCamp: () => Camp | null
   /** Tapping the minimap: the full map. */
   openMap?: () => void
+  /** (2026-11-29) its corner's — button: tucked away to a small MINIMAP tab; the tab tapped: back (main.ts keeps the choice) */
+  onMinimize?: () => void
+  onRestore?: () => void
   /** (co-op) the other players in this world */
   others?: () => readonly { x: number; z: number; heading: number; colour: string }[]
   /** (co-op) the land claimed in this world */
   claims?: () => readonly ClaimMark[]
+  /** THE REGIONS (Regions.ts): the fog over those still locked */
+  regions?: Regions
 }
 
 /** The car's place in the box (fractions of its width / height). */
@@ -64,6 +70,9 @@ export class Radar {
   private plateKey = ''
   private routeKey: unknown = null
   private visible = false
+  /** (the minimap tucked away: the tab that brings it back — shown in its place) */
+  private readonly tab: HTMLDivElement
+  private tabShown = false
   private readonly dir = new GFX.Vector3()
   private readonly off = new AbortController()
   /** (co-op) an arrow per other player, placed each frame over the picture (they move; the picture redraws only as we do) */
@@ -84,13 +93,26 @@ export class Radar {
     this.north = document.createElement('div')
     this.north.className = 'oth-radar-n'
     this.north.textContent = 'N'
-    this.box.append(this.cv, this.arrow, this.north)
+    // (the — in its corner: tucks the minimap away — its own press, not the box's: that opens the map)
+    const min = document.createElement('button')
+    min.className = 'oth-radar-min'
+    min.title = 'Minimise the minimap (N)'
+    min.setAttribute('aria-label', 'Minimise the minimap')
+    min.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); this.o.onMinimize?.() }, { signal: this.off.signal })
+    this.box.append(this.cv, this.arrow, this.north, min)
     this.plate = document.createElement('div')
     this.plate.className = 'oth-radar-plate'
     this.root.append(this.box, this.plate)
     document.body.appendChild(this.root)
     this.layout()
     addEventListener('resize', () => this.layout(), { signal: this.off.signal })
+    this.tab = document.createElement('div')
+    this.tab.className = 'oth-radar-tab'
+    this.tab.title = 'Show the minimap (N)'
+    this.tab.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14"/></svg><span>Minimap</span>'
+    this.tab.style.display = 'none'
+    this.tab.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); this.o.onRestore?.() }, { signal: this.off.signal })
+    document.body.appendChild(this.tab)
     this.box.title = 'Open the map (Tab)'
     this.box.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.o.openMap?.() }, { signal: this.off.signal })
   }
@@ -98,7 +120,8 @@ export class Radar {
   dispose(): void {
     this.off.abort()
     this.root.remove()
-    document.body.classList.remove('oth-radar-shown')
+    this.tab.remove()
+    document.body.classList.remove('oth-radar-shown', 'oth-radar-tucked')
   }
 
   /** The box's size (CSS: bigger on a PC, smaller on a phone) → the canvas: the disc the box's corners sweep as it
@@ -116,8 +139,13 @@ export class Radar {
     this.mpp0 = 0 // (redraw)
   }
 
-  /** Per frame (after the cameras): `show` — driving, the map shut. */
-  update(dt: number, show: boolean, speedKmh: number): void {
+  /** Per frame (after the cameras): `show` — driving, the map shut; `tab` — the minimap tucked away: its tab instead. */
+  update(dt: number, show: boolean, speedKmh: number, tab = false): void {
+    if (tab !== this.tabShown) {
+      this.tabShown = tab
+      this.tab.style.display = tab ? '' : 'none'
+      document.body.classList.toggle('oth-radar-tucked', tab) // (the phone's signpost steps down under it — index.html)
+    }
     // (measured again as it shows: hidden, the box has no size — a resize while it was away measured nothing)
     if (show !== this.visible) {
       this.visible = show
@@ -203,13 +231,19 @@ export class Radar {
     drawRoads(g, meta, P, 2.6)
     drawPaths(g, meta, P, 1.5, view)
     drawTracks(g, meta, P, 2.2, view)
+    // (the fog over the regions still locked — Regions.ts)
+    const R = this.o.regions
+    if (R) {
+      const x0 = Math.max(-half, view.x0), z0 = Math.max(-half, view.z0), x1 = Math.min(half, view.x1), z1 = Math.min(half, view.z1)
+      if (x1 > x0 && z1 > z0) { const fog = R.fogCanvas(512), fsc = fog.width / (2 * half), [ax, ay] = P(x0, z0); g.drawImage(fog, (x0 + half) * fsc, (z0 + half) * fsc, (x1 - x0) * fsc, (z1 - z0) * fsc, ax, ay, (x1 - x0) / mpp, (z1 - z0) / mpp) }
+    }
     // the route ahead
     const gd = this.o.guide, r = gd.route
     if (r) drawRoute(g, r.pts, r.off, P, 3.6, r.seg, r.pos())
     // upright icons (the canvas turns by −head on the screen)
     const up = (x: number, y: number, f: () => void) => { g.save(); g.translate(x, y); g.rotate(head); f(); g.restore() }
     const inView = (x: number, z: number) => x > view.x0 && x < view.x1 && z > view.z0 && z < view.z1
-    for (const l of this.o.lm.list) if (inView(l.x, l.z)) { const [x, y] = P(l.x, l.z); up(x, y, () => drawPlace(g, l, this.o.lm.found.has(l.id), 0, 0, 0.62)) }
+    for (const l of this.o.lm.list) if (inView(l.x, l.z) && !this.o.lm.hidden(l)) { const [x, y] = P(l.x, l.z); up(x, y, () => drawPlace(g, l, this.o.lm.found.has(l.id) || l.kind === 'shop' || !!R?.ofTower(l.id), 0, 0, 0.62)) }
     for (const q of meta.outland?.places ?? []) if (inView(q.x, q.z)) { const [x, y] = P(q.x, q.z); up(x, y, () => drawOutPlace(g, q.kind, 0, 0, 0.62)) }
     // (co-op) the land claimed: its circle and its flag (upright)
     for (const c of this.o.claims?.() ?? []) {

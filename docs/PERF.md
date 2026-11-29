@@ -632,6 +632,8 @@ Several windows at once are fine for CHECKING (browsers, phones), never for MEAS
 | 2026-11-16 | THE GARAGE (docs/NEXT_garage.md, VEHICLES.md §6): free per-car paint, each car's factory colour, working cockpits — dial faces drawn once a car (a 1024 × 512 canvas, ~2 MB), needles, the gear lever through its gate, the transfer levers, the handbrake; the fine parts drawn from inside or within 6 m only (`Vehicle.close`); the cars' pictures in the garage (20 × ~40 kB, lazy) | M4, release builds, the spawn's chase camera, `abq` 8 reps: Forty 2.041 → 2.061 ms (+0.02), Steppe 2.03 → 2.07–2.10 (+0.04–0.06: not the fine parts — open, NEXT_garage §3.3); LOW + `mobile=1` Forty 1.280 → 1.296 (+0.016). The bands fixed on four cars after (+150–430 triangles each): not measured | not measured (no phone); the 18 load the phones' way (`fleetshot` LOW, `mobile=1`): all ok | 445f948 |
 | 2026-11-21 | THE WEAPONS, round 2 (docs/WEAPONS.md) — the user: "my fps dropped a lot": not reproduced in any steady state; what could hide on a device taken out — the cross's `mix-blend-mode` (a second full-screen surface composited every frame a gun was out), the scope's full-screen blend (now four opaque bars + the lens's square), the view's kick thrown in one frame ten times a second, the first shot's pipelines, the katana's abilities making a material and a mesh a frame, the minimap's lists and the walker's quaternions made anew each frame; + THE DETAIL'S EYE (`LodEye.ts`): in the scope the world's detail is measured from the sight line; + the fire and the lightning (`WeaponFx.ts`: a dozen meshes, made once — taken out with the katana the same day, at the user's word) | `abq.mjs "port=5201\|"` 4 reps vs `look-haze` (M-series Mac): ULTRA spawn 2.02 → 2.02 ms, forest 2.25 → 2.24, lake 2.48 → 2.41; LOW `mobile=1` spawn 1.32 → 1.34, forest 1.35 → 1.35 — unchanged; the picture within its own noise floor (`pixcmp.mjs`). `weaponcost.mjs` (each state against unarmed, on foot): ULTRA pistol −0.01, AK-47 0.00, firing +0.17, katana −0.03, companion +0.10, enemy +0.06 ms; the phone's viewport, LOW: all within ± 0.04. Garbage a frame: with the companion 46 → 37 KB, a pistol out 68 → 61. The scope's second step on a far hillside (HIGH): 0.6 → 1.0–1.2 M triangles with the detail's eye; a sweep's p99 24.6 → 25.5 ms at the screen's 60 | not measured (no phone) — the drop was seen by the user on their device: the first thing to measure there | — |
 | 2026-11-21 | CAR DAMAGE (docs/DAMAGE.md — `Damage.ts`, SETTINGS › PLAY, on): one float a vertex more in each car's body and glass (`dmg`), a branch in their shader (scraped paint, a cracked pane, soot), the crash watch (two reads of the body a step), the effects' pools (debris: five instanced draws; flames: one — each only while alive; smoke on the dust's ring) | `abq.mjs "damage=0\|"` 4 reps (M-series Mac), nothing damaged: ULTRA spawn 2.06 → 2.03 ms, forest 2.29 → 2.19; LOW spawn 1.30 → 1.31 — no difference above the noise; the picture within its own noise floor (`pixcmp.mjs "damage=0\|"`, spawn + forest). A 14 m/s blow's pass over the car's 72 627 vertices: 0.6–1.3 ms in the frame it lands (the first up to 2.7 ms); the buffers re-sent at most 12 × a second | not measured (no phone) — a blow's pass will be several times longer there, once a crash | — |
+| 2026-11-29 | THE MINIMAP SHOWN FROM THE START (the user: "always show the minimap unless the user turns it off, or let it be minimised"): its — tucks it to a MINIMAP tab, the tab brings it back, kept per browser (`oth.radar`); till now hidden till the map button or N | `abradar.mjs` (1920×1080 uncapped, interleaved ×5): LOW parked −0.11, driving +0.38 ms; ULTRA parked +0.13, driving +0.51 ms — its redraws are 4–10 a second at 0.46–0.62 ms (`radarcount`: 6/s straight, 10/s turning, 4/s parked with a route), ≈ 0.1 ms a frame at 60; the rest is the layer composited at 260 fps | not measured on a phone — the redraws scale to ≈ 0.5 ms a frame at 4–5× slower; tuck it away (or `?radar=0`) for the A/B there | — |
+| 2026-11-29 | THE EXPLORER'S LOOP (docs/PLAN_explore.md (3)): the locked regions' fog IN THE WORLD (Atmosphere `rfogLocked`, in the shared haze — no fetch), the survey notes (DOM), the 3D reveal (a held camera; the scope's detail eye one lens a shot), the map's fog the sky's colour | `abfog.mjs` (1600×900 uncapped, interleaved ×3, fog on vs `?worldfog=0`): HIGH WebGPU −0.37 ms, LOW WebGL2 −0.03 — within noise. The reveal (`revealft.mjs`): PC 1 900 frames, none over 50 ms (was one of 90: the beam's blurred box-shadow — now a gradient, transform only) | CPU ×4, LOW, WebGL2 (a phone's CPU, roughly): the reveal p99 49 ms, worst 56 — the camera's big turns between shots re-choose the trees' tiles as a mouse turn does; no phone measured | — |
 
 ## The load (2026-11-17) — the download and the wait
 
@@ -738,3 +740,49 @@ view, and in the car's first person each part of the car hidden in turn.
   windows: drawn.
 - **On this Mac short in-page A/Bs mislead**: the GPU's clock moves between windows of a second or two — one toggle
   read −1 ms, the same toggle +2 ms. Decide with `abgpu.mjs` (alternating loads, medians) before changing anything.
+
+## The loading pass (2026-11-28) — "lightning fast, because crazygames needs that"
+
+Measured on this PC's production build (`vite build` + `vite preview`), a fresh browser profile each time (no shader
+cache: a first visit), with an Android emulator taking 20–28 % of the CPU throughout: every number swings ±2 s, so
+each claim below is an interleaved A/B with medians.
+
+**Where it went.** The download is small (9 MB). The wait was the GPU compiling shaders: 106 pipelines at the load,
+up to 140 KB of WGSL each (`groundPaint`, `masonry`, `rockRelief` ×4 inlined). Alone one compiles in ~1 s
+(`cbench`: a captured pipeline in a fresh browser); ~70 at once share the CPU and each takes 3–7 s.
+
+**What changed.**
+- **One pipeline per description** (`gfx/pipedupe.ts`, `?pipedupe=0` the A/B): PlayCanvas keys pipelines on its own
+  objects, so the same program in the same state was asked of the GPU again and again: 106 pipelines, 58 different,
+  the 117 KB rock shader 12 times. Now one shader module per source (214 → 98) and one pipeline per description, a
+  compile already under way shared: 74 + 33 → 52 + 8 pipelines, the compile work 100 s → 47 s summed.
+- **The offscreen bakes compile off the thread** (`GFX.asyncDraws`: GroundCache, Grass's field): their first draw
+  made a 117 KB pipeline the blocking way and every frame and every other compile queued behind it — the warm-up's
+  first frame came 4.2 s in. Now begun async, the draw skipped and baked again next update; the load waits for them
+  (`warm.needed`). Together with the dedupe: −2 s a load (18.7 vs 20.85 s, ABBA ×2).
+- **The fix of a fix in scene.ts**: the warm deleted PlayCanvas's empty cache entry, so the real draw made the
+  pipeline again the blocking way. The entry is kept and filled when the async compile ends; a draw whose pipeline
+  is still compiling is skipped. The probe that asks never creates.
+- **The game loads behind the title** (`src/main.ts` / `oth/main.ts` `titleGate`, `?behind=0` the old way): the map,
+  the world, the car and every shader are made while the player reads the title; PLAY / CONTINUE / CO-OP only let it
+  in (`letIn`: the saved spot and hour, a car or setting changed on the title — Quality and the like reload straight
+  in — the co-op world joined). No key reaches the game under the title, nothing is saved, no sound.
+  `scripts/harness/behindtest.mjs` checks it (both APIs pass).
+- The map prepared in its worker on the title too (`MapData.preload`); the outland's shaping skipped for the valley
+  alone; the motorbike loaded after the start; the cave built while the GPU compiles; the overlays' warm 1.5 → 0.7 s;
+  the warm shown after 5 s with what's left compiling (`?warmcap=`).
+- WebGL2 (the phones) warms everything, hidden or not, and shows the cave inside the load: there a program linked
+  later froze play (the car's cabin 0.5 s, the cave's rock 1.9–2 s right after the reveal).
+
+**Where it stands** (PLAY pressed → playing, WebGPU, this loaded PC; first visit):
+
+| PLAY pressed | before this pass | now |
+|---|---|---|
+| at once | ~22 s | ~16 s |
+| after 5 s on the title | ~22 s | ~12 s |
+| after 8 s | 16.2 s (map preload only) | ~5 s |
+| after 15–20 s | ~16 s | 0.3–2.6 s |
+
+The title is on screen in 0.25 s. A second visit (the browser's shader cache) takes ~3 s off. What's left is the
+first visit's shader compile itself: to cut it without changing a pixel the shaders' repeated calls (`rockRelief` ×4,
+`caveOne` ×4) would go into loops, so the compiler emits each once. Not done yet.

@@ -10,6 +10,8 @@ const OBARE = gameParams().get('orock2') !== '0'
 
 /** The map loader's worker (one for every load) and its request count. */
 let loader: Worker | null = null
+/** (MapData.preload) the map made on the title screen, by its path and leaf */
+let preloaded: { key: string; p: Promise<MapData> } | null = null
 let loads = 0
 
 /**
@@ -29,6 +31,8 @@ export interface Landmark {
   kind: 'tower' | 'view' | 'cabin' | 'shack' | 'sawmill' | 'mine' | 'meteorite' | 'falls' | 'meadow' | 'camp' | 'oasis' | 'aqueduct' | 'arch' | 'spires' | 'gorge' | 'ksar' | 'dunes' | 'slickrock'
     // (2026-11-06, Sites.ts — the valley's new places)
     | 'cave' | 'ghost' | 'ruin' | 'ranger' | 'garage' | 'shelter' | 'hamlet' | 'research' | 'dock' | 'wreck'
+    // (2026-11-28 — docs/PLAN_explore.md §5: the REPAIR SHOPS, GTA's Los Santos Customs — Locations.shop, Shops.ts)
+    | 'shop'
     // (2026-11-12, Wardens.ts — the outland's ruins: a beacon, a giant, a temple, a ring … its style says which)
     | 'warden'
   name: string; x: number; z: number; y: number; rot: number; r: number
@@ -327,7 +331,10 @@ export class MapData {
     // THE PLAYABLE LAND (2026-11-10, the user: "make it all playable, just restrict the last 2 km round the world"): the
     // 16 km world less a 2 km rim — ±6144 m, 12 km across. Inside the old 4 km box the ground is its 2 m grid; beyond
     // it the world's own grid (`height()` has always answered there). The valley only, for now.
-    this.play = meta.id === 'valley' ? Math.max(this.half, this.farHalf - 2048) : this.half
+    // THE MAP SHRUNK TO THE VALLEY (2026-11-28 — mapPrep.shrinkToValley): the box alone is played — the outland's
+    // woods, rocks, roads, ruins, wonders and towers not built (each keys on `play`). ?outland=1: the whole country.
+    const whole = meta.id === 'valley' && new URLSearchParams(typeof location !== 'undefined' ? location.search : '').get('outland') === '1'
+    this.play = whole ? Math.max(this.half, this.farHalf - 2048) : this.half
     this.mask = mask
     const mn = meta.mask.n
     this.maskTex = new GFX.DataTexture(mask, mn, mn, GFX.RGBAFormat, GFX.UnsignedByteType)
@@ -564,7 +571,18 @@ export class MapData {
 
   /** Load a world's map (`leaf`: the terrain's finest patch, m — its height pyramid comes with it): fetched and
    *  prepared in the map loader's worker (mapLoad.worker.ts), the arrays handed over without a copy. */
+  /** THE MAP PREPARED ON THE TITLE SCREEN (2026-11-28, the loading pass — src/main.ts preload): its files fetched and
+   *  worked in the worker while the player looks at the title; PLAY takes the one already made (or under way). */
+  static preload(base: string, leaf: number): void {
+    if (preloaded?.key === `${base}|${leaf}`) return
+    preloaded = { key: `${base}|${leaf}`, p: MapData.fresh(base, leaf) }
+    preloaded.p.catch(() => { preloaded = null })
+  }
   static async load(base: string, leaf: number, onProgress?: (f: number) => void): Promise<MapData> {
+    if (preloaded?.key === `${base}|${leaf}`) { const p = preloaded.p; preloaded = null; onProgress?.(0.5); try { return await p } catch { /* (made again below) */ } }
+    return MapData.fresh(base, leaf, onProgress)
+  }
+  private static async fresh(base: string, leaf: number, onProgress?: (f: number) => void): Promise<MapData> {
     const w = (loader ??= new Worker(new URL('./mapLoad.worker.ts', import.meta.url), { type: 'module' }))
     const id = ++loads
     const p = await new Promise<PreparedMap>((resolve, reject) => {
@@ -576,7 +594,7 @@ export class MapData {
         else resolve(e.data.map as PreparedMap)
       }
       w.addEventListener('message', on)
-      w.postMessage({ id, base, leaf, courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
+      w.postMessage({ id, base, leaf, whole: new URLSearchParams(location.search).get('outland') === '1', courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
     })
     return new MapData(p)
   }

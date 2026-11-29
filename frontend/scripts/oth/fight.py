@@ -22,6 +22,13 @@
 #   back), hook_stow (hung back on your own winch). Each ends where the next begins: CARRY (the hook in the right
 #   hand before the hip) or STAND. `build_rope`, below.
 #
+# SET=climb (2026-11-28 — docs/PLAN_explore.md §3, the towers as Far Cry 4's): THE LADDER's clips, to
+#   src/assets/models/human/climb.glb — ladder_up (a loop: two rungs a cycle, the right hand with the left foot, then
+#   the left hand with the right foot; the body's rise is the game's — in the clip the grips slide down as he goes up),
+#   ladder_down (the same, backwards), ladder_top (from the climb over the top onto the catwalk: up LADDER_TOP_UP m and
+#   on LADDER_TOP_ON m — the hips carry it, the game moves him after), survey (at the rail, the binoculars to his eyes,
+#   swept slowly across the land below and back). `build_climb`, below — the rungs RUNG apart, as the game's towers.
+#
 # THE CLIPS (each starts and ends in the guard, so they chain): guard (loop); the punches — jab, cross, hook,
 # uppercut, body_hook; the legs — knee, kick_front, kick_round, kick_low; the defence — block, block_hit, dodge, duck;
 # a blow taken — hit_head, hit_head_l, hit_head_r, hit_body, hit_leg, stagger; down — knockdown (ends on his back: the
@@ -35,7 +42,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SRC = os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'character.glb')
 ROPE = kw.get('SET') == 'rope'
-OUT = kw.get('OUT', os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'rope.glb' if ROPE else 'fight.glb'))
+CLIMB = kw.get('SET') == 'climb'
+OUT = kw.get('OUT', os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'rope.glb' if ROPE else 'climb.glb' if CLIMB else 'fight.glb'))
 PREVIEW = kw.get('PREVIEW')
 FPS = 30
 PFX = 'mixamorig:'
@@ -491,9 +499,87 @@ def build_rope():
                           (31, dict(reach, rh=(0.16, 0.40, 0.80), lh=(-0.16, 0.39, 0.81)), 'out'), (42, S, 's')], lag=LAG)
 
 
+# THE LADDER (the game's towers: Landmarks.ts `tower` — rungs RUNG m apart, the climber 0.32 m back from them)
+RUNG = 13.0 / 43
+CYCLE = 2 * RUNG
+# (up: from the feet's level at the last full cycle — 20 cycles from the foot, 0.07 m over it — to the deck's top at 13.24 m;
+#  on: to the catwalk, clear of the cab)
+LADDER_TOP_UP, LADDER_TOP_ON = 13.24 - 0.0707 - 20 * CYCLE, 0.45
+
+
+def build_climb():
+    print('STAND_Z', round(STAND_Z, 3), 'ANKLE_Z', round(A, 3))
+    LY = 0.30          # the rungs' line, before his hips (+Y: he faces the ladder)
+    HZ = STAND_Z
+    # a limb's height through one cycle (rig space): on its rung — sliding down as the body rises — but for its move
+    # (a..b of the cycle), lifted up two rungs on an arc out from the ladder
+    def limb(top, a, b, t):
+        """(z, out): top — its height just as it takes the new rung (at b)."""
+        w_after = top + CYCLE * b            # its rung (the body's own rise counted from the cycle's start)
+        w_before = w_after - CYCLE
+        if t < a: w = w_before; out = 0.0
+        elif t > b: w = w_after; out = 0.0
+        else:
+            u = (t - a) / (b - a); e = u * u * (3 - 2 * u)
+            w = w_before + (w_after - w_before) * e; out = math.sin(math.pi * u)
+        return w - CYCLE * t, out
+    # (the hands' and the feet's top heights: the feet's on the hands' rung grid — the left foot moves with the right hand)
+    HT = 1.84
+    FT = (HT - 0.02 * CYCLE) - 4 * RUNG
+    C = dict(hips=(0.0, 0.0, HZ - STAND_Z), yaw=0, lean=6, roll=0, spine=(0, 4, 0), head=(0, -12), headroll=0,
+             lpole=(-0.9, -0.2, -0.6), rpole=(0.9, -0.2, -0.6), lknee=(-0.35, 1, 0.15), rknee=(0.35, 1, 0.15),
+             lfyaw=6, rfyaw=-6, lfpitch=0, rfpitch=0, lh=(0, 0, 0), rh=(0, 0, 0), lf=(0, 0, 0), rf=(0, 0, 0))
+    def at(t):
+        rz, ro = limb(HT, 0.0, 0.34, t)
+        lz, lo = limb(HT, 0.5, 0.84, t)   # (half a cycle behind: a rung above the right)
+        lfz, lfo = limb(FT, 0.02, 0.36, t)
+        rfz, rfo = limb(FT, 0.52, 0.86, t)
+        # the hips sway over the foot that pushes, and bob with each push
+        sway = 0.025 * math.sin(2 * math.pi * t)
+        bob = 0.012 * math.cos(4 * math.pi * t)
+        return dict(C, hips=(sway, 0.0, HZ - STAND_Z + bob), roll=-3 * math.sin(2 * math.pi * t), spine=(2 * math.sin(2 * math.pi * t), 5, 0),
+                    rh=(0.19, LY - 0.05 - 0.10 * ro, rz + 0.03), lh=(-0.19, LY - 0.05 - 0.10 * lo, lz + 0.03),
+                    rf=(0.12, LY - 0.11 - 0.10 * rfo, rfz + 0.075), lf=(-0.12, LY - 0.11 - 0.10 * lfo, lfz + 0.075),
+                    rfpitch=-12 * rfo, lfpitch=-12 * lfo, head=(6 * math.sin(2 * math.pi * t), -14))
+    F = 18
+    keys = [(f, at(f / F), 'lin') for f in range(F + 1)]
+    anim('ladder_up', C, keys, loop=True, lag=NOLAG)
+    anim('ladder_down', C, [(f, at(1 - f / F), 'lin') for f in range(F + 1)], loop=True, lag=NOLAG)
+    # OVER THE TOP: from the cycle's start, the hands onto the catwalk's edge, a push, the right knee up onto the deck,
+    # stood up on it — the hips carry him LADDER_TOP_UP up and LADDER_TOP_ON on
+    S = dict(hips=(0.0, 0.0, -0.012), yaw=0, lean=3, roll=0, spine=(0, 2, 0), head=(0, 5), headroll=0,
+             lh=(-0.235, -0.045, 0.905), rh=(0.235, -0.045, 0.905), lpole=(-0.25, -1, -0.15), rpole=(0.25, -1, -0.15),
+             lf=(-0.105, 0.0, A), rf=(0.105, 0.0, A), lfyaw=7, rfyaw=-7, lfpitch=0, rfpitch=0, lknee=(-0.05, 1, 0.05), rknee=(0.05, 1, 0.05))
+    U, O = LADDER_TOP_UP, LADDER_TOP_ON
+    c0 = at(0.0)
+    deck = U          # the deck's top, rig space (he started with his feet's level at 0)
+    reach = dict(c0, rh=(0.22, LY + 0.18, deck + 0.04), lh=(-0.22, LY + 0.18, deck + 0.04), rpole=(0.9, -0.4, -0.3), lpole=(-0.9, -0.4, -0.3), head=(0, -6))
+    push = dict(reach, hips=(0.0, 0.12, 0.42), lean=24, spine=(0, 14, 0), head=(0, 10),
+                rh=(0.22, LY + 0.20, deck + 0.04), lh=(-0.22, LY + 0.20, deck + 0.04), rpole=(0.6, -1, 0.3), lpole=(-0.6, -1, 0.3),
+                rf=(0.12, LY - 0.11, FT - CYCLE * 0 + 0.30), lf=(-0.12, LY - 0.11, A + RUNG * 3 + 0.075))
+    kneeup = dict(push, hips=(0.0, 0.34, U - 0.42), lean=30, spine=(0, 20, 0), head=(0, 16),
+                  rf=(0.13, O - 0.05, deck + 0.10), rknee=(0.2, 1, -0.4), rfpitch=55,
+                  lf=(-0.12, LY - 0.05, deck - 0.25), lh=(-0.22, LY + 0.24, deck + 0.04), rh=(0.22, LY + 0.24, deck + 0.04))
+    rise = dict(S, hips=(0.0, O - 0.10, U - 0.20), lean=14, spine=(0, 8, 0), head=(0, 8),
+                rf=(0.12, O, deck + A), lf=(-0.10, O - 0.30, deck + A + 0.10), lfpitch=30,
+                rh=(0.28, O + 0.05, U + 0.85), lh=(-0.26, O + 0.02, U + 0.85))
+    stood = dict(S, hips=(0.0, O, U - 0.012), lf=(-0.105, O, deck + A), rf=(0.105, O, deck + A),
+                 lh=(-0.235, O - 0.045, U + 0.905), rh=(0.235, O - 0.045, U + 0.905))
+    anim('ladder_top', C, [(0, c0), (8, reach, 'out'), (18, push, 's'), (28, kneeup, 's'), (40, rise, 's'), (52, stood, 's')], lag=LAG)
+    # THE SURVEY: at the rail, the binoculars brought up to his eyes in both hands, the elbows out — swept slowly from
+    # his left across the land to his right and back to the middle, the head and the shoulders turning with them
+    B = dict(S, lh=(-0.065, 0.16, 1.62), rh=(0.065, 0.16, 1.62), lpole=(-1, -0.3, -0.4), rpole=(1, -0.3, -0.4), head=(0, 4), spine=(0, 2, 0))
+    lift = dict(S, lh=(-0.12, 0.22, 1.30), rh=(0.12, 0.22, 1.30), lpole=(-0.8, -0.6, -0.4), rpole=(0.8, -0.6, -0.4), head=(0, 10))
+    L = dict(B, yaw=24, spine=(26, 2, 0), head=(14, 4), lf=(-0.105, 0.02, A), lfyaw=18)
+    R = dict(B, yaw=-24, spine=(-26, 2, 0), head=(-14, 4), rf=(0.105, 0.02, A), rfyaw=-18)
+    anim('survey', S, [(0, {}), (10, lift, 'out'), (20, B, 's'), (34, B, 's'), (62, L, 's'), (74, L, 's'), (122, R, 's'), (134, R, 's'), (156, B, 's'), (166, lift, 's'), (178, {}, 's')], lag=LAG)
+
+
 if kw.get('FROM'):
     meta = json.loads(arm.get('fight_clips', '{}'))
     CLIPS.update(meta)
+elif CLIMB:
+    build_climb()
 elif ROPE:
     build_rope()
 else:
@@ -579,12 +665,13 @@ def preview(name):
         scene.camera = cam
     cam = scene.camera
     # (a long lens on a man standing; wider for one who goes down)
-    cam.data.lens = 46 if name in ('knockdown', 'die_back', 'die_fwd') else 78
+    cam.data.lens = 46 if name in ('knockdown', 'die_back', 'die_fwd', 'ladder_top') else 78
     if not scene.world: scene.world = bpy.data.worlds.new('w')
     scene.world.color = (0.42, 0.44, 0.47)
     side = kw.get('VIEW') == 'side'
-    cam.location = (4.6, 0.1, 1.15) if side else (3.5, 3.3, 1.3)   # (from his right, square on / from his front right)
-    look = Vector((0, -0.05 if side else 0.0, 0.92)) - Vector(cam.location)
+    hi = 0.9 if name.startswith('ladder_top') else 0.0
+    cam.location = (4.6, 0.1, 1.15 + hi) if side else (3.5, 3.3, 1.3 + hi)   # (from his right, square on / from his front right)
+    look = Vector((0, -0.05 if side else 0.0, 0.92 + hi)) - Vector(cam.location)
     cam.rotation_euler = look.to_track_quat('-Z', 'Y').to_euler()
     F = int(CLIPS[name]['frames'])
     step = 1 if F <= 12 else 2 if F <= 26 else 3
@@ -655,4 +742,4 @@ with open(OUT, 'wb') as f:
     f.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob)))
     f.write(struct.pack('<II', len(js), 0x4E4F534A)); f.write(js)
     f.write(struct.pack('<II', len(blob), 0x004E4942)); f.write(bytes(blob))
-print('ROPE CLIPS:' if ROPE else 'FIGHT CLIPS:', ', '.join(f"{n} {info[n]['frames'] / FPS:.2f}s" for n in info), '->', OUT, f'({(20 + len(js) + 8 + len(blob)) / 1024:.0f} kB)')
+print('ROPE CLIPS:' if ROPE else 'CLIMB CLIPS:' if CLIMB else 'FIGHT CLIPS:', ', '.join(f"{n} {info[n]['frames'] / FPS:.2f}s" for n in info), '->', OUT, f'({(20 + len(js) + 8 + len(blob)) / 1024:.0f} kB)')

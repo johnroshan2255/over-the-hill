@@ -38,7 +38,9 @@ const FPP_SIT_UP = -0.4
 export type HandPose = 'open' | 'relaxed' | 'grip' | 'fist'
 /** THE TOW ROPE's clips (rope.glb — scripts/oth/fight.py SET=rope, made in Blender; Winch.ts). */
 export type RopeClip = 'hook_take' | 'hook_attach' | 'hook_detach' | 'hook_stow'
-export type ClipName = RopeClip | 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'jump_run' | 'fall' | 'land' | 'pickup' | 'grab_ledge' | 'climb_ledge' | 'open_door' | 'car_enter' | 'car_exit' | 'car_enter_r' | 'car_exit_r' | 'sit_drive' | 'turn_left' | 'turn_right' | 'getup_back' | 'getup_front' | 'chop' | 'mine' | 'carry' | FightClip
+/** THE LADDER's clips (climb.glb — scripts/oth/fight.py SET=climb, made in Blender; Climb.ts). */
+export type ClimbClip = 'ladder_up' | 'ladder_down' | 'ladder_top' | 'survey'
+export type ClipName = RopeClip | ClimbClip | 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'jump_run' | 'fall' | 'land' | 'pickup' | 'grab_ledge' | 'climb_ledge' | 'open_door' | 'car_enter' | 'car_exit' | 'car_enter_r' | 'car_exit_r' | 'sit_drive' | 'turn_left' | 'turn_right' | 'getup_back' | 'getup_front' | 'chop' | 'mine' | 'carry' | FightClip
 /** THE FIGHT's clips (fight.glb — scripts/oth/fight.py, made in Blender; Character.loadClips). */
 export type FightClip = 'guard' | 'jab' | 'cross' | 'hook' | 'uppercut' | 'body_hook' | 'knee' | 'kick_front' | 'kick_round' | 'kick_low'
   | 'block' | 'block_hit' | 'dodge' | 'duck' | 'hit_head' | 'hit_head_l' | 'hit_head_r' | 'hit_body' | 'hit_leg' | 'stagger'
@@ -684,6 +686,14 @@ export class Character {
     this.fade = this.prev ? 0 : 1
     this.onEnd = opts.then ?? null
   }
+  /** Clip `name` held at k (0 … 1, round again past 1) of its length — the ladder's cycle by how far he has climbed
+   *  (Climb.ts), not by the clock; faded into from what played. */
+  scrub(name: ClipName, k: number, fade = 0.25): void {
+    const clip = this.clips.get(name)
+    if (!clip) return
+    if (this.cur?.clip !== clip) this.play(name, { fade, rate: 0 })
+    if (this.cur) { this.cur.rate = 0; this.cur.t = (((k % 1) + 1) % 1) * clip.dur }
+  }
   get playing(): ClipName | null { return (this.cur?.clip.name as ClipName) ?? null }
   /** 0 … 1 through the clip playing. */
   get progress(): number { return this.cur ? Math.min(1, this.cur.t / Math.max(1e-3, this.cur.clip.dur)) : 0 }
@@ -982,7 +992,8 @@ export class Character {
     if (this.holdPose && !this.down) return [this.holdPose, this.holdPose]
     const p = this.progress
     switch (this.cur?.clip.name) {
-      case 'chop': case 'mine': case 'carry': case 'grab_ledge': case 'climb_ledge': return ['grip', 'grip']
+      case 'chop': case 'mine': case 'carry': case 'grab_ledge': case 'climb_ledge': case 'ladder_up': case 'ladder_down': case 'survey': return ['grip', 'grip']
+      case 'ladder_top': return p < 0.45 ? ['grip', 'grip'] : ['relaxed', 'relaxed']
       case 'pickup': return p > 0.35 ? ['grip', 'grip'] : ['open', 'open']
       case 'open_door': return p > 0.2 && p < 0.75 ? ['grip', 'grip'] : ['relaxed', 'relaxed']
       case 'fall': case 'getup_back': case 'getup_front': case 'knockdown': case 'die_back': case 'die_fwd': case 'taunt': case 'stagger': return ['open', 'open']

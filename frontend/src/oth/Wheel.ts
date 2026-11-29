@@ -11,6 +11,9 @@
 export interface WheelItem {
   id: string
   label: string | (() => string)
+  /** (a long label) what its slice says — the whole label shows in the hub as it's pointed at (2026-11-29: with the
+   *  repair kit beside the tow, the long labels ran into each other) */
+  short?: string | (() => string)
   /** An SVG path in a 24-unit box (stroked). */
   icon: string | (() => string)
   /** The key that does the same (shown in the middle on a keyboard). */
@@ -39,6 +42,7 @@ export const ICONS = {
   reset: 'M4.5 12a7.5 7.5 0 1 0 2.4-5.5 M4.5 4v5h5',
   /** a spanner (REPAIR) */
   repair: 'M14.5 6.5a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3z M17 4.5l-2.5 2.5 2.5 2.5 2.5-2.5',
+  kit: 'M3 9h18v10H3z M8 9V6h8v3 M3 13h18 M10 12v2 M14 12v2',
   /** a steering wheel (the AUTOPILOT) */
   pilot: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M3.5 11 10 12 M14 12l6.5-1 M12 14v6.8',
   lights: 'M11 5.5c-4.5 0-7 2.8-7 6.5s2.5 6.5 7 6.5h1v-13z M15.5 8h5.5 M15.5 12h5.5 M15.5 16h5.5',
@@ -151,10 +155,41 @@ export class ActionWheel {
       const ic = document.createElementNS(NS, 'path')
       ic.setAttribute('d', typeof it.icon === 'function' ? it.icon() : it.icon)
       ic.setAttribute('class', 'ic')
-      ic.setAttribute('transform', `translate(${(cx - 9).toFixed(2)} ${(cy - 14).toFixed(2)}) scale(0.75)`)
+      // THE LABEL FITTED TO ITS SLICE (2026-11-29: with 17 slices the labels ran into their neighbours): the room a
+      // line has is the slice's width where it runs across it (top and bottom), the ring's depth where it runs along
+      // the radius (the sides); the type shrinks to it (8 → 6), and past that the label goes onto two lines. (Widths
+      // by estimate — Barlow Condensed's caps with their tracking ≈ 0.6 of the size each: the ring is built hidden.)
+      const text = this.label(it, true)
+      // (toward the sides the icon goes OUT along the slice and the label IN — stacked up and down there they ran into
+      //  the next slice; near the top and bottom, the icon over the label)
+      const side = Math.abs(Math.sin(am)) > 0.55, sa = Math.abs(Math.sin(am))
+      const RI = R - 11, RT = r + 15
+      const chord = 2 * mid * Math.sin(step / 2) - 4, across = Math.abs(Math.cos(am))
+      const room = side ? Math.min(chord / Math.max(0.3, across), (2 * (RI - 9.5 - RT)) / sa) : Math.min(R - r - 8, chord / Math.max(0.3, across))
+      const wid = (s: string, fs: number) => s.length * fs * 0.6
+      let lines = [text], fs = Math.min(8, room / Math.max(1, wid(text, 1)))
+      if (fs < 6 && text.includes(' ')) {
+        // (two lines: at a ' · ' if there's one — the thing, then its price —, else at the space nearest the middle)
+        const dot = text.indexOf(' · ')
+        let best = -1
+        for (let k = text.indexOf(' '); k >= 0; k = text.indexOf(' ', k + 1)) if (best < 0 || Math.abs(k - text.length / 2) < Math.abs(best - text.length / 2)) best = k
+        lines = dot > 0 ? [text.slice(0, dot), text.slice(dot + 3)] : [text.slice(0, best), text.slice(best + 1)]
+        fs = Math.min(8, room / Math.max(1, wid(lines[0].length > lines[1].length ? lines[0] : lines[1], 1)))
+      }
+      fs = Math.max(5.5, fs)
+      // the icon over the label, the pair kept within the slice (smaller: 0.65 of the 24-unit box)
+      const ih = 24 * 0.65, two = lines.length === 2, top = cy - (ih + 2 + fs * (two ? 2.1 : 1)) / 2 + 1
+      const icx = side ? Math.sin(am) * RI : cx, icy = side ? -Math.cos(am) * RI : top + ih / 2
+      ic.setAttribute('transform', `translate(${(icx - ih / 2).toFixed(2)} ${(icy - ih / 2).toFixed(2)}) scale(0.65)`)
       const t = document.createElementNS(NS, 'text')
-      t.setAttribute('x', cx.toFixed(2)); t.setAttribute('y', (cy + 13).toFixed(2))
-      t.textContent = this.label(it)
+      t.style.fontSize = `${fs.toFixed(2)}px`
+      const tx = side ? Math.sin(am) * RT : cx, ty0 = side ? -Math.cos(am) * RT - (fs * 1.1 * (lines.length - 1)) / 2 + fs * 0.35 : top + ih + 2 + fs * 0.85
+      lines.forEach((ln, k) => {
+        const sp = document.createElementNS(NS, 'tspan')
+        sp.setAttribute('x', tx.toFixed(2)); sp.setAttribute('y', (ty0 + fs * 1.1 * k).toFixed(2))
+        sp.textContent = ln
+        t.append(sp)
+      })
       g.append(p, ic, t)
       svg.append(g)
     })
@@ -186,7 +221,10 @@ export class ActionWheel {
     this.mark()
   }
 
-  private label(it: WheelItem): string { return (typeof it.label === 'function' ? it.label() : it.label).toUpperCase() }
+  private label(it: WheelItem, slice = false): string {
+    const l = slice && it.short !== undefined ? it.short : it.label
+    return (typeof l === 'function' ? l() : l).toUpperCase()
+  }
 
   /** The sector under the pointer (−1: the middle; −2: off the ring). */
   private at(e: PointerEvent): number {

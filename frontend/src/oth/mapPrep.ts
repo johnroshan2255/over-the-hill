@@ -1209,8 +1209,23 @@ export function sculptPeaks(meta: MapMeta, raw: Uint16Array, g: Grid): number {
   return moved
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean } = {}): Promise<PreparedMap> {
+/** THE MAP SHRUNK TO THE VALLEY (2026-11-28 — docs/PLAN_explore.md §1, the user: "we only need a small portion of the
+ *  map now"): the box alone is played. The landmarks beyond it, and the outland's places, roads and off-road rounds,
+ *  dropped from the map's list; its peaks, snow and lakes kept — the hills seen round the valley. Everything built out
+ *  there keys on `MapData.play` (the box's half now), and the paths and the roads' field are worked out for the box. */
+export function shrinkToValley(meta: MapMeta): void {
+  const half = -meta.inner.origin
+  if (meta.landmarks) meta.landmarks = meta.landmarks.filter((l) => Math.abs(l.x) < half && Math.abs(l.z) < half)
+  if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
+}
+
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean } = {}): Promise<PreparedMap> {
   const meta = (await (await fetch(`${base}/meta.json`)).json()) as MapMeta
+  // (the valley alone, unless the whole country's asked for — ?outland=1; the terrain's own shaping of the outland's
+  //  ground runs as ever below, from the meta as it was: the hills round the valley look as they did)
+  const whole = o.whole === true || meta.id !== 'valley'
+  const shaped = whole ? meta : structuredClone(meta)
+  if (!whole) shrinkToValley(meta)
   let done = 0
   const get = async (f: string) => {
     const b = await fetchGrid(base, f)   // (the packed .pk — pack.ts: a quarter of the download)
@@ -1224,15 +1239,17 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   let tl = performance.now()
   const lap = (k: string) => { const t2 = performance.now(); ms[k] = Math.round(t2 - tl); tl = t2 }
   lap('fetch')
-  joinRoads(meta, new Uint8Array(t), farRaw)   // (first: the joined ends are ROAD to everything after — the sculpt keeps off them)
+  joinRoads(shaped, new Uint8Array(t), farRaw)   // (first: the joined ends are ROAD to everything after — the sculpt keeps off them)
   lap('joinRoads')
-  if (o.sculpt !== false) sculptLowlands(meta, farRaw)               // (before anything is derived from the heights)
+  if (o.sculpt !== false) sculptLowlands(shaped, farRaw)               // (before anything is derived from the heights)
   lap('sculpt')
-  if (o.knolls !== false) sculptKnolls(meta, farRaw)                 // (the small hills — after the lowlands' sculpt, before the bumps)
+  if (o.knolls !== false) sculptKnolls(shaped, farRaw)                 // (the small hills — after the lowlands' sculpt, before the bumps)
   lap('knolls')
-  if (o.rough !== false) roughenOutland(meta, farRaw)                // (the outland's small shapes — after the sculpt, before the banks)
+  // (the outland's small shapes — after the sculpt, before the banks; not for the valley alone, 2026-11-28: half a
+  //  second of the load for hills only ever seen 2 km off)
+  if (o.rough !== false && whole) roughenOutland(shaped, farRaw)
   lap('rough')
-  if (o.banks !== false) easeBanks(meta, farRaw)
+  if (o.banks !== false) easeBanks(shaped, farRaw)
   lap('banks')
   // (the look, round 3: the steep ground stepped into strata — both grids, before anything is derived from them)
   if (o.peaks === true) sculptPeaks(meta, farRaw, meta.far)          // (the look, round 6: the high peaks jagged — before their strata)
@@ -1245,7 +1262,8 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   // (the box's one-sample creases spread over a few: the banks' "m m m" — after any sculpting, before the normals)
   if (o.soften !== false) softenCreases(meta, innerRaw, meta.inner, fields)
   lap('soften')
-  const vales = o.vales === false ? [] : carveVales(meta, farRaw)
+  // (the hidden vales are the outland's — none for the valley alone)
+  const vales = o.vales === false || !whole ? [] : carveVales(meta, farRaw)
   lap('vales')
   const courts = o.courts === false ? [] : sinkCourts(meta, farRaw, vales)
   lap('courts')

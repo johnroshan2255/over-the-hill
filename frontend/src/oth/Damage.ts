@@ -95,7 +95,7 @@ export class CarDamage {
   /** Lamps out: head left, head right, tail left, tail right. */
   readonly lamps = [false, false, false, false]
   /** What the physics takes (VehicleSim.setDamage reads it when `rev` moves). */
-  readonly sim: SimDamage = { rev: 0, power: 1, radius: [1, 1, 1, 1], grip: [1, 1, 1, 1], toe: [0, 0, 0, 0], drag: [0, 0, 0, 0] }
+  readonly sim: SimDamage = { rev: 0, power: 1, radius: [1, 1, 1, 1], grip: [1, 1, 1, 1], toe: [0, 0, 0, 0], drag: [0, 0, 0, 0], grind: [0, 0, 0, 0] }
   /** What has happened since they were last read (DamageFx.car drains them). */
   readonly events: DamageEvent[] = []
   /** The driver's door is shut (its mesh is where the car's space says it is). */
@@ -393,7 +393,11 @@ export class CarDamage {
       s.grip[k] = (w.off ? W.hub.grip : w.flat ? W.flat.grip : 1) * (1 - W.gripLoss * b)
       // (bent, the wheel points out of line — toe-out, on its own side: the car pulls that way)
       s.toe[k] = w.off ? 0 : side * W.toePerCamber * w.bend
-      s.drag[k] = w.off || w.jam ? 1e5 : W.dragNm * b + (w.flat ? W.flat.dragNm : 0)
+      // (jammed — the axle broken — or torn off: it GRINDS, a drag by the weight on it; never locked: a locked wheel left
+      //  the car standing on a level road as if a rock were before it — 2026-11-29, DAMAGE.md §4
+      //  — each drag a share of the weight on the wheel, so a light car suffers what a heavy one does)
+      s.drag[k] = 0
+      s.grind[k] = w.off ? W.hubDrag : (w.jam ? W.jamDrag : 0) + W.bendDrag * b + (w.flat ? W.flat.drag : 0)
     }
     s.rev++
   }

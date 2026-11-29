@@ -292,6 +292,10 @@ pub enum Ev<'a> {
     Rope { sid: u32, state: proto::RopeState, to: u32, point: u8, len: f32, reel: bool, x: f32, y: f32, z: f32 },
     /// Player `sid` in player `to`'s car at `seat` (1–3) — `to` 0: out of it (proto `Seat`).
     Seat { sid: u32, to: u32, seat: u8 },
+    /// Player `sid` unlocked a region (`what` 0) or found a place (1) — everyone else gets it too (proto `Unlock`).
+    Unlock { sid: u32, what: u8, id: u32 },
+    /// Player `sid` used a repair kit on player `to`'s car (proto `Fix`): `to`'s game mends it.
+    Fix { sid: u32, to: u32 },
     /// THE SESSION'S HOST now (GTA Online's): the world's owner while they're in it, else whoever has been in longest —
     /// only they set the hour and the weather (`sky`). Told on joining and whenever it changes.
     Host { sid: u32 },
@@ -1003,6 +1007,20 @@ impl World {
                 Ok(())
             }
             ClientMsg::Seat { to, seat } => self.seat(sid, to, seat),
+            ClientMsg::Fix { to } => {
+                if to == sid || !self.members.contains_key(&to) {
+                    return Err("no such car".into());
+                }
+                self.others(sid, &Ev::Fix { sid, to });
+                Ok(())
+            }
+            ClientMsg::Unlock { what, id } => {
+                if what > 1 || id > 1_000_000 {
+                    return Err("bad unlock".into());
+                }
+                self.others(sid, &Ev::Unlock { sid, what, id });
+                Ok(())
+            }
             ClientMsg::Arm { weapon } => {
                 let now = self.tick;
                 self.members.get_mut(&sid).ok_or("who?")?.fight.arm(weapon, now);

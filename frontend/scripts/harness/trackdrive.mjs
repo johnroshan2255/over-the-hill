@@ -7,6 +7,8 @@
 //                                                      PORT=5200  CAR=<id>  Q=<extra URL params>  (needs `npm run dev`; ?save=0)
 //   SET=outland : the outland's ROADS instead (meta.outland.trails.lines — scripts/oth/wilds.py), the same bot
 //   SET=bridges : across each of the outland's gorge bridges (its approach, its deck, the far side)
+//   the car is set down WHOLE each time (car damage mended — KEEPDMG=1: carried from line to line, as a player who never
+//   mends it would)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 const out = process.argv[2] || 'vg/trackdrive.json'
@@ -22,6 +24,7 @@ await p.waitForFunction(() => window.__oth && window.__oth.ready && window.__oth
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 await sleep(1500)
 
+if (process.env.KEEPDMG) await p.evaluate(() => { window.__keepDmg = true })
 if (process.env.TRACE) await p.evaluate((t) => { window.__trace = t.split('-').map(Number) }, process.env.TRACE)
 const nLines = await p.evaluate((set) => {
   const o = window.__oth, car = o.car, sim = car.sim, step = sim.step.bind(sim)
@@ -105,6 +108,9 @@ for (const li of want) for (const dir of DIRS) {
     const o = window.__oth, B = window.__bot, sim = o.car.sim, path = B.path
     const [x0, z0] = path[i], [x1, z1] = path[Math.min(i + 3, path.length - 1)]
     sim.place(x0, Math.max(o.height(x0, z0), o.world.map.bridgeAt(x0, z0) ?? -1e9) + 0.8, z0, Math.atan2(-(x1 - x0), -(z1 - z0)))
+    // (the car set down whole — at a line's start and after each problem: damage piled up over the rough lines and the
+    //  bot never mends it; by the 7th line its engine was dead and every later line "stalled". KEEPDMG=1: carried on)
+    if (!window.__keepDmg) o.car.damage?.repair()
     B.i = i; B.done = false; B.on = true; B.lateral = 0; B.brush = []
   }, i)
   await place(0)

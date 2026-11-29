@@ -270,15 +270,20 @@ if (want('gun')) {
     return { fired: a.stats.shots, crush: +c.damage.crush.toFixed(3), whole: c.damage.whole, d: +Math.hypot(dx, dz).toFixed(1) }
   })
   console.log('the pistol at the car:', JSON.stringify(g))
-  check(g.fired >= 3 && !g.whole && g.crush > 0, `rounds fired at it from ${g.d} m mark it (${g.fired} fired; holes ${Math.round(g.crush * 1000)} mm in all)`)
+  // (no weapons in the game since 2026-11-29 — oth/features.ts WEAPONS_ON: a gun gives none, so none is fired)
+  if (g.fired === 0 && g.whole) console.log('skip  rounds fired at it — no weapons in the game (features.ts)')
+  else check(g.fired >= 3 && !g.whole && g.crush > 0, `rounds fired at it from ${g.d} m mark it (${g.fired} fired; holes ${Math.round(g.crush * 1000)} mm in all)`)
   await shot('8_shot_at', -3.2, 1.6, -1.0)
   await p.evaluate(() => window.__oth.car.damage.repair())
   for (let i = 0; i < 40; i++) { const q = await read(); if (!q.onFoot) break; if (i % 8 === 0) await p.evaluate(() => window.__oth.foot()); await sleep(500) }
   await sleep(2500)
 }
 
-// 7. THE ENEMY: his ram — your car and his both take it
-if (want('enemy')) {
+// 7. THE ENEMY: his ram — your car and his both take it (no fights in the game since 2026-11-29 — oth/features.ts: no
+//    enemy is made, and this is skipped)
+const enemyOn = want('enemy') && await p.evaluate(() => { window.__oth.setCompanion('enemy'); const on = !!window.__oth.companion; window.__oth.setCompanion('off'); return on })
+if (want('enemy') && !enemyOn) console.log('skip  the enemy — no fights in the game (features.ts)')
+if (enemyOn) {
   await p.evaluate(() => { const o = window.__oth; if (o.onFoot) o.foot() })
   await sleep(1500)
   await p.evaluate(() => { const o = window.__oth; window.__home2(); o.car.damage.repair(); o.setCompanion('enemy') })

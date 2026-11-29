@@ -58,6 +58,9 @@ export type Ev =
   | { t: 'pong'; n: number }
   | { t: 'ride'; sid: number; car: string; paint: string }
   | { t: 'host'; sid: number }
+  | { t: 'unlock'; sid: number; what: number; id: number }
+  /** (2026-11-29) player sid used a repair kit on player to's car */
+  | { t: 'fix'; sid: number; to: number }
   | { t: 'armed'; sid: number; weapon: WireWeapon }
   | { t: 'shot'; sid: number; weapon: WireWeapon; x: number; y: number; z: number; dx: number; dy: number; dz: number }
   | { t: 'health'; sid: number; hp: number; by: number; weapon: WireWeapon; zone: WireZone }
@@ -79,6 +82,8 @@ export type RopeState = 'none' | 'hand' | 'hooked'
 export type Intent =
   | { t: 'chat'; text: string }
   | { t: 'ride'; car: string; paint: string }
+  | { t: 'unlock'; what: number; id: number }
+  | { t: 'fix'; to: number }
   | { t: 'cut_tree'; tree: number; x: number; z: number; h: number }
   | { t: 'mine'; node: string; x: number; z: number; size: number }
   | { t: 'pick'; drop: string; to: Store }

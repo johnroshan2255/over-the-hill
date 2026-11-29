@@ -558,7 +558,7 @@ let warmLayer: pc.Layer | null = null
 let warmMis: pc.MeshInstance[] = []
 /** How many material layouts a frame warms; and how many wait (the harness / compileAsync). */
 /** hidden: the hidden meshes not yet made (the sync's HIDDEN_MS a frame — compileAsync waits for them too). */
-export const warm = { perFrame: 2, pending: 0, hidden: 0, total: 0, get layer(): pc.Layer { return warmLayerOf() }, get count(): number { return warmMis.length } }
+export const warm = { perFrame: 2, pending: 0, hidden: 0, total: 0, /** (WebGPU) pipelines being compiled off the thread now */ inflight: 0, /** (the loading) warm only what will be seen */ onlyVisible: false, /** (asyncDraws) the pipelines the loading must wait for, compiling */ needed: 0, /** (the loading: the hidden meshes made as fast as can be — nothing shows) ms a frame; null: HIDDEN_MS */ hiddenMs: null as number | null, get layer(): pc.Layer { return warmLayerOf() }, get count(): number { return warmMis.length } }
 function warmLayerOf(): pc.Layer {
   if (!warmLayer) {
     warmLayer = new pc.Layer({ name: 'oth-warm', opaqueSortMode: pc.SORTMODE_NONE, transparentSortMode: pc.SORTMODE_NONE })
@@ -575,6 +575,26 @@ function warmLayerOf(): pc.Layer {
  * identical pipelines) — no stall. WebGL2 keeps the plain warm draw (its compile is the driver's).
  */
 let asyncWarm = false
+/** (asyncDraws) on while its function runs; the draws it skipped; the device fit for it (WebGPU) */
+let asyncMode = false, skipped = 0, asyncOk = false
+/** (?asyncdraws=0: the blocking way — the A/B) */
+const noAsyncDraws = new URLSearchParams(location.search).get('asyncdraws') === '0'
+/**
+ * WebGPU: DRAWS THAT NEVER COMPILE THE BLOCKING WAY (2026-11-28, the loading pass) — for the passes drawn into their
+ * own targets (GroundCache's bake, Grass's field), never warmed by the warm layer: their first draw made a 117 KB
+ * shader's pipeline the blocking way — 1 s alone, 4 s among the load's other compiles, every frame and every other
+ * compile queued behind it. Inside `fn` a pipeline not made yet is begun off the thread and its draw skipped (the
+ * loading waits for it — warm.needed). Returns how many draws were skipped: the caller draws again later.
+ * WebGL2: `fn` as it is, 0.
+ */
+export function asyncDraws(fn: () => void): number {
+  installAsyncWarm()
+  if (!asyncOk || noAsyncDraws) { fn(); return 0 }
+  asyncMode = true
+  skipped = 0
+  try { fn() } finally { asyncMode = false }
+  return skipped
+}
 const keepAlive: unknown[] = []
 export function installAsyncWarm(): void {
   if (asyncWarm) return
@@ -588,26 +608,71 @@ export function installAsyncWarm(): void {
   G.app.scene.on('prerender:layer', (_c: unknown, layer: pc.Layer) => { warming = layer === warmLayer })
   G.app.scene.on('postrender:layer', () => { warming = false })
   const draw = dev.draw.bind(dev), rp = dev.renderPipeline
+  asyncOk = true
+  // THE PIPELINES COMPILING (2026-11-28, the loading pass): PlayCanvas's own cache entry for each, KEPT while Dawn
+  // compiles and FILLED with the pipeline when it's done. (It was deleted, "the real draw finds Dawn's" — it didn't:
+  // the real draw made the same pipeline again the blocking way.) A real draw whose pipeline is still compiling is
+  // skipped that frame — never blocked on it.
+  type Entry = { pipeline: unknown }
+  const pending = new Set<Entry>()
+  /** The pipeline this draw needs: made ('ready'), compiling ('pending'), or not yet — then PlayCanvas's empty entry
+   *  for it and the description it would have made it from (nothing compiled here). */
+  const probe = (primitive: unknown, indexBuffer: { format: unknown } | undefined): 'ready' | 'pending' | { desc: GPURenderPipelineDescriptor; entry: Entry | null } => {
+    const sync = wgpu.createRenderPipeline
+    let desc: GPURenderPipelineDescriptor | null = null, got: unknown
+    ;(wgpu as unknown as { createRenderPipeline: unknown }).createRenderPipeline = (d: GPURenderPipelineDescriptor) => { desc = d; return null }
+    try {
+      const vb0 = dev.vertexBuffers[0], vb1 = dev.vertexBuffers[1]
+      got = rp.get(primitive, vb0?.format, vb1?.format, indexBuffer?.format, dev.shader, dev.renderTarget, dev.bindGroupFormats, dev.blendState, dev.depthState, dev.cullMode, dev.stencilEnabled, dev.stencilFront, dev.stencilBack, dev.frontFace, dev.alphaToCoverage)
+    } finally { (wgpu as unknown as { createRenderPipeline: unknown }).createRenderPipeline = sync }
+    if (got) return 'ready'
+    if (!desc) return 'pending'
+    let entry: Entry | null = null
+    for (const list of rp.cache.values()) { const e = list.find((q) => q.pipeline === null && !pending.has(q)); if (e) { entry = e; break } }
+    return { desc, entry }
+  }
+  const forget = (entry: Entry | null) => { if (entry) for (const [h, list] of rp.cache) { const i = list.indexOf(entry); if (i >= 0) { list.splice(i, 1); if (!list.length) rp.cache.delete(h) } } }
+  /** Compiled off the thread; PlayCanvas's entry filled when it's done. `needed`: the loading waits for it. */
+  const compile = (desc: GPURenderPipelineDescriptor, entry: Entry | null, needed: boolean) => {
+    if (entry) pending.add(entry)
+    warm.inflight++
+    if (needed) warm.needed++
+    const end = () => { warm.inflight--; if (needed) warm.needed-- }
+    wgpu.createRenderPipelineAsync(desc).then((p) => {
+      keepAlive.push(p)
+      if (entry) { entry.pipeline = p; pending.delete(entry) }
+      end()
+    }, () => {
+      // (failed: the entry gone — the real draw makes it the plain way, and reports what's wrong)
+      forget(entry)
+      if (entry) pending.delete(entry)
+      end()
+    })
+  }
   dev.draw = (primitive: unknown, ib?: unknown, ...rest: unknown[]) => {
     const indexBuffer = ib as { format: unknown } | undefined
-    if (!warming) { draw(primitive, indexBuffer, ...rest); return }
     const last = rest[3] ?? true
-    if (dev.shader?.ready && !dev.shader.failed) {
-      const sync = wgpu.createRenderPipeline
-      let desc: GPURenderPipelineDescriptor | null = null
-      ;(wgpu as unknown as { createRenderPipeline: unknown }).createRenderPipeline = (d: GPURenderPipelineDescriptor) => { desc = d; return null }
-      try {
-        const vb0 = dev.vertexBuffers[0], vb1 = dev.vertexBuffers[1]
-        rp.get(primitive, vb0?.format, vb1?.format, indexBuffer?.format, dev.shader, dev.renderTarget, dev.bindGroupFormats, dev.blendState, dev.depthState, dev.cullMode, dev.stencilEnabled, dev.stencilFront, dev.stencilBack, dev.frontFace, dev.alphaToCoverage)
-      } finally { (wgpu as unknown as { createRenderPipeline: unknown }).createRenderPipeline = sync }
-      if (desc) {
-        // (the empty entry PlayCanvas just cached for it: gone — the real draw makes it, and finds Dawn's)
-        for (const [h, list] of rp.cache) {
-          const i = list.findIndex((e) => e.pipeline === null)
-          if (i >= 0) { list.splice(i, 1); if (!list.length) rp.cache.delete(h) }
+    if (!warming) {
+      // (asyncDraws: not made yet → begun off the thread, the draw skipped; compiling → skipped. Otherwise only a
+      //  draw whose pipeline is compiling is skipped — one not made at all is made here, the plain way)
+      if ((asyncMode || pending.size) && dev.shader?.ready && !dev.shader.failed) {
+        const r = probe(primitive, indexBuffer)
+        if (r !== 'ready') {
+          if (r === 'pending' || asyncMode) {
+            if (r !== 'pending') compile(r.desc, r.entry, true)
+            skipped++
+            if (last) dev.clearVertexBuffer()
+            return
+          }
+          forget(r.entry)
         }
-        wgpu.createRenderPipelineAsync(desc).then((p) => { keepAlive.push(p) }, () => { /* the real draw reports it */ })
       }
+      draw(primitive, indexBuffer, ...rest)
+      return
+    }
+    if (dev.shader?.ready && !dev.shader.failed) {
+      const r = probe(primitive, indexBuffer)
+      if (r !== 'ready' && r !== 'pending') compile(r.desc, r.entry, false)
     }
     if (last) dev.clearVertexBuffer()
   }
@@ -654,7 +719,9 @@ export class Scene extends Object3D {
     const main = this.layer === gfx().world
     let left = main ? warm.perFrame : 0, pending = 0, hidSpent = 0, hidWait = 0
     if (main) warmBegin()
-    const tryWarm = (o: Mesh, v: boolean) => {
+    const tryWarm = (o: Mesh, v: boolean, wv: boolean) => {
+      // (the loading: only what would be seen once the scene is shown — the rest warmed after, in the background)
+      if (warm.onlyVisible && !wv) return
       const pk = o.pick
       if (pk && warmed.has(pk.entry)) return
       if (left <= 0) { pending++; return }
@@ -662,7 +729,7 @@ export class Scene extends Object3D {
       //  world joined hidden whose material was warmed already was made here in its first frame)
       let g = o.gpu
       if (!g && !v) {
-        if (hidSpent >= HIDDEN_MS) { hidWait++; return }
+        if (hidSpent >= (warm.hiddenMs ?? HIDDEN_MS)) { hidWait++; return }
         const t = performance.now()
         g = prepare(o)
         hidSpent += performance.now() - t
@@ -678,16 +745,18 @@ export class Scene extends Object3D {
       mi.cull = false
       warmMis.push(mi)
     }
-    const walk = (o: Object3D, vis: boolean) => {
+    const walk = (o: Object3D, vis: boolean, wvis = true) => {
       const v = vis && o.visible
+      // (wv: as v, but the scene's own root counted shown — a scene hidden for its warm-up: what will be seen)
+      const wv = wvis && (o === this || o.visible)
       if (o instanceof Mesh) {
-        if (main) tryWarm(o, v)
+        if (main) tryWarm(o, v, wv)
         // (hidden, already made, nothing disposed: only kept hidden — made ready again the frame it shows)
         if (!v && o.gpu && o.layer === this.layer && this.inLayer.has(o) && !o.geometry.disposed && !(o.material as ShaderMaterial).disposed) {
           o.seen = id
           o.gpu.mi.visible = false
           const ch = o.children
-          for (let i = 0; i < ch.length; i++) walk(ch[i], v)
+          for (let i = 0; i < ch.length; i++) walk(ch[i], v, wv)
           return
         }
         // (HIDDEN AND NEVER MADE — a world built behind the play joins the scene hidden for its warm-up
@@ -695,10 +764,10 @@ export class Scene extends Object3D {
         //  crossing's build's 690 ms frame, the desert's every vertex buffer written at once (2026-11-18, hitchprof.mjs).
         //  A mesh shown is made at once, as ever: nothing drawn changes.)
         const fresh = !v && !o.gpu
-        if (fresh && hidSpent >= HIDDEN_MS) {
+        if (fresh && hidSpent >= (warm.hiddenMs ?? HIDDEN_MS)) {
           hidWait++
           const ch = o.children
-          for (let i = 0; i < ch.length; i++) walk(ch[i], v)
+          for (let i = 0; i < ch.length; i++) walk(ch[i], v, wv)
           return
         }
         const t = fresh ? performance.now() : 0
@@ -754,7 +823,7 @@ export class Scene extends Object3D {
         }
       }
       const ch = o.children
-      for (let i = 0; i < ch.length; i++) walk(ch[i], v)
+      for (let i = 0; i < ch.length; i++) walk(ch[i], v, wv)
     }
     walk(this, true)
     if (main) { warm.pending = pending; warm.hidden = hidWait; if (warmMis.length) warmLayerOf().addMeshInstances(warmMis) }

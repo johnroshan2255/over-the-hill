@@ -109,6 +109,14 @@ pub enum ClientMsg {
     /// A SEAT IN ANOTHER'S CAR (2026-11-28, GTA's): into player `to`'s car at seat `seat` (1 the front passenger's, 2 the
     /// back left, 3 the back right) — or out, `to` 0. Told to everyone as `seat`; a seat holds one.
     Seat { to: u32, seat: u8 },
+    /// FOUND TOGETHER (2026-11-28 — docs/PLAN_explore.md §4: in co-op everyone gets what anyone finds): `what` 0 a
+    /// region unlocked (its tower climbed), 1 a place found; `id` the region's or the place's. Relayed to the others as
+    /// `Ev::Unlock` — each game pays its own player; the server keeps none of it.
+    Unlock { what: u8, id: u32 },
+    /// A REPAIR KIT USED ON ANOTHER'S CAR (2026-11-29 — the user: "in co-op others can use their repair kit for
+    /// another"): player `to`'s car mended by this one's kit — its owner's game mends it (and tells its `dent` repair, as
+    /// any repair). The kit is the giver's game's to pay; relayed to the others as `Ev::Fix`.
+    Fix { to: u32 },
 }
 
 /// The passenger seats a car may have (1–3; the driver's, 0, is its owner's).
@@ -189,6 +197,8 @@ pub const KIND_FOOT: u8 = 0;
 pub const KIND_TRAILER: u8 = 4;
 /// A PASSENGER (2026-11-28): seated in another player's car — which one and which seat: the `seat` event.
 pub const KIND_SEAT: u8 = 5;
+/// ON A TOWER'S LADDER (2026-11-28 — the climb, docs/PLAN_explore.md §3): the others play the ladder's clips on them.
+pub const KIND_CLIMB: u8 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entity {
@@ -220,7 +230,7 @@ impl Entity {
         let flags = ((m >> 5) & 1) as u16 | (((m >> 6) & 1) as u16) << 1 | (((m >> 7) & 1) as u16) << 2;
         let f = |o: usize| f32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
         let p = [f(1), f(5), f(9)];
-        if slot > 2 || kind > KIND_SEAT || !p.iter().all(|v| v.is_finite() && v.abs() < 1e5) {
+        if slot > 2 || kind > KIND_CLIMB || !p.iter().all(|v| v.is_finite() && v.abs() < 1e5) {
             return None;
         }
         let q = unpack_quat(u32::from_le_bytes([raw[13], raw[14], raw[15], raw[16]]));

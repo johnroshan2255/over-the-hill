@@ -90,8 +90,15 @@ will not start) and it is gunfire that sets a car alight — which is how fire i
 3. **Lamps** break when the blow lands on them: no beam from that lamp, no glow; both gone, no light.
 4. **Wheels and axles**: a wheel's share of a blow is by how near it landed; a blow from the side goes into both
    wheels of the side it struck, one on the nose or the tail into that end's axle. The axle bends — the wheel leans
-   and points out of line (the car pulls to that side), grips less, drags; past `jam` it no longer turns; past
-   `tearOff` in a blow of `tearOffDv` the wheel comes off and rolls away, the corner on its hub. A tyre bursts in a
+   and points out of line (the car pulls to that side), grips less, drags; past `jam` it grinds on its broken axle — a
+   drag of `jamDrag` of the weight on it (2026-11-29: till then a jammed wheel was LOCKED, a brake of 10⁵ N·m — one
+   jammed wheel and the car crept 9 m in 8 s at full throttle, four and it stood: the user, "sometimes the car won't go
+   even on a straight road, like there's a rock there". GTA IV never locks a wheel: the car limps to a garage); past
+   `tearOff` in a blow of `tearOffDv` the wheel comes off and rolls away, the corner on its hub (scraping: `hubDrag`
+   of its weight). Every drag is a share of the weight on the wheel — `bendDrag` at the most bend, a flat's
+   `flat.drag` — not a torque (400 and 250 N·m till 2026-11-29: next to nothing to the off-roader, and an E30's four
+   bent wheels stood it still). The worst — four wheels jammed and flat — drags as a 10 % hill: on its rims, a rear-wheel-drive car still pushes harder than that (18 % of its weight), so it limps. A
+   tyre bursts in a
    hard enough blow, a hard enough landing, or by a round: it rides on its rim.
    **4b. The spare wheel** on the tail (six of the 21 cars carry one; no model names it — it is found: the rearmost
    of the body that is a wheel's round, `CarDamage.findSpare`): a blow that lands on it is taken by the tyre —
@@ -141,12 +148,14 @@ Times in the server's 20 Hz ticks. Speeds in m/s.
     "maxCamber": 0.21,
     "toePerCamber": 0.35,
     "gripLoss": 0.45,
-    "dragNm": 400,
+    "bendDrag": 0.03,
     "jam": 0.15,
+    "jamDrag": 0.05,
+    "hubDrag": 0.12,
     "tearOff": 0.2,
     "tearOffDv": 14,
     "burstDv": 9,
-    "flat": { "radius": 0.8, "grip": 0.55, "dragNm": 250 },
+    "flat": { "radius": 0.8, "grip": 0.55, "drag": 0.03 },
     "hub": { "radius": 0.4, "grip": 0.35 }
   },
   "landing": { "bendFrom": 6.2, "bendPerMs": 0.03, "burstFrom": 10 },
@@ -165,7 +174,7 @@ Times in the server's 20 Hz ticks. Speeds in m/s.
   "shot": { "engine": 14, "glassCracks": 1, "glassShatters": 3, "dentDv": 2.2 },
   "explosion": { "radius": 9, "pushDv": 7, "hurt": 70 },
   "debris": { "max": 48, "lifeTicks": 400 },
-  "repair": { "coinsPerPoint": 0.05, "minCoins": 5, "campFree": true }
+  "repair": { "coinsPerPoint": 0.05, "minCoins": 5, "campFree": false }
 }
 ```
 

@@ -103,7 +103,7 @@ export class Wonders {
   private leaves: { mesh: GFX.Mesh; c: V3; r: number } | null = null
 
   constructor(private readonly map: MapData, private readonly atmos: Atmosphere, shadow: TerrainShadow, private readonly tier: Tier, farGrid: GFX.Vector4) {
-    const places = gameParams().get('wonders') === '0' ? [] : map.meta.outland?.places ?? []   // (?wonders=0: none — the A/B)
+    const places = gameParams().get('wonders') === '0' || map.play <= map.half + 100 ? [] : map.meta.outland?.places ?? []   // (?wonders=0: none — the A/B; the map shrunk to the valley: none)
     if (!places.some((p) => p.kind === 'worldtree' || p.kind === 'arch' || p.kind === 'view' || p.kind === 'pass')) return
     const b = new Builder(20261111), ranges: [number, number][] = []
     for (const p of places) {

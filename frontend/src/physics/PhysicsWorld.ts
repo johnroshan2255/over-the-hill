@@ -24,6 +24,10 @@ export const Groups = {
   /** The desert's SLAB STACKS (a convex hull per slab, also members of Static and StaticMesh): the only thing a car's
    *  TYRE GUARDS meet (VehicleSim) — a tyre pushes off a slab's face instead of its ray starting inside the rock. */
   Slab: 0x0200,
+  /** A PLACE's big boxes — walls, a cabin, a shop's sides (also members of Static): what the chase camera stops in front
+   *  of (main.ts camGroups — 2026-11-29: on foot it slid into the buildings and the tower). Thin posts and legs aren't:
+   *  the camera would jump in front of each it passed. */
+  Place: 0x0400,
 } as const
 export const group = (member: number, filter: number) => ((member & 0xffff) << 16) | (filter & 0xffff)
 /** What a static trimesh meets: everything but a car's body mesh (see Groups.VehicleMesh). */

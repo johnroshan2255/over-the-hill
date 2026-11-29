@@ -233,7 +233,10 @@ export function mineSite(c: Ctx): void {
   c.col(11, 4, 2, 1.8, 4, 1.8)
   // the TOOL SHED (tin roof, the door hanging), the POWDER HOUSE (stone, a steel door, the sign)
   shed(c, -6.5, -0.5, 0.2, true)
-  sub(c, 14, 10, 0.3, (c2) => {
+  // (2026-11-29: set back from the yard, at (18, −2) — at (14, 10) it stood on the valley track through the mine, and
+  //  since a place's walls meet the car (2026-11-28) it stopped every car there: the user, "the car won't go on a
+  //  straight road, like there's something there". A powder house stood apart from the works anyway)
+  sub(c, 18, -2, 0.3, (c2) => {
     const py = c2.g(0, 0)
     if (c2.model && hasPlace('powder_house')) {
       c2.model('powder_house', 0, 0, 0, py); warningSign(b, -2.2, 2.2, 0.3, c2.g); c2.col(0, py + 1.2, 0, 1.4, 1.2, 1.4); return
@@ -700,3 +703,82 @@ export function scaffold(b: Builder, x: number, z0: number, z1: number, g: Groun
 
 // (THE CAVES were here — the procedural tunnel and grottos; 2026-11-07 the user had them replaced by the one modelled in
 //  Blender: CaveWorld.ts, scripts/oth/caves.py)
+
+/** A REPAIR SHOP's bay (local): where the car stands to be mended, its door's opening — Shops.ts reads them. */
+export const SHOP = { w: 9, d: 10, doorHW: 2.2, doorH: 3.6, wallH: 4.6, bay: { x: 2.0, z0: -4.2, z1: 2.6 } } as const
+
+/** A REPAIR SHOP (2026-11-28 — docs/PLAN_explore.md §5, GTA's Los Santos Customs): a corrugated workshop you drive
+ *  into — its bay door on the +z side (to the track) open, the roll-up door's box over it (the door itself: Shops.ts,
+ *  rolled down while the car is mended), a yellow sign with a wrench on the gable, lamps over the door and in the bay;
+ *  inside a workbench, a tool board, tyres; outside oil drums and a tyre stack. Solid only in its walls — the bay is
+ *  open to the car. The ground is its floor, paved. */
+export function shop(c: Ctx): void {
+  const { b, g } = c
+  const { w, d, doorHW, doorH, wallH } = SHOP, W = w / 2, D = d / 2
+  // (the ground under it: the walls stand on its lowest, the roof over its highest; the door's head from the ground there)
+  let lo = Infinity, hi = -Infinity
+  for (let x = -W; x <= W; x += 1.5) for (let z = -D; z <= D; z += 1.5) { const y = g(x, z); lo = Math.min(lo, y); hi = Math.max(hi, y) }
+  const y0 = lo - 0.4, top = hi + wallH, gd = g(0, D), doorTop = gd + doorH
+  const wall: RGB = [0.13, 0.2, 0.27], rib: RGB = shade(wall, 0.8), trim: RGB = [0.62, 0.6, 0.55]
+  // (painted sheet, kept clean: the metal surface's rust smears read as a mess over a whole wall)
+  b.setSurf(SURF.plain)
+  // a wall of corrugated steel from (x0, z0) to (x1, z1), y0 … y1: the sheet, its ribs every 0.45 m on the outside
+  const sheet = (x0: number, z0: number, x1: number, z1: number, ya: number, yb: number, out: number) => {
+    const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, nx = -uz * out, nz = ux * out
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
+    b.box(V(cx, (ya + yb) / 2, cz), V(ux, 0, uz), Y, V(nx, 0, nz), L / 2, (yb - ya) / 2, 0.06, wall)
+    for (let s = 0.22; s < L; s += 0.45) b.box(V(x0 + ux * s + nx * 0.07, (ya + yb) / 2, z0 + uz * s + nz * 0.07), V(ux, 0, uz), Y, V(nx, 0, nz), 0.05, (yb - ya) / 2, 0.025, rib)
+  }
+  sheet(-W, D, -W, -D, y0, top, 1)          // the left wall
+  sheet(W, -D, W, D, y0, top, 1)            // the right
+  sheet(-W, -D, W, -D, y0, top, 1)          // the back
+  sheet(W, D, doorHW, D, y0, top, 1)        // the front, beside the door
+  sheet(-doorHW, D, -W, D, y0, top, 1)
+  sheet(doorHW, D, -doorHW, D, doorTop + 0.55, top, 1)   // over the door
+  c.col(-W, (y0 + top) / 2, 0, 0.12, (top - y0) / 2, D)
+  c.col(W, (y0 + top) / 2, 0, 0.12, (top - y0) / 2, D)
+  c.col(0, (y0 + top) / 2, -D, W, (top - y0) / 2, 0.12)
+  for (const s of [-1, 1]) c.col(s * (W + doorHW) / 2, (y0 + top) / 2, D, (W - doorHW) / 2, (top - y0) / 2, 0.12)
+  b.setSurf(SURF.metal)
+  // the door's frame, its roll box over it
+  for (const s of [-1, 1]) box(b, s * (doorHW + 0.08), (gd - 0.2 + doorTop) / 2, D + 0.1, 0.08, (doorTop - gd + 0.2) / 2, 0.1, trim)
+  box(b, 0, doorTop + 0.28, D + 0.22, doorHW + 0.2, 0.28, 0.24, C.steel)
+  // the roof (its ridge along z: the gable faces the track), the gable's steel
+  gableRoof(b, w + 0.2, d + 0.2, top, 1.5, 0.35, { col: C.tinGrey, gable: wall, tin: true })
+  // THE SIGN on the gable: a yellow board, a dark spanner across it, two lamps over it
+  const sy = top + 0.75, sz = D + 0.45
+  box(b, 0, sy, sz, 1.9, 0.55, 0.05, [0.7, 0.5, 0.05])
+  box(b, 0, sy, sz + 0.02, 1.95, 0.6, 0.03, C.dark)
+  b.setSurf(SURF.plain)
+  const sp = (a: GFX.Vector3, z2: GFX.Vector3) => beam(b, a, z2, 0.16, 0.04, C.dark, Z)
+  sp(V(-1.15, sy - 0.12, sz + 0.06), V(1.15, sy + 0.12, sz + 0.06))
+  for (const s of [-1, 1]) { const cx = s * 1.2, cy = sy + s * 0.13; box(b, cx, cy + 0.16, sz + 0.06, 0.07, 0.11, 0.02, C.dark); box(b, cx, cy - 0.16, sz + 0.06, 0.07, 0.11, 0.02, C.dark); box(b, cx - s * 0.06, cy, sz + 0.06, 0.06, 0.08, 0.02, C.dark) }
+  b.setSurf(SURF.metal)
+  // the lamps: over the sign, over the door, two in the bay — lit at night
+  b.setGlow(1)
+  for (const s of [-1, 1]) box(b, s * 1.1, sy + 0.78, sz + 0.25, 0.16, 0.06, 0.1, [0.9, 0.8, 0.55])
+  box(b, 0, doorTop + 0.66, D + 0.38, 0.35, 0.05, 0.12, [0.9, 0.8, 0.55])
+  for (const z of [-2.2, 1.4]) box(b, 0, top - 0.25, z, 0.9, 0.04, 0.12, [0.9, 0.85, 0.7])
+  b.setGlow(0)
+  // INSIDE: a workbench along the back with a vice, the tool board over it, tyres in the corner, a jack
+  b.setSurf(SURF.wood)
+  box(b, -1.6, g(-1.6, -D + 0.5) + 0.85, -D + 0.45, 1.7, 0.05, 0.38, b.wood(1.1))
+  for (const x of [-3.1, -0.1]) box(b, x, g(x, -D + 0.5) + 0.42, -D + 0.45, 0.05, 0.42, 0.34, b.wood(0.8))
+  box(b, -1.6, g(-1.6, -D + 0.2) + 1.8, -D + 0.12, 1.6, 0.6, 0.03, [0.45, 0.4, 0.3])
+  b.setSurf(SURF.metal)
+  for (let k = 0; k < 7; k++) box(b, -2.9 + k * 0.42, g(0, -D + 0.2) + 1.65 + (k % 2) * 0.25, -D + 0.17, 0.03, 0.18, 0.02, C.steel)
+  box(b, -0.5, g(-0.5, -D + 0.45) + 0.98, -D + 0.45, 0.09, 0.08, 0.09, C.steel)
+  for (let k = 0; k < 5; k++) wheel(b, V(3.6, g(3.6, -4.0) + 0.15 + k * 0.29, -4.0), Y, 0.4, 0.27)
+  for (let k = 0; k < 3; k++) wheel(b, V(3.7, g(3.7, -2.9) + 0.15 + k * 0.29, -2.9), Y, 0.4, 0.27)
+  box(b, 3.4, g(3.4, 0.5) + 0.12, 0.5, 0.25, 0.12, 0.6, [0.45, 0.08, 0.04])
+  // OUTSIDE: oil drums by the door, a tyre stack, a fuel pump on the apron
+  barrel(b, W + 0.7, g(W + 0.7, D - 0.6), D - 0.6, [0.12, 0.2, 0.32], false, 0, true)
+  barrel(b, W + 0.9, g(W + 0.9, D - 1.5), D - 1.5, [0.42, 0.1, 0.05], false, 0, true)
+  for (let k = 0; k < 4; k++) wheel(b, V(-W - 0.9, g(-W - 0.9, D - 0.8) + 0.15 + k * 0.29, D - 0.8), Y, 0.42, 0.28)
+  const fx = -W + 0.4, fz = D + 3.2, fy = g(fx, fz)
+  box(b, fx, fy + 0.95, fz, 0.32, 0.95, 0.26, [0.6, 0.1, 0.05]); box(b, fx, fy + 2.0, fz, 0.28, 0.14, 0.28, [0.62, 0.6, 0.52])
+  c.col(fx, fy + 1, fz, 0.36, 1, 0.3)
+  b.setSurf(SURF.wood)
+  // the floor and the apron: paved
+  c.clear(0, 1.5, W + 0.5, D + 2.5)
+}

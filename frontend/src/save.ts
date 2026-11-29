@@ -46,6 +46,44 @@ export function saveProgress(p: Progress): void {
   }
 }
 
+/**
+ * A NEW GAME ERASES THE PROGRESS (2026-11-29, the user: "if we start a new game it will delete all their progress —
+ * show a warning before that: all the maps unlocked, all the money, all things"): the journey, the journal (money,
+ * cars bought, repair kits), the weapons found and their pick-ups, the regions unlocked, the places found, the notes
+ * read, the Wardens' vaults opened and their script learned, the survey notes' land explored — in every world. Kept: the settings, the minimap's
+ * choice, the player's name and id for co-op. The title screen asks first (Menu: NEW GAME → the warning); it is done
+ * on the NEXT load (`eraseRequested`, main.ts), before the game reads any of it — the game behind the title has it
+ * in hand already, and would save it again on its way out.
+ */
+const PROGRESS_KEYS = ['overhill.progress.v1', 'overhill.journal.v1', 'overhill.weapons.v1', 'overhill.weaponsites.v1']
+const PROGRESS_PREFIXES = ['oth.found.', 'oth.regions.', 'oth.notes.', 'oth.wvaults.', 'oth.wtexts.', 'oth.survey.']
+export function eraseProgress(): void {
+  try {
+    for (const k of PROGRESS_KEYS) localStorage.removeItem(k)
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i)
+      if (k && PROGRESS_PREFIXES.some((p) => k.startsWith(p))) localStorage.removeItem(k)
+    }
+  } catch {
+    /* (nothing kept to erase) */
+  }
+}
+/** Erase on the next load, and go straight into the new game then. */
+export function requestErase(): void {
+  try { sessionStorage.setItem('overhill.erase', '1') } catch { /* (private: erased now, as well as it can be) */ eraseProgress() }
+}
+/** (main.ts, first thing) asked for: erased now — once. */
+export function eraseRequested(): boolean {
+  try {
+    if (sessionStorage.getItem('overhill.erase') !== '1') return false
+    sessionStorage.removeItem('overhill.erase')
+    eraseProgress()
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Ask the next game start to resume from the saved progress (the title screen's CONTINUE). */
 export function requestContinue(on: boolean): void {
   try {

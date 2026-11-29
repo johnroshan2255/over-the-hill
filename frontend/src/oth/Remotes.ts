@@ -18,6 +18,7 @@ import { holdOther, isGun, type Model, standOther, type Target, type WeaponId, t
 import type { DentKind, RopeState, WireWeapon } from '../net/wire'
 import { type SeatCar, SeatMove, type SeatSpot, seatsOf, seatWorld, sitAt } from './Seats'
 import { vehicleDef } from '../gameplay/vehicle/catalogue'
+import { CYCLE } from './Climb'
 
 /** A blow told of their car (`dent`), done to the copy we draw: a crash, a round, a hard landing, its going up, the repair. */
 function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy: number, dz: number, dv: number, kind: DentKind): void {
@@ -91,6 +92,9 @@ interface Avatar {
   /** AT THE WHEEL (2026-11-28 — the user: "one saw the other inside the car, the other didn't see him"): the car model
    *  their walker was last sat in as its driver (sat again when it changes). */
   drives: unknown
+  /** ON A LADDER (pose kind Climb): its clips loaded, the height they were at last (up or down) */
+  climbClips: boolean
+  climbY: number
 }
 
 /** A car someone can sit in, as drawn here: where it is, its doors, its seats. */
@@ -123,7 +127,7 @@ export class Remotes {
     private readonly atmos: Atmosphere,
     private readonly shadow: TerrainShadow,
     private readonly farGrid: GFX.Vector4,
-    private readonly urls: { char: string; moto: string; rider: string; fight: string; rope?: string },
+    private readonly urls: { char: string; moto: string; rider: string; fight: string; rope?: string; climb?: string },
   ) {
     this.layer = document.createElement('div')
     this.layer.className = 'oth-tags'
@@ -220,7 +224,7 @@ export class Remotes {
     const arms: Avatar['arms'] = { models: new Map(), w: null, recoil: 0, pitch: 0, shotAt: -1e9, k: 0, clips: false, posed: false, gunL: new GFX.Matrix4(), ik: () => {} }
     // (asked as their walker is posed: the gun's place in his space, his hands on it)
     arms.ik = () => { const h = this.avatars.get(r.sid)?.hero; if (h && arms.w) { holdOther(h, arms.w, arms.pitch, arms.k, arms.recoil, arms.gunL); arms.posed = true } }
-    return { hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null }
+    return { hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN }
   }
 
   /** Dents told before their car was in (a newcomer hears them all at once). */
@@ -231,6 +235,13 @@ export class Remotes {
     // (their car not loaded yet — a newcomer is told every dent at once: kept till it is)
     if (!dm) { const q = this.pendingDents.get(sid) ?? []; if (kind === 'repair') q.length = 0; else if (q.length < 160) q.push([px, py, pz, dx, dy, dz, dv, kind]); this.pendingDents.set(sid, q); return }
     blow(dm, px, py, pz, dx, dy, dz, dv, kind)
+  }
+  /** (the repair kit's spanner — main.ts) each other player's car as drawn, if it's hurt: where, and whose */
+  *hurtCars(): Generator<{ sid: number; name: string; pos: GFX.Vector3; wrecked: boolean }> {
+    for (const a of this.avatars.values()) {
+      const dm = a.car.damage
+      if (dm && !dm.whole && a.car.root.userData.on && a.shown) yield { sid: a.r.sid, name: a.r.name, pos: a.car.root.position, wrecked: dm.wrecked }
+    }
   }
   /** Their cars with damage on them, as drawn (main.ts: the smoke, the fire, the pieces — DamageFx). */
   *damaged(): Generator<{ car: RemoteCar; vx: number; vz: number }> {
@@ -486,7 +497,7 @@ export class Remotes {
       // (on foot, aimed: the rotation carries the aim's pitch too)
       const pitch = Math.asin(Math.max(-1, Math.min(1, this.v.y)))
       // (driving too: their walker sits at its wheel — seen through the windows, from the seat beside them)
-      if (kind === Kind.Foot || kind === Kind.Moto || kind === Kind.Seat || kind === Kind.Jeep || kind === Kind.E30) void this.people(a)
+      if (kind === Kind.Foot || kind === Kind.Moto || kind === Kind.Seat || kind === Kind.Jeep || kind === Kind.E30 || kind === Kind.Climb) void this.people(a)
       // the car: driven (the player entity), or parked (their second entity)
       if (kind === Kind.Jeep || kind === Kind.E30) {
         // (in THEIR paint — what their garage has, else the car's own: the same on every screen, 2026-11-28)
@@ -555,7 +566,18 @@ export class Remotes {
       }
       if (hero) {
         if (inSeat) { /* (Seats.ts has them) */ }
-        else if (kind === Kind.Foot) { hero.puppet(s.p[0], s.p[1], s.p[2], a.heading, s.speed, dt); a.drives = null }
+        else if (kind === Kind.Foot) { hero.puppet(s.p[0], s.p[1], s.p[2], a.heading, s.speed, dt); a.drives = null; a.climbY = NaN }
+        else if (kind === Kind.Climb) {
+          // ON A TOWER'S LADDER (Climb.ts): the ladder's clip by how high they are over the ground at its foot — up or
+          // down by which way they're going
+          if (!a.climbClips && this.urls.climb) { a.climbClips = true; void hero.loadClips(this.urls.climb) }
+          const y = s.p[1], down = !Number.isNaN(a.climbY) && y < a.climbY - 0.002
+          a.climbY = y
+          hero.stage(s.p[0], y, s.p[2], a.heading)
+          const k = (y - this.map().height(s.p[0], s.p[2]) - 0.07) / CYCLE
+          hero.scrub(down ? 'ladder_down' : 'ladder_up', down ? -k : k)
+          a.drives = null
+        }
         else if ((kind === Kind.Jeep || kind === Kind.E30) && a.car.model) {
           // AT THE WHEEL of their car, as ours sits in ours: the hips by the steering wheel, the hands on its rim
           if (a.drives !== a.car.model || !hero.sittingIn(a.car.root)) {

@@ -43,6 +43,20 @@
 .oh-item.sel { background: var(--oh-sel); color: var(--oh-sel-ink); border-left-color: var(--oh-accent); }
 .oh-item.sel small { color: rgba(11, 11, 13, 0.6); }
 .oh-item[disabled] { opacity: 0.38; cursor: default; }
+/* THE WARNING before a new game (2026-11-29): what will be lost; KEEP MY GAME first, the erase in red */
+.oh-warn-wrap { position: absolute; left: clamp(20px, 5vw, 72px); bottom: clamp(48px, 10vh, 120px); width: min(560px, calc(100vw - 40px)); max-height: calc(100% - 70px); display: flex; flex-direction: column; gap: 10px; }
+.oh-warn { padding: 16px 20px 14px; background: var(--oh-panel); border-left: 4px solid #d0402c; overflow-y: auto; min-height: 0; }
+.oh-main.oh-warn-nav { position: static; width: 100%; }
+.oh-warn-nav .oh-item { white-space: nowrap; }
+.oh-warn h2 { margin: 0 0 6px; font-family: var(--oh-title); font-weight: 400; font-size: clamp(26px, 3vw, 38px); letter-spacing: 0.02em; text-transform: uppercase; }
+.oh-warn p { margin: 0 0 8px; font-size: 15px; font-weight: 600; letter-spacing: 0.04em; color: var(--oh-dim); }
+.oh-warn ul { margin: 0 0 8px; padding: 0; list-style: none; }
+.oh-warn li { padding: 3px 0 3px 18px; position: relative; font-size: 16px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.oh-warn li::before { content: ''; position: absolute; left: 2px; top: 0.62em; width: 7px; height: 7px; background: #d0402c; }
+.oh-warn .oh-warn-keep { margin: 4px 0 0; font-size: 13px; }
+.oh-item.oh-danger { color: #ff8a73; }
+.oh-item.oh-danger.sel { background: #d0402c; color: #fff; border-left-color: #fff; }
+@media (max-height: 520px) { .oh-warn { padding: 10px 14px; } .oh-warn h2 { font-size: 22px; margin-bottom: 2px; } .oh-warn p { font-size: 12px; margin-bottom: 4px; } .oh-warn li { font-size: 12px; padding: 1px 0 1px 16px; } .oh-warn-nav .oh-item { font-size: 15px; padding: 6px 12px; } .oh-warn-wrap { bottom: 30px; gap: 6px; } }
 
 /* a panel: the garage, the settings */
 .oh-panel { position: absolute; left: clamp(12px, 5vw, 72px); right: clamp(12px, 5vw, 72px); top: clamp(12px, 5vh, 54px); bottom: clamp(56px, 9vh, 80px); display: none; flex-direction: column; max-width: 1080px; }
@@ -161,3 +175,10 @@
 .oh-kind { margin: -6px 0 10px; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--oh-accent); }
 .oh-bigcode { display: inline-block; margin: 2px 0 14px; padding: 6px 16px 4px; background: var(--oh-accent); color: var(--oh-accent-ink); font-family: var(--oh-title); font-size: clamp(30px, 3.4vw, 44px); letter-spacing: 0.18em; user-select: text; -webkit-user-select: text; }
 .oh-err { color: #ff7a5c !important; }
+
+/* THE GARAGE'S PRICES (2026-11-28 — docs/PLAN_explore.md §6): a car not yours yet — its price on its tile, BUY in the side panel */
+.oh-car.locked img { filter: grayscale(0.55) brightness(0.8); }
+.oh-tag.oh-lock { background: rgba(8, 8, 10, 0.82); color: var(--oh-accent); }
+.oh-buy { display: block; width: 100%; margin: 10px 0 4px; padding: 9px 12px 8px; border: 0; border-radius: 0; background: var(--oh-accent); color: var(--oh-accent-ink); font: inherit; font-size: 17px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; }
+.oh-buy.poor { background: rgba(244, 239, 230, 0.16); color: rgba(244, 239, 230, 0.55); }
+.oh-buy:hover { filter: brightness(1.1); }

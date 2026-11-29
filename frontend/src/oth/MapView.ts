@@ -6,6 +6,8 @@ import type { Landmarks } from './Landmarks'
 import type { Landmark, MapMeta } from './MapData'
 import { fmtDist, fmtTime, type Guide, type Waypoint } from './Nav'
 import type { WorldId } from './World'
+import type { Regions } from './Regions'
+import { MapFog } from './MapFog'
 
 /**
  * THE MAP and THE COMPASS (2026-10-27, the user: "add those" — OTH's map with its highlighted places; 2026-11-03, the
@@ -39,6 +41,8 @@ export interface MapViewOptions {
   others?: () => readonly Other[]
   /** (co-op) the land claimed in this world */
   claims?: () => readonly ClaimMark[]
+  /** THE REGIONS (Regions.ts): the fog over those still locked, the burn as one opens */
+  regions?: Regions
 }
 
 /** (co-op) another player: where, which way, their colour, their name. */
@@ -47,8 +51,16 @@ export interface Other { x: number; z: number; heading: number; colour: string; 
 
 export class MapView {
   private readonly root: HTMLDivElement
+  /** the marks (route, places, players …): on top, and the one the pointer works on */
   private readonly canvas: HTMLCanvasElement
   private readonly ctx: CanvasRenderingContext2D
+  /** THE THREE LAYERS (2026-11-29): the chart under; the fog's volume (MapFog — drawn every frame while the map is
+   *  open: it moves) over it; the marks on top. No WebGL2: the flat fog drawn on the chart, as before. */
+  private readonly under: HTMLCanvasElement
+  private readonly uctx: CanvasRenderingContext2D
+  private readonly stack: HTMLDivElement
+  private fog: MapFog | null | undefined = undefined
+  private css = 0
   private readonly info: HTMLDivElement
   private readonly foot: HTMLDivElement
   private readonly clearBtn: HTMLButtonElement
@@ -96,6 +108,12 @@ export class MapView {
     bar.append(this.info, zoom)
     this.canvas = document.createElement('canvas')
     this.ctx = this.canvas.getContext('2d')!
+    this.under = document.createElement('canvas')
+    this.under.className = 'oth-map-under'
+    this.uctx = this.under.getContext('2d', { alpha: false })!
+    this.stack = document.createElement('div')
+    this.stack.className = 'oth-map-stack'
+    this.stack.append(this.under, this.canvas)
     // the foot: the route, CLEAR
     const foot = document.createElement('div')
     foot.className = 'oth-map-foot'
@@ -108,7 +126,7 @@ export class MapView {
     const hint = document.createElement('div')
     hint.className = 'oth-map-hint'
     hint.textContent = 'Click: set waypoint · drag: move · wheel / Z: zoom · right-click / Del: clear · Tab: close'
-    this.root.append(bar, this.canvas, foot, hint)
+    this.root.append(bar, this.stack, foot, hint)
     document.body.appendChild(this.root)
     this.pointer(sig)
     // (no button of its own: the round map button shows the minimap, and tapping that opens this — main.ts)
@@ -153,6 +171,23 @@ export class MapView {
 
   get isOpen(): boolean { return this.open }
 
+  /** A REGION UNLOCKED (Climb.ts → main.ts): the map opened on it, zoomed to show all of it, its fog burning away
+   *  (Regions.reveal — drawn every frame while it plays) under a banner with its name and what it paid. */
+  revealRegion(name: string, x: number, z: number, v: number, pay: string): void {
+    const V = this.view(this.tab)
+    V.cx = x; V.cz = z; V.v = v
+    this.clampView(this.tab)
+    if (!this.open) this.toggle()
+    this.banner?.remove()
+    const b = (this.banner = document.createElement('div'))
+    b.className = 'oth-map-unlock'
+    b.innerHTML = `<b>${esc(name)}</b><span>Region unlocked</span><em>${esc(pay)}</em>`
+    this.root.appendChild(b)
+    setTimeout(() => { if (this.banner === b) { b.classList.add('out'); setTimeout(() => b.remove(), 600) } }, 5200)
+    this.draw()
+  }
+  private banner: HTMLDivElement | null = null
+
   toggle(): void {
     this.open = !this.open
     this.root.classList.toggle('on', this.open)
@@ -167,7 +202,15 @@ export class MapView {
   /** Per frame: the chart painted a slice at a time, the compass (10 Hz), the open map (5 Hz). */
   update(dt: number): void {
     this.o.chart.step(2.5)
-    if (this.open && (this.drawT -= dt) <= 0) { this.drawT = 0.2; this.draw() }
+    // (a region burning open: every frame)
+    const burning = this.o.regions?.reveal != null
+    // (a burn: 30 times a second — every frame cost a slow phone a third of its rate, and 30 reads as smooth)
+    if (this.open && (this.drawT -= dt) <= 0) { this.drawT = burning ? 1 / 30 : 0.2; this.draw() }
+    // (the fog's volume: every frame — it drifts)
+    if (this.open && this.fog && this.o.regions && this.css) {
+      const V = this.view(this.tab)
+      this.fog.render(this.o.regions, V.cx, V.cz, V.v, this.half(this.tab), this.css, performance.now() / 1000)
+    }
     if ((this.compassT -= dt) > 0) return
     this.compassT = 0.1
     this.o.camera.getWorldDirection(this.dir)
@@ -192,10 +235,11 @@ export class MapView {
       if (!m) continue
       // (the Wardens' ruins — hundreds of them — on the strip within 1.2 km; the other places within 2.5)
       // (a SECRET — a sunken court, a sealed vault: not on the strip until found)
-      const d = Math.hypot(l.x - p.x, l.z - p.z), x = d < (l.kind === 'warden' ? 1200 : 2500) && (!SECRET.has(l.style ?? '') || lm.found.has(l.id)) ? at(bearing(l.x, l.z)) : null
+      const d = Math.hypot(l.x - p.x, l.z - p.z), x = d < (l.kind === 'warden' ? 1200 : 2500) && (!SECRET.has(l.style ?? '') || lm.found.has(l.id)) && !lm.hidden(l) ? at(bearing(l.x, l.z)) : null
       place(m, x)
       if (x === null) continue
-      const found = lm.found.has(l.id), txt = found ? ICON[l.kind] : '?'
+      // (a region's tower and a repair shop are known from the start — on the map by name: here too)
+      const found = lm.found.has(l.id) || l.kind === 'shop' || !!this.o.regions?.ofTower(l.id), txt = found ? ICON[l.kind] : '?'
       if (m.textContent !== txt) { m.textContent = txt; m.classList.toggle('found', found) }
       if (!best || d < best.d) best = { l, d }
     }
@@ -203,7 +247,7 @@ export class MapView {
     const gd = this.o.guide, w = gd.waypoint
     place(this.wpMark, w ? at(bearing(w.x, w.z)) : null)
     if (w) this.near.innerHTML = `<b>◆</b> ${esc(w.name)} · ${fmtDist(gd.remaining)}`
-    else this.near.textContent = best ? `${lm.found.has(best.l.id) ? best.l.name : '? Unexplored'} · ${fmtDist(best.d)}` : ''
+    else this.near.textContent = best ? `${lm.found.has(best.l.id) || best.l.kind === 'shop' || this.o.regions?.ofTower(best.l.id) ? best.l.name : '? Unexplored'} · ${fmtDist(best.d)}` : ''
   }
 
   // ------------------------------------------------------------------------------------------------- the map
@@ -311,7 +355,7 @@ export class MapView {
     const hit = (x: number, z: number, r = 14) => { const [a, b] = P(x, z); return Math.hypot(a - px, b - py) < r * k }
     const w = this.o.guide.waypoint
     if (w && w.world === this.tab && hit(w.x, w.z - 15 * k * ((2 * V.v) / S), 16)) { this.setWaypoint(null); return }
-    for (const l of s.places) if (onMap(l, s.found.has(l.id)) && hit(l.x, l.z)) { this.setWaypoint({ world: this.tab, x: l.x, z: l.z, name: s.found.has(l.id) ? l.name : 'Unexplored place' }); return }
+    for (const l of s.places) if (onMap(l, s.found.has(l.id)) && !this.o.lm.hidden(l) && hit(l.x, l.z)) { this.setWaypoint({ world: this.tab, x: l.x, z: l.z, name: s.found.has(l.id) ? l.name : 'Unexplored place' }); return }
     const [x, z] = this.unproject(px, py)
     this.setWaypoint({ world: this.tab, x, z, name: 'Waypoint' })
   }
@@ -326,8 +370,19 @@ export class MapView {
     // (the bar, the foot and the hint round it — no hint on a phone)
     const css = Math.max(220, Math.round(Math.min(innerWidth * 0.94, innerHeight - (document.body.classList.contains('touch') ? 84 : 132))))
     const dpr = Math.min(devicePixelRatio, 2), S = Math.round(css * dpr)
-    if (this.canvas.width !== S) { this.canvas.width = this.canvas.height = S; this.canvas.style.width = this.canvas.style.height = `${css}px` }
-    const g = this.ctx, k = S / 640
+    if (this.canvas.width !== S) {
+      this.canvas.width = this.canvas.height = this.under.width = this.under.height = S
+      this.stack.style.width = this.stack.style.height = `${css}px`
+    }
+    this.css = css
+    // (the fog's volume, made the first time there's fog to draw — MapFog; null: no WebGL2, the flat fog)
+    if (this.fog === undefined && this.o.regions) {
+      this.fog = new URLSearchParams(location.search).get('mapfog') === '0' ? null : MapFog.make(document.body.classList.contains('touch'))
+      if (this.fog) { this.fog.canvas.className = 'oth-map-fog'; this.stack.insertBefore(this.fog.canvas, this.canvas) }
+    }
+    const k = S / 640
+    // (the chart and its ways: the layer under the fog)
+    let g = this.uctx
     const V = this.view(this.tab), half = this.half(this.tab)
     this.clampView(this.tab)
     const P = (x: number, z: number): [number, number] => [((x - V.cx + V.v) / (2 * V.v)) * S, ((z - V.cz + V.v) / (2 * V.v)) * S]
@@ -355,17 +410,38 @@ export class MapView {
       drawPaths(g, s.meta, P, 1.1 * k * zoomK, { x0: V.cx - V.v, z0: V.cz - V.v, x1: V.cx + V.v, z1: V.cz + V.v })
       drawTracks(g, s.meta, P, 1.6 * k * zoomK, { x0: V.cx - V.v, z0: V.cz - V.v, x1: V.cx + V.v, z1: V.cz + V.v })
       const ms = s.meta.mud?.marsh
-      if (ms) { const [mx, my] = P(ms.x, ms.z); label(g, 'The Bog', mx, my, '#4a3423', Math.round(12 * k), true) }
+      if (ms && !this.o.regions || (ms && this.o.regions!.open(ms.x, ms.z))) { const [mx, my] = P(ms.x, ms.z); label(g, 'The Bog', mx, my, '#4a3423', Math.round(12 * k), true) }
+      // THE FOG over the regions still locked (Regions.ts), burnt back from a tower as its region opens
+      const R = this.o.regions
+      if (R && !this.fog?.ready) {
+        const fog = R.fogCanvas(512), fs = fog.width
+        g.imageSmoothingEnabled = true
+        g.drawImage(fog, ((V.cx - V.v + half) / (2 * half)) * fs, ((V.cz - V.v + half) / (2 * half)) * fs, (V.v / half) * fs, (V.v / half) * fs, 0, 0, S, S)
+      }
+      // (the marks: the layer over the fog)
+      g = this.ctx
+      g.clearRect(0, 0, S, S)
+      if (R && this.fog) { const V2 = this.view(this.tab); this.fog.render(R, V2.cx, V2.cz, V2.v, half, css, performance.now() / 1000) }
       // the route: from the car on
       if (gd.route) drawRoute(g, gd.route.pts, gd.route.off, P, 3.2 * k * zoomK, gd.route.seg, gd.route.pos())
-      // the places
+      // the places (under fog: none but the towers — a region burning open: each popped in as the ring passes it)
+      const R2 = this.o.regions, rv = R2?.reveal, ring = R2?.ring() ?? null
       for (const l of s.places) {
-        const [x, y] = P(l.x, l.z), found = s.found.has(l.id)
-        if (!onMap(l, found)) continue
+        const [x, y] = P(l.x, l.z)
+        const tower = !!R2?.ofTower(l.id), shop = l.kind === 'shop'
+        const found = s.found.has(l.id) || tower || shop
+        if (!onMap(l, found) || this.o.lm.hidden(l)) continue
+        let pop = 1
+        if (rv && ring !== null && R2!.of(l.x, l.z).id === rv.id && !tower) {
+          const t = R2!.towerAt(R2!.list[rv.id]), d = Math.hypot(l.x - t.x, l.z - t.z)
+          if (d > ring) continue
+          const u = Math.min(1, (ring - d) / 140)
+          pop = u < 1 ? 1 + 0.6 * Math.sin(u * Math.PI) * (1 - u * 0.4) : 1
+        }
         // (a small ruin: a smaller disc, its name only when the map is zoomed in — the big ones as every other place)
         const small = l.kind === 'warden' && !wardenBig(l)
-        drawPlace(g, l, found, x, y, small ? k * 0.72 : k)
-        if (found && (!small || V.v < 2200)) label(g, l.name, x, y + (small ? 13 : 17) * k, '#3a2414', Math.round((small ? 9 : 10.5) * k), false)
+        drawPlace(g, l, found, x, y, (small ? k * 0.72 : k) * (tower ? 1.25 : 1) * pop)
+        if (found && (!small || V.v < 2200)) label(g, l.name, x, y + (small ? 13 : tower ? 20 : 17) * k, '#3a2414', Math.round((small ? 9 : 10.5) * k), false)
       }
       // the outland's places and its great peaks (always named: they are what there is to drive out to)
       for (const q of s.meta.outland?.places ?? []) {
@@ -424,7 +500,8 @@ export class MapView {
     }
     // the bar and the foot
     const found = s ? s.places.filter((l) => s.found.has(l.id)).length : 0
-    this.info.textContent = s ? `${found} / ${s.places.length} places found` : ''
+    const R3 = this.o.regions
+    this.info.textContent = s ? `${found} / ${s.places.length} places found${R3 ? ` · ${R3.unlocked.size} / ${R3.list.length} regions` : ''}` : ''
     this.clearBtn.style.display = w ? '' : 'none'
     this.foot.innerHTML = w
       ? `<b style="color:${ROUTE}">◆</b> ${esc(w.name)}<span>${gd.route ? `${fmtDist(gd.remaining)} · ${fmtTime(gd.remainingTime)}` : ''}</span>`

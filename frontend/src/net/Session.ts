@@ -296,6 +296,14 @@ export class Session {
     this.ws.close()
   }
 
+  /** FOUND TOGETHER: a region unlocked (`what` 0) or a place found (1) — the others get it too (main.ts). */
+  unlock(what: 0 | 1, id: number): void {
+    if (!this.closed) this.send(encodeIntent({ t: 'unlock', what, id }))
+  }
+  /** A REPAIR KIT used on player `to`'s car (main.ts): their game mends it. */
+  fix(to: number): void {
+    if (!this.closed) this.send(encodeIntent({ t: 'fix', to }))
+  }
   /** INTO ANOTHER'S CAR (their sid) at `seat` — or out, to 0. Resolves when the server takes it. */
   seat(to: number, seat: number): Promise<void> {
     return this.ask({ t: 'seat', to, seat })

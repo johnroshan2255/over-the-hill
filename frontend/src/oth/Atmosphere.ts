@@ -112,6 +112,13 @@ export class Atmosphere {
      *  of the haze, the sky gone to it; its colour the horizon's brightness as a grey-white (dark at night). */
     uMist: { value: 0 },
     uMistColor: { value: new GFX.Color() },
+    /** THE FOG OVER THE LOCKED REGIONS (2026-11-29 — docs/PLAN_explore.md; main.ts sets these each frame): the five
+     *  towers (A: 0, 1 — B: 2, 3 — C: 4 and the locked ones' bits, w on), and the region opening now (x its index, y the
+     *  ring's reach (m), z how far the opening has got 0 … 1, w on). */
+    uRFogA: { value: new GFX.Vector4() },
+    uRFogB: { value: new GFX.Vector4() },
+    uRFogC: { value: new GFX.Vector4() },
+    uRFogOpen: { value: new GFX.Vector4() },
   }
   /** WEATHER (2026-10-27, OTH has it): spells of CLEAR, CLOUDY and RAIN a few real minutes each, easing into one another
    *  (the clouds over a minute, the rain over ~25 s once the sky is heavy); the land gets wet in the rain over ~40 s and
@@ -120,6 +127,9 @@ export class Atmosphere {
   private spell: 'clear' | 'cloudy' | 'rain' = 'clear'
   private spellLeft = 240
   private wseed = (Date.now() & 0xffff) | 1
+  /** (rain asked for by hand — K: it rains its shower's length, then the spells take the sky back; Infinity: pinned,
+   *  `?weather=rain` — the harnesses') */
+  private rainLeft = Infinity
   /** The haze's length (m) in clear air (main.ts sets it from the tier). */
   hazeLen = 2600
   /** The low ground round the camera (m) — the height fog's floor (main.ts, from the map, eased). */
@@ -230,11 +240,24 @@ export class Atmosphere {
     let kind = this.weather === 'auto' ? this.spell : this.weather
     // (`clock` false: settling — the spell's clock stands, or settling ran it 400 s on and a wait at camp could roll
     //  rain at once; followed: the server rolls the spells)
+    // SHOWERS, NOT DAYS OF RAIN (2026-11-29, the user: "when rain starts it won't stop — it must not pass 3–5 min;
+    //  sometimes it may stop after 1 min, at most 3"): a rain spell is 90–210 s — ~30 s of it the sky closing in, so
+    //  1–3 min of rain, then it eases off over ~25 s — and never two in a row (the next: cloudy). A clear or cloudy
+    //  spell stays 3–7 min. backend/src/sky.rs rolls the same (co-op).
     if (this.weather === 'auto' && clock && !this.followed && (this.spellLeft -= dt) <= 0) {
       this.wseed = (Math.imul(this.wseed, 1103515245) + 12345) >>> 0
       const r = (this.wseed >>> 8) / 16777216
-      this.spell = kind = r < 0.45 ? 'clear' : r < 0.75 ? 'cloudy' : 'rain'
-      this.spellLeft = 180 + ((this.wseed >>> 4) % 240)
+      let next: 'clear' | 'cloudy' | 'rain' = r < 0.45 ? 'clear' : r < 0.75 ? 'cloudy' : 'rain'
+      if (next === 'rain' && this.spell === 'rain') next = 'cloudy'
+      this.spell = kind = next
+      this.spellLeft = next === 'rain' ? 90 + ((this.wseed >>> 4) % 120) : 180 + ((this.wseed >>> 4) % 240)
+    }
+    // (rain by hand, its shower over: back to the spells — a cloudy one, clearing)
+    if (this.weather === 'rain' && clock && !this.followed && (this.rainLeft -= dt) <= 0) {
+      this.weather = 'auto'
+      this.spell = kind = 'cloudy'
+      this.spellLeft = 180
+      this.rainLeft = Infinity
     }
     const cloudT = kind === 'rain' ? 0.95 : kind === 'cloudy' ? 0.62 : 0.22
     const rainT = kind === 'rain' && u.uCloud.value > 0.75 ? 1 : 0
@@ -262,6 +285,8 @@ export class Atmosphere {
     const order = ['auto', 'clear', 'cloudy', 'rain'] as const
     const i = order.indexOf(this.weather as (typeof order)[number])
     this.weather = order[(i + 1) % order.length]
+    // (rain asked for: a shower — 90–210 s, as a rain spell — not for ever)
+    this.rainLeft = this.weather === 'rain' ? 90 + Math.random() * 120 : Infinity
     return this.weather
   }
 
@@ -489,6 +514,36 @@ uniform vec2 uWind;
 uniform float uGlow;
 uniform float uMist;
 uniform vec3 uMistColor;
+uniform vec4 uRFogA;
+uniform vec4 uRFogB;
+uniform vec4 uRFogC;
+uniform vec4 uRFogOpen;
+// THE FOG OVER THE LOCKED REGIONS (2026-11-29): 1 … 0 how much (x, z) lies in a region still locked — the region the
+// nearest tower's, its edge frayed by slow sines (the map's fog has its edge frayed alike); the one opening now burnt
+// back from its tower by a ring (rim: its glowing edge, 0 … 1). Plain sums — no fetch: it's in every shader, vertex ones
+// too.
+float gRFogRim = 0.0;
+float rfogLocked(vec2 p) {
+  gRFogRim = 0.0;
+  vec2 q = p + vec2(sin(p.y * 0.0071 + 1.3) + 0.6 * sin(p.x * 0.013 + p.y * 0.004), sin(p.x * 0.0067 - 0.4) + 0.6 * sin(p.y * 0.012 - p.x * 0.005)) * 70.0;
+  float d0 = dot(q - uRFogA.xy, q - uRFogA.xy), d1 = dot(q - uRFogA.zw, q - uRFogA.zw);
+  float d2 = dot(q - uRFogB.xy, q - uRFogB.xy), d3 = dot(q - uRFogB.zw, q - uRFogB.zw), d4 = dot(q - uRFogC.xy, q - uRFogC.xy);
+  float id = 0.0, best = d0;
+  if (d1 < best) { best = d1; id = 1.0; }
+  if (d2 < best) { best = d2; id = 2.0; }
+  if (d3 < best) { best = d3; id = 3.0; }
+  if (d4 < best) { best = d4; id = 4.0; }
+  float locked = mod(floor(uRFogC.z / exp2(id) + 0.001), 2.0);
+  if (locked < 0.5) return 0.0;
+  if (uRFogOpen.w > 0.5 && abs(id - uRFogOpen.x) < 0.5) {
+    vec2 t = id < 0.5 ? uRFogA.xy : id < 1.5 ? uRFogA.zw : id < 2.5 ? uRFogB.xy : id < 3.5 ? uRFogB.zw : uRFogC.xy;
+    float j = (sin(p.x * 0.011 + uTime * 0.3) + sin(p.y * 0.013 - uTime * 0.25)) * 55.0 + sin((p.x - p.y) * 0.031 + uTime) * 20.0;
+    float e = length(p - t) + j - uRFogOpen.y;
+    gRFogRim = exp(-abs(e - 30.0) / 60.0) * (1.0 - uRFogOpen.z * 0.7);
+    return smoothstep(-20.0, 160.0, e);
+  }
+  return 1.0;
+}
 uniform vec4 uHaze;
 uniform vec3 uHazeLow; // the ground mist: density at its floor, height scale, its floor's height
 uniform vec3 uHazeSun;
@@ -642,6 +697,7 @@ float hazeAmountL(vec3 wpos, out float low) {
   return min(1.0 - exp(-tau), 0.975);
 }
 float hazeAmount(vec3 wpos) { float low; return hazeAmountL(wpos, low); }
+float gRFog = 0.0;
 float fogAmountL(vec3 wpos, out float low) {
   float f;
   low = 0.0;
@@ -657,6 +713,26 @@ float fogAmountL(vec3 wpos, out float low) {
   // (2026-11-04 — the user: "the fog on the hill is okay but it hides the path": at its thickest 85 % gone at ~40 m, not
   //  10 — the road readable 30–40 m ahead, ~3 s at the pass's pace; the sky behind still all mist)
   if (uMist > 0.001) f = max(f, 1.0 - exp(-length(wpos - uCamPos) * 0.048 * MIST_K * uMist * uMist * uMist));
+  // THE LOCKED REGIONS' FOG (rfogLocked): clear for ~150 m round the camera (inside one, you can still find your way
+  // — the notes ask you to explore it), then thick: three quarters gone at 450 m, all but gone at 800; a little thicker
+  // on low ground, drifting. Whichever is thicker. (gRFog: how much of f is it — applyAtmos colours it)
+  gRFog = 0.0;
+  if (uRFogC.w > 0.5) {
+    float lk = rfogLocked(wpos.xz);
+    if (lk > 0.001) {
+      float L = length(wpos - uCamPos);
+      // (BANKS, not a veil: its thickness patched by slow sums drifting with the wind — 150–400 m across, moving at a few
+      //  metres a second — thicker on the low ground; then whichever is thicker)
+      vec2 w = wpos.xz + vec2(uTime * 2.6, uTime * 1.4);
+      float patchy = 0.5 + 0.5 * (0.6 * sin(w.x * 0.0105 + sin(w.y * 0.0062) * 1.7) * sin(w.y * 0.0118 - sin(w.x * 0.0057) * 1.4) + 0.4 * sin((w.x + w.y) * 0.0215 + 1.1) * sin((w.x - w.y) * 0.0187));
+      float lowK = exp(-max(wpos.y - uHazeLow.z, 0.0) / 110.0);
+      float reach = mix(260.0, 120.0, patchy) * mix(1.3, 0.75, lowK);
+      float fr = lk * (1.0 - exp(-max(L - 130.0, 0.0) / reach));
+      fr = min(fr, 0.96);
+      gRFog = fr > f ? 1.0 : fr / max(f, 1e-3);
+      f = max(f, fr);
+    }
+  }
   return f;
 }
 float fogAmount(vec3 wpos) { float low; return fogAmountL(wpos, low); }
@@ -670,6 +746,15 @@ vec3 applyAtmos(vec3 col, vec3 wpos) {
   //  frames' bank behind the stones is the brightest thing in them after the sky)
   //  — and GOLD: the sun's own tint in it, not the far haze's pink)
   if (low > 0.0) { float cs = max(dot(dir, uSunDir), 0.0); fc = mix(fc, uHazeSun * (0.6 + 0.35 * cs * cs), low * 0.65 * (1.0 - uNight)); }   // (no brighter than that: toward a low sun the bank clipped to white — 13 % of a frame, measured)
+  // (the locked regions' fog: a pale bank — the haze's colour lifted toward the mist's, lit a little by the sun; at an
+  //  opening's ring, glowing warm)
+  if (gRFog > 0.0) {
+    float cs = max(dot(dir, uSunDir), 0.0);
+    float lum = dot(uFogColor, vec3(0.299, 0.587, 0.114));
+    vec3 bank = mix(uFogColor, vec3(lum) * vec3(1.12, 1.14, 1.18), 0.6) + uHazeSun * 0.1 * cs * (1.0 - uNight);
+    bank += vec3(1.0, 0.62, 0.3) * gRFogRim * 0.55 * (1.0 - 0.6 * uNight);
+    fc = mix(fc, bank, gRFog);
+  }
   return mix(col, fc, f);
 }
 

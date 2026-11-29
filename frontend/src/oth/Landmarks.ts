@@ -1,6 +1,6 @@
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
-import { Builder, type CullPart, cullHidden, type ModelSink, splitMeshes, woodMaterial } from './Bridges'
+import { Builder, type CullPart, cullHidden, type ModelSink, splitMeshes, SURF, woodMaterial } from './Bridges'
 import type { Horizon } from './Horizon'
 import type { Landmark, MapData } from './MapData'
 import type { Tier } from './quality'
@@ -9,7 +9,7 @@ import { tentA as kitTentA } from './Kit'
 import { buildPlaces, FAR_M, hasPlace, loadPlaces, type PlaceInstance } from './Buildings'
 import {
   type Ctx, cabin, cabinYard, camp as campOf, type CampStyle, FIRE_AT, fishingHut, garage, ghostHouse, hamlet,
-  houseRuin, mineSite, PAINTS, pondDock, rangerStation, researchCamp, riverShelter, wreck,
+  houseRuin, mineSite, PAINTS, pondDock, rangerStation, researchCamp, riverShelter, shop, wreck,
 } from './Locations'
 import { C as KC } from './Kit'
 
@@ -30,7 +30,7 @@ const KEY = (id: string) => `oth.found.${id}`
 /** THE PAVED PLACES (2026-11-08, the user: "houses, broken houses — no grass there"): the ground each clears for its
  *  floors and yards is laid with flagstones (Terrain.ts PAVE_GLSL; the paving in MapData.trailTex's G), running
  *  PAVE_OUT m past it and thinning out into the field. `?pave=0`: none (the A/B). */
-const PAVED = new Set<Landmark['kind']>(['cabin', 'ruin', 'ghost', 'ranger', 'garage', 'hamlet', 'mine'])
+const PAVED = new Set<Landmark['kind']>(['cabin', 'ruin', 'ghost', 'ranger', 'garage', 'hamlet', 'mine', 'shop'])
 const PAVE_OUT = 3.6
 /** A smooth noise (m, ~±2) over the world: the paved places' grass edge pushed in and out (cells 7 m and 2.6 m). */
 function edgeNoise(x: number, z: number): number {
@@ -82,6 +82,19 @@ export class Landmarks {
   readonly settled: string[] = []
   /** Called when a landmark is first reached (main.ts: a toast, the map). */
   onDiscover: ((l: Landmark, found: number, total: number) => void) | null = null
+  /** (the regions — Regions.ts) a place under fog: not on the map, the minimap or the compass till it's found; and the
+   *  places that are not found by coming near (a region's tower: climbed — Climb.ts) */
+  hide: ((l: Landmark) => boolean) | null = null
+  noFind: ((l: Landmark) => boolean) | null = null
+  /** Is `l` hidden from the map and the compass now? */
+  hidden(l: Landmark): boolean { return !!this.hide?.(l) && !this.found.has(l.id) }
+  /** `l` found by other means (a tower climbed; a co-op friend found it): kept, told as if reached. */
+  markFound(l: Landmark): boolean {
+    if (this.found.has(l.id)) return false
+    this.found.add(l.id)
+    try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.found])) } catch { /* (not kept) */ }
+    return true
+  }
   /** The hills' occlusion (main.ts). */
   horizon: Horizon | null = null
   private checkT = 0
@@ -192,7 +205,7 @@ export class Landmarks {
     if ((this.checkT -= dt) > 0) return
     this.checkT = 0.5
     for (const l of this.list) {
-      if (this.found.has(l.id) || (l.x - x) ** 2 + (l.z - z) ** 2 > (l.r + 40) ** 2) continue
+      if (this.found.has(l.id) || (l.x - x) ** 2 + (l.z - z) ** 2 > (l.r + 40) ** 2 || this.noFind?.(l)) continue
       this.found.add(l.id)
       try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.found])) } catch { /* (not kept) */ }
       this.onDiscover?.(l, this.found.size, this.list.length)
@@ -349,45 +362,180 @@ function windowAt(b: Builder, c: GFX.Vector3, out: GFX.Vector3, along: GFX.Vecto
 }
 
 const KINDS: Partial<Record<Landmark['kind'], (b: Builder, l: Landmark, col: Col, map: MapData) => void>> = {
-  /** FIRE LOOKOUT: four splayed log legs 13 m up, X-braced, a ladder; on top a catwalk with a rail round the cab (lit
-   *  windows all round), its RED hip roof seen from afar. */
+  /** FIRE LOOKOUT (2026-11-29, the user: "make the tower look more real and good" — as the Forest Service's timber
+   *  lookouts are built): four squared timber legs splayed 13 m up, girts at each storey, plank X-braces bolted
+   *  through steel gusset plates; a steel ladder up the front in its safety cage; on top a plank catwalk on joists
+   *  and knee braces, an opening where the ladder comes through, a post-and-rail fence round it; the cab — battened
+   *  walls, glass all round between corner posts and mullions, awning shutters propped open on three sides (not over
+   *  the ladder's side: the climber stands there) — under a red standing-seam hip roof, its fascia, hip ridges, cap
+   *  and lightning rod. (What the climb reads is as it was — Climb.ts: the ladder's line and its 43 rungs, the deck's
+   *  top at 13.24, the catwalk's edge.) */
   tower(b, _l, col) {
     const H = 13, base = 2.4, top = 1.7
-    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      // (round 4: each leg runs on down 9 m along its own line — on a sharp peak the downhill legs reach the ground, the
-      //  uphill ones go into the hill: Landmarks sets a tower on its centre's ground)
+    // (the glass: the sky in it by day, a grey-blue — the plain dark glass read as a black band)
+    const STEELC: RGB = [0.13, 0.135, 0.14], GALV: RGB = [0.3, 0.31, 0.32], SKY_GLASS: RGB = [0.2, 0.235, 0.27]
+    /** The legs' offset from the middle at height y. */
+    const at = (y: number) => base + (top - base) * (y / H)
+    /** A squared timber (or plate) from a to c: `w` across (in the plane whose normal is `up`), `h` deep along it. */
+    const beam = (a: GFX.Vector3, c: GFX.Vector3, w: number, h: number, colr: RGB, up: GFX.Vector3 = Y) => {
+      const ax = c.clone().sub(a), L = ax.length()
+      ax.normalize()
+      let u = new GFX.Vector3().crossVectors(ax, up)
+      if (u.lengthSq() < 1e-5) u = new GFX.Vector3().crossVectors(ax, X)
+      u.normalize()
+      const v = new GFX.Vector3().crossVectors(u, ax).normalize()
+      b.box(a.clone().add(c).multiplyScalar(0.5), ax, v, u, L / 2, h / 2, w / 2, colr)
+    }
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const
+    const cornerAt = (i: number, y: number) => { const [sx, sz] = corners[i % 4], k = at(y); return V(sx * k, y, sz * k) }
+    // THE LEGS: squared timbers, each running on down 9 m along its own line (on a peak the downhill legs reach the
+    // ground, the uphill ones go into the hill: Landmarks sets a tower on its centre's ground)
+    for (const [sx, sz] of corners) {
       const lo = base + (base - top) * (8.2 / (H + 0.8))
-      b.log(V(sx * lo, -9, sz * lo), V(sx * top, H, sz * top), 0.17, b.wood(0.85))
+      beam(V(sx * lo, -9, sz * lo), V(sx * top, H + 0.02, sz * top), 0.3, 0.3, b.wood(0.82))
       col(sx * (base + top) / 2, H / 2, sz * (base + top) / 2, 0.3, H / 2, 0.3)
     }
-    // X braces on each side at three levels
+    // THE GIRTS (a ring of timbers at each storey) and the X-BRACES between them: planks, flat to the face, a steel
+    // gusset plate where they cross and a bolt-plate at each end
+    const levels = [0.5, 4.6, 8.7, H - 0.35]
+    for (const y of levels) for (let i = 0; i < 4; i++) beam(cornerAt(i, y), cornerAt(i + 1, y), 0.16, 0.24, b.wood(0.78))
+    // (the lowest bay's sides SOLID, the ground to its second girt (4.6 m) — its X-braces: a walker went in under the tower through them, the
+    //  camera after him (2026-11-29; a girt alone, 15 cm over the ground on the uphill side, was stepped over); the ladder
+    //  stands outside them, and its climb is staged — Climb.ts)
+    { const k = at(2.3); for (const [cx, cz, hx, hz] of [[0, k, k, 0.12], [0, -k, k, 0.12], [k, 0, 0.12, k], [-k, 0, 0.12, k]]) col(cx, 2.0, cz, hx, 2.8, hz) }
     for (let lv = 0; lv < 3; lv++) {
-      const y0 = 0.6 + lv * 4.1, y1 = y0 + 4.1, k0 = base + (top - base) * (y0 / H), k1 = base + (top - base) * (y1 / H)
-      for (let s = 0; s < 4; s++) {
-        const a = (s * Math.PI) / 2, ca = Math.cos(a), sa = Math.sin(a), t = (k: number, side: number) => V(ca * k - sa * k * side, 0, sa * k + ca * k * side)
-        const p0 = t(k0, -1).setY(y0), p1 = t(k1, 1).setY(y1), p2 = t(k0, 1).setY(y0), p3 = t(k1, -1).setY(y1)
-        b.log(p0, p1, 0.07, b.wood(0.75)); b.log(p2, p3, 0.07, b.wood(0.75))
+      const y0 = levels[lv] + 0.12, y1 = levels[lv + 1] - 0.12
+      for (let i = 0; i < 4; i++) {
+        const a0 = cornerAt(i, y0), a1 = cornerAt(i + 1, y0), c0 = cornerAt(i, y1), c1 = cornerAt(i + 1, y1)
+        const mid = a0.clone().add(a1).add(c0).add(c1).multiplyScalar(0.25)
+        const n = V(mid.x, 0, mid.z).normalize()
+        // (the planks sit just outside the legs' faces)
+        const o = n.clone().multiplyScalar(0.17)
+        beam(a0.clone().add(o), c1.clone().add(o), 0.2, 0.06, b.wood(0.72), n)
+        beam(a1.clone().add(o).addScaledVector(n, 0.06), c0.clone().add(o).addScaledVector(n, 0.06), 0.2, 0.06, b.wood(0.72), n)
+        b.setSurf(SURF.metal)
+        const along = a1.clone().sub(a0).normalize()
+        b.box(mid.clone().addScaledVector(n, 0.24), along, Y, n, 0.17, 0.17, 0.012, STEELC)
+        for (const p of [a0, a1, c0, c1]) b.box(p.clone().addScaledVector(n, 0.17), along, Y, n, 0.13, 0.13, 0.01, STEELC)
+        b.setSurf(SURF.wood)
       }
     }
-    // the ladder up the front face
-    const lz = base + 0.25
-    for (const sx of [-0.35, 0.35]) b.log(V(sx, 0, lz), V(sx, H, top + 0.25), 0.05, b.wood(0.8))
-    for (let r = 0; r < 26; r++) { const t = r / 26, y = t * H, z = lz + (top + 0.25 - lz) * t; b.log(V(-0.35, y, z), V(0.35, y, z), 0.035, b.wood(0.8)) }
-    // the catwalk floor, its rail, the cab with windows, the red roof
-    box(b, 0, H + 0.12, 0, 2.6, 0.12, 2.6, b.wood(0.9))
+    // THE LADDER: steel, its rails on up past the deck as grab handles; its rungs TOWER_RUNG apart (climbed — Climb.ts,
+    // the clips made for these rungs: scripts/oth/fight.py SET=climb)
+    const lz = base + 0.25, lzTop = top + 0.25, lzAt = (y: number) => lz + (lzTop - lz) * Math.min(1, y / H)
+    b.setSurf(SURF.metal)
+    for (const sx of [-0.35, 0.35]) {
+      beam(V(sx, 0, lz), V(sx, H, lzTop), 0.035, 0.08, GALV, Z)
+      beam(V(sx, H, lzTop), V(sx, H + 1.05, lzTop + 0.08), 0.035, 0.07, GALV, Z)
+    }
+    for (let r = 1; r <= 43; r++) { const t = r / 43, y = t * H, z = lz + (lzTop - lz) * t; b.log(V(-0.35, y, z), V(0.35, y, z), 0.022, GALV) }
+    // its cage: hoops every 1.1 m from 2.3 m up, five straps down them (deep enough to climb inside)
+    const hoop = (y: number) => {
+      const pts: GFX.Vector3[] = []
+      for (let i = 0; i <= 8; i++) { const a = (i / 8) * Math.PI; pts.push(V(Math.cos(a) * 0.42, y, lzAt(y) + Math.sin(a) * 0.74)) }
+      return pts
+    }
+    const hoops: GFX.Vector3[][] = []
+    for (let y = 2.3; y < H - 0.3; y += 1.1) {
+      const h = hoop(y)
+      hoops.push(h)
+      for (let i = 0; i < 8; i++) b.log(h[i], h[i + 1], 0.018, STEELC)
+    }
+    for (const k of [1, 3, 4, 5, 7]) for (let j = 0; j + 1 < hoops.length; j++) b.log(hoops[j][k], hoops[j + 1][k], 0.014, STEELC)
+    b.setSurf(SURF.wood)
+    // THE CATWALK: joists on the top girt, planks across them (an opening at the ladder), knee braces from the legs
+    const D = 2.6, deckTop = H + 0.24, gapX = 0.52, gapZ = 1.5
+    for (const x of [-2.45, -1.25, 1.25, 2.45]) beam(V(x, H + 0.04, -D), V(x, H + 0.04, D), 0.12, 0.2, b.wood(0.7))
+    beam(V(0, H + 0.04, -D), V(0, H + 0.04, gapZ), 0.12, 0.2, b.wood(0.7))
+    beam(V(-1.25, H + 0.06, gapZ), V(1.25, H + 0.06, gapZ), 0.12, 0.16, b.wood(0.7))
+    for (const z of [-D + 0.06, D - 0.06]) beam(V(-D, H + 0.06, z), V(D, H + 0.06, z), 0.12, 0.18, b.wood(0.66))
+    for (let z = -D + 0.13; z < D; z += 0.26) {
+      const c2 = b.wood(0.95 + 0.12 * Math.sin(z * 9.1))
+      if (z > gapZ - 0.05) {
+        for (const [x0, x1] of [[-D, -gapX], [gapX, D]]) box(b, (x0 + x1) / 2, deckTop - 0.04, z, (x1 - x0) / 2, 0.04, 0.12, c2)
+      } else box(b, 0, deckTop - 0.04, z, D, 0.04, 0.12, c2)
+    }
+    for (let i = 0; i < 4; i++) {
+      const c0 = cornerAt(i, H - 2.3), [sx, sz] = corners[i]
+      beam(c0, V(sx * (D - 0.2), H - 0.02, sz * (D - 0.2)), 0.14, 0.14, b.wood(0.74))
+    }
+    // its fence: square posts every ~1.3 m, a top rail and a middle one — open where the ladder comes up
+    const railY = deckTop + 0.96, midY = deckTop + 0.5
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2, ca = Math.cos(a), sa = Math.sin(a)
-      const p = (u: number, v: number) => V(ca * u - sa * v, 0, sa * u + ca * v)
-      b.log(p(-2.55, 2.55).setY(H + 1.2), p(2.55, 2.55).setY(H + 1.2), 0.05, b.wood(0.85))
-      b.log(p(2.55, 2.55).setY(H + 0.24), p(2.55, 2.55).setY(H + 1.25), 0.05, b.wood(0.85))
+      const p = (u: number, v: number, y: number) => V(ca * u - sa * v, y, sa * u + ca * v)
+      // (side i = 0 is +z: the ladder's)
+      const runs: [number, number][] = i === 0 ? [[-2.55, -gapX], [gapX, 2.55]] : [[-2.55, 2.55]]
+      for (const [u0, u1] of runs) {
+        const n = Math.max(1, Math.round((u1 - u0) / 1.3))
+        for (let j = 0; j <= n; j++) { const u = u0 + ((u1 - u0) * j) / n; beam(p(u, 2.55, deckTop), p(u, 2.55, railY + 0.06), 0.09, 0.09, b.wood(0.8)) }
+        beam(p(u0, 2.55, railY), p(u1, 2.55, railY), 0.12, 0.06, b.wood(0.88))
+        beam(p(u0, 2.55, midY), p(u1, 2.55, midY), 0.09, 0.05, b.wood(0.8))
+      }
     }
-    box(b, 0, H + 0.24 + 0.5, 0, 1.6, 0.5, 1.6, b.wood(1.05))
+    // THE CAB: battened walls to the sill, glass all round above it between corner posts and mullions, a header
+    const CW = 1.6, sill = deckTop + 1.0, head = H + 2.12
+    box(b, 0, (deckTop + sill) / 2, 0, CW - 0.02, (sill - deckTop) / 2, CW - 0.02, b.wood(1.0))
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2, out = V(Math.sin(a), 0, Math.cos(a)), along = V(Math.cos(a), 0, -Math.sin(a))
-      windowAt(b, out.clone().multiplyScalar(1.6).setY(H + 1.65), out, along, 1.25, 0.42)
+      // (the battens)
+      for (let u = -CW + 0.2; u < CW - 0.1; u += 0.32) b.box(out.clone().multiplyScalar(CW + 0.01).addScaledVector(along, u).setY((deckTop + sill) / 2), along, Y, out, 0.025, (sill - deckTop) / 2, 0.02, b.wood(0.85))
+      // (the sill, proud of the wall)
+      b.box(out.clone().multiplyScalar(CW + 0.04).setY(sill + 0.03), along, Y, out, CW + 0.08, 0.035, 0.07, b.wood(0.7))
+      // (the glass — lit at night — and its mullions: four panes a side)
+      const gc = out.clone().multiplyScalar(CW - 0.04).setY((sill + head) / 2)
+      b.setGlow(1)
+      b.setSurf(SURF.plain)
+      b.box(gc, along, Y, out, CW - 0.06, (head - sill) / 2 - 0.03, 0.02, SKY_GLASS)
+      b.setGlow(0)
+      b.setSurf(SURF.wood)
+      for (const u of [-CW / 2, 0, CW / 2]) b.box(out.clone().multiplyScalar(CW - 0.01).addScaledVector(along, u).setY((sill + head) / 2), along, Y, out, 0.035, (head - sill) / 2, 0.035, b.wood(0.6))
+      b.box(out.clone().multiplyScalar(CW - 0.01).setY(sill + (head - sill) * 0.62), along, Y, out, CW - 0.04, 0.025, 0.035, b.wood(0.6))
+      // (the corner post)
+      const cp = V((Math.sin(a) + Math.cos(a)) * CW, 0, (Math.cos(a) - Math.sin(a)) * CW)
+      beam(cp.clone().setY(deckTop), cp.clone().setY(head + 0.04), 0.13, 0.13, b.wood(0.75))
+      // (the header)
+      b.box(out.clone().multiplyScalar(CW).setY(head + 0.04), along, Y, out, CW + 0.06, 0.06, 0.06, b.wood(0.72))
+      // AWNING SHUTTERS, propped open (not on the ladder's side, i = 0: the climber stands under it)
+      if (i !== 0) {
+        const th = 1.25, Lh = 0.78                       // its swing from hanging (rad), its depth (m)
+        const down = out.clone().multiplyScalar(Math.sin(th)).addScaledVector(Y, -Math.cos(th))
+        const hinge = out.clone().multiplyScalar(CW + 0.08).setY(head + 0.02)
+        const sc = hinge.clone().addScaledVector(down, Lh / 2)
+        const nrm = new GFX.Vector3().crossVectors(along, down).normalize()
+        b.box(sc, along, down, nrm, CW - 0.02, Lh / 2, 0.025, b.wood(0.9))
+        // (its framing battens, and the two props down to the sill)
+        for (const u of [-CW + 0.1, 0, CW - 0.1]) b.box(sc.clone().addScaledVector(along, u).addScaledVector(nrm, -0.035), along, down, nrm, 0.03, Lh / 2, 0.015, b.wood(0.7))
+        const tip = hinge.clone().addScaledVector(down, Lh)
+        for (const u of [-CW + 0.25, CW - 0.25]) b.log(tip.clone().addScaledVector(along, u), out.clone().multiplyScalar(CW + 0.1).addScaledVector(along, u).setY(sill + 0.06), 0.022, b.wood(0.7))
+      }
     }
-    box(b, 0, H + 2.15, 0, 1.62, 0.08, 1.62, b.wood(0.7))
-    hip(b, 2.1, H + 2.2, 1.4, RED_ROOF)
+    // THE ROOF: a red standing-seam hip over a fascia, its hips ridged, a cap, the lightning rod
+    const R = 2.1, ry = H + 2.2, rh = 1.4, apex = V(0, ry + rh, 0)
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2, out = V(Math.sin(a), 0, Math.cos(a)), along = V(Math.cos(a), 0, -Math.sin(a))
+      b.box(out.clone().multiplyScalar(R).setY(ry - 0.05), along, Y, out, R + 0.03, 0.08, 0.03, b.wood(0.55))
+    }
+    box(b, 0, ry - 0.02, 0, R - 0.02, 0.05, R - 0.02, b.wood(0.6)) // (the soffit, seen from the catwalk)
+    b.setSurf(SURF.metal)
+    hip(b, R, ry, rh, RED_ROOF)
+    const cs = [V(-R, ry, -R), V(R, ry, -R), V(R, ry, R), V(-R, ry, R)]
+    for (let i = 0; i < 4; i++) {
+      const p = cs[i], q = cs[(i + 1) % 4], mid = p.clone().add(q).multiplyScalar(0.5), d = apex.clone().sub(mid)
+      const n = new GFX.Vector3().crossVectors(q.clone().sub(p), apex.clone().sub(p)).normalize()
+      const nn = n.y < 0 ? n.negate() : n
+      // (the seams: up the slope from the eave to where they meet a hip)
+      for (let j = 1; j < 9; j++) {
+        const t = j / 9, s = 1 - Math.abs(2 * t - 1)
+        const e = p.clone().lerp(q, t).addScaledVector(nn, 0.025)
+        b.log(e, e.clone().addScaledVector(d, s * 0.97), 0.014, shade(RED_ROOF, 0.78))
+      }
+      b.log(p.clone().addScaledVector(nn, 0.03), apex.clone().addScaledVector(Y, 0.02), 0.04, shade(RED_ROOF, 0.6))
+    }
+    box(b, 0, apex.y + 0.03, 0, 0.12, 0.06, 0.12, shade(RED_ROOF, 0.55))
+    b.log(apex.clone().setY(apex.y + 0.08), apex.clone().setY(apex.y + 1.25), 0.016, GALV)
+    b.box(apex.clone().setY(apex.y + 0.7), X, Y, Z, 0.06, 0.06, 0.06, [0.22, 0.38, 0.42])
+    b.setSurf(SURF.wood)
   },
 
   /** VIEWPOINT: a stone cairn, a bench looking out over the drop, a signpost and a short log rail at the edge. */
@@ -503,6 +651,7 @@ const PLACES: Partial<Record<Landmark['kind'], (c: Ctx, l: Landmark, map: MapDat
   ruin(c, l) { houseRuin(c, l.id % 2 === 0) },
   ranger(c, l) { rangerStation(c); l.lights = [[-2.2, LIT, 3.6]] },
   garage(c) { garage(c) },
+  shop(c) { shop(c) },
   shelter(c, l) { riverShelter(c); l.fire = [0, 3.6]; if (l.id % 2) l.smoke = [0, 0.6, 3.6] },
   hamlet(c) { hamlet(c) },
   research(c, l) { researchCamp(c); l.lights = [[0.2, 0.9, -0.3]] },

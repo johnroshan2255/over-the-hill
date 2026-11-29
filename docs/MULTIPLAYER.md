@@ -368,3 +368,32 @@ issues")** — `scripts/harness/hostpaint.mjs`:
 
 Not done: no jacking a car (only its player drives it), no drive-bys from a seat, a 2-door's back seats are not used
 (only its doors' seats); the friends list is who you've shared a session with — there are no friend requests.
+
+## §11 THE NEXT CO-OP — the plan (2026-11-29; not built)
+
+The user: "once this is done, what about co-op — the limit 10, but it must handle a lot of rooms of 10 (a server to
+buy later); what do we do in multiplayer?" — then: "no trailers, no guns or fights; idea 3 (events) is really good,
+and idea 1 (explore together) too".
+
+**Ten a room, many rooms**: every kind of session capped at 10 (`max_players` — up to 16 today); "join public" fills
+the fullest open room under 10, else a new one, gone 2 min after it empties; friends' and invite-only worlds kept.
+First a LOAD TEST of 100 / 200 / 300 rooms of 10 bots (`examples/load.rs` — CPU, memory, p99, bandwidth) before a
+server is bought: the last measure (256 players in 16 worlds on the laptop, 0.5–0.6 of a core, 66 MB, 4.7 KB/s a
+player) puts a 4-core, 8 GB box at ~1 000–2 000 players (100–200 rooms), ~75 Mbit/s at 2 000. Then: wss behind Caddy,
+restart on a crash, a health page (rooms, players), a draining restart, the SQLite backed up nightly; names filtered,
+sends rate-limited, kick and report; the CrazyGames SDK's invite link. Later a second region's server and a small
+lobby that knows which room is where (Postgres only then).
+
+**What they do — "Valley Rangers"** (no fights; no trailers):
+1. **Explore together** — the crew fills ONE survey note a region (places visited and land explored by anyone count for
+   all: the explored cells on the wire, as places are now); a tower climbed reveals the region for everyone — the full
+   3D reveal for those near, a short one for the rest.
+2. **Events** — drop-in, every ~8 min in a public room, ~3 min each; a marker on the map, joined by driving into its
+   start ring: RACE TO THE TOWER (checkpoints, the first up the ladder wins), HILL CLIMB (who gets highest up a peak in
+   2 min), FOG HUNT (one hides in a locked region's fog, the rest hunt with the minimap off — it works because the fog
+   is in the world now), KING OF THE HILL (hold a hilltop ring; push with your car). Rewards: ◆, paints, roof racks,
+   lights, ranger titles by your name.
+
+Order: the cap and matchmaking, the load test → the shared note → race to the tower, hill climb → fog hunt → king of
+the hill → the cosmetics. Open: event money (everyone in it plus a winner's bonus, or winner takes most); the first
+server's region (India, Europe, the US).

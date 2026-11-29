@@ -472,6 +472,8 @@ function buildBikeView(G: MtbGeometry, O: ViewOpts) {
     }
 
     /** Fixed step (60 Hz): the keys eased into the rider's hands and feet, the physics, the water. */
+    /** Within 160 m of the valley's edge, heading out (main.ts says "turn back"). */
+    edgeNear = false
     fixed(dt: number): void {
       const sim = this.sim
       if (!sim) return
@@ -501,6 +503,26 @@ function buildBikeView(G: MtbGeometry, O: ViewOpts) {
       c.lean = this.leanK
       c.hop = k.has('Space') || T.hop > 0
       c.sprint = k.has('ShiftLeft') || k.has('ShiftRight')
+      // THE VALLEY'S EDGE (2026-11-28 — as the car's, Vehicle.edge): within 75 m of a wall the speed out is held under
+      // a cap falling to nothing 8 m short of it, eased; the throttle cut while it pushes out
+      {
+        const B = this.map.play - 40, v = sim.body.linvel()
+        let near = false, vx = v.x, vz = v.z
+        for (const [p, axis] of [[t.x, 0], [t.z, 2]] as const) {
+          const n = Math.sign(p) || 1, d = B - Math.abs(p), out = (axis === 0 ? vx : vz) * n
+          if (d > 160) continue
+          if (out > 0.5) near = true
+          if (d > 75) continue
+          const cap = Math.max(0, (d - 8) * 0.32)
+          if (out > cap) {
+            const cut = Math.min(out - cap, 9 * dt) * n
+            if (axis === 0) vx -= cut; else vz -= cut
+            c.pedal = 0
+          }
+        }
+        if (vx !== v.x || vz !== v.z) sim.body.setLinvel({ x: vx, y: v.y, z: vz }, true)
+        this.edgeNear = near
+      }
       this.readPose(this.prevP, this.prevQ)
       this.prevS = this.curS
       sim.step(dt)

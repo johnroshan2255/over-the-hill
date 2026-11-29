@@ -12,7 +12,7 @@
  */
 export const Slot = { Player: 0, ParkedCar: 1, Trailer: 2 } as const
 export type Slot = (typeof Slot)[keyof typeof Slot]
-export const Kind = { Foot: 0, Jeep: 1, E30: 2, Moto: 3, Trailer: 4, Seat: 5 } as const
+export const Kind = { Foot: 0, Jeep: 1, E30: 2, Moto: 3, Trailer: 4, Seat: 5, Climb: 6 } as const
 export type Kind = (typeof Kind)[keyof typeof Kind]
 export const FLAG_TELEPORT = 1, FLAG_HITCHED = 2, FLAG_AIM = 4
 export const ENTITY_BYTES = 17

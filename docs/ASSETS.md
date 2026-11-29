@@ -57,6 +57,13 @@ Over the Hill's screenshots were only looked at for reference — none are in th
 |---|---|---|---|
 | Lifted boxy off-roader: snorkel, roof rack, bull bar, five-spoke wheels, matte grey, chunky simplified forms | `offroad_truck_target.png` | supplied by the user (2026-11-09); an AI render (it carries an image-generator's sparkle mark, bottom right) | the look for the car the user models next: thick parts, chunky chamfers, pale solid glass, no near-black, one strong light from above — modelled 2026-11-10 by `frontend/scripts/oth/offroader.py` → `src/assets/models/vehicles/offroader.glb` (our own, now the main car; its `PREVIEW=` render is from this image's camera in the image's grey, `FIT=1` refits it; looked over in the game by `scripts/harness/carshot.mjs`) |
 
+## Type — loaded from Google Fonts (index.html)
+
+| Font | Use | Source | Licence |
+|---|---|---|---|
+| Anton, Barlow Condensed | the UI (titles, everything else) | https://fonts.google.com | SIL OFL 1.1 |
+| Caveat (600, 700) — 2026-11-29 | the survey note's handwriting (SurveyNote.ts) | https://fonts.google.com/specimen/Caveat | SIL OFL 1.1 |
+
 ## Sound — `frontend/public/oth/audio/` (all CC0 — public domain; credit not required, given anyway)
 
 Played by `src/oth/Audio.ts`. The engine, the rain and the ridge wind are synthesized (no recordings).
@@ -77,4 +84,10 @@ Played by `src/oth/Audio.ts`. The engine, the rain and the ridge wind are synthe
 | Tawny owl hoots (2026-11-02) | `owl_1.mp3`, `owl_2.mp3` | https://bigsoundbank.com/tawny-owl-1-s1763.html, https://bigsoundbank.com/tawny-owl-2-s1764.html | Joseph Sardin | silence trimmed, levelled, mono MP3 96 k |
 | One frog at night (2026-11-02) | `frog.mp3` | https://bigsoundbank.com/one-frog-s0819.html | Joseph Sardin | silence trimmed, levelled, mono MP3 96 k |
 | Common blackbird song (2026-11-02) | `bird_1.mp3` … `bird_4.mp3` | https://bigsoundbank.com/common-blackbird-7-s3480.html, …-13-s3486, …-17-s3490, …-21-s3494 | Le tiroir du fond (BigSoundBank) | silence trimmed, levelled, mono MP3 96 k |
+| A car crash: the body's thud (2026-11-29) | `crash_thud_0.mp3` … `_2` | https://kenney.nl/assets/impact-sounds (`impactSoft_heavy_000`–`002`) | Kenney | mono MP3 64 k; played in layers by `Audio.impact`, a take never twice running, ±4 % pitch, ±2 dB |
+| … the panel's punch | `crash_body_0.mp3` … `_2` | the same pack (`impactPunch_heavy_000`–`002`) | Kenney | mono MP3 64 k |
+| … the crunch of sheet metal | `crash_crunch_0.mp3` … `_4` | the same pack (`impactPlate_heavy_000`–`004`) — chosen by their spectra: broadband, no ringing (`impactMetal_heavy`, `impactMining` ring: left out) | Kenney | mono MP3 64 k |
+| … a light knock | `crash_light_0.mp3` … `_3` | the same pack (`impactPlate_medium_000`–`003`) | Kenney | mono MP3 64 k |
+| Glass: a pane out, a lamp broken | `glass_heavy_0.mp3` … `_2`, `glass_light_0.mp3` … `_2` | the same pack (`impactGlass_heavy`, `impactGlass_light` `_000`–`002`) | Kenney | mono MP3 64 k |
+| Spanners at work (the repair kit) | `tool_clank_0.mp3` … `_3` | the same pack (`impactMetal_light_000`–`003`) | Kenney | mono MP3 64 k |
 | `frontend/public/oth/valley/cave.glb`, `cave.json`, `bones.glb` | made here: `scripts/oth/caves.py`, `scripts/oth/bones.py` (Blender, procedural) | — | the project's own |

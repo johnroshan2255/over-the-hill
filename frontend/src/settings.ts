@@ -1,3 +1,4 @@
+import { WEAPONS_ON } from './oth/features'
 /**
  * SETTINGS — what the player picks in the menus (GARAGE, SETTINGS), kept in this browser (localStorage) and handed to
  * the game as its URL switches (`gameParams`). The page's own URL still wins over them, so dev links and the shot
@@ -74,7 +75,7 @@ export function loadSettings(): Settings {
     // (the one paint for every car — before 2026-11-16 — is dropped: each car back in its factory colour)
     delete (s as unknown as { paint?: unknown }).paint
     if (!s.paints || typeof s.paints !== 'object') s.paints = {}
-    if (s.companion !== 'friend' && s.companion !== 'enemy') s.companion = 'off'
+    if (s.companion !== 'friend' && (s.companion !== 'enemy' || !WEAPONS_ON)) s.companion = 'off' // (no fights: features.ts)
     if (s.rain !== 'on' && s.rain !== 'off') s.rain = 'auto'
     return s
   } catch {
@@ -90,8 +91,17 @@ export function saveSettings(s: Settings): void {
   }
 }
 
-/** The game's switches: the settings as URL parameters, under whatever the page's URL itself says. */
+/** (gameParams, made once per settings + URL: it was called in builders' loops — 460 ms of the load parsing the
+ *  settings again and again, 2026-11-28) */
+let gpCache: { key: string; p: URLSearchParams } | null = null
+
+/** The game's switches: the settings as URL parameters, under whatever the page's URL itself says. (Shared: read it,
+ *  don't change it.) */
 export function gameParams(): URLSearchParams {
+  let raw = ''
+  try { raw = localStorage.getItem(KEY) ?? '' } catch { /* (none) */ }
+  const key = raw + '|' + location.search
+  if (gpCache?.key === key) return gpCache.p
   const s = loadSettings(), p = new URLSearchParams()
   p.set('car', s.car)
   if (s.ride !== 'car') p.set('ride', s.ride)
@@ -110,5 +120,6 @@ export function gameParams(): URLSearchParams {
   if (s.companion !== 'off') p.set('companion', s.companion)
   if (s.damage === false) p.set('damage', '0')
   for (const [k, v] of new URLSearchParams(location.search)) p.set(k, v)
+  gpCache = { key, p }
   return p
 }

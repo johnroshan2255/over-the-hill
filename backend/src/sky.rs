@@ -34,11 +34,13 @@ pub struct Sky {
     pub rain: f32,
     pub wet: f32,
     seed: u32,
+    /// (rain asked for by hand: its shower's seconds left, then back to the spells; INFINITY: none)
+    rain_left: f32,
 }
 
 impl Sky {
     pub fn new(seed: u32) -> Self {
-        Sky { hour: 15.5, weather: Weather::Auto, spell: Weather::Clear, left: 240.0, cloud: 0.25, rain: 0.0, wet: 0.0, seed: seed | 1 }
+        Sky { hour: 15.5, weather: Weather::Auto, spell: Weather::Clear, left: 240.0, cloud: 0.25, rain: 0.0, wet: 0.0, seed: seed | 1, rain_left: f32::INFINITY }
     }
 
     /// The clock and the weather on by `dt` s; true if a new spell began (told at once).
@@ -60,8 +62,25 @@ impl Sky {
                 self.seed = self.seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
                 let r = (self.seed >> 8) as f32 / 16_777_216.0;
                 kind = if r < 0.45 { Weather::Clear } else if r < 0.75 { Weather::Cloudy } else { Weather::Rain };
+                // (2026-11-29 — showers, not days of rain: a rain spell 90–210 s — 1–3 min of rain once the sky has
+                //  closed in — and never two in a row; Atmosphere.ts rolls the same)
+                if kind == Weather::Rain && self.spell == Weather::Rain {
+                    kind = Weather::Cloudy;
+                }
                 self.spell = kind;
-                self.left = 180.0 + ((self.seed >> 4) % 240) as f32;
+                self.left = if kind == Weather::Rain { 90.0 + ((self.seed >> 4) % 120) as f32 } else { 180.0 + ((self.seed >> 4) % 240) as f32 };
+                rolled = true;
+            }
+        }
+        // (rain asked for by hand: a shower's length, then the spells take the sky back — a cloudy one)
+        if self.weather == Weather::Rain && clock {
+            self.rain_left -= dt;
+            if self.rain_left <= 0.0 {
+                self.weather = Weather::Auto;
+                self.spell = Weather::Cloudy;
+                kind = Weather::Cloudy;
+                self.left = 180.0;
+                self.rain_left = f32::INFINITY;
                 rolled = true;
             }
         }
@@ -87,6 +106,8 @@ impl Sky {
         }
         if let Some(w) = weather {
             self.weather = w;
+            self.seed = self.seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            self.rain_left = if w == Weather::Rain { 90.0 + ((self.seed >> 4) % 120) as f32 } else { f32::INFINITY };
         }
         if wait_out {
             self.spell = Weather::Clear;
@@ -132,12 +153,52 @@ mod tests {
         }
         assert!(rolls >= 4, "half an hour: a new spell every 3–7 minutes ({rolls})");
         s.set(None, Some(Weather::Rain), false);
-        for _ in 0..20 * 120 {
+        for _ in 0..20 * 60 {
             s.tick(0.05);
         }
         assert!(s.cloud > 0.9 && s.rain > 0.5, "pinned rain: {} {}", s.cloud, s.rain);
         s.set(Some(6.5), None, true);
         assert_eq!(s.weather, Weather::Clear);
         assert!(s.rain == 0.0 && s.cloud < 0.3 && (s.hour - 6.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn showers_not_days_of_rain() {
+        // (2026-11-29, the user: rain 1–3 min, never more than 3–5): over ten hours of spells, every stretch of rain
+        // (the rain over half) lasts 3½ min at the most, and rain spells never come back to back
+        for seed in [1u32, 7, 99, 12345, 4242] {
+            let mut s = Sky::new(seed);
+            let (mut raining, mut longest, mut showers, mut last) = (0.0f32, 0.0f32, 0, Weather::Clear);
+            for _ in 0..20 * 3600 * 10 {
+                if s.tick(0.05) {
+                    assert!(!(s.spell == Weather::Rain && last == Weather::Rain), "two rain spells in a row (seed {seed})");
+                    last = s.spell;
+                }
+                if s.rain > 0.5 {
+                    if raining == 0.0 {
+                        showers += 1;
+                    }
+                    raining += 0.05;
+                    longest = longest.max(raining);
+                } else {
+                    raining = 0.0;
+                }
+            }
+            assert!(longest <= 210.0, "a shower of {longest} s (seed {seed})");
+            assert!(showers > 5, "ten hours, {showers} showers (seed {seed})");
+        }
+        // rain asked for by hand: a shower, then the spells again
+        let mut s = Sky::new(3);
+        s.set(None, Some(Weather::Rain), false);
+        let mut t = 0.0f32;
+        while s.weather == Weather::Rain && t < 600.0 {
+            s.tick(0.05);
+            t += 0.05;
+        }
+        assert!(s.weather == Weather::Auto && (90.0..=211.0).contains(&t), "pinned rain ended after {t} s");
+        for _ in 0..20 * 60 {
+            s.tick(0.05);
+        }
+        assert!(s.rain == 0.0, "and it stops: {}", s.rain);
     }
 }

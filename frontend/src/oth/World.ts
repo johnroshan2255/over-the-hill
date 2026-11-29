@@ -22,6 +22,8 @@ import { Terrain } from './Terrain'
 import type { TerrainShadow } from './TerrainShadow'
 import { placeTrees, Trees, TREE_STRIDE } from './Trees'
 import { Water } from './Water'
+import { freshTowers, seatTowers } from './Regions'
+import { SHOPS } from './Shops'
 import { Clutter } from './Clutter'
 import { Mist } from './Mist'
 
@@ -93,7 +95,8 @@ export class World {
     /** Every landmark and camp (the signposts, the map, the journal count them). */
     readonly places: Landmark[],
     /** The valley's cave world (Blender's — CaveWorld.ts; its physics a triangle mesh: main.ts). */
-    readonly cave: CaveWorld | null = null,
+    /** (made after the game has begun — loadCave) */
+    public cave: CaveWorld | null = null,
   ) {}
 
   /** Build world `id` (its files fetched first); `pace` runs between the steps. */
@@ -126,6 +129,8 @@ export class World {
       stepDone(label)
     }
     const { atmos, tier, shadow } = env
+    // (an old tower given a new seat — Regions.ts: moved first, so what's placed round the landmarks sees where it stands)
+    if (id === 'valley') seatTowers(map)
     await step('shadow', () => shadow.setMap(map))
     let farGrid = new GFX.Vector4()
     const terrain = await step('terrain', () => {
@@ -150,10 +155,16 @@ export class World {
     // places' ground taken out before the trees and bushes are built
     let treeAll = new Float32Array(treeData)
     const placed = await step('places', () => placeThings(map, rocks, { data: treeAll, count: treeAll.length / TREE_STRIDE } as unknown as Trees))
+    // THE REGIONS' FRESH TOWERS and THE REPAIR SHOPS (2026-11-28 — docs/PLAN_explore.md): landmarks like the others,
+    // added before the new places are planned round them
+    if (id === 'valley') map.meta.landmarks = [...(map.meta.landmarks ?? []), ...freshTowers(map), ...SHOPS.map((s) => ({ id: s.id, kind: 'shop' as const, name: s.name, x: s.x, z: s.z, y: map.height(s.x, s.z), rot: s.rot, r: 9 }))]
     // (?sites=0: without the new places — the cost A/B)
     // (the cave world's shape: its hill's top, its apron — fetched before the places are chosen: it takes the most room)
     const caveMeta = gameParams().get('cave') === '0' ? null : await loadCaveMeta(WORLDS[id].path)
     const plan = gameParams().get('sites') === '0' ? { sites: [], keep: [] } : await step('sites', () => planSites(map, rocks, placed.props, [...(map.meta.landmarks ?? []), ...placed.camps], 1000, caveMeta))
+    // (the trees, bushes and stones kept off the fresh towers and the shops: their ground)
+    // (and every tower: an old one given a new seat — Regions.ts — stands where the map planted trees)
+    if (id === 'valley') for (const l of map.meta.landmarks ?? []) if ((l.id >= 400 && l.id < 420) || l.kind === 'tower') (plan.keep as [number, number, number][]).push([l.x, l.z, l.kind === 'shop' ? 14 : 8])
     // THE WARDENS' COUNTRY (Wardens.ts): its ruins planned now, so the trees, bushes and stones keep off them
     const wplan = await step('wardens plan', () => planWardens(map, rocks))
     const wk = new Map<number, [number, number, number][]>()
@@ -234,21 +245,36 @@ export class World {
     const clutter = !LOOK || gameParams().get('clutter') === '0' ? null : await step('clutter', () => new Clutter(map, atmos, shadow, tier, env.farGrid, { data: trees.data, count: trees.count, stride: TREE_STRIDE },
       (x, z) => open(x, z) && placeKeep.every(([kx, kz, r]) => (x - kx) ** 2 + (z - kz) ** 2 > r * r)))
     const birds = env.birds ? await step('birds', () => new Birds(atmos, terrain)) : null
-    // THE CAVE WORLD (cave.glb, Draco): laid on the land where Sites put it
+    // THE CAVE WORLD (cave.glb, Draco): laid on the land where Sites put it — MADE AFTER THE GAME HAS BEGUN
+    // (2026-11-28, the loading pass: 3.7 s of the load, for a place 2 km from where a new game starts — World.loadCave,
+    // main.ts; warmed hidden, then shown)
     const caveSite = places.find((l) => l.kind === 'cave')
-    const tCave = performance.now()
-    const cave = caveSite && caveMeta ? await CaveWorld.load(WORLDS[id].path, map, caveSite, caveMeta, atmos, shadow, tier, env.farGrid, rocks.footprint, terrain) : null
-    if (cave) cave.grassOn(map, grass) // (the field's grass on its hill)
-    if (cave) cave.addPools(water.poolMaterial()) // (its ponds: the valley's water)
-    // (and the field's grass on its floor: the same blades, a field of their own — drawn only with the inside)
-    const floor = gameParams().get('cavegrass') === '0' ? null : cave?.grassFloor(map) // (?cavegrass=0: none — the A/B)
-    const caveGrass = floor ? await step('cave grass', () => { const g = new Grass(map, atmos, terrain, tier, floor.foot, env.renderer, true); g.setHill(floor.lift, floor.x0, floor.z0, 2, floor.n, true, floor.cpu); return g }) : null
-    if (cave && glow) glow.lift = (x, z) => cave.liftAt(x, z) // (no sun's glare through the hill)
-    timings.cave = performance.now() - tCave
-    const w = new World(id, map, terrain, rocks, grass, water, falls, trees, bushes, horizon, bridges, glow, landmarks, props, birds, places, cave)
+    const w = new World(id, map, terrain, rocks, grass, water, falls, trees, bushes, horizon, bridges, glow, landmarks, props, birds, places, null)
+    w.caveJob = caveSite && caveMeta ? async () => {
+      const tCave = performance.now()
+      const cave = await CaveWorld.load(WORLDS[id].path, map, caveSite, caveMeta, atmos, shadow, tier, env.farGrid, rocks.footprint, terrain)
+      if (!cave) return
+      cave.grassOn(map, grass) // (the field's grass on its hill)
+      cave.addPools(water.poolMaterial()) // (its ponds: the valley's water)
+      // (and the field's grass on its floor: the same blades, a field of their own — drawn only with the inside)
+      const floor = gameParams().get('cavegrass') === '0' ? null : cave.grassFloor(map) // (?cavegrass=0: none — the A/B)
+      const caveGrass = floor ? (() => { const g = new Grass(map, atmos, terrain, tier, floor.foot, env.renderer, true); g.setHill(floor.lift, floor.x0, floor.z0, 2, floor.n, true, floor.cpu); return g })() : null
+      if (glow) glow.lift = (x, z) => cave.liftAt(x, z) // (no sun's glare through the hill)
+      w.timings.cave = performance.now() - tCave
+      // (SHOWN after: warmed while hidden — its pipelines made off the thread, a few a frame, in the background — then
+      //  into the world. Its physics' mesh comes with it: World.cave)
+      w.caveShow = async () => {
+        await env.renderer.compileAsync(cave.group, env.camera, env.scene)
+        if (caveGrass) await env.renderer.compileAsync(caveGrass.group, env.camera, env.scene)
+        w.cave = cave
+        w.caveGrass = caveGrass
+        if (caveGrass) w.group.add(caveGrass.group)
+        w.group.add(cave.group)
+      }
+      w.caveBuilt = cave
+    } : null
     w.farGrid.copy(farGrid)
     Object.assign(w.timings, timings)
-    w.caveGrass = caveGrass
     w.wonders = wonders
     w.group.add(wonders.group)
     w.wardens = wardens
@@ -258,11 +284,9 @@ export class World {
     if (mist) w.group.add(mist.mesh)
     if (clutter) w.group.add(clutter.group)
     if (gameParams().get('wdraw') !== '0') w.group.add(wardens.group)
-    if (caveGrass) w.group.add(caveGrass.group)
     w.group.add(props.group, landmarks.group, terrain.mesh, grass.group, rocks.group, trees.group, bushes.group, water.group, falls.group, bridges.group)
     if (glow) w.group.add(glow.group)
     if (birds) w.group.add(birds.mesh)
-    if (cave) w.group.add(cave.group)
     // WARM: its textures on the GPU (one a frame — ~35 MB went up in the first frame after a swap) and its shaders
     // compiled (in parallel where the browser can) before it's ever drawn
     const textures = new Set<GFX.Texture>()
@@ -279,6 +303,26 @@ export class World {
     w.timings.compile = performance.now() - tc
     w.timings.total = performance.now() - t0
     return w
+  }
+
+  /** (the cave world's making, kept for after the game has begun; then its showing) */
+  caveJob: (() => Promise<void>) | null = null
+  caveShow: (() => Promise<void>) | null = null
+  /** (made, not shown yet) */
+  caveBuilt: CaveWorld | null = null
+  /** THE CAVE WORLD made now (main.ts: once the game's on; ?at=cave: before) — its physics' mesh comes with it. */
+  async loadCave(show = true): Promise<CaveWorld | null> {
+    const j = this.caveJob
+    this.caveJob = null
+    if (j) await j()
+    if (show) await this.showCave()
+    return this.caveBuilt
+  }
+  /** The cave world made earlier, shown now (warmed first: no stall as it comes into view). */
+  async showCave(): Promise<void> {
+    const s = this.caveShow
+    this.caveShow = null
+    if (s) await s()
   }
 
   /** This world's far grid values (the shared Vector4 takes them when it's entered). */

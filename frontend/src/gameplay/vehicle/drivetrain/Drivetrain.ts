@@ -204,6 +204,9 @@ export class Drivetrain {
   readonly dmgGrip = [1, 1, 1, 1, 1, 1, 1, 1]
   readonly toe = [0, 0, 0, 0, 0, 0, 0, 0]
   readonly dmgDrag = [0, 0, 0, 0, 0, 0, 0, 0]
+  /** (car damage) a wheel GRINDING — its axle broken, or a bare hub: a drag of this share of the weight on it (it turns
+   *  hard, never locks: the car limps — Damage.ts) */
+  readonly dmgGrind = [0, 0, 0, 0, 0, 0, 0, 0]
   boostFactor = 1.6
   /** Automatic idle creep with no pedals (a real torque converter's); off = brake hold: it waits for the gas. */
   idleCreep = false
@@ -479,7 +482,7 @@ export class Drivetrain {
         if (this.handbrake && (i >> 1) === R.axles.length - 1) Tb += 1.5 * gp.mu * this.FzStatic[i] * r + 0.6 * this.brakeMax[i]
         if (this.selector === 'P') Tb += 1e6
         const crr = gp.crr + gp.sand * 0.1 * Math.min(1, Math.abs(this.kappa[i]))
-        const Tf = Tb + this.dmgDrag[i] + (wi.contact ? crr * Math.max(0, wi.Fz) * r : 0)
+        const Tf = Tb + this.dmgDrag[i] + this.dmgGrind[i] * this.FzStatic[i] * r + (wi.contact ? crr * Math.max(0, wi.Fz) * r : 0)
         const dw = (Tf / this.I[i]) * h
         this.omega[i] = Math.abs(this.omega[i]) <= dw ? 0 : this.omega[i] - Math.sign(this.omega[i]) * dw
       }

@@ -1,10 +1,11 @@
+import { WEAPONS_ON } from '../oth/features'
 import keyArt from '../assets/ui/key-art.jpg'
 import keyArtSmall from '../assets/ui/key-art-sm.jpg'
 import keyArtAvif from '../assets/ui/key-art.avif'
 import keyArtLargeAvif from '../assets/ui/key-art-lg.avif'
 import keyArtSmallAvif from '../assets/ui/key-art-sm.avif'
 import { PAINTS, VEHICLES, vehicleDef, type VehicleDef } from '../gameplay/vehicle/catalogue'
-import { loadJournal, type Journal } from '../journal'
+import { carPrice, loadJournal, owns, saveJournal, type Journal } from '../journal'
 import { loadProgress, type Progress } from '../save'
 import { DEFAULTS, loadSettings, saveSettings, type CarId, type RideId, type Settings } from '../settings'
 import { type Account, accountSlot, ApiError, createWorld, defaultName, enterWorld, findPublic, friendsSessions, joinWorld, listWorlds, loadAccount, type SessionKind, signIn, type WorldRow } from '../net/api'
@@ -23,6 +24,8 @@ import './menu.css'
 export interface MenuHandlers {
   /** Title: start the game (resume = from the saved progress). */
   onPlay?: (resume: boolean) => void
+  /** (the title) NEW GAME, the warning confirmed: the progress erased and a fresh game begun (main.ts) */
+  onNewGame?: () => void
   /** Pause: back to the game. */
   onResume?: () => void
   /** Pause: save and restart with the new settings, at the same spot. */
@@ -31,6 +34,11 @@ export interface MenuHandlers {
   onQuit?: () => void
   /** Pause: the GARAGE's pick taken at once (the car, or a two-wheeler) — the game swaps you onto it. */
   onVehicle?: (ride: RideId, car: CarId) => void
+  /** BUYING A CAR (the garage — docs/PLAN_explore.md §6): in the game the game's purse pays (true: bought); on the title
+   *  screen, left out, the journal pays here. */
+  onBuy?: (car: CarId, price: number) => boolean
+  /** (in the game) its purse and cars as they are now — the saved journal lags them, or isn't kept (?save=0) */
+  journal?: () => Journal
   /** Pause: a setting changed — the game takes what it can at once (main.ts applySettings); key: which one. */
   onSettings?: (s: Settings, key: keyof Settings) => void
   /** Title: into co-op world `world`, a session of kind `kind` (the CO-OP screen). */
@@ -84,7 +92,7 @@ const AUDIO: Choice[] = [
 
 const PLAY: Choice[] = [
   { key: 'damage', label: 'Car damage', help: 'Crashes count: the body crumples where it is hit, windows crack and fall out, lamps break, a bent axle pulls the car to one side, tyres burst, a wheel can be torn off, and the engine wears out — steam, smoke, misfires, then it dies; a burning car blows up. Mend it by resting at a camp, or with REPAIR on the wheel (for ◆). Off: cars take nothing. Changing it restarts the game.', options: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'companion', label: 'Companion', help: 'Solo play only. Companion: a man who walks beside you, sits in your passenger seat when you get in near him, or follows in his own car (H calls him). Enemy: he comes after you — punches and kicks on foot (you hit back: J punch, U kick), and rams your car with his. Off: you are alone.', options: [{ v: 'off', label: 'Off' }, { v: 'friend', label: 'Companion' }, { v: 'enemy', label: 'Enemy' }] },
+  { key: 'companion', label: 'Companion', help: WEAPONS_ON ? 'Solo play only. Companion: a man who walks beside you, sits in your passenger seat when you get in near him, or follows in his own car (H calls him). Enemy: he comes after you — punches and kicks on foot (you hit back: J punch, U kick), and rams your car with his. Off: you are alone.' : 'Solo play only. Companion: a man who walks beside you, sits in your passenger seat when you get in near him, or follows in his own car (H calls him). Off: you are alone.', options: [{ v: 'off', label: 'Off' }, { v: 'friend', label: 'Companion' }, ...(WEAPONS_ON ? [{ v: 'enemy', label: 'Enemy' }] : [])] },
 ] as Choice[]
 
 const COOP: Choice[] = [
@@ -126,6 +134,8 @@ export class Menu {
   /** A line for the side panel after a try (e.g. "Need 40 more coins"). */
   private readonly progress: Progress | null = loadProgress()
   private screen: Screen = 'main'
+  /** (the title) NEW GAME pressed with progress kept: the warning shows instead of the list (0: keep, 1: erase) */
+  private warn: number | null = null
   private tab = 0
   private sel = 0
   private readonly onKey = (e: KeyboardEvent) => this.key(e)
@@ -189,7 +199,8 @@ export class Menu {
     }
   }
   private draw(): void {
-    if (this.screen === 'main') this.view.replaceChildren(...(this.mode === 'title' ? [this.brand()] : this.mode === 'camp' ? [this.brand(this.h.heading ?? 'Camp', 'Camp')] : []), this.mainList(), this.hints(['Enter', 'Select'], ...(this.mode !== 'title' ? [['Esc', this.mode === 'camp' ? 'Leave' : 'Resume'] as [string, string]] : [])))
+    if (this.screen === 'main' && this.warn !== null) this.view.replaceChildren(this.warning(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Esc', 'Keep my game']))
+    else if (this.screen === 'main') this.view.replaceChildren(...(this.mode === 'title' ? [this.brand()] : this.mode === 'camp' ? [this.brand(this.h.heading ?? 'Camp', 'Camp')] : []), this.mainList(), this.hints(['Enter', 'Select'], ...(this.mode !== 'title' ? [['Esc', this.mode === 'camp' ? 'Leave' : 'Resume'] as [string, string]] : [])))
     else if (this.screen === 'coop') this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Esc', 'Back']))
     else if (this.screen === 'online') this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Q E', 'Tabs'], ['Esc', 'Back']))
     else this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['← →', 'Change'], ['Q E', 'Tabs'], ['Esc', 'Back']))
@@ -216,12 +227,54 @@ export class Menu {
     const p = this.progress
     return [
       ...(p ? [{ label: 'Continue', note: `${(p.travelled / 1000).toFixed(1)} km · ${ago(p.savedAt)}`, go: () => this.h.onPlay?.(true) }] : []),
-      { label: p ? 'New start' : 'Play', note: 'The Valley', go: () => this.h.onPlay?.(false) },
+      { label: this.hasProgress() ? 'New game' : 'Play', note: 'The Valley', go: () => { if (this.hasProgress() && this.h.onNewGame) { this.warn = 0; this.render() } else this.h.onPlay?.(false) } },
       { label: 'Garage', go: () => this.open('garage') },
       { label: 'Settings', go: () => this.open('settings') },
       { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
       { label: 'Co-op', note: 'with friends', go: () => this.openCoop() },
     ]
+  }
+
+  /** Anything a new game would erase: a journey, money, a car bought, a region unlocked, a place found. */
+  private hasProgress(): boolean {
+    return !!this.progress || this.j.coins > 0 || !!this.j.cars?.length || (this.j.kits ?? 0) > 0 || this.counted('oth.regions.') > 0 || this.counted('oth.found.') > 0
+  }
+  /** How many ids are kept under every key starting `prefix` (all the worlds'). */
+  private counted(prefix: string): number {
+    let n = 0
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k?.startsWith(prefix)) n += (JSON.parse(localStorage.getItem(k) ?? '[]') as unknown[]).length
+      }
+    } catch { /* (none) */ }
+    return n
+  }
+  /** THE WARNING before a new game (2026-11-29, the user): what will be lost, by name and number; KEEP MY GAME first. */
+  private warning(): HTMLElement {
+    const p = this.progress, j = this.j, lost: string[] = []
+    if (p) lost.push(`Your journey — ${(p.travelled / 1000).toFixed(1)} km travelled`)
+    if (j.coins > 0) lost.push(`${j.coins.toLocaleString()} ◆ — all your money`)
+    const regions = this.counted('oth.regions.'), found = this.counted('oth.found.')
+    lost.push(regions ? `${regions} of 5 regions unlocked — the map goes back under fog` : 'The map — back under fog')
+    if (found) lost.push(`${found} places found`)
+    if (j.cars?.length) lost.push(`${j.cars.length} ${j.cars.length === 1 ? 'car' : 'cars'} bought in the garage`)
+    if ((j.kits ?? 0) > 0) lost.push(`${j.kits} repair ${j.kits === 1 ? 'kit' : 'kits'}`)
+    lost.push('The weapons you found, the notes you read, the vaults you opened')
+    const items: [string, () => void][] = [['Keep my game', () => { this.warn = null; this.render() }], ['Erase everything & start new', () => this.h.onNewGame?.()]]
+    const box = el('section', 'oh-warn', [
+      el('h2', '', ['Start a new game?']),
+      el('p', '', ['Everything you have done will be erased — this can\'t be undone:']),
+      el('ul', '', lost.map((t) => el('li', '', [t]))),
+      el('p', 'oh-warn-keep', ['Kept: your settings.']),
+    ])
+    const nav = el('nav', 'oh-main oh-warn-nav', items.map(([label, go], i) => {
+      const b = el('button', 'oh-item' + (i === 1 ? ' oh-danger' : '') + (i === this.warn ? ' sel' : ''), [label])
+      b.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.warn !== i) { this.warn = i; this.render() } })
+      b.addEventListener('click', go)
+      return b
+    }))
+    return el('div', 'oh-warn-wrap', [box, nav])
   }
 
   private mainList(): HTMLElement {
@@ -300,23 +353,51 @@ export class Menu {
 
   private chosen(r: Ride): boolean { return r.ride === (this.s.ride ?? 'car') && (r.ride !== 'car' || r.car!.id === this.s.car) }
 
+  /** (the garage: a car asked to be bought — clicked once more, it is) */
+  private buyAsk: string | null = null
+  private buyNote = ''
+
   private cars(): [HTMLElement, HTMLElement] {
     this.sel = Math.min(this.sel, RIDES.length - 1)
+    this.j = this.h.journal?.() ?? loadJournal()
     const tiles = RIDES.map((r, i) => {
-      const on = this.chosen(r)
-      const b = el('button', 'oh-car' + (i === this.sel ? ' sel' : '') + (on ? ' chosen' : ''), [
+      const on = this.chosen(r), locked = !!r.car && !owns(this.j, r.car.id)
+      const b = el('button', 'oh-car' + (i === this.sel ? ' sel' : '') + (on ? ' chosen' : '') + (locked ? ' locked' : ''), [
         ...(r.img ? [picture(r.img, r.name)] : []), el('h3', '', [r.name]), el('p', '', [r.line]), ...(on ? [el('span', 'oh-tag', ['Selected'])] : []),
+        ...(locked ? [el('span', 'oh-tag oh-lock', [`🔒 ${carPrice(r.car!.id)} ◆`])] : []),
       ])
       b.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i) { this.sel = i; this.render() } })
       b.addEventListener('click', () => { this.sel = i; this.pickCar(i) })
       return b
     })
     const r = RIDES[this.sel]
-    return [el('div', 'oh-list', [el('div', 'oh-cars', tiles)]), el('div', 'oh-side', [...(r.img ? [picture(r.img, r.name, 'oh-side-img')] : []), el('h4', '', [r.name]), el('p', '', [r.blurb]), ...(r.car ? [stats(r.car)] : [])])]
+    // (a car not yours yet: its price, what you have, BUY — clicked again to confirm)
+    const locked = !!r.car && !owns(this.j, r.car.id), price = r.car ? carPrice(r.car.id) : 0
+    const buy: HTMLElement[] = []
+    if (locked) {
+      const asking = this.buyAsk === r.car!.id, can = this.j.coins >= price
+      const btn = el('button', 'oh-buy' + (can ? '' : ' poor'), [asking ? `Confirm · ${price} ◆` : `Buy · ${price} ◆`])
+      btn.addEventListener('click', (e) => { e.stopPropagation(); this.pickCar(this.sel) })
+      buy.push(el('p', 'oh-note', [can ? `You have ${this.j.coins} ◆ — find places and climb the towers to earn more.` : `You have ${this.j.coins} ◆ — ${price - this.j.coins} more to find: places, towers, regions.`]), btn)
+      if (this.buyNote) buy.push(el('p', 'oh-note oh-err', [this.buyNote]))
+    }
+    return [el('div', 'oh-list', [el('div', 'oh-cars', tiles)]), el('div', 'oh-side', [...(r.img ? [picture(r.img, r.name, 'oh-side-img')] : []), el('h4', '', [r.name]), el('p', '', [r.blurb]), ...buy, ...(r.car ? [stats(r.car)] : [])])]
   }
 
   private pickCar(i: number): void {
     const r = RIDES[i]
+    // NOT YOURS YET: the first click asks, the second buys — if the purse holds it
+    if (r.car && !owns(this.j, r.car.id)) {
+      const id = r.car.id as CarId, price = carPrice(id)
+      this.buyNote = ''
+      if (this.buyAsk !== id) { this.buyAsk = id; this.render(); return }
+      this.buyAsk = null
+      if (this.j.coins < price) { this.buyNote = `Not enough ◆: ${price} needed, you have ${this.j.coins}`; this.render(); return }
+      const ok = this.h.onBuy ? this.h.onBuy(id, price) : (() => { const j = loadJournal(); if (j.coins < price) return false; j.coins -= price; j.cars = [...(j.cars ?? []), id]; saveJournal(j); return true })()
+      this.j = this.h.journal?.() ?? loadJournal()
+      if (!ok) { this.buyNote = 'Not enough ◆'; this.render(); return }
+    }
+    this.buyAsk = null
     this.s.ride = r.ride
     if (r.car) this.s.car = r.car.id as CarId
     saveSettings(this.s)
@@ -628,6 +709,15 @@ export class Menu {
     e.stopPropagation() // (the game doesn't see keys while a menu is open)
     if (this.screen === 'coop') { this.coopKey(e); return }
     if (this.screen === 'online') { this.onlineKey(e); return }
+    if (this.screen === 'main' && this.warn !== null) {
+      if (c === 'ArrowDown' || c === 'KeyS' || c === 'ArrowUp' || c === 'KeyW') this.warn = 1 - this.warn
+      else if (c === 'Enter' || c === 'Space') { if (this.warn === 1) this.h.onNewGame?.(); else this.warn = null }
+      else if (c === 'Escape' || c === 'Backspace') this.warn = null
+      else return
+      e.preventDefault()
+      this.render()
+      return
+    }
     if (this.screen === 'main') {
       const items = this.mainItems()
       if (c === 'ArrowDown' || c === 'KeyS') this.sel = nextEnabled(items, this.sel, 1)

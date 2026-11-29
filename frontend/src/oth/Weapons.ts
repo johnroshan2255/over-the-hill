@@ -1,3 +1,4 @@
+import { WEAPONS_ON } from './features'
 import * as GFX from './gfx'
 import DATA from '../../../proto/weapons.json'
 import META from '../assets/models/weapons/weapons.meta.json'
@@ -476,7 +477,7 @@ export class Arsenal {
     on('mouseup', (e) => { if (e.button === 0) this.press('fire', false); else if (e.button === 2) this.press('alt', false) })
     on('wheel', (e) => { if (this.active && this.current === 'sniper') this.setScope(this.scope + (e.deltaY < 0 ? 1 : -1), true) }, { passive: true })
     on('blur', () => { this.trigger = false; this.aimHeld = false })
-    if (save) this.load()
+    if (save && WEAPONS_ON) this.load()
     // THE PHONE'S BUTTONS (right thumb, on foot): FIRE (held: the AK-47 goes on), AIM / the scope / a kick, RELOAD —
     // the page's own pads (index.html `.oth-wpad`: round the right thumb, placed for a phone sideways, a short one, and
     // upright; `phonepads.mjs` checks none leaves the screen or lies on another. The third stood 318 px up from the
@@ -544,6 +545,7 @@ export class Arsenal {
   }
   /** A weapon found: yours, loaded; again: its rounds filled. */
   give(id: WeaponId): void {
+    if (!WEAPONS_ON) return
     const s = SPECS[id]
     this.owned.add(id)
     this.ammo[id] = [s.magazine, s.reserve]
@@ -556,7 +558,7 @@ export class Arsenal {
 
   /** Into the hands (null: put away). The new one's draw before it can be used. */
   equip(id: WeaponId | null): void {
-    if (id && !this.owned.has(id)) return
+    if (id && (!WEAPONS_ON || !this.owned.has(id))) return
     if (id === this.current) return
     this.current = id
     this.setScope(0)
@@ -993,7 +995,8 @@ export class Pickups {
     // on the map as it opens) hold the first four; the Wardens' ruins out in the outland the rest
     const near = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - start.x, a.z - start.z) - Math.hypot(b.x - start.x, b.z - start.z)
     const inBox = (l: { x: number; z: number }) => Math.abs(l.x) < half - 60 && Math.abs(l.z) < half - 60
-    const own = landmarks.filter((l) => (l.kind === 'ruin' || l.kind === 'ghost' || l.kind === 'tower' || l.kind === 'wreck') && inBox(l)).sort(near).slice(0, 4)
+    // (not the fire towers since 2026-11-28: they're climbed now — Climb.ts — and the pickup's beam stood by the ladder)
+    const own = landmarks.filter((l) => (l.kind === 'ruin' || l.kind === 'ghost' || l.kind === 'wreck') && inBox(l)).sort(near).slice(0, 4)
     const ruins = [...own, ...landmarks.filter((l) => l.kind === 'warden').sort(near)]
     let seen: string[] = []
     if (keep) try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[] } catch { /* (none) */ }

@@ -106,7 +106,9 @@ export class GroundCache {
       this.baked += all ? this.S * this.S : (Math.min(Math.abs(wx - ox), n) + Math.min(Math.abs(wz - oz), n)) * this.S
       if (first) { target = r.getRenderTarget(); auto = r.autoClear; r.setRenderTarget(this.rt); r.autoClear = false; first = false }
       this.rt.viewport.set(tx, ty, this.S, this.S)
-      r.render(this.scene, this.cam)
+      // (its pipeline compiled off the thread the first time — GFX.asyncDraws: not drawn till it's made, the level
+      //  baked again at the next update)
+      if (GFX.asyncDraws(() => r.render(this.scene, this.cam))) continue
       if (L < 0) { this.far = true; continue }
       this.wx[L] = wx
       this.wz[L] = wz

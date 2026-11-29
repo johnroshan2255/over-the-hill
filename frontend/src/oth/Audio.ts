@@ -118,11 +118,57 @@ export class OthAudio {
   }
 
   private noise: AudioBuffer | null = null
-  /** A CRASH's sounds (Damage.ts), made here — nothing loaded: 'crash' the thud and crunch of metal (k: 0 … 1, how
-   *  hard), 'glass' a pane falling out, 'boom' a car going up. Noise through a filter that closes, over a low thump. */
+  /** (the crash's recorded takes — Kenney's Impact Sounds, CC0: loaded as the sound starts) */
+  private readonly sfx = new Map<string, AudioBuffer>()
+  private readonly lastTake = new Map<string, number>()
+  private lastCrash = 0
+  /** A take of `set` (crash_thud, crash_crunch, …) — never the one before — at `gain`, its pitch `rate` give or take 4 %,
+   *  its level ±2 dB (the same blow twice never sounds twice the same — docs/ASSETS.md; the audio-design skill's "kill
+   *  the machine-gun repeat"). False when none is loaded yet. */
+  private take(set: string, n: number, gain: number, rate = 1, at = 0): boolean {
+    const ctx = this.ctx!
+    let i = Math.floor(Math.random() * n)
+    if (n > 1 && i === this.lastTake.get(set)) i = (i + 1) % n
+    const buf = this.sfx.get(`${set}_${i}.mp3`)
+    if (!buf) return false
+    this.lastTake.set(set, i)
+    const s = ctx.createBufferSource(), g = ctx.createGain()
+    s.buffer = buf
+    s.playbackRate.value = rate * (0.96 + 0.08 * Math.random())
+    g.gain.value = gain * 10 ** ((Math.random() * 4 - 2) / 20)
+    s.connect(g).connect(this.master)
+    s.start(ctx.currentTime + at)
+    return true
+  }
+  /** A CRASH's sounds (Damage.ts): 'crash' (k: 0 … 1, how hard) — the body's thud, the panel's punch and the crunch of
+   *  sheet metal, RECORDED takes (2026-11-29, the user: "fix that car damaging sound, now it's like eeee – eeee": the
+   *  scream was the engine on its limiter against a LOCKED jammed wheel — Damage.ts; the crash itself was noise
+   *  through a filter, thin); 'glass' a pane falling out, a lamp; 'boom' a car going up (made here: a low thump and
+   *  noise). Blows close together (scraping along a wall: a blow every step) make one sound, not a rattle. */
   impact(kind: 'crash' | 'glass' | 'boom', k = 1): void {
     const ctx = this.ctx
     if (!ctx || this.muted) return
+    if (kind === 'crash' || kind === 'glass') {
+      const K = Math.max(0, Math.min(1, k)), now = ctx.currentTime
+      if (kind === 'crash') {
+        // (a blow 90 ms after the last, no harder than it was: the same crash going on)
+        if (now - this.lastCrash < 0.09 && K < 0.6) return
+        this.lastCrash = now
+        // heavier: lower and louder; a tap: the light panel alone
+        const rate = 1.06 - 0.16 * K
+        let any = false
+        if (K < 0.3) any = this.take('crash_light', 4, 0.25 + 0.9 * K, 1.05 - 0.1 * K)
+        else {
+          any = this.take('crash_thud', 3, 0.35 + 0.5 * K, rate)
+          any = this.take('crash_body', 3, 0.3 + 0.45 * K, rate) || any
+          any = this.take('crash_crunch', 5, 0.18 + 0.5 * K, rate, 0.012) || any
+          // (a hard one: a second crunch a moment after — the metal still giving)
+          if (K > 0.65) this.take('crash_crunch', 5, 0.3 * K, rate * 0.92, 0.07 + 0.04 * Math.random())
+        }
+        if (any) return
+      } else if (this.take(K > 0.6 ? 'glass_heavy' : 'glass_light', 3, 0.25 + 0.45 * K)) return
+      // (not loaded yet: the made sound below)
+    }
     if (!this.noise) {
       const n = (this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)), d = n.getChannelData(0)
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
@@ -167,8 +213,45 @@ export class OthAudio {
     }
   }
 
+  /** A PENCIL'S TICK on the survey note (SurveyNote): two quick scratches, a little different each time. */
+  scribble(): void {
+    const ctx = this.ctx
+    if (!ctx || this.muted) return
+    if (!this.noise) { const n = (this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 }
+    const t = ctx.currentTime
+    for (const [at, len, f] of [[0, 0.07, 3200], [0.09, 0.16, 2600]] as const) {
+      const s = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain(), t0 = t + at
+      s.buffer = this.noise; s.loop = true
+      bp.type = 'bandpass'; bp.Q.value = 1.4; bp.frequency.setValueAtTime(f * (0.9 + 0.2 * Math.random()), t0); bp.frequency.linearRampToValueAtTime(f * 1.35, t0 + len)
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.09, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0005, t0 + len)
+      s.connect(bp).connect(g).connect(this.master)
+      s.start(t0, Math.random() * 0.8); s.stop(t0 + len + 0.02)
+    }
+  }
+  /** The STAMP coming down on the note: a soft thud. */
+  stamp(): void {
+    if (!this.ctx || this.muted) return
+    this.take('crash_thud', 3, 0.28, 1.5)
+  }
+  /** A REPAIR KIT at work (main.ts): spanners on metal for `secs` — a clank now and again, never the same twice. */
+  toolwork(secs: number): void {
+    if (!this.ctx || this.muted) return
+    for (let t = 0.1; t < secs - 0.2; t += 0.28 + Math.random() * 0.45) this.take('tool_clank', 4, 0.22 + 0.12 * Math.random(), 0.9 + 0.25 * Math.random(), t)
+  }
+
   /** Off (the Sound setting, M): set before the first key / tap starts the sound, or any time after. */
   muted = false
+  /** (the game loading behind the title — main.ts) no sound till PLAY: `release` */
+  hold = false
+  /** (the harness) 'off' till it begins, then its context's state */
+  get state(): string { return this.ctx ? this.ctx.state : 'off' }
+  private startNow: (() => void) | null = null
+  /** PLAY pressed: the sound begins — at once if the page has been touched already (PLAY was), else at the first key. */
+  release(): void {
+    this.hold = false
+    const ua = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation
+    if (!this.ctx && (ua?.hasBeenActive ?? true)) this.startNow?.()
+  }
   private beds: Record<'forest' | 'wind' | 'night' | 'stream' | 'fall' | 'fire' | 'pond', Bed> | null = null
   /** Every campfire (Props.fires — the player's camp's among them, at y −1e5 while it isn't pitched). */
   fires: readonly GFX.Vector3[] = []
@@ -217,9 +300,11 @@ export class OthAudio {
   constructor(private readonly map: MapData, private readonly car: Vehicle, private readonly atmos: Atmosphere) {
     this.setWorld()
     const start = () => {
+      if (this.hold) return
       for (const t of ['keydown', 'pointerdown', 'touchstart']) window.removeEventListener(t, start)
       this.init()
     }
+    this.startNow = start
     for (const t of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(t, start)
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'KeyM' || !this.ctx) return
@@ -339,6 +424,10 @@ export class OthAudio {
       return { src, gain }
     }
     void load('tyre_squeal.wav').then((b) => (this.squeal = loopOf(b, this.master)))
+    // the crash's takes (impact): small — 96 KB in all — and wanted the moment a car first hits something
+    for (const [set, n] of [['crash_thud', 3], ['crash_body', 3], ['crash_crunch', 5], ['crash_light', 4], ['glass_heavy', 3], ['glass_light', 3], ['tool_clank', 4]] as const) {
+      for (let i = 0; i < n; i++) void load(`${set}_${i}.mp3`).then((b) => this.sfx.set(`${set}_${i}.mp3`, b)).catch(() => {})
+    }
     void load('tyre_gravel.wav').then((b) => (this.gravel = loopOf(b, this.master)))
     {
       // the ratchet: 36 short bright clicks a second, each a few ms of decaying noise, a little uneven
@@ -564,7 +653,7 @@ export class OthAudio {
       music: this.music ? { src: this.music.src.split('/').pop(), playing: !this.music.paused, t: r(this.music.currentTime) } : null,
       near: { stream: Math.round(this.near.stream), fall: Math.round(this.near.fall), forest: r(this.near.forest), fire: Math.round(this.near.fire), pond: Math.round(this.near.pond), ridge: r(this.near.ridge) },
       voices: this.voices.map((v) => v.kind), clips: [...this.clips].filter(([, b]) => b).map(([f]) => f),
-      wind: this.windGain ? r(this.windGain.gain.value) : null,
+      wind: this.windGain ? r(this.windGain.gain.value) : null, sfx: this.sfx.size,
     }
   }
 

@@ -13,10 +13,26 @@ export interface Journal {
   paints: string[]
   /** How many there are to find in each world (the game writes them; the title screen's journal shows x / n). */
   totals?: Record<string, { places: number }>
+  /** THE CARS OWNED (2026-11-28 — docs/PLAN_explore.md §6: bought in the GARAGE with ◆; the Offroader is everyone's). */
+  cars?: string[]
+  /** REPAIR KITS carried (2026-11-29 — the user: "when the car is damaged too much the user can buy a repair kit and
+   *  use it"): bought and used from the action wheel, anywhere — KIT */
+  kits?: number
 }
 
+/** A REPAIR KIT: its price (◆) and how many can be carried. A shop mends for what the damage costs — cheaper for a
+ *  scrape; a kit is a flat price, anywhere: worth it when the car is badly hurt or far from a shop. */
+export const KIT = { price: 200, carry: 3 } as const
+
 /** What finding things pays. */
-export const REWARD = { place: 60, camp: 30 } as const
+export const REWARD = { place: 60, camp: 30, hidden: 100, tower: 250, tow: 25 } as const
+
+/** WHAT EACH CAR COSTS in the GARAGE (◆ — docs/PLAN_explore.md §6): the small ones, the pickups and boxes, the big
+ *  ones; the Offroader is yours from the start. */
+const SMALL = ['steppe', 'lynx', 'scoutling', 'eightyeight'], BIG = ['wayfarer', 'grandwagon', 'boar', 'woodbox']
+export function carPrice(id: string): number { return id === 'offroader' ? 0 : SMALL.includes(id) ? 400 : BIG.includes(id) ? 1500 : 800 }
+/** Is car `id` owned? (the Offroader always; and whichever car a journey was already in before the prices came) */
+export function owns(j: Journal, id: string): boolean { return carPrice(id) === 0 || !!j.cars?.includes(id) }
 
 const KEY = 'overhill.journal.v1'
 
@@ -26,7 +42,7 @@ export function loadJournal(): Journal {
     // (totals were the valley's alone before the desert: { places } — then with `crates` beside it)
     const t = j?.totals as Journal['totals'] | { places: number } | undefined
     const totals = t && typeof (t as { places?: unknown }).places === 'number' ? { valley: { places: (t as { places: number }).places } } : (t as Journal['totals'])
-    if (j && j.v === 1) return { v: 1, coins: j.coins | 0, paints: j.paints ?? [], totals }
+    if (j && j.v === 1) return { v: 1, coins: j.coins | 0, paints: j.paints ?? [], totals, cars: j.cars ?? [], kits: Math.max(0, Math.min(KIT.carry, j.kits ?? 0) | 0) }
   } catch {
     /* (fresh) */
   }

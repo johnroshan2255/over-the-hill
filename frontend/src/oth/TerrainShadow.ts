@@ -87,6 +87,8 @@ export class TerrainShadow {
   }
 
   onBaked?: () => void
+  /** A bake asked of the worker and not back yet. */
+  get baking(): boolean { return this.busy }
   /** The ground the worker has (setMap). */
   private current: MapData | null = null
 
