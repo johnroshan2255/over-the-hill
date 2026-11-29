@@ -1,3 +1,5 @@
+import { platform } from '../platform'
+import { asset } from '../paths'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
 import { ENGINE_WORKLET, VOICES } from './engineSynth'
@@ -26,7 +28,7 @@ import type { Bike } from './Bike'
  * The DESERT (2026-11-02): wind over the open sand (day and night), the leaves, birds and most crickets only at the
  * oasis, no owls; frogs only by the lagoon (as by any water). A SANDSTORM howls everywhere, a hiss of sand with it.
  */
-const BASE = '/oth/audio/'
+const BASE = asset('oth/audio/')
 const MUSIC = ['music_etirwer.ogg', 'music_middle_of_nowhere.mp3']
 /** The calls' clips (CC0, docs/ASSETS.md): a few of each, one picked at random, its pitch varied a little. */
 const CALLS = {
@@ -213,6 +215,18 @@ export class OthAudio {
     }
   }
 
+  /** A UI TICK (the survey panel's line done — SurveyNote): a short, soft two-note click. */
+  tick(): void {
+    const ctx = this.ctx
+    if (!ctx || this.muted) return
+    const t = ctx.currentTime
+    for (const [at, f] of [[0, 1320], [0.06, 1760]] as const) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), t0 = t + at
+      o.type = 'triangle'; o.frequency.value = f
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.06, t0 + 0.006); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.09)
+      o.connect(g).connect(this.master); o.start(t0); o.stop(t0 + 0.1)
+    }
+  }
   /** A PENCIL'S TICK on the survey note (SurveyNote): two quick scratches, a little different each time. */
   scribble(): void {
     const ctx = this.ctx
@@ -228,19 +242,21 @@ export class OthAudio {
       s.start(t0, Math.random() * 0.8); s.stop(t0 + len + 0.02)
     }
   }
-  /** The STAMP coming down on the note: a soft thud. */
-  stamp(): void {
-    if (!this.ctx || this.muted) return
-    this.take('crash_thud', 3, 0.28, 1.5)
-  }
   /** A REPAIR KIT at work (main.ts): spanners on metal for `secs` — a clank now and again, never the same twice. */
   toolwork(secs: number): void {
     if (!this.ctx || this.muted) return
     for (let t = 0.1; t < secs - 0.2; t += 0.28 + Math.random() * 0.45) this.take('tool_clank', 4, 0.22 + 0.12 * Math.random(), 0.9 + 0.25 * Math.random(), t)
   }
 
-  /** Off (the Sound setting, M): set before the first key / tap starts the sound, or any time after. */
-  muted = false
+  /** Off (the Sound setting, M, CrazyGames' mute): set before the first key / tap starts the sound, or any time after.
+   *  (a SETTER — 2026-11-29: the Sound setting set a plain field, read only by the sounds about to start; the engine,
+   *  the beds and the tyres played on. Now the master's gain goes with it) */
+  get muted(): boolean { return this.mutedNow }
+  set muted(m: boolean) {
+    this.mutedNow = m
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.08)
+  }
+  private mutedNow = false
   /** (the game loading behind the title — main.ts) no sound till PLAY: `release` */
   hold = false
   /** (the harness) 'off' till it begins, then its context's state */
@@ -308,13 +324,21 @@ export class OthAudio {
     for (const t of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(t, start)
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'KeyM' || !this.ctx) return
-      this.muted = !this.muted
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, this.ctx.currentTime, 0.08)
+      // (CrazyGames' mute wins: M never brings the sound back over it)
+      this.muted = platform.muteAudio ? true : !this.muted
     })
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return
       if (document.hidden) { void this.ctx.suspend(); this.music?.pause() } else { void this.ctx.resume(); void this.music?.play().catch(() => {}) }
     })
+    // iOS: a call, another app — the context left 'interrupted' or 'suspended', and only a touch may wake it
+    // (CrazyGames' technical requirements: resume within a user gesture)
+    const wake = () => {
+      const c = this.ctx
+      if (!c || document.hidden || this.hold || (c.state as string) === 'running') return
+      void c.resume()
+    }
+    for (const t of ['touchend', 'pointerup', 'keydown']) document.addEventListener(t, wake, { passive: true })
   }
 
   /** The world's water (the map's — main.ts gives a live one: called again at a crossing): every point of the flowing

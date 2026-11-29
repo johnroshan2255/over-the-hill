@@ -6,6 +6,10 @@
  * screen's edge stops that). Esc gives the cursor back and pauses (main.ts); a menu, the map or the action wheel
  * releases the lock and the next click takes it again. Touch keeps its drag (ChaseCam / main.ts).
  *
+ * ALT (2026-11-29, the user: "like Genshin Impact: holding Alt lets the mouse move, so you can click buttons"): held,
+ * the cursor is free — the lock let go, the camera still — and the HUD (the quest line, the minimap, the buttons)
+ * clickable; let go, the lock is asked for again (where the browser won't without a click, the next key or click does).
+ *
  * The cameras subscribe: `onMouseLook((dx, dy) => …)` gets the movement in CSS pixels; each checks its own state.
  */
 type Look = (dx: number, dy: number) => void
@@ -23,8 +27,12 @@ export function mouseLocked(): boolean { return !!canvas && document.pointerLock
 
 /** Something over the game wants the cursor: a menu, the map, the action wheel, BUILD mode (its brush follows it). */
 export function lookBlocked(): boolean {
-  return !!document.querySelector('.oh-front, .oth-map.on') || document.body.classList.contains('oth-wheel-open') || document.body.classList.contains('oth-build')
+  const c = document.body.classList
+  return !!document.querySelector('.oh-front, .oth-map.on') || c.contains('oth-wheel-open') || c.contains('oth-build') || c.contains('oth-cursor') || c.contains('oth-quest-open') || c.contains('oth-touring')
 }
+
+/** ALT held: the cursor free (see above). */
+export function cursorFree(): boolean { return document.body.classList.contains('oth-cursor') }
 
 /** Ask for the lock (from a click or a key — the browser wants a user gesture; a refusal leaves the hover look). */
 export function lockMouse(): void {
@@ -72,6 +80,23 @@ export function initMouseLook(el: HTMLElement, onEscape: () => void): void {
     releasing = false
     if (!asked && !lookBlocked()) onEscape()
   })
+  // ALT: the cursor while it's held (its own default — Firefox's menu bar, a browser's menu key — kept from it)
+  const altOff = () => {
+    if (!document.body.classList.contains('oth-cursor')) return
+    document.body.classList.remove('oth-cursor')
+    lockMouse()
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'AltLeft' && e.code !== 'AltRight') return
+    e.preventDefault()
+    if (e.repeat || document.body.classList.contains('touch')) return
+    document.body.classList.add('oth-cursor')
+    lx = NaN
+    releaseMouse()
+  })
+  window.addEventListener('keyup', (e) => { if (e.code === 'AltLeft' || e.code === 'AltRight') { e.preventDefault(); altOff() } })
+  // (Alt-Tab away: the key never comes up here)
+  window.addEventListener('blur', () => document.body.classList.remove('oth-cursor'))
   // (a key pressed in play takes the lock too — driving off with W never needs a click first)
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape' || e.code === 'Tab' || e.code === 'KeyQ' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return

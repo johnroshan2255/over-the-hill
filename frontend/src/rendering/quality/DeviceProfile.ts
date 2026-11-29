@@ -1,9 +1,13 @@
+import { platform } from '../../platform'
+
 /** Device detection (overhill keeps only what the game uses from DARK's DeviceProfile). */
 interface NavigatorExt extends Navigator {
   userAgentData?: { mobile?: boolean }
 }
 
 export function isMobileDevice(): boolean {
+  // (on CrazyGames its own detection — "don't rely on touch detection": a touchscreen laptop is a desktop)
+  if (platform.device) return platform.device !== 'desktop'
   const nav = navigator as NavigatorExt
   if (nav.userAgentData?.mobile) return true
   if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true

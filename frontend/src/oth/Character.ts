@@ -1,3 +1,4 @@
+import { asset } from '../paths'
 import * as GFX from './gfx'
 import { group, Groups } from '../physics/PhysicsWorld'
 import type { Atmosphere } from './Atmosphere'
@@ -420,7 +421,7 @@ export class Character {
     //  fetched twice, 1.2 MB each)
     const [buf, tex] = await Promise.all([fetch(url).then((r) => r.arrayBuffer()).then(GFX.unpacked), skinTexture()])   // (unpacked: gzipped at build — gfx/gltf.ts)
     const { json, bin } = readGlb(buf)
-    const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath('/draco/')).parse(buf, url)
+    const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).parse(buf, url)
     const skin = json.skins[0], joints: number[] = skin.joints
     const ibm = floats(json, bin, skin.inverseBindMatrices)
     const nodeToBone = new Map<number, number>(joints.map((n, i) => [n, i]))

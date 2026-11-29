@@ -93,8 +93,8 @@ function loadFallback(): Promise<{ glslang: Glslang; twgsl: Twgsl }> {
   return (fallback ??= (async () => {
     const url = (p: string) => new URL(p, document.baseURI).toString()
     const [twgsl, glslang] = await Promise.all([
-      import(/* @vite-ignore */ url('/lib/twgsl/twgsl.js')).then(() => (window as unknown as { twgsl(w: string): Promise<Twgsl> }).twgsl(url('/lib/twgsl/twgsl.wasm'))),
-      import(/* @vite-ignore */ url('/lib/glslang/glslang.js')).then((m: { default(): Promise<Glslang> }) => m.default()),
+      import(/* @vite-ignore */ url('lib/twgsl/twgsl.js')).then(() => (window as unknown as { twgsl(w: string): Promise<Twgsl> }).twgsl(url('lib/twgsl/twgsl.wasm'))),
+      import(/* @vite-ignore */ url('lib/glslang/glslang.js')).then((m: { default(): Promise<Glslang> }) => m.default()),
     ])
     return { glslang, twgsl }
   })())

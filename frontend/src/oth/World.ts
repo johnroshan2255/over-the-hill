@@ -1,3 +1,4 @@
+import { asset } from '../paths'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK } from './Atmosphere'
 import { Birds } from './Birds'
@@ -40,7 +41,7 @@ import { Mist } from './Mist'
  */
 export type WorldId = 'valley'
 export const WORLDS: Record<WorldId, { path: string; name: string }> = {
-  valley: { path: '/oth/valley', name: 'the valley' },
+  valley: { path: asset('oth/valley'), name: 'the valley' },
 }
 
 export interface WorldEnv {

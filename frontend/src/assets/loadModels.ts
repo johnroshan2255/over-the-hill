@@ -1000,7 +1000,9 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
       ].filter((p) => p.g?.getAttribute('position')).map((p) => ({ position: p.g!.getAttribute('position').array, index: p.g!.index?.array ?? null, offset: p.at }))))
     },
     get hulls() {
-      return (hulls ??= bodyHulls(this.mesh, wheelPos.map((hub) => ({ hub, radius: fl.r, halfWidth: tyreHalfWidth })), 0.3))
+      // (?hulls=old — the A/B: the 92-piece hulls of before 2026-11-29, hulls.ts)
+      const old = typeof location !== 'undefined' && new URLSearchParams(location.search).get('hulls') === 'old'
+      return (hulls ??= bodyHulls(this.mesh, wheelPos.map((hub) => ({ hub, radius: fl.r, halfWidth: tyreHalfWidth })), 0.3, old ? { maxGap: 0.004, cell: 0.4 } : {}))
     },
     map,
     paintMap,

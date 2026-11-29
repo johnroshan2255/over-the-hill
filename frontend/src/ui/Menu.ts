@@ -1,3 +1,4 @@
+import { GAME_NAME } from '../platform'
 import { WEAPONS_ON } from '../oth/features'
 import keyArt from '../assets/ui/key-art.jpg'
 import keyArtSmall from '../assets/ui/key-art-sm.jpg'
@@ -26,6 +27,10 @@ export interface MenuHandlers {
   onPlay?: (resume: boolean) => void
   /** (the title) NEW GAME, the warning confirmed: the progress erased and a fresh game begun (main.ts) */
   onNewGame?: () => void
+  /** HOW TO PLAY (the title's and the pause menu's — HowTo.ts) */
+  onHowTo?: () => void
+  /** THE TUTORIAL played again (the pause menu's — Tour.ts) */
+  onTutorial?: () => void
   /** Pause: back to the game. */
   onResume?: () => void
   /** Pause: save and restart with the new settings, at the same spot. */
@@ -206,7 +211,7 @@ export class Menu {
     else this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['← →', 'Change'], ['Q E', 'Tabs'], ['Esc', 'Back']))
   }
 
-  private brand(title = 'Overhill', sub = 'The Valley'): HTMLElement {
+  private brand(title = GAME_NAME, sub = 'The Valley'): HTMLElement {
     return el('header', 'oh-brand' + (this.mode === 'camp' ? ' oh-brand-camp' : ''), [el('h1', '', [title]), el('p', '', [sub])])
   }
 
@@ -220,6 +225,8 @@ export class Menu {
         { label: 'Garage', go: () => this.open('garage') },
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
+        ...(this.h.onHowTo ? [{ label: 'How to play', go: () => this.h.onHowTo?.() }] : []),
+        ...(this.h.onTutorial ? [{ label: 'Tutorial', note: 'play it again', go: () => this.h.onTutorial?.() }] : []),
         { label: 'Apply & restart', note: 'here', go: () => this.h.onRestart?.() },
         { label: 'Quit to title', go: () => this.h.onQuit?.() },
       ]
@@ -232,6 +239,7 @@ export class Menu {
       { label: 'Settings', go: () => this.open('settings') },
       { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
       { label: 'Co-op', note: 'with friends', go: () => this.openCoop() },
+      ...(this.h.onHowTo ? [{ label: 'How to play', go: () => this.h.onHowTo?.() }] : []),
     ]
   }
 
@@ -260,7 +268,7 @@ export class Menu {
     if (found) lost.push(`${found} places found`)
     if (j.cars?.length) lost.push(`${j.cars.length} ${j.cars.length === 1 ? 'car' : 'cars'} bought in the garage`)
     if ((j.kits ?? 0) > 0) lost.push(`${j.kits} repair ${j.kits === 1 ? 'kit' : 'kits'}`)
-    lost.push('The weapons you found, the notes you read, the vaults you opened')
+    lost.push('The vaults you opened')
     const items: [string, () => void][] = [['Keep my game', () => { this.warn = null; this.render() }], ['Erase everything & start new', () => this.h.onNewGame?.()]]
     const box = el('section', 'oh-warn', [
       el('h2', '', ['Start a new game?']),

@@ -990,6 +990,14 @@ export class Vehicle {
   }
 
   get speedKmh(): number { return this.sim ? Math.abs(this.sim.speed) * 3.6 : 0 }
+  /** The heading as DRAWN this frame (the interpolated pose — sim.heading moves only at the 60 Hz steps: a camera that
+   *  turned after it turned in 60 Hz steps on a faster screen — docs/PLAN_perf_drive.md §6). */
+  get smoothHeading(): number {
+    const q = this.root.quaternion
+    // (the chassis' −Z through q, as VehicleSim.axes: only x and z needed)
+    const fx = -(2 * (q.x * q.z + q.w * q.y)), fz = -(1 - 2 * (q.x * q.x + q.y * q.y))
+    return Math.atan2(-fx, -fz)
+  }
   get gear(): string { return this.sim?.real?.gearLabel ?? '' }
   /** The driving settings changed in play (the pause menu — main.ts): the gearbox, the aids, the off-road assist taken
    *  by the car being driven at once (a new car takes them when it's built). */
@@ -1602,7 +1610,11 @@ function startOf(map: MapData): { x: number; z: number; heading: number } {
   const L = map.meta.trails.lines[0], sp = map.meta.spawn
   let k = 0
   for (let i = 1; i + 4 < L.length; i++) if ((L[i][0] - sp.x) ** 2 + (L[i][1] - sp.z) ** 2 < (L[k][0] - sp.x) ** 2 + (L[k][1] - sp.z) ** 2) k = i
-  const [x, z] = L[k], [x2, z2] = L[k + 4]
+  // (faced at the track ~35 m on — 2026-11-29: at the point 4 on (~16 m) the car, W held, left the bending track and
+  //  hit a boulder at 44 km/h: an axle bent and a tyre burst in a new player's first five seconds)
+  let j = k + 1, run = 0
+  while (j < L.length - 1 && run < 35) { run += Math.hypot(L[j][0] - L[j - 1][0], L[j][1] - L[j - 1][1]); j++ }
+  const [x, z] = L[k], [x2, z2] = L[j]
   return { x, z, heading: Math.atan2(-(x2 - x), -(z2 - z)) }
 }
 

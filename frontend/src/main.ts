@@ -1,8 +1,12 @@
+import { asset } from './paths'
 import { continueRequested, eraseRequested, requestContinue, requestErase } from './save'
 import { coopRequested, requestCoop } from './net/api'
 import { loadSettings } from './settings'
 import { Menu } from './ui/Menu'
 import { fullscreenButton } from './ui/fullscreen'
+import { initPlatform, loadingStart, platform } from './platform'
+import { HowTo } from './oth/HowTo'
+import { isMobileDevice } from './rendering/quality/DeviceProfile'
 
 /**
  * OVERHILL — the entry: the TITLE screen first (ui/Menu.ts), the game (oth/main.ts) loaded only when the player
@@ -23,7 +27,7 @@ const erased = eraseRequested()
 const directOnce = (() => { try { const d = sessionStorage.getItem('overhill.direct') === '1'; sessionStorage.removeItem('overhill.direct'); return d } catch { return false } })()
 const direct = ['tier', 'play', 'drive', 'x', 'z', 'hour', 'at', 'coop'].some((k) => url.has(k)) || continueRequested() || !!coopRequested() || directOnce || erased // (?at=cave: straight in, before the cave; ?coop=: into a co-op world)
 
-const MAP = '/oth/valley'
+const MAP = asset('oth/valley')
 const MAP_FILES = ['meta.json', 'height.pk', 'far.pk', 'mask.pk', 'trail.pk', 'mud.pk'] // (the packed grids — scripts/oth/pack.mjs)
 
 function preload(): void {
@@ -60,13 +64,20 @@ async function start(resume: boolean, menu: Menu | null): Promise<void> {
   await import('./oth/main')
 }
 
-fullscreenButton() // (top right, from the title into the game)
+// THE PLATFORM (platform.ts — CrazyGames' SDK, framed only): begun now, alongside everything; the load reported
+loadingStart()
+void initPlatform().then(() => {
+  // (CrazyGames has its own fullscreen button — "custom in-game fullscreen buttons are prohibited")
+  if (platform.onCrazyGames) document.body.classList.add('oth-fs-none')
+  else fullscreenButton() // (top right, from the title into the game)
+})
 
 if (direct) {
   void start(continueRequested(), null)
 } else {
   status.style.visibility = 'hidden' // (the title screen shows the loading)
-  const menu: Menu = new Menu('title', { onPlay: (resume) => { requestCoop(null); void start(resume, menu) }, onNewGame: () => { requestCoop(null); requestContinue(false); requestErase(); location.reload() }, onCoop: (world, kind) => { requestCoop(world, kind); void start(false, menu) } })
+  const howTo = new HowTo(() => isMobileDevice())
+  const menu: Menu = new Menu('title', { onHowTo: () => howTo.open(), onPlay: (resume) => { requestCoop(null); void start(resume, menu) }, onNewGame: () => { requestCoop(null); requestContinue(false); requestErase(); location.reload() }, onCoop: (world, kind) => { requestCoop(world, kind); void start(false, menu) } })
   // BEHIND THE TITLE (2026-11-28, the loading pass): the whole game loaded while the title is up — the map, the
   // world, the car, every shader — and let in when PLAY is pressed (oth/main.ts titleGate). ?behind=0: the old way,
   // only the files fetched ahead.

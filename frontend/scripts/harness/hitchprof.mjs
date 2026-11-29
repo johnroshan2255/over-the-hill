@@ -6,17 +6,18 @@
 import puppeteer from 'puppeteer-core'
 const way = Number(process.argv[2] || 0), secs = Number(process.argv[3] || 40)
 const SET = process.env.SET || 'tracks', SPEED = Number(process.env.SPEED || 28), TIER = process.env.TIER || 'ultra', LONG = Number(process.env.LONG || 40)
-const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 600000,
-  args: ['--disable-gpu-vsync', '--disable-frame-rate-limit', '--use-angle=metal', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--window-size=1920,1080', '--mute-audio', '--enable-precise-memory-info'], defaultViewport: { width: 1920, height: 1080 } })
+const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 600000,
+  args: ['--disable-gpu-vsync', '--disable-frame-rate-limit', `--use-angle=${process.platform === 'win32' ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--window-size=1920,1080', '--mute-audio', '--enable-precise-memory-info'], defaultViewport: { width: 1920, height: 1080 } })
 const p = await b.newPage()
 // (stopped — Ctrl-C, a kill: the browser closed too; left running it renders on, uncapped, under every later measure)
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { try { await b.close() } catch {} process.exit(130) })
 p.on('pageerror', (e) => console.log('page error', e.message.slice(0, 200)))
 await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=${TIER}&hour=12&dpr=fixed&time=0&weather=clear&world=valley&sound=0&save=0${process.env.QS ? '&' + process.env.QS : ''}`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 180000, polling: 250 })
+if (process.env.CPU) { const c = await p.createCDPSession(); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU) }) } // (a phone's CPU, roughly: ×4)
 await p.evaluate(() => window.__oth.drive(true))
 for (let k = 0; k < 30; k++) await p.keyboard.press('Minus')
-const L = (await p.evaluate((SET, way) => { const m = window.__oth.world.map.meta; return ({ tracks: m.trails.lines, roads: m.outland.trails.lines, paths: m.paths.lines })[SET][way] }, SET, way)).slice(Number(process.env.FROM || 0))
+const L = (await p.evaluate((SET, way) => { const m = window.__oth.world.map.meta; return ({ tracks: m.trails.lines, roads: m.outland?.trails?.lines ?? [], paths: m.paths?.lines ?? [] })[SET][way] }, SET, way)).slice(Number(process.env.FROM || 0))
 // place at the start, settle
 await p.evaluate((L) => { const o = window.__oth, [a, q] = [L[0], L[Math.min(3, L.length - 1)]]; o.car.placeAt(a[0], a[1], Math.atan2(-(q[0] - a[0]), -(q[1] - a[1]))) }, L)
 await new Promise((r) => setTimeout(r, 5000))

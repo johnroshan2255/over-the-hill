@@ -6,6 +6,8 @@ import { onMouseLook } from './mouseLook'
 export interface ChaseTarget {
   readonly pos: GFX.Vector3
   readonly sim: { readonly heading: number; readonly speed: number } | null | undefined
+  /** The heading as drawn this frame (interpolated), when there is one — else sim.heading (the physics step's). */
+  readonly yaw?: number
 }
 
 /**
@@ -141,9 +143,11 @@ export class ChaseCam {
   /** The view kicked up (rad) and aside by a shot. */
   kick(up: number, side: number): void { this.pitch = GFX.MathUtils.clamp(this.pitch - up, PITCH_MIN, 1.2); this.orbit += side }
 
+  private speedNow = 0
   update(dt: number): void {
     if (!this.car.sim) return
-    const h = this.car.sim.heading
+    // (the DRAWN heading — the physics one moves at 60 Hz only: the camera turned in steps on a 120 / 144 Hz screen)
+    const h = this.car.yaw ?? this.car.sim.heading
     let d = h - this.yaw
     d = Math.atan2(Math.sin(d), Math.cos(d))
     this.yaw += d * Math.min(1, dt * 3.2)
@@ -157,7 +161,9 @@ export class ChaseCam {
     this.aerialK += ((this.aerial ? 1 : 0) - this.aerialK) * Math.min(1, dt * 3)
     const ak = this.aerialK * this.aerialK * (3 - 2 * this.aerialK)
     const a = this.yaw + this.orbit
-    const speed = Math.abs(this.car.sim.speed)
+    // (the speed's pull-back eased: the raw speed changes at the 60 Hz steps — the distance jumped with it)
+    this.speedNow += (Math.abs(this.car.sim.speed) - this.speedNow) * Math.min(1, dt * 6)
+    const speed = this.speedNow
     const dist0 = this.dist * (1 + Math.min(speed, 30) / 90)
     const dist = dist0 + (Math.max(dist0, 34) - dist0) * ak
     const p = this.car.pos

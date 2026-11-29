@@ -57,12 +57,13 @@ Over the Hill's screenshots were only looked at for reference — none are in th
 |---|---|---|---|
 | Lifted boxy off-roader: snorkel, roof rack, bull bar, five-spoke wheels, matte grey, chunky simplified forms | `offroad_truck_target.png` | supplied by the user (2026-11-09); an AI render (it carries an image-generator's sparkle mark, bottom right) | the look for the car the user models next: thick parts, chunky chamfers, pale solid glass, no near-black, one strong light from above — modelled 2026-11-10 by `frontend/scripts/oth/offroader.py` → `src/assets/models/vehicles/offroader.glb` (our own, now the main car; its `PREVIEW=` render is from this image's camera in the image's grey, `FIT=1` refits it; looked over in the game by `scripts/harness/carshot.mjs`) |
 
-## Type — loaded from Google Fonts (index.html)
+## Type — self-hosted, `frontend/public/fonts/` (2026-11-29: no third-party host — CrazyGames' requirements; Latin only, woff2)
 
 | Font | Use | Source | Licence |
 |---|---|---|---|
-| Anton, Barlow Condensed | the UI (titles, everything else) | https://fonts.google.com | SIL OFL 1.1 |
-| Caveat (600, 700) — 2026-11-29 | the survey note's handwriting (SurveyNote.ts) | https://fonts.google.com/specimen/Caveat | SIL OFL 1.1 |
+| Anton 400 (`Anton-400.woff2`, 18.6 KB), Barlow Condensed 500 / 600 / 700 (`BarlowCondensed-*.woff2`, ~22 KB each) | the UI (titles, everything else) — `@font-face` in `index.html`, 700 and Anton preloaded | https://fonts.google.com (the Latin subsets Google Fonts serves) | SIL OFL 1.1 |
+
+(Caveat, the paper note's handwriting, went with the paper note on 2026-11-29: the survey notes are a HUD panel now.)
 
 ## Sound — `frontend/public/oth/audio/` (all CC0 — public domain; credit not required, given anyway)
 

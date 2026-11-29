@@ -134,6 +134,7 @@ export interface VehicleDef {
   bytes: number
 }
 
+import { GAME_NAME } from '../../platform'
 import type { VehicleSpec } from './drivetrain/spec'
 import { SPECS } from './specs'
 import offroaderUrl from '../../assets/models/vehicles/offroader.glb?url'
@@ -170,7 +171,7 @@ const KIT_ROWS: [id: keyof typeof CARS & keyof typeof SPECS, name: string, year:
 const KIT: VehicleDef[] = KIT_ROWS.map(([id, name, year, voice, pitch, blurb]) => {
   const c = CARS[id], spec: VehicleSpec = SPECS[id], top = (spec.published?.topSpeed ?? 130) / 3.6, n = spec.transmission.ratios?.length ?? 4
   return {
-    id, name, maker: 'Overhill', year, blurb,
+    id, name, maker: GAME_NAME, year, blurb,
     url: KIT_URL[`../../assets/models/vehicles/${id}.glb`], length: c.length, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: c.bytes, dash: 'twin',
     urlSmall: KIT_URL[`../../assets/models/vehicles/${id}.m.glb`], whitePaint: true, smooth: true, mud: true,      // painted (chips, rust, mud — carkit.paint_texture): the phones' file its texture at 1024²
     glassTint: 0.9, voice,
@@ -193,7 +194,7 @@ export const VEHICLES: VehicleDef[] = [
     // drives as the main car always did. Every number below is the model's own (the script logs them).
     id: 'offroader',
     name: 'Overlander 4×4',
-    maker: 'Overhill',
+    maker: GAME_NAME,
     year: '—',
     blurb: 'Lifted and boxy: a snorkel, a bull bar, a rack on the roof, a V8 under the bonnet. The mountain goat.',
     url: offroaderUrl, urlSmall: offroaderSmallUrl, length: 4.645, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: 2307212, dash: 'twin',

@@ -15,15 +15,22 @@ import { ConvexHull } from '../../oth/gfx/utils'
  *     − SIDE_GAP): cells in an arch are dropped — the tyres stay free.
  *  3. MERGE neighbours (z runs, then across x, then y) while the merged hull holds ≤ MAX_GAP m of non-solid space per
  *     m² of its surface: a handful of pieces, still inside.
- * tests/vehicle.test.ts: every hull point is inside the mesh; the arches are free.
- * Cost: built once for the car you drive, cached on its model (≈ 0.1–0.4 s); at run time a few dozen small hulls.
+ * Cost: built once for the car you drive, cached on its model (≈ 0.3 s here); at run time ~14 hulls.
+ *
+ * FEWER PIECES (2026-11-29, docs/PLAN_perf_drive.md §4): at 0.4 m cells and 4 mm of gap the offroader had 92 hulls —
+ * and every collider on a moving body costs Rapier each step whether it touches anything or not (its place, its box,
+ * its pairs): ~0.55 ms of a 0.95 ms step here, measured (the hulls switched on and off; a fresh world with the body
+ * cloned). At 0.6 m cells and 4 cm of gap: 14 — none of their volume outside the body (random points in each hull
+ * tested in the mesh), none in a wheel arch (the arch cells are cut out and pieces merge only with neighbours: a merge
+ * never bridges an arch); built faster too — a piece is kept as its hull's corners. (hullvar.mjs in the session's
+ * scratchpad; the arch and inside checks there.)
  */
 const VOX = 0.04
-const CELL = 0.4
+const CELL = 0.6
 /** Clearance around each tyre (m): ahead / behind it and between it and the body. */
 const ARCH_GAP = 0.06
 const SIDE_GAP = 0.04
-const MAX_GAP = 0.004
+const MAX_GAP = 0.04
 
 export interface HullWheel {
   hub: [number, number, number]
@@ -33,7 +40,8 @@ export interface HullWheel {
 }
 
 /** Point clouds (body space, xyz…) of the inset pieces; `travel` = suspension bump travel the arch keeps free. */
-export function bodyHulls(tris: Float32Array, wheels: HullWheel[], travel: number): Float32Array[] {
+export function bodyHulls(tris: Float32Array, wheels: HullWheel[], travel: number, opt: { maxGap?: number; cell?: number } = {}): Float32Array[] {
+  const MAXG = opt.maxGap ?? MAX_GAP, CELLM = opt.cell ?? CELL
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]
   for (let i = 0; i < tris.length; i += 3) for (let a = 0; a < 3; a++) (lo[a] = Math.min(lo[a], tris[i + a])), (hi[a] = Math.max(hi[a], tris[i + a]))
   const vox = voxelise(tris, lo, hi)
@@ -42,7 +50,7 @@ export function bodyHulls(tris: Float32Array, wheels: HullWheel[], travel: numbe
   const arches = wheels.map((w) => [w.hub[2] - w.radius - ARCH_GAP, w.hub[2] + w.radius + ARCH_GAP] as const)
   const archTop = Math.max(...wheels.map((w) => w.hub[1] + w.radius + travel))
   const xi = Math.min(...wheels.map((w) => Math.abs(w.hub[0]) - w.halfWidth - SIDE_GAP))
-  const xs = cuts(lo[0], hi[0], [-xi, xi], CELL), ys = cuts(lo[1], hi[1], [archTop], CELL), zs = cuts(lo[2], hi[2], arches.flat(), CELL)
+  const xs = cuts(lo[0], hi[0], [-xi, xi], CELLM), ys = cuts(lo[1], hi[1], [archTop], CELLM), zs = cuts(lo[2], hi[2], arches.flat(), CELLM)
   const nx = xs.length - 1, ny = ys.length - 1, nz = zs.length - 1
   const pts: (number[] | null)[] = new Array(nx * ny * nz).fill(null)
 
@@ -62,9 +70,12 @@ export function bodyHulls(tris: Float32Array, wheels: HullWheel[], travel: numbe
   let pieces: Piece[] = []
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const p = pts[(k * ny + j) * nx + i]
-    if (p && p.length >= 12) pieces.push({ i: [i, i + 1], j: [j, j + 1], k: [k, k + 1], p })
+    // (a piece kept as its hull's CORNERS: the hull of two pieces is the hull of their corners — the merge tests run on
+    //  dozens of points, not thousands of voxel centres; the result is the same)
+    //  (a flat sliver keeps its points: it may still merge into a solid piece, as before)
+    if (p && p.length >= 12) pieces.push({ i: [i, i + 1], j: [j, j + 1], k: [k, k + 1], p: corners(p) ?? p })
   }
-  const fits = gapTest(vox, lo)
+  const fits = gapTest(vox, lo, MAXG)
   for (const axis of ['k', 'i', 'j'] as const) {
     const others = (['i', 'j', 'k'] as const).filter((a) => a !== axis)
     const groups = new Map<string, Piece[]>()
@@ -81,7 +92,7 @@ export function bodyHulls(tris: Float32Array, wheels: HullWheel[], travel: numbe
       for (let s = 1; s < g.length; s++) {
         const q = g[s]
         const merged = cur[axis][1] === q[axis][0] ? cur.p.concat(q.p) : null
-        if (merged && fits(merged)) cur = { ...cur, [axis]: [cur[axis][0], q[axis][1]], p: merged }
+        if (merged && fits(merged)) cur = { ...cur, [axis]: [cur[axis][0], q[axis][1]], p: corners(merged) ?? merged }
         else (out.push(cur), (cur = q))
       }
       out.push(cur)
@@ -130,7 +141,7 @@ function voxelise(tris: Float32Array, lo: number[], hi: number[]): Voxels {
 }
 
 /** Merge test: the convex hull of `p` holds at most MAX_GAP m of non-solid voxels per m² of its surface. */
-function gapTest(vox: Voxels, lo: number[]): (p: number[]) => boolean {
+function gapTest(vox: Voxels, lo: number[], maxGap = MAX_GAP): (p: number[]) => boolean {
   const { n, solid } = vox
   const v = new Vector3()
   return (p) => {
@@ -141,7 +152,7 @@ function gapTest(vox: Voxels, lo: number[]): (p: number[]) => boolean {
     const b0 = [Infinity, Infinity, Infinity], b1 = [-Infinity, -Infinity, -Infinity]
     for (let s = 0; s < p.length; s += 3) for (let a = 0; a < 3; a++) (b0[a] = Math.min(b0[a], p[s + a])), (b1[a] = Math.max(b1[a], p[s + a]))
     const g = (a: number, x: number) => Math.min(n[a] - 1, Math.max(0, Math.floor((x - lo[a]) / VOX)))
-    const limit = (MAX_GAP * area) / (VOX * VOX * VOX)
+    const limit = (maxGap * area) / (VOX * VOX * VOX)
     let gaps = 0
     for (let z = g(2, b0[2]); z <= g(2, b1[2]); z++) for (let y = g(1, b0[1]); y <= g(1, b1[1]); y++) for (let x = g(0, b0[0]); x <= g(0, b1[0]); x++) {
       if (solid[(z * n[1] + y) * n[0] + x]) continue
@@ -161,6 +172,12 @@ function convex(p: number[]): ConvexHull | null {
   } catch {
     return null
   }
+}
+
+/** The hull's corners as a plain list (a piece's points for the next merge), or null for a flat sliver. */
+function corners(p: number[]): number[] | null {
+  const h = hullPoints(p)
+  return h ? Array.from(h) : null
 }
 
 /** The hull's own vertices (Rapier gets the few points that matter), or null for a flat sliver. */

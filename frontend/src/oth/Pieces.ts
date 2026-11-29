@@ -1,3 +1,4 @@
+import { asset } from '../paths'
 import * as GFX from './gfx'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import { group, Groups } from '../physics/PhysicsWorld'
@@ -135,7 +136,7 @@ export interface Kit { parts: Record<string, { mat: string; geo: GFX.BufferGeome
 let kitP: Promise<Kit> | null = null
 export function loadKit(atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4): Promise<Kit> {
   return (kitP ??= (async () => {
-    const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath('/draco/')).loadAsync(kitUrl)
+    const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).loadAsync(kitUrl)
     const parts = gltfParts(gltf, new Set(KIT.pieces.flatMap((k) => [k, `${k}__far`])))
     const mats: Kit['mats'] = {}
     await Promise.all(Object.entries(KIT.materials).map(async ([name, d]) => { mats[name] = await kitMaterial(d, atmos, shadow, farGrid) }))

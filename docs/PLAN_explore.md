@@ -332,3 +332,120 @@ it you can click to repair"; "no trailers in the game, and no guns or fights —
   weapons), behindtest, coopfix, coopsession (B's step out of A's car once 7.7 m — a borderline check: 3.9 of 4 m on the
   next run), the phone upright and sideways (`phoneui.mjs`: the note fitted to a narrow screen, the tracker under the
   compass).
+
+## 2026-11-29 (4) — what to do now, how to play, the notes as a HUD panel; ready for CrazyGames
+
+The user: *"make sure the note looks like the notes used in games, not a paper note; and even now I don't know what to
+do"*, CrazyGames' requirements (docs.crazygames.com/requirements), *"the how-to-play thing, they can skip it"*.
+
+- **Ridgewild** — the game's name (`platform.ts` `GAME_NAME`: the title, the garage's maker, `<title>`).
+- **The survey notes, a HUD panel** (`SurveyNote.ts`): near-black, square, condensed caps, the amber — at the side,
+  never over the road (on a phone left of GET OUT's column); a square fills amber as a line is done (a pop, a soft
+  two-note tick), the places found by name and the rest as hints, the land as a bar, READY and the lit
+  "▶ THEN CLIMB …" when they're done. At a tower it slides in for 6 s and away; **J** (or the objective line, tapped)
+  opens and shuts it; Esc shuts it. The paper, the tape, the stamp and the Caveat font are gone.
+- **What to do now** (`Objectives.ts`): one line under the minimap — *EXPLORE THE FORK · 0/2 places · 5/15 % land*,
+  *CLIMB FORK LOOKOUT*, *HEAD FOR …* (the nearest region still under fog) — a **marker** in the world on the target (its
+  distance; on the screen's edge with an arrow when it's out of view), and the **GPS** to it (only ever a waypoint of
+  its own replaced; none within 60 m; its arrival silent).
+- **The tips — a first game's tutorial, in the game** (`Objectives.ts`, `oth.tutorial`): 1 drive (the keys or the
+  pads) → 2 to the nearest tower → 3 fill its notes (a marker on its nearest unfound place — the first region only) →
+  4 climb → 5 the map for the next. ✕ skips them; after them the line goes on by itself. `?tips=1` on a harness run.
+- **How to play** (`HowTo.ts`, `oth.howto`): four cards (explore, the notes, the tower, money and repairs) and this
+  device's controls; shown at the first game, and from the title and the pause menu. Any key closes it (a driving key
+  goes on to the car), a tap outside it too — no extra click between PLAY and the game.
+- **The start**: the car faces the track ~35 m on (it faced 16 m on: W held left the bending track into a boulder —
+  an axle bent and a tyre burst in a new player's first five seconds; `Vehicle.ts startOf`).
+- **CrazyGames** (`platform.ts`): the SDK v3 only when framed (or `?sdk=1`; `?sdk=0` never) — loading start/stop,
+  gameplay start when in control / stop in the pause menu / start on resume, happytime when a region's surveyed, its
+  mute over the Sound setting (and M), its device type over touch detection (a touchscreen laptop gets the keyboard
+  HUD), no fullscreen button of ours there. Relative paths everywhere (`paths.ts asset()`, vite `base: './'`), the fonts
+  self-hosted, iOS's interrupted audio woken on a touch.
+
+**Checked** (`guidetest.mjs`, `sizes.mjs`, `sdktest.mjs`, `subdl.mjs`, `hz.mjs`, `abobj.mjs` in the session's
+scratchpad):
+- the tips played through (12/12), the notes (notetest 8/8);
+- the 8 desktop sizes and 800×450 / 1080×607 / 450×800 touch (no text under 11 px, nothing off screen, nothing over the
+  minimap or the touch buttons);
+- the SDK (`local`): loadingStart → loadingStop → gameplayStart, pause → stop, resume → start, no button of ours;
+- the build served from `/games/ridgewild/`: nothing asked for outside it, **8.57 MB (gzip) in 39 requests to
+  gameplayStart** (HIGH and ULTRA; + the title's picture ≤ 0.33 MB) — CrazyGames: ≤ 50, the mobile homepage ≤ 20;
+- physics the same at 60 and 170 fps (52.0–52.3 m in 300 fixed steps);
+- the cost: none measurable (below).
+- **everything again** after it: explore 20/20, notetest 8/8 (moved to the panel and the line), kittest 9/9, fixui 9/9,
+  radarui 12/12 (it found the line over a phone's minimap for up to 2 s after the tab brought it back — a
+  ResizeObserver on the minimap and its tab now moves the line at once), newgame 10/10 (How to play on the title),
+  damagetest all, behindtest 13/13, coopfix 4/4, coopsession all (at 6 players; its "sat in the car" count took a
+  player driving their own car near by for a passenger — it counts A's seats now; at 10 on this one laptop GPU the
+  tenth game's buffers fail: the machine, not the game).
+
+**Still open**: a real Chromebook (the CPU ×4 stand-in: ~26 ms a frame at LOW, the game's own CPU cost, unchanged by
+this); a real iPhone for the audio's wake-up; CrazyGames' own QA tool on the uploaded build. Driven hard off the track
+at 65 km/h, a hop's landing bends an axle (the damage's `landing.bendFrom` 6.2 m/s) — by design, the user's to judge.
+
+## 2026-11-29 (5) — Alt for the cursor, the quests, the tour
+
+The user: *"like Genshin Impact, Alt lets the mouse move so you can click buttons; the left side shows tips but I can't
+click it or see details — like Genshin's quests; and instead of How to play at the start, like a website after you
+make an account: this is for this, next, next or skip — and when it asks for W, A, S or D nothing else works until you
+do it or skip, like Genshin's start"*.
+
+- **Alt** (`mouseLook.ts`): held, the cursor is free (the lock let go, the camera still, the quest line outlined);
+  let go, the lock is asked for again (refused without a click: the next key or click takes it). The help line says
+  so (`Alt cursor · J quests`).
+- **The quests** (`QuestLog.ts`): J, or the quest line clicked (Alt) / tapped. Every region a quest on the left —
+  surveyed, ready to climb, in progress, under fog, ▶ the one now, ◆ the one tracked — on the right the one chosen:
+  what's asked and why, NOW (the current objective), its steps ticked off with the hints and where, the land as a
+  bar, the reward (250 ◆ · the fog cleared · its places), TRACK (the line, the marker and the GPS turn to it —
+  `Objectives.track`). ↑ ↓ choose, Enter tracks, J / Esc close; no key reaches the car while it's open. A phone: the
+  whole screen, the regions a row of tabs when upright.
+- **The tour** (`Tour.ts`, `oth.tour`) in place of How to play at the first game (How to play stays in the title's
+  and the pause menu's; the pause menu's TUTORIAL plays the tour again): SHOW steps light one part — the minimap, the
+  compass, the quest, the money and kits, the speedometer (a phone: the menu button) — the rest dimmed and not
+  clickable, NEXT (Enter) or SKIP TUTORIAL; DO steps are Genshin's prompt — hold W (the cap lit, a bar), A and D, hold
+  S, Alt, Tab the map open and shut, J the quests open and shut (a phone: hold GAS, ◀ ▶, hold BRAKE, tap the quest,
+  CLOSE — the pad the only hole in the cover) — and only those keys reach the game (`main.ts keyGate`, asked before
+  every other listener; a key let go always passes; Esc still pauses). Played through, the tips start at the tower.
+
+**Checked**: `tourtest.mjs` 26/26 (every step; W, D, Tab and a click held back where they should be; the quests by a
+click on the line, ↓, Enter → tracked, the line follows it; Alt; the pause menu's TUTORIAL), `tourtouch.mjs` 17/17
+(800×450: the card on screen at every step, BRAKE held back on "hold GAS"). Fixed on the way: the body's flag and the
+cover shared one class (the HUD went with the cover's `display: none`); the line's show / hide read every 0.4 s (the
+tour's last card skipped) — every frame now; the light's box-shadow dim didn't draw — the cover's blocks dim instead.
+
+## 2026-11-29 (6) — the world fog taken out; the frame rate measured where the players are
+
+The user: *"you're using real fog inside the game — I never asked for that; don't use fog inside the game, we have a
+fog-like filter, that's enough"*. **The locked regions' fog in the world is gone** — its uniforms, `rfogLocked`, its
+share of the fog and its colour (Atmosphere.ts), main.ts's per-frame upload. The haze and the ground mist (the filter)
+are as they were; the map's fog and the minimap's are untouched; the reveal's camera shots stay (nothing in the world
+to clear). **Don't add fog to the world again** without the user asking.
+
+The frame rate (`slowdrive.mjs` in the session's scratchpad: a phone's or a Chromebook's browser, the game's own
+tier, CPU throttled, the car carried along tracks 0, 3, 7 — 0.96 km):
+- **no regression**: the build before the explorer's loop (ac37a7e) against now, interleaved, phone CPU ×4 —
+  39.6 / 39.9 ms then, 40.2 / 41.1 now; now SMOOTHER (then 22–23 frames over 100 ms a run, p99 105–109; now none, p99
+  ~67);
+- **the PC** (ULTRA, uncapped, `hitchprof.mjs` way 0, 105 s): median 3.7 ms, one frame ≥ 40 ms; `perfmarks` over six
+  ways: 2 hitches (~70 ms), 6 slow spots;
+- **the phones and Chromebooks are the gap**: CPU ×4 ~40 ms a frame (~25 fps) — at LOW 38.2, MEDIUM 38.8, HIGH 40.0:
+  the tier hardly matters, the floor is the CPU's fixed cost a frame (the scene's sync and the draws ~22 %, the physics
+  ~15 %, the world's update ~14 % of the samples); CPU ×6 ~10 fps. Not yet measured on a real device.
+
+## 2026-11-30 (7) — the texts: only what you need
+
+The user: *"check all the texts showing in the game — a lot of them lack meaning and I don't know why they show
+randomly; remove the unnecessary ones"* (a screenshot: Hank's Garage's calendar note). Every text the game puts up
+was listed (main.ts's 84 toasts, the other modules', the signpost, the notes, the prompt) and kept only if it answers
+something you did or you need it to play:
+- **gone**: the place NOTES (Sites.ts's story cards, "Note found · n / m" and its 15 ◆) and the WARDENS' WRITING on
+  their stones (the cards, "Warden writing read", `wardenScript.ts` — deleted); every part of a blow said ("Axle bent",
+  "Tyre burst", "Radiator hit", "Engine damaged", "Wheel torn off" — the speedometer's spanner shows it, and "badly
+  damaged — menu › repair kit" is said once when it matters); "Warming up" (the warm-up's toast is laid out hidden now:
+  it's there for the symbols' font);
+- **plainer**: "the wheel ›" (the action wheel's own name) → "menu ›"; "Turn back — the rest of the country comes later"
+  → "The edge of the valley — turn back";
+- **when you stop**: the signpost's box — it came up whenever you drove past one;
+- **kept**: discoveries and their ◆, the survey and the towers, repairs, camp and rest, the GPS and the autopilot, the
+  winch, co-op, the engine dead / on fire / the car wrecked. (`texttest.mjs` in the session's scratchpad: a new game's
+  first minute driven hard says only "badly damaged"; stopped at Hank's Garage, no card.)

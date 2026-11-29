@@ -1,13 +1,17 @@
 import * as GFX from './gfx'
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
+import { gameplayStart, gameplayStop, happytime, initPlatform, loadingStop, platform } from '../platform'
 import { KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
-import { lettersKnown, lettersTaught, wardenHtml } from './wardenScript'
 import { SECRET } from './Wardens'
 import { type Camp, continueRequested, loadProgress, requestContinue, saveProgress } from '../save'
 import { gameParams, loadSettings, type Settings } from '../settings'
 import { MapFog } from './MapFog'
 import { Survey } from './Survey'
 import { SurveyNote } from './SurveyNote'
+import { Objectives } from './Objectives'
+import { HowTo } from './HowTo'
+import { QuestLog } from './QuestLog'
+import { Tour } from './Tour'
 import { Menu } from '../ui/Menu'
 import { Atmosphere, LOOK } from './Atmosphere'
 import { Bike, MotoBike } from './Bike'
@@ -106,8 +110,15 @@ if (behindTitle) {
   window.addEventListener('keydown', block, true)
   window.addEventListener('keyup', block, true)
 }
+/** THE TOUR'S GATE (Tour.ts — the first game's tutorial): every key asked first; while it teaches, only the keys it
+ *  asks for reach the game */
+let keyGate: ((e: KeyboardEvent) => boolean) | null = null
+for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { if (keyGate && !keyGate(e as KeyboardEvent)) { e.stopImmediatePropagation(); e.preventDefault() } }, true)
 
 async function boot() {
+  // (the platform's word — CrazyGames' device type, its mute — in before anything is built on it: at once when not
+  //  framed, else the SDK begun at the page's start, ~a second ago)
+  await initPlatform()
   // THE RENDERER (docs/MIGRATION.md): PlayCanvas, through the game's graphics layer (gfx/) — WebGPU on a desktop, WebGL2
   // on phones (2026-11-03, the user), on a weak GPU (quality.ts: an Intel UHD / Mali Chromebook — its WebGPU drivers
   // the least tried, WebGL2 the phones' path) and wherever the browser has no WebGPU; ?api=webgl2 / webgpu forces one.
@@ -517,6 +528,8 @@ async function boot() {
     get pos(): GFX.Vector3 { if (seatedNow()) return passengerCar; const bl = riding ? two.sim?.bail : null; return onFoot ? hero.pos : bl ? bailAt.set(bl.x, bl.y - 0.9, bl.z) : riding ? two.pos : car.pos },
     get sim() { if (seatedNow()) return passengerSim; return onFoot ? hero.sim : riding ? two.sim : car.sim },
     get heading(): number { if (seatedNow()) return passengerSim.heading; return onFoot ? hero.heading : riding ? two.heading : car.sim?.heading ?? 0 },
+    /** (the chase camera) the car's heading as drawn this frame — interpolated; on foot, the bike, a passenger: theirs */
+    get yaw(): number | undefined { return seatedNow() || onFoot || riding || !car.sim ? undefined : car.smoothHeading },
     get speedKmh(): number { if (seatedNow()) return passengerSim.speed * 3.6; return onFoot ? hero.speed * 3.6 : riding ? two.speedKmh : car.speedKmh },
     get gear(): string { return onFoot ? '' : riding ? two.gear : car.gear },
     // (a passenger: the car they sit in — the camera's rays leave it out, as the driver's leave out his own)
@@ -647,7 +660,9 @@ async function boot() {
     return o
   }
   guide.setWorld(world.id, world.map, obstacles(world))
-  guide.onArrive = (w) => { toast(`Arrived · ${w.name}`, 3200); audio.chime() }
+  // (the objective's own waypoint arrives quietly — its line says what's next; an "Arrived" toast there buried "your
+  //  notes are done")
+  guide.onArrive = (w) => { if (w === objWp) return; toast(`Arrived · ${w.name}`, 3200); audio.chime() }
   // THE AUTOPILOT (Autopilot.ts — 2026-11-11, the user: "an option to turn on autopilot and off, so it will safely go
   // there"): it drives the 4×4 along the GPS's route; O, the action wheel, the button over the speed. The player's
   // hands on the controls take it back
@@ -1360,11 +1375,12 @@ async function boot() {
       }
     }
     if (!mine) return
-    const W = dm.wheels[e.k]
-    const say = e.kind === 'tyre' ? 'Tyre burst' : e.kind === 'axle' ? (W?.jam ? 'Axle broken — the wheel is jammed' : 'Axle bent') : e.kind === 'wheel' ? 'Wheel torn off'
-      : e.kind === 'engine' ? (e.k === 1 ? 'Radiator hit — the engine is steaming' : e.k === 2 ? 'Engine damaged' : 'The engine is failing') : e.kind === 'dead' ? 'The engine is dead' : e.kind === 'fire' ? 'The engine is on fire — get out!'
+    // (2026-11-30, the user: "texts that lack meaning, shown at random" — every part's blow was said: "Axle bent" a few
+    //  seconds into a new game. Now only what you must act on; the rest the speedometer's spanner shows, and "badly
+    //  damaged — use a repair kit" is said once when it matters)
+    const say = e.kind === 'dead' ? 'The engine is dead' : e.kind === 'fire' ? 'The engine is on fire — get out!'
       : e.kind === 'explode' ? 'The car is wrecked' : null
-    if (say) toast(say, e.kind === 'fire' || e.kind === 'explode' ? 4200 : 2600)
+    if (say) toast(say, e.kind === 'fire' || e.kind === 'explode' ? 4200 : 3000)
   }
   const yourWheel = () => car.wheelPart, hisWheel = () => companion?.car.wheelPart ?? null
   let deadHint = 0
@@ -1396,7 +1412,7 @@ async function boot() {
    *  clicked or tapped: a repair kit used on it. Placed each frame from the car's roof to the screen. */
   const fixBtn = document.createElement('button')
   fixBtn.className = 'oth-fixbtn'
-  fixBtn.innerHTML = (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches ? '' : '<kbd>R</kbd>') + `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg><span></span>`
+  fixBtn.innerHTML = (isMobileDevice() ? '' : '<kbd>R</kbd>') + `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg><span></span>`
   document.body.appendChild(fixBtn)
   let fixTarget: { sid: number; name: string } | null = null, fixTxt = '', fixOn = false
   const fixAt = new GFX.Vector3()
@@ -1434,20 +1450,6 @@ async function boot() {
    *  to a blue-grey (the haze goes near black — the fog on a map must still read as fog); its tops toward the horizon's
    *  colour (golden, pink at dusk). Twice a second. */
   let fogToneT = 0
-  /** THE FOG OVER THE LOCKED REGIONS in the world (Atmosphere's uRFog*): the towers, which are locked (the one opening
-   *  counted locked, its ring burning it back), off with none left — or ?worldfog=0 (the A/B). */
-  const WORLD_FOG = q.get('worldfog') !== '0'
-  const worldFog = () => {
-    const u = atmos.uniforms, t = (i: number) => regions.towerAt(regions.list[i])
-    const k = regions.revealK(), rv = k === null ? null : regions.reveal
-    let bits = 0
-    for (const r of regions.list) if (!regions.unlocked.has(r.id) || rv?.id === r.id) bits += 2 ** r.id
-    const on = WORLD_FOG && bits > 0 && world.id === 'valley'
-    u.uRFogA.value.set(t(0).x, t(0).z, t(1).x, t(1).z)
-    u.uRFogB.value.set(t(2).x, t(2).z, t(3).x, t(3).z)
-    u.uRFogC.value.set(t(4).x, t(4).z, bits, on ? 1 : 0)
-    u.uRFogOpen.value.set(rv?.id ?? 0, regions.ring() ?? 0, k ?? 0, rv ? 1 : 0)
-  }
   const fogTone = () => {
     const u = atmos.uniforms, d = (v: number) => Math.min(1, Math.max(0, v) ** (1 / 2.2))
     const f = u.uFogColor.value, h = u.uSkyHorizon.value, FLOOR = [0.2, 0.23, 0.3]
@@ -1455,6 +1457,40 @@ async function boot() {
     const hz = [d(h.r), d(h.g), d(h.b)]
     regions.tone = { c, lit: c.map((v, i) => Math.min(1, v * 1.08 + (hz[i] - v) * 0.35)) }
   }
+  /** HOW TO PLAY (HowTo.ts): the pause menu's, and the first game's */
+  const howTo = new HowTo(() => isMobileDevice())
+  /** WHAT TO DO NOW (Objectives.ts) — the tips only for a real first game (a harness's ?save=0 run: ?tips=1) */
+  let objWp: object | null = null
+  const objectives = new Objectives({
+    camera, regions, survey, places: () => world.places, isFound: (l) => world.landmarks.found.has(l.id),
+    pos: () => ride.pos, height: (x, z) => world.map.height(x, z), onFoot: () => onFoot, foot: (l) => ladderFoot(l),
+    touch: isMobileDevice(),
+    // (the GPS: only ever a waypoint of ours replaced — one the player set is theirs)
+    gps: (t) => {
+      if (guide.waypoint && guide.waypoint !== objWp) return
+      if (!t) { if (guide.waypoint && guide.waypoint === objWp) guide.set(null); objWp = null; return }
+      // (already there — no route to plan: the marker says it)
+      if (Math.hypot(t.x - ride.pos.x, t.z - ride.pos.z) < 60) { if (guide.waypoint === objWp && objWp) guide.set(null); objWp = null; return }
+      guide.set({ world: world.id, x: t.x, z: t.z, name: t.name }, ride.pos)
+      objWp = guide.waypoint
+    },
+    openQuests: () => questLog.open(),
+  }, saving || q.get('tips') === '1')
+  /** THE QUESTS (QuestLog.ts — Genshin's quest menu): J, the objective line clicked (Alt: the cursor) or tapped */
+  const questLog = new QuestLog({
+    regions, survey, places: () => world.places, isFound: (l) => world.landmarks.found.has(l.id),
+    now: () => objectives.current, tracked: () => objectives.trackedRegion, track: (id) => objectives.track(id),
+    reward: REWARD.tower,
+    onOpen: () => { releaseMouse(); note.close() },
+    onClose: () => {},
+  })
+  /** THE TOUR (Tour.ts): the first game's tutorial — what's on screen, then W A S D … with nothing else working */
+  const tour = new Tour({
+    touch: isMobileDevice(), mapOpen: () => mapView.isOpen, questOpen: () => questLog.isOpen, paused: () => !!pause,
+    onEnd: (completed) => { if (completed) objectives.taught() },
+  })
+  keyGate = (e) => tour.gate(e)
+  const startTour = () => { releaseMouse(); note.close(); tour.start() }
   /** THE NOTE'S MOMENTS (twice a second): the tracker for the region you're in while its note's open; a locked region's
    *  tower reached — however you came, car, bike or on foot — its note shown, the first time each visit (40 m). */
   const noteShownAt = new Set<number>()
@@ -1464,20 +1500,20 @@ async function boot() {
     audio.chime()
     if (note.isOpen) note.show(s)
   }
-  note.onTick = () => audio.scribble()
-  note.onStamp = () => audio.stamp()
-  note.onTrack = () => { const r = regions.of(ride.pos.x, ride.pos.z); if (!regions.unlocked.has(r.id)) note.show(survey.state(r.id)) }
+  note.onTick = () => audio.tick()
+  note.onStamp = () => audio.chime()
+  // J: the quests (open: QuestLog's own key shuts them)
+  window.addEventListener('keydown', (e) => { if (e.code === 'KeyJ' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !pause && !behindTitle && !mapView.isOpen && !questLog.isOpen) questLog.open() })
   const surveyTick = () => {
-    if (behindTitle || !driving) { note.tracker(null); return }
-    const p = ride.pos, here = regions.of(p.x, p.z)
-    note.tracker(regions.unlocked.has(here.id) || mapView.isOpen ? null : survey.state(here.id))
+    if (behindTitle || !driving) return
+    const p = ride.pos
     if (cut || climb || mapView.isOpen || note.isOpen) return
     for (const r of regions.list) {
       if (regions.unlocked.has(r.id)) continue
       const t = regions.towerAt(r), d = Math.hypot(t.x - p.x, t.z - p.z)
       if (d > 60) noteShownAt.delete(r.id)
       // (only once you're slow or on foot: popped up at speed it covered the road — and a phone's pads)
-      else if (d < 40 && !noteShownAt.has(r.id) && (onFoot || Math.abs(ride.speedKmh) < 15)) { noteShownAt.add(r.id); note.show(survey.state(r.id)) }
+      else if (d < 40 && !noteShownAt.has(r.id) && (onFoot || Math.abs(ride.speedKmh) < 15)) { noteShownAt.add(r.id); note.show(survey.state(r.id), true) }
     }
   }
   const kitLabel = () => {
@@ -1498,10 +1534,10 @@ async function boot() {
       return
     }
     if (dm.burning) { toast('The engine is on fire — get out!', 2600); return }
-    if (dm.wrecked) { toast('A burnt-out shell — no kit mends that: the wheel › Tow to a repair shop', 3800); return }
+    if (dm.wrecked) { toast('A burnt-out shell — no kit mends that: menu › Tow to a repair shop', 3800); return }
     if (car.speedKmh > 5) { toast('Stop the car to use the repair kit', 2400); return }
     if (n <= 0) {
-      if (journal.coins < KIT.price) { toast(`A repair kit is ${KIT.price} ◆ — you have ${journal.coins} (the wheel › Tow to a repair shop)`, 3800); return }
+      if (journal.coins < KIT.price) { toast(`A repair kit is ${KIT.price} ◆ — you have ${journal.coins} (menu › Tow to a repair shop)`, 3800); return }
       journal.coins -= KIT.price; keepJournal(); readouts.coins(journal.coins, -KIT.price)
     } else { journal.kits = n - 1; keepJournal(); readouts.kits(journal.kits) }
     // the work: the car held, the spanners heard, then mended
@@ -1649,6 +1685,7 @@ async function boot() {
       // (the burn finished at once if it hadn't)
       if (regions.reveal?.id === r.id) regions.reveal.t0 = performance.now() - regions.reveal.ms * 1.2
       audio.chime()
+      happytime() // (CrazyGames: the site celebrates a region surveyed)
       toast(`${r.name} surveyed — its places are on the map (Tab)`, 4200)
     }
     const kd = (e: KeyboardEvent) => { if (e.code === 'Space' && seen) { e.preventDefault(); e.stopPropagation(); skipHeld = Math.max(skipHeld, 0.001) } }
@@ -1777,31 +1814,8 @@ async function boot() {
       }
     }
   }
-  /** THE FIRST STEP: nothing mapped yet — a few seconds in, the nearest tower named and the GPS set to it. */
-  let hintT = q.get('hint') === '0' ? -1 : 6
+  /** (the map's fog made a slice a frame once the world's in — Regions.warm) */
   let fogWarm = false
-  /** The nearest tower to the car (the first step's). */
-  const nearestTower = (): Landmark | null => {
-    const p = ride.pos
-    let best: Landmark | null = null, bd = Infinity
-    for (const r of regions.list) { const l = world.places.find((q) => q.id === r.tower); if (l) { const d = Math.hypot(l.x - p.x, l.z - p.z); if (d < bd) { bd = d; best = l } } }
-    return best
-  }
-  /** (behind the loading: the route search takes ~75 ms) the GPS set to the nearest tower, nothing mapped yet */
-  const firstStepGps = () => {
-    if (regions.unlocked.size || guide.waypoint || q.get('hint') === '0') return
-    const best = nearestTower()
-    if (best) { const f = ladderFoot(best); guide.set({ world: world.id, x: f.x, z: f.z, name: best.name }, ride.pos) }
-  }
-  const exploreHint = (dt: number) => {
-    if (behindTitle || hintT < 0 || (hintT -= dt) > 0) return
-    // (not over a scene — a shop's door, a climb: a little later)
-    if (cut || camHold || mapView.isOpen) { hintT = 1.5; return }
-    hintT = -1
-    if (regions.unlocked.size) return
-    const best = nearestTower()
-    if (best) toast(`The valley is unmapped — climb ${best.name} (♜ on the map) and survey the land`, 7000)
-  }
   /** THE TOW (the wheel): the car taken to the nearest shop (one in a region you've opened, if any) and mended there. */
   const towToShop = () => {
     const p = car.pos
@@ -1903,8 +1917,15 @@ async function boot() {
     if (!driving) {
       const d = camera.getWorldDirection(new GFX.Vector3())
       fly.place(camera.position.x, camera.position.z, camera.position.y - map.height(camera.position.x, camera.position.z), Math.atan2(-d.x, -d.z), Math.asin(d.y))
-    } else chase.snap()
+      // (the car you were in PARKED while you fly — 2026-11-29: it heard the free camera's W A S D and drove off under
+      //  it, and its whole simulation ran on at 60 Hz with nobody in it; braked to a stand, then held: no physics)
+      flyPark()
+    } else { flyUnpark(); chase.snap() }
   })
+  /** (the free camera) the car parked while it flies — and taken back after, only if it was parked for it */
+  let flyParked = false
+  function flyPark(): void { if (!onFoot && !riding && !seatedNow() && car.sim && !car.parked) { car.park(); flyParked = true } }
+  function flyUnpark(): void { if (flyParked) { flyParked = false; car.unpark() } }
   const ui = driveUi(car, ride, twos, hero, () => onFoot, () => pressF(), () => useKit(), () => !!passenger)
   // (the autopilot's button: over the speed, while a destination is set — amber while it drives)
   const apBtn = document.createElement('button')
@@ -1934,6 +1955,9 @@ async function boot() {
   const readouts = gameHud(journal.coins)
   readouts.kits(journal.kits ?? 0)
   if (q.get('sound') === '0') audio.muted = true
+  // (CrazyGames' "mute the game" over our Sound setting — and its changes)
+  if (platform.muteAudio) audio.muted = true
+  platform.onMute = (m) => { audio.muted = m || !loadSettings().sound || q.get('sound') === '0' }
 
   // THE CLOUD ON THE PASS (PassMist.ts): thickening up the Great Cliff's ledge road, thickest at its top
   const passMist = new PassMist({ world: () => world, atmos })
@@ -2035,6 +2059,8 @@ async function boot() {
   let pause: Menu | null = null
   const setPaused = (on: boolean) => {
     if (on === !!pause) return
+    // (CrazyGames: out of gameplay while the menu's up)
+    if (on) gameplayStop(); else gameplayStart()
     if (on) {
       save()
       releaseMouse()
@@ -2042,6 +2068,8 @@ async function boot() {
         onResume: () => setPaused(false),
         onRestart: () => { save(); requestContinue(true); location.reload() },
         onQuit: () => { save(); requestContinue(false); requestCoop(null); location.href = location.pathname },
+        onHowTo: () => howTo.open(),
+        onTutorial: () => { setPaused(false); startTour() },
         // (the car chosen: swapped as the menu closes, behind a fade — 2026-11-28: built while the menu was open, a new car
         //  froze it ~600 ms)
         onVehicle: (r, carId) => { rideAfterMenu = { r, carId } },
@@ -2087,7 +2115,7 @@ async function boot() {
     const url = new URLSearchParams(location.search)
     if (key === 'gearbox' || key === 'aids' || key === 'offroadAssist') car.setDriving({ manual: st.gearbox === 'manual', aids: st.aids, offroadAssist: st.offroadAssist })
     else if (key === 'paints') car.setPaint(st.paints[car.id] ?? null)
-    else if (key === 'sound') audio.muted = !st.sound
+    else if (key === 'sound') audio.muted = !st.sound || platform.muteAudio
     else if (key === 'fpsOverlay') { showStats = st.fpsOverlay; renderer.showStats(showStats) }
     else if (key === 'resolution' && !url.has('scale')) {
       baseDpr = Math.min(devicePixelRatio, num('maxdpr', tier.dpr)) * (st.resolution === 'auto' ? 100 : Number(st.resolution)) / 100
@@ -2219,7 +2247,8 @@ async function boot() {
   readouts.onCamp(openCamp)
   // the SIGNPOST you've stopped by (≤ 15 m): its boards — the nearest places, which way (from where you look) and how far
   const signHud = () => {
-    const s = driving ? world.props.signNear(ride.pos.x, ride.pos.z, 15) : null
+    // (stopped by it — on foot, or the car slow: driving past, its box came and went out of nowhere — 2026-11-30)
+    const s = driving && (onFoot || Math.abs(ride.speedKmh) < 12) ? world.props.signNear(ride.pos.x, ride.pos.z, 15) : null
     if (!s) { readouts.sign(null); return }
     camera.getWorldDirection(signDir)
     const head = Math.atan2(signDir.x, -signDir.z)
@@ -2228,49 +2257,8 @@ async function boot() {
   }
   const signDir = new GFX.Vector3()
   let hudTick = 0
-  // the NOTES (Sites.ts): stopped (or on foot) within 11 m of a place that has one — its card; the first read pays and
-  // is kept (localStorage `oth.notes.<map>`)
-  const notesRead = (id: string) => { try { return new Set(JSON.parse(localStorage.getItem(`oth.notes.${id}`) ?? '[]') as number[]) } catch { return new Set<number>() } }
-  let wardenSeen: Set<number> | null = null, wardenSeenKey = ''
-  const noteHud = () => {
-    const p = ride.pos, slow = onFoot || Math.abs(ride.speedKmh) < 12
-    const l = slow ? world.places.find((q) => q.note && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 11 * 11) : undefined
-    // (or the WARDENS' WRITING on a stone — Wardens.ts: stopped within 9 m of one; the first read pays, kept apart)
-    const wt = !l && slow ? world.wardens?.textNear(p.x, p.z) ?? null : null
-    if (wt) {
-      // THE WARDENS' SCRIPT (wardenScript.ts): the stone's words in their letters — the ones learned so far plain. Each
-      // stone read for the first time teaches three more (this one's are known as its card comes up).
-      const key = `oth.wtexts.${world.map.meta.id}`
-      if (!wardenSeen || wardenSeenKey !== key) { wardenSeenKey = key; try { wardenSeen = new Set(JSON.parse(localStorage.getItem(key) ?? '[]') as number[]) } catch { wardenSeen = new Set() } }
-      const seen = wardenSeen, fresh = !seen.has(wt.id)
-      if (fresh) {
-        seen.add(wt.id)
-        try { localStorage.setItem(key, JSON.stringify([...seen])) } catch { /* (not kept) */ }
-      }
-      // (2026-11-12, the user after playing it: "you made some story restriction … boring, I want exploration" — the
-      //  stones read PLAIN now; the script that had to be learned stone by stone is ?wscript=1)
-      const plain = q.get('wscript') !== '1'
-      readouts.note({ place: wt.place, title: wt.title, text: plain ? wt.text : wardenHtml(wt.text, seen.size) })
-      if (!fresh) return
-      journal.coins += 10
-      keepJournal()
-      readouts.coins(journal.coins, 10)
-      const taught = plain ? '' : lettersTaught(seen.size)
-      toast(`Warden writing read · ${seen.size} / ${world.wardens?.textCount ?? 0}${taught ? ` · learned ${taught}` : ''}`, 3600)
-      if (!plain && lettersKnown(seen.size) >= 26 && lettersKnown(seen.size - 1) < 26) setTimeout(() => { toast('You can read the Wardens\' script now', 5200); audio.chime() }, 3800)
-      return
-    }
-    readouts.note(l?.note ? { place: l.name, ...l.note } : null)
-    if (!l) return
-    const read = notesRead(world.map.meta.id)
-    if (read.has(l.id)) return
-    read.add(l.id)
-    try { localStorage.setItem(`oth.notes.${world.map.meta.id}`, JSON.stringify([...read])) } catch { /* (not kept) */ }
-    journal.coins += 15
-    keepJournal()
-    readouts.coins(journal.coins, 15)
-    toast(`Note found · ${read.size} / ${world.places.filter((q) => q.note).length}`, 2800)
-  }
+  // (the NOTES at the places and the WARDENS' WRITING on their stones — cards of story text, shown as you stopped by:
+  //  gone 2026-11-30 at the user's word: "texts that lack meaning, shown at random — remove the unnecessary ones")
 
   // PERF MARKS (PerfMarks.ts — F9, ?perfmark=1): the spots where the frame rate falls, marked as you play, with why
   const perf = new PerfMarks((m, merged) => toast(`FPS drop ${merged ? 'again ' : ''}marked · ${m.fps} fps (usual ${m.baseFps})${m.kind === 'hitch' ? ' · a stall' : ''}`, 2200))
@@ -2352,7 +2340,10 @@ async function boot() {
     if (coopSpread > 0 && (coopSpread -= dt) <= 0) spreadOut()
     coop?.frame(dt, localNow())
     shopWatch()
-    exploreHint(dt)
+    // (what to do now — Objectives.ts: the line, the marker, the GPS; the notes' panel sliding away on its own)
+    objectives.update(dt, behindTitle || !driving || !!camHold || !!pause || howTo.isOpen || questLog.isOpen || mapView.isOpen || (!!climb && !onFoot))
+    tour.update(dt)
+    note.update(dt)
     // (the map's fog made a slice a frame once the world's in — its first opening pays nothing: Regions.warm)
     if (!fogWarm && shadowReady && q.get('fogwarm') !== '0') fogWarm = regions.warm(3)
     // (a passenger: placed again in their car now it has moved this frame — Remotes posed it after our walker)
@@ -2388,7 +2379,7 @@ async function boot() {
     if ((saveT += dt) > 20) { saveT = 0; save() }
     // the HUD's slow parts (4× a second): the signpost, the camp prompt
     if ((hudTick += dt) > 0.25) {
-      hudTick = 0; signHud(); noteHud(); apHud()
+      hudTick = 0; signHud(); apHud()
       const act = actionNow() // (was: const c = canCamp() ? campHere() : null — the camp's prompt, below)
       // (on foot by a vehicle: "F Get in" — GTA's; else the camp's)
       // (the camp's prompt and its CAMP button no longer come up whenever the car stops — commented out at the user's
@@ -2410,15 +2401,15 @@ async function boot() {
       damageFx.update(dt)
       // (the gas pressed in a car whose engine is gone: told why nothing happens — once every 8 s)
       // (the valley's edge — Vehicle.edge eases the car to a stop before it)
-      if ((edgeHint -= dt) <= 0 && ((car.edgeNear && !onFoot && !riding) || (riding && two.edgeNear))) { edgeHint = 7; toast('Turn back — the rest of the country comes later', 3500) }
-      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — the wheel › Tow to a repair shop' : 'The engine is dead — the wheel › Use a repair kit, or tow to a repair shop', 4200) }
+      if ((edgeHint -= dt) <= 0 && ((car.edgeNear && !onFoot && !riding) || (riding && two.edgeNear))) { edgeHint = 7; toast('The edge of the valley — turn back', 3000) }
+      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — menu › Tow to a repair shop' : 'The engine is dead — menu › Use a repair kit, or tow to a repair shop', 4200) }
       // (badly hurt — the engine smoking, a wheel jammed, gone or two flat: told once what mends it)
       {
         const dm = car.damage
         if (dm?.whole) hurtSaid = false
         else if (dm && !hurtSaid && !dm.dead && !onFoot && !riding && !cut && (dm.smoke >= 2 || dm.wheels.some((w) => w.jam || w.off) || dm.wheels.filter((w) => w.flat).length >= 2)) {
           hurtSaid = true
-          toast(`The car is badly damaged — the wheel › ${(journal.kits ?? 0) > 0 ? 'Use a repair kit' : `Repair kit (${KIT.price} ◆)`}, or a repair shop`, 5200)
+          toast(`The car is badly damaged — menu › ${(journal.kits ?? 0) > 0 ? 'Use a repair kit' : `Repair kit (${KIT.price} ◆)`}, or a repair shop`, 5200)
         }
       }
     }
@@ -2479,7 +2470,6 @@ async function boot() {
     fixMark()
     fogToneT -= dt
     if (fogToneT <= 0) { fogToneT = 0.5; fogTone(); surveyTick() }
-    worldFog()
     if (!behindTitle && driving && !cut) survey.update(dt, ride.pos.x, ride.pos.z)
     audio.update(dt, camera)
     atmos.tick(dt)
@@ -2703,12 +2693,11 @@ async function boot() {
     const cover = Object.assign(document.createElement('div'), { className: 'oth-warm-cover' })
     document.body.appendChild(cover)
     status.classList.add('over-cover')
-    firstStepGps()
     if (warmUi && !mapView.isOpen) mapView.toggle()
     if (warmUi) readouts.coins(journal.coins, 0)
     // (the symbols the toasts and the map use — ♜ ⚒ ◆ − · — none in the UI's font: the first one shown sent the
     //  browser looking through the system's fonts, ~100 ms)
-    if (warmUi) { toast('Warming up', 600); cineEl.classList.add('on', 'in', 'title') }
+    if (warmUi) { toast('♜ ⚒ ◆ − ·', 600, true); cineEl.classList.add('on', 'in', 'title') }
     const warmBanner = Object.assign(document.createElement('div'), { className: 'oth-map-unlock', innerHTML: '<b>Valley</b><span>Region unlocked</span><em>+0 ◆</em>' })
     document.body.appendChild(warmBanner)
     // (THE WHOLE SCENE HIDDEN while it's warmed — 2026-11-28, the loading pass: shown, the main camera drew every
@@ -2745,6 +2734,7 @@ async function boot() {
       requestAnimationFrame(tick)
     })
     performance.mark('oth:warm-done')
+    loadingStop()
     await caveDone
     // (WebGL2: the cave shown — its programs linked — here, in the load: after the start its rock shader froze the
     //  first frames ~2 s. WebGPU compiles it off the thread after the start.)
@@ -2826,6 +2816,12 @@ async function boot() {
   status.remove()
   performance.mark('oth:shown')
   dispatchEvent(new Event('overhill:started')) // (the title screen closes)
+  // THE TOUR the first time a game starts (Tour.ts — kept once played or skipped; not over a harness's ?save=0 run
+  //  unless ?tour=1). How to play stays in the title's and the pause menu's.
+  if ((saving || q.get('tour') === '1') && q.get('tour') !== '0' && Tour.due && regions.unlocked.size === 0) startTour()
+  // (CrazyGames: the player's in control — the initial download is measured to here)
+  loadingStop()
+  gameplayStart()
   // (the cave world, made during the load: warmed in the background and shown — World.showCave)
   void world.showCave()
 
@@ -2885,6 +2881,7 @@ async function boot() {
     towToShop,
     useKit,
     get kits() { return journal.kits ?? 0 },
+    howTo, objectives, note, questLog, tour,
     /** (the harness) the survey notes: a region's as it stands; one filled — its land explored, its places marked found */
     survey: {
       state: (id: number) => survey.state(id),
@@ -2948,7 +2945,7 @@ async function boot() {
     chartWebp: () => { chart.finish(); return chart.canvas.toDataURL('image/webp', 0.86) },
     gpuMemory: () => ({ ...renderer.info.memory, programs: renderer.info.programs?.length ?? 0 }),
     /** Drive mode on / off (the chase camera). */
-    drive: (on: boolean) => { driving = on; if (on) chase.snap() },
+    drive: (on: boolean) => { driving = on; if (on) { flyUnpark(); chase.snap() } },
     setHour: (h: number) => { atmos.hour = h; atmos.update(camera.position, 0) },
     /** (scripts/harness/timeshot.mjs) the land's shadows against the sun; a camp's rest till an hour */
     shadowState: () => shadow.state(atmos.uniforms.uSunDir.value),
@@ -3032,15 +3029,13 @@ function gameHud(coins0: number) {
   const coinsN = coins.querySelector('.c') as HTMLElement, kitsEl = coins.querySelector('.k') as HTMLElement, kitsN = kitsEl.querySelector('b') as HTMLElement
   const sign = document.createElement('div')
   sign.className = 'oth-sign'
-  const note = document.createElement('div')
-  note.className = 'oth-sign oth-note'
   const prompt = document.createElement('div')
   prompt.className = 'oth-prompt'
   const campBtn = document.createElement('button')
   campBtn.className = 'oth-campbtn'
   campBtn.textContent = 'CAMP'
-  document.body.append(coins, sign, note, prompt, campBtn)
-  let signKey = '', promptText: string | null = 'x', noteKey = ''
+  document.body.append(coins, sign, prompt, campBtn)
+  let signKey = '', promptText: string | null = 'x'
   let promptTap: (() => void) | null = null
   prompt.addEventListener('pointerdown', (e) => { if (!promptTap) return; e.preventDefault(); e.stopPropagation(); promptTap() })
   const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖']
@@ -3066,14 +3061,6 @@ function gameHud(coins0: number) {
       signKey = html
       sign.innerHTML = html
       sign.classList.toggle('on', !!rows)
-    },
-    /** A NOTE left at a place (Sites.ts), while you're stopped by it. */
-    note(n: { place: string; title: string; text: string } | null) {
-      const html = n ? `<small>${n.place} · ${n.title}</small>${n.text}` : ''
-      if (html === noteKey) return
-      noteKey = html
-      if (n) note.innerHTML = html
-      note.classList.toggle('on', !!n)
     },
     prompt(p: [string, string] | null, tap: (() => void) | null = null) {
       promptTap = tap
@@ -3149,7 +3136,7 @@ function fadeThrough(mid: () => void): void {
 function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear: string; readonly sim: unknown }, twos: Bike[], hero: Character, onFoot: () => boolean, doAct: () => void, fix: () => void, aboard: () => boolean): { update: (driving: boolean, time: string) => void; action: (label: string | null) => void } {
   const box = document.createElement('div')
   box.id = 'drive'
-  box.innerHTML = '<div class="spd"><u class="fix" title="Car damaged — tap: a repair kit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg></u><b>0</b><span>km/h</span><i></i><em></em></div><div class="help">W A S D drive · Space handbrake · Shift boost · E winch · F get out · C camp · R reset · B build · Tab map · O autopilot · Q menu · Esc pause</div>'
+  box.innerHTML = '<div class="spd"><u class="fix" title="Car damaged — tap: a repair kit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg></u><b>0</b><span>km/h</span><i></i><em></em></div><div class="help">W A S D drive · Space handbrake · Shift boost · E winch · F get out · R reset · Tab map · J quests · Alt cursor · O autopilot · Q menu · Esc pause</div>'
   // THE GEARS (2026-11-08, the user: "the manual gear shift — arrows for it in game; on mobile a small gear section"):
   // with the Manual gearbox, a small box by the speed — ▲ up, the gear, ▼ down — clicked or tapped (the keys X / Z
   // shown beside them on a keyboard); hidden on the bike, on foot and with the automatic
@@ -3164,9 +3151,11 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
   const spd = box.querySelector('.spd b')!, gear = box.querySelector('.spd i')!, clk = box.querySelector('em')!, help = box.querySelector('.help') as HTMLElement
   const CAR_HELP = help.textContent ?? ''
   const MOTO_HELP = 'W throttle · S brake · A D steer · ↓ wheelie · ↑ stoppie · ↑ ↓ flips · Space jump · R back on · F off · Q menu · Esc pause'
-  const FOOT_HELP = 'W A S D move · Shift sprint · Ctrl walk · Space jump · F get in · Q menu · Esc pause'
+  const FOOT_HELP = 'W A S D move · Shift sprint · Ctrl walk · Space jump · F get in · J quests · Alt cursor · Q menu · Esc pause'
   let onBike = -1, pad: HTMLElement | null = null, door: HTMLButtonElement | null = null
-  const touch = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches
+  // (a phone or a tablet — CrazyGames' word when it's there, else the browser's: not "has a touchscreen", or a
+  //  touchscreen laptop got the phone's pads — CrazyGames' requirement)
+  const touch = isMobileDevice()
   if (touch) {
     // TOUCH: round thumb pads in the corners, the rest of the HUD small and out of the way (index.html, body.touch):
     // the game gets the screen
@@ -3285,10 +3274,12 @@ boot().catch((e) => {
 
 /** A short message at the top of the screen (the weather, a discovery), fading out after a few seconds. */
 let toastEl: HTMLDivElement | null = null, toastT = 0
-export function toast(msg: string, ms = 2600): void {
+export function toast(msg: string, ms = 2600, hidden = false): void {
   if (!toastEl) { toastEl = document.createElement('div'); toastEl.className = 'oth-toast'; document.body.appendChild(toastEl) }
   toastEl.textContent = msg
+  // (hidden: laid out, never seen — the warm-up's: the symbols' font found before a real toast needs it)
+  toastEl.style.visibility = hidden ? 'hidden' : ''
   toastEl.classList.add('on')
   clearTimeout(toastT)
-  toastT = window.setTimeout(() => toastEl!.classList.remove('on'), ms)
+  toastT = window.setTimeout(() => { toastEl!.classList.remove('on'); toastEl!.style.visibility = '' }, ms)
 }

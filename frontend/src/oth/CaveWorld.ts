@@ -1,3 +1,4 @@
+import { asset } from '../paths'
 import type { Atmosphere } from './Atmosphere'
 import { Builder, SURF, woodMaterial } from './Bridges'
 import * as GFX from './gfx'
@@ -209,7 +210,7 @@ export class CaveWorld {
 
   static async load(path: string, map: MapData, site: Landmark, meta: CaveMeta, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4, footprint?: GFX.DataTexture, terrain?: Terrain): Promise<CaveWorld | null> {
     try {
-      const dl = (draco ??= new DRACOLoader().setDecoderPath('/draco/'))
+      const dl = (draco ??= new DRACOLoader().setDecoderPath(asset('draco/')))
       const [gltf, bones] = await Promise.all([
         new GLTFLoader().setDRACOLoader(dl).loadAsync(`${path}/cave.glb`),
         // (the BONES — scripts/oth/bones.py: low-poly skeletons, skulls, ribs, a femur, a hand, a foot and its toes)

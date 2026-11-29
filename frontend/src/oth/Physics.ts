@@ -10,15 +10,36 @@ import { TREE_STRIDE, type Trees } from './Trees'
  * THE MAP'S PHYSICS for the vehicles (the game's Rapier world + its collision groups, so the game's TruckSim drives
  * on it unchanged): the ground as heightfield TILES of the box's 2 m grid (128 cells = 256 m each) streamed round
  * the car, the rocks near it as convex hulls of their drawn shapes, the bridges' decks and rails, and four walls at
- * the box's edge. Rebuilt only when the car crosses into another tile.
+ * the box's edge.
+ *
+ * STREAMED A LITTLE AT A TIME (2026-11-29, docs/PLAN_perf_drive.md §2 — the user: "the free camera never drops, driving
+ * does"): the circle round the car was rebuilt in single frames — every 40 m a scan of EVERY rock, prop and tree of the
+ * valley (5 850 + 317 + 44 225: 1.5 ms here with nothing new) and each new rock's convex hull COMPUTED from its points
+ * (4.1 ms together); every 256 m three 128-cell ground tiles at once. Now: the things are in a 40 m GRID (a step
+ * visits the cells round the car, not the valley); each rock SHAPE's hull is computed once and only its few vertices
+ * placed per rock (an affine map keeps a hull a hull); what comes into reach is QUEUED nearest first and built ~0.3 ms
+ * a call — but what's within URGENT m of the car (or a ground tile under it or next to it) at once, so a wheel never
+ * meets a gap; and a thing goes only 25 % past its reach (no building and dropping on an edge). The ground: 64-cell
+ * tiles (128 m), 5 × 5 round the car — the same 256 m ahead at the least, five small tiles a crossing, one a frame.
  */
-const TILE = 128
-const TILE_REACH = 1 // tiles each side of the car's tile (3 × 3 = 768 m)
+const TILE = 64
+const TILE_REACH = 2 // tiles each side of the car's tile (5 × 5 of 128 m = 640 m: ≥ 256 m every way, as before)
 /** The outland's tiles: their side (m: the box's tile's, and on its grid) and their cells a side. */
 const FAR_TILE = 256, FAR_CELLS = 64
 const ROCK_REACH = 160
 const TRUNK_REACH = 70
 const PROP_REACH = 70
+/** a thing goes only this much past its reach (hysteresis) */
+const KEEP = 1.25
+/** within this of the car: built at once, whatever the budget (a wheel never meets a gap) */
+const URGENT = 30
+/** the queue's work a call (ms) — a phone's slower clock makes it fewer things, never a longer stall */
+const BUDGET_MS = 0.3
+/** the grid's cell (m) */
+const CELL = 40
+const cellKey = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096)
+/** a thing to build: its kind, index, middle — and how near (squared) makes it urgent (a big rock: its edge, not its middle) */
+type Item = { k: 0 | 1 | 2; i: number; x: number; z: number; u: number }
 
 export class OthPhysics {
   readonly pw: PhysicsWorld
@@ -42,6 +63,23 @@ export class OthPhysics {
   private statics: RAPIER.RigidBody[] = []
   private lastTile = Number.NaN
   private lastRockCell = Number.NaN
+  /** where the last restream was asked from */
+  private rsX = Number.NaN
+  private rsZ = Number.NaN
+  /** the grids (made when first wanted — again when the things move or come): rocks, props, trees */
+  private rockGrid: Map<number, number[]> | null = null
+  private rockPad = 0
+  private propGrid: Map<number, number[]> | null = null
+  private treeGrid: Map<number, number[]> | null = null
+  private treeGridOf: Trees | null = null
+  /** each rock SHAPE's hull, made once: its vertices (the shape's own space) and its faces */
+  private readonly hulls = new Map<number, { v: Float32Array; idx: Uint32Array | null } | null>()
+  /** what's to be built, nearest first (rocks 0, props 1, trunks 2) — and the ground tiles still to come */
+  private queue: Item[] = []
+  private readonly queued = new Set<number>()
+  private tileQueue: number[] = []
+  /** (the harness) what the streaming did: things built, the time it took, the longest single call */
+  readonly stream = { built: 0, tiles: 0, ms: 0, worst: 0, calls: 0 }
   private readonly m = new GFX.Matrix4()
   private readonly v = new GFX.Vector3()
 
@@ -63,6 +101,8 @@ export class OthPhysics {
     for (const c of [...[...this.rocks.values()].flat(), ...this.trunks.values(), ...this.propCols.values()]) W.removeCollider(c, false)
     for (const b of this.statics) W.removeRigidBody(b)
     this.tiles.clear(); this.rocks.clear(); this.trunks.clear(); this.propCols.clear()
+    this.rockGrid = this.propGrid = this.treeGrid = null; this.treeGridOf = null
+    this.queue = []; this.queued.clear(); this.tileQueue = []; this.hulls.clear()
     this.statics = []
     this.props = []
     this.map = map
@@ -149,6 +189,7 @@ export class OthPhysics {
   /** The props' boxes (Props.ts): streamed in round the car with the rocks (follow). */
   addPropColliders(list: PropCollider[]): void {
     this.props = list
+    this.propGrid = null
     this.lastRockCell = Number.NaN
   }
 
@@ -176,6 +217,7 @@ export class OthPhysics {
   /** Rocks moved (GroundEdits.ts — the ground under them shaped): their hulls rebuilt at the next follow. */
   dropRocks(list: number[]): void {
     for (const i of list) { const cs = this.rocks.get(i); if (cs) { for (const c of cs) this.pw.world.removeCollider(c, false); this.rocks.delete(i) } }
+    this.rockGrid = null
     this.lastRockCell = Number.NaN
   }
   /** A prop's box switched on / off (PropCollider.off — a Warden vault's door): re-streamed at the next follow. */
@@ -184,20 +226,29 @@ export class OthPhysics {
   trunksDirty(): void { this.lastRockCell = Number.NaN }
 
   follow(x: number, z: number): void {
-    const g = this.map.inner
-    const ti = Math.floor((x - g.origin) / (TILE * g.step)), tj = Math.floor((z - g.origin) / (TILE * g.step))
+    const t0 = performance.now()
+    this.stream.calls++
+    const g = this.map.inner, size = TILE * g.step
+    const ti = Math.floor((x - g.origin) / size), tj = Math.floor((z - g.origin) / size)
     const tkey = ti * 1024 + tj
     if (tkey !== this.lastTile) {
       this.lastTile = tkey
-      const want = new Set<number>()
       const nt = Math.floor((g.n - 1) / TILE)
+      const want: [number, number][] = []
       for (let j = tj - TILE_REACH; j <= tj + TILE_REACH; j++) for (let i = ti - TILE_REACH; i <= ti + TILE_REACH; i++) {
         if (i < 0 || j < 0 || i >= nt || j >= nt) continue
         const k = i * 1024 + j
-        want.add(k)
-        if (!this.tiles.has(k)) this.tiles.set(k, this.buildTile(i, j))
+        if (this.tiles.has(k)) continue
+        // (the car's tile and those touching it: now — the rest queued, the nearest first)
+        if (Math.max(Math.abs(i - ti), Math.abs(j - tj)) <= 1) { this.tiles.set(k, this.buildTile(i, j)); this.stream.tiles++ }
+        else want.push([k, (i - ti) ** 2 + (j - tj) ** 2])
       }
-      for (const [k, b] of this.tiles) if (!want.has(k)) { this.pw.world.removeRigidBody(b); this.tiles.delete(k) }
+      this.tileQueue = want.sort((p, q) => p[1] - q[1]).map((w) => w[0])
+      // (gone only a tile past the ring: no building and dropping at an edge)
+      for (const [k, b2] of this.tiles) {
+        const i = Math.floor(k / 1024), j = k % 1024
+        if (Math.max(Math.abs(i - ti), Math.abs(j - tj)) > TILE_REACH + 1) { this.pw.world.removeRigidBody(b2); this.tiles.delete(k) }
+      }
     }
     // the outland's tiles: the 3 × 3 round the car that aren't wholly the box's (the box's edge is on their grid)
     if (this.map.play > this.map.half + 1) {
@@ -205,7 +256,7 @@ export class OthPhysics {
       if (fkey !== this.lastFar) {
         this.lastFar = fkey
         const want = new Set<number>(), nt = Math.floor((2 * fh) / FAR_TILE)
-        for (let j = fj - TILE_REACH; j <= fj + TILE_REACH; j++) for (let i = fi - TILE_REACH; i <= fi + TILE_REACH; i++) {
+        for (let j = fj - 1; j <= fj + 1; j++) for (let i = fi - 1; i <= fi + 1; i++) {
           if (i < 0 || j < 0 || i >= nt || j >= nt) continue
           const x0 = -fh + i * FAR_TILE, z0 = -fh + j * FAR_TILE
           if (x0 >= -hb && x0 + FAR_TILE <= hb && z0 >= -hb && z0 + FAR_TILE <= hb) continue   // (the box's own ground)
@@ -213,76 +264,190 @@ export class OthPhysics {
           want.add(k)
           if (!this.farTiles.has(k)) this.farTiles.set(k, this.buildFarTile(x0, z0))
         }
-        for (const [k, b] of this.farTiles) if (!want.has(k)) { this.pw.world.removeRigidBody(b); this.farTiles.delete(k) }
+        for (const [k, b2] of this.farTiles) if (!want.has(k)) { this.pw.world.removeRigidBody(b2); this.farTiles.delete(k) }
       }
     }
-    const rc = Math.floor(x / 40) * 1024 + Math.floor(z / 40)
-    if (rc !== this.lastRockCell) {
-      this.lastRockCell = rc
-      const all = this.rockSet.all
-      const keep = new Set<number>()
-      for (let i = 0; i < all.length; i++) {
-        const r = all[i]
-        const reach = ROCK_REACH + r.s * 0.5 // (a big stack's edge is half its size from its middle)
-        if ((r.x - x) ** 2 + (r.z - z) ** 2 > reach * reach) continue
-        keep.add(i)
-        if (this.rocks.has(i)) continue
-        // (a stone: the hull of its shape)
-        const stack = !!r.crag   // (a crag, a ledge: ground — the wheels climb onto it)
-        const parts = [this.rockSet.shapes[r.v]], cols: RAPIER.Collider[] = []
-        this.rockSet.matrixOf(r, this.m)
-        for (const src of parts) {
-          const pts = new Float32Array(src.length)
-          for (let k = 0; k < src.length; k += 3) {
-            this.v.set(src[k], src[k + 1], src[k + 2]).applyMatrix4(this.m)
-            pts[k] = this.v.x; pts[k + 1] = this.v.y; pts[k + 2] = this.v.z
-          }
-          const d = this.R.ColliderDesc.convexHull(pts)
-          // (a stack's slab is GROUND, like the terrain and the formations — a member of StaticMesh too: the car's
-          //  exact body shell (VehicleMesh) leaves it to the car's convex hulls. Shell ⇄ slab, a slab's edge slipped
-          //  into the hollow body and was pushed on from inside: the car clamped, a wheel's ray started in rock, the
-          //  step went to 40–120 ms on that contact — rockdrive.mjs, 2026-11-04. A stone stays Static: the shell
-          //  meets it)
-          const g = stack ? group(Groups.Static | Groups.StaticMesh | Groups.Slab, STATIC_MESH_FILTER) : group(Groups.Static, 0xffff)
-          if (d) cols.push(this.pw.world.createCollider(d.setCollisionGroups(g).setFriction(0.8), this.rockBody))
-        }
-        this.rocks.set(i, cols)
-      }
-      for (const [i, cs] of this.rocks) if (!keep.has(i)) { for (const c of cs) this.pw.world.removeCollider(c, false); this.rocks.delete(i) }
-      // the props near the car: a box each (turned with the prop)
-      const pk = new Set<number>()
-      for (let i = 0; i < this.props.length; i++) {
-        const b = this.props[i]
-        if (b.off || (b.x - x) ** 2 + (b.z - z) ** 2 > PROP_REACH * PROP_REACH) continue
-        pk.add(i)
-        if (this.propCols.has(i)) continue
-        const h = b.rot / 2
-        this.propCols.set(i, this.pw.world.createCollider(
-          this.R.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(b.q ? { x: b.q[0], y: b.q[1], z: b.q[2], w: b.q[3] } : { x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) })
-            .setCollisionGroups(b.ground ? group(Groups.Static | Groups.StaticMesh, STATIC_MESH_FILTER) : group(Groups.Static, 0xffff)).setFriction(0.7),
-          this.rockBody,
-        ))
-      }
-      for (const [i, c] of this.propCols) if (!pk.has(i)) { this.pw.world.removeCollider(c, false); this.propCols.delete(i) }
-      // tree trunks: a cylinder each (radius from the drawn trunk, as high as the lowest branches)
-      const t = this.trees
-      if (t) {
-        const near = new Set<number>(), d = t.data
-        for (let i = 0; i < t.count; i++) {
-          const o = i * TREE_STRIDE
-          if ((d[o] - x) ** 2 + (d[o + 2] - z) ** 2 > TRUNK_REACH * TRUNK_REACH) continue
-          if (t.gone.has(i)) continue // (felled: its trunk goes — the loop below removes it)
-          near.add(i)
-          if (this.trunks.has(i)) continue
-          const H = d[o + 3], r = Math.max(0.22, 0.022 * H * (d[o + 5] === 2 ? 1.6 : d[o + 5] === 6 ? 2.6 : 1)), hh = H * 0.2
-          this.trunks.set(i, this.pw.world.createCollider(
-            this.R.ColliderDesc.cylinder(hh, r).setTranslation(d[o], d[o + 1] + hh, d[o + 2]).setCollisionGroups(group(Groups.Static, 0xffff)).setFriction(0.7),
-            this.rockBody,
-          ))
-        }
-        for (const [i, c] of this.trunks) if (!near.has(i)) { this.pw.world.removeCollider(c, false); this.trunks.delete(i) }
+    // the rocks, props and trunks: what's near looked up in the grid when the car is in another 40 m cell
+    // (and every 10 m the car goes: a cell's change alone let a car within one cell go ~50 m with what's at the reach's
+    //  edge never asked for — a trunk 70 m off missing; the grid makes asking cheap: ~0.05 ms)
+    const rc = Math.floor(x / CELL) * 1024 + Math.floor(z / CELL)
+    if (rc !== this.lastRockCell || (x - this.rsX) ** 2 + (z - this.rsZ) ** 2 > 100) { this.lastRockCell = rc; this.rsX = x; this.rsZ = z; this.restream(x, z) }
+    // the queue: the urgent at once, the rest within the budget
+    this.drain(x, z, t0)
+    const ms = performance.now() - t0
+    this.stream.ms += ms
+    if (ms > this.stream.worst) this.stream.worst = ms
+  }
+
+  /** The grids made (the first time, or after the things moved): each thing's index under its 40 m cell. */
+  private grids(): void {
+    const add = (G: Map<number, number[]>, x: number, z: number, i: number) => { const k = cellKey(Math.floor(x / CELL), Math.floor(z / CELL)); let a = G.get(k); if (!a) G.set(k, (a = [])); a.push(i) }
+    if (!this.rockGrid) {
+      const G = new Map<number, number[]>(), all = this.rockSet.all
+      let pad = 0
+      for (let i = 0; i < all.length; i++) { const r = all[i]; add(G, r.x, r.z, i); pad = Math.max(pad, r.s * 0.5) }
+      this.rockGrid = G; this.rockPad = pad
+    }
+    if (!this.propGrid) {
+      const G = new Map<number, number[]>()
+      for (let i = 0; i < this.props.length; i++) add(G, this.props[i].x, this.props[i].z, i)
+      this.propGrid = G
+    }
+    if (this.trees !== this.treeGridOf) {
+      this.treeGridOf = this.trees
+      const G = new Map<number, number[]>(), t = this.trees
+      if (t) for (let i = 0; i < t.count; i++) add(G, t.data[i * TREE_STRIDE], t.data[i * TREE_STRIDE + 2], i)
+      this.treeGrid = t ? G : null
+    }
+  }
+  /** Every index of grid G within r (+ pad) of (x, z), handed to f. */
+  private around(G: Map<number, number[]>, x: number, z: number, r: number, f: (i: number) => void): void {
+    const i0 = Math.floor((x - r) / CELL), i1 = Math.floor((x + r) / CELL), j0 = Math.floor((z - r) / CELL), j1 = Math.floor((z + r) / CELL)
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const a = G.get(cellKey(i, j)); if (a) for (let n = 0; n < a.length; n++) f(a[n]) }
+  }
+  private rockReach(i: number): number { return ROCK_REACH + this.rockSet.all[i].s * 0.5 }
+
+  /** What's near (x, z) now: the new queued (nearest first), what's past its reach × KEEP gone. */
+  private restream(x: number, z: number): void {
+    this.grids()
+    const add: (Item & { d: number })[] = []
+    const q = (k: 0 | 1 | 2, i: number, ix: number, iz: number, d: number) => {
+      const key = k * 1e7 + i
+      if (this.queued.has(key)) return
+      this.queued.add(key)
+      const u = URGENT + (k === 0 ? this.rockSet.all[i].s * 0.5 : 0)
+      add.push({ k, i, x: ix, z: iz, d, u: u * u })
+    }
+    const all = this.rockSet.all
+    this.around(this.rockGrid!, x, z, ROCK_REACH + this.rockPad, (i) => {
+      if (this.rocks.has(i)) return
+      const r = all[i], d = (r.x - x) ** 2 + (r.z - z) ** 2, R = this.rockReach(i)
+      if (d <= R * R) q(0, i, r.x, r.z, d)
+    })
+    for (const [i, cs] of this.rocks) {
+      const r = all[i], R = this.rockReach(i) * KEEP
+      if ((r.x - x) ** 2 + (r.z - z) ** 2 > R * R) { for (const c of cs) this.pw.world.removeCollider(c, false); this.rocks.delete(i) }
+    }
+    this.around(this.propGrid!, x, z, PROP_REACH, (i) => {
+      const b = this.props[i]
+      if (b.off || this.propCols.has(i)) return
+      const d = (b.x - x) ** 2 + (b.z - z) ** 2
+      if (d <= PROP_REACH * PROP_REACH) q(1, i, b.x, b.z, d)
+    })
+    const PK = PROP_REACH * KEEP
+    for (const [i, c] of this.propCols) {
+      const b = this.props[i]
+      // (switched off — a vault's door opened: gone now, not 25 % later)
+      if (!b || b.off || (b.x - x) ** 2 + (b.z - z) ** 2 > PK * PK) { this.pw.world.removeCollider(c, false); this.propCols.delete(i) }
+    }
+    const t = this.trees
+    if (t && this.treeGrid) {
+      const d0 = t.data
+      this.around(this.treeGrid, x, z, TRUNK_REACH, (i) => {
+        if (this.trunks.has(i) || t.gone.has(i)) return
+        const o = i * TREE_STRIDE, d = (d0[o] - x) ** 2 + (d0[o + 2] - z) ** 2
+        if (d <= TRUNK_REACH * TRUNK_REACH) q(2, i, d0[o], d0[o + 2], d)
+      })
+      const TK = TRUNK_REACH * KEEP
+      for (const [i, c] of this.trunks) {
+        const o = i * TREE_STRIDE
+        if (t.gone.has(i) || (d0[o] - x) ** 2 + (d0[o + 2] - z) ** 2 > TK * TK) { this.pw.world.removeCollider(c, false); this.trunks.delete(i) }
       }
     }
+    if (add.length) {
+      // (the queue kept nearest first — from where the car is now)
+      for (const it of this.queue) (it as Item & { d: number }).d = (it.x - x) ** 2 + (it.z - z) ** 2
+      this.queue = [...this.queue, ...add].sort((p, q2) => (p as Item & { d: number }).d - (q2 as Item & { d: number }).d)
+    }
+  }
+
+  /** The queue worked: what's within URGENT m now, all of it; then the nearest, till the budget's spent; a ground
+   *  tile a call at the most. */
+  private drain(x: number, z: number, t0: number): void {
+    let n = 0
+    while (n < this.queue.length) {
+      const it = this.queue[n]
+      const near = (it.x - x) ** 2 + (it.z - z) ** 2 <= it.u
+      if (!near && performance.now() - t0 > BUDGET_MS) break
+      n++
+      this.queued.delete(it.k * 1e7 + it.i)
+      this.build(it, x, z)
+    }
+    // (the urgent ones further down — the car came round: the queue's order is from where it was)
+    if (n < this.queue.length) {
+      const rest = this.queue.slice(n), keep: Item[] = []
+      for (const it of rest) { if ((it.x - x) ** 2 + (it.z - z) ** 2 <= it.u) { this.queued.delete(it.k * 1e7 + it.i); this.build(it, x, z) } else keep.push(it) }
+      this.queue = keep
+    } else this.queue = []
+    if (this.tileQueue.length && performance.now() - t0 <= BUDGET_MS) {
+      const k = this.tileQueue.shift()!
+      if (!this.tiles.has(k)) { this.tiles.set(k, this.buildTile(Math.floor(k / 1024), k % 1024)); this.stream.tiles++ }
+    }
+  }
+
+  /** One thing built — if it's still wanted (still near, not built, not felled or switched off). */
+  private build(it: Item, x: number, z: number): void {
+    const d = (it.x - x) ** 2 + (it.z - z) ** 2
+    if (it.k === 0) {
+      const R = this.rockReach(it.i) * KEEP
+      if (this.rocks.has(it.i) || d > R * R) return
+      this.rocks.set(it.i, this.rockColliders(it.i))
+    } else if (it.k === 1) {
+      const b = this.props[it.i], PK = PROP_REACH * KEEP
+      if (!b || b.off || this.propCols.has(it.i) || d > PK * PK) return
+      const h = b.rot / 2
+      this.propCols.set(it.i, this.pw.world.createCollider(
+        this.R.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(b.q ? { x: b.q[0], y: b.q[1], z: b.q[2], w: b.q[3] } : { x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) })
+          .setCollisionGroups(b.ground ? group(Groups.Static | Groups.StaticMesh, STATIC_MESH_FILTER) : group(Groups.Static, 0xffff)).setFriction(0.7),
+        this.rockBody,
+      ))
+    } else {
+      const t = this.trees, TK = TRUNK_REACH * KEEP
+      if (!t || t.gone.has(it.i) || this.trunks.has(it.i) || d > TK * TK) return
+      // (a cylinder: radius from the drawn trunk, as high as the lowest branches)
+      const d0 = t.data, o = it.i * TREE_STRIDE
+      const H = d0[o + 3], r = Math.max(0.22, 0.022 * H * (d0[o + 5] === 2 ? 1.6 : d0[o + 5] === 6 ? 2.6 : 1)), hh = H * 0.2
+      this.trunks.set(it.i, this.pw.world.createCollider(
+        this.R.ColliderDesc.cylinder(hh, r).setTranslation(d0[o], d0[o + 1] + hh, d0[o + 2]).setCollisionGroups(group(Groups.Static, 0xffff)).setFriction(0.7),
+        this.rockBody,
+      ))
+    }
+    this.stream.built++
+  }
+
+  /** A rock's collider: its shape's HULL (made once a shape — the hull algorithm run on its drawn points the first time
+   *  only) placed by the rock's matrix: an affine map takes a hull's vertices to the placed shape's hull's, so only
+   *  those few are moved, and the faces kept. */
+  private rockColliders(i: number): RAPIER.Collider[] {
+    const r = this.rockSet.all[i]
+    let H = this.hulls.get(r.v)
+    if (H === undefined) {
+      H = null
+      const src = this.rockSet.shapes[r.v], d0 = this.R.ColliderDesc.convexHull(src)
+      if (d0) {
+        const tmp = this.pw.world.createCollider(d0, this.rockBody)
+        const sh = tmp.shape as unknown as { vertices?: Float32Array; indices?: Uint32Array | null }
+        if (sh.vertices && sh.vertices.length >= 12) H = { v: new Float32Array(sh.vertices), idx: sh.indices ? new Uint32Array(sh.indices) : null }
+        this.pw.world.removeCollider(tmp, false)
+      }
+      this.hulls.set(r.v, H)
+    }
+    const src = H ? H.v : this.rockSet.shapes[r.v]
+    this.rockSet.matrixOf(r, this.m)
+    const pts = new Float32Array(src.length)
+    for (let k = 0; k < src.length; k += 3) {
+      this.v.set(src[k], src[k + 1], src[k + 2]).applyMatrix4(this.m)
+      pts[k] = this.v.x; pts[k + 1] = this.v.y; pts[k + 2] = this.v.z
+    }
+    // (the faces given: no hull to find — else, the hull of the few vertices; a stack's slab is GROUND, like the terrain
+    //  and the formations — a member of StaticMesh too: the car's exact body shell (VehicleMesh) leaves it to the car's
+    //  convex hulls. Shell ⇄ slab, a slab's edge slipped into the hollow body and was pushed on from inside: the car
+    //  clamped, a wheel's ray started in rock, the step went to 40–120 ms on that contact — rockdrive.mjs, 2026-11-04.
+    //  A stone stays Static: the shell meets it)
+    const d = (H && H.idx ? this.R.ColliderDesc.convexMesh(pts, H.idx) : null) ?? this.R.ColliderDesc.convexHull(pts)
+    if (!d) return []
+    const g = r.crag ? group(Groups.Static | Groups.StaticMesh | Groups.Slab, STATIC_MESH_FILTER) : group(Groups.Static, 0xffff)
+    return [this.pw.world.createCollider(d.setCollisionGroups(g).setFriction(0.8), this.rockBody)]
   }
 
   /** The SURFACE to set a car on at (x, z), from about y0 (the ground there, or where the car was): the terrain — or,

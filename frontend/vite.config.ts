@@ -67,6 +67,9 @@ function rapierWasm(): Plugin {
 }
 
 export default defineConfig({
+  // RELATIVE (2026-11-29 — CrazyGames serves the game from a folder: absolute paths fail to load there): the built page
+  // refers to its scripts, chunks, workers and public files relative to itself — src/paths.ts for the rest
+  base: './',
   plugins: [rapierWasm(), packAssets()],
   worker: { format: 'es' },
   resolve: { alias: [{ find: /^playcanvas$/, replacement: pcBuild }] },

@@ -1,3 +1,4 @@
+import { asset } from '../paths'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
 import type { TerrainShadow } from './TerrainShadow'
@@ -61,7 +62,7 @@ export async function assetMaterial(atmos: Atmosphere, shadow: TerrainShadow, fa
  *  `placed(name)` the geometry moved there. */
 export interface Parts { geo: Record<string, GFX.BufferGeometry>; at: Record<string, GFX.Matrix4>; placed(name: string): GFX.BufferGeometry | null }
 export async function loadParts(url: string): Promise<Parts> {
-  const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath('/draco/')).loadAsync(url)
+  const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).loadAsync(url)
   const geo: Record<string, GFX.BufferGeometry> = {}, at: Record<string, GFX.Matrix4> = {}
   gltf.scene.updateMatrixWorld(true)
   gltf.scene.traverse((o: GFX.Object3D) => {

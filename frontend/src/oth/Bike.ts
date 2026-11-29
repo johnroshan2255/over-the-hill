@@ -1,3 +1,4 @@
+import { asset } from '../paths'
 import * as GFX from './gfx'
 import { MTB, type MtbGeometry, type MtbSimApi, type MtbState } from '../gameplay/vehicle/mtbTypes'
 import { MOTO } from '../gameplay/vehicle/MotoSim'
@@ -27,7 +28,7 @@ import { GRAIN_OFF, VEHICLE_FRAG_SRC } from './Vehicle'
 
 /** The models are Draco-compressed (mtb.py / moto.py / rider.py): decoded by PlayCanvas's workers (public/draco). */
 let dracoLoader: InstanceType<typeof GFX.DRACOLoader> | null = null
-const draco = () => (dracoLoader ??= new GFX.DRACOLoader().setDecoderPath('/draco/'))
+const draco = () => (dracoLoader ??= new GFX.DRACOLoader().setDecoderPath(asset('draco/')))
 
 /** Part indices — the vertex attribute `aPart` and the pose array's order. */
 const PARTS = ['frame', 'steer', 'fork_lowers', 'wheel_front', 'wheel_rear', 'swingarm', 'shock_body', 'shock_shaft', 'crank', 'pedal_r', 'pedal_l', 'chain',

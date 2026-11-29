@@ -1,3 +1,4 @@
+import { asset } from '../paths'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
 import { type Builder, SURF } from './Bridges'
@@ -24,7 +25,7 @@ export interface Places { parts: Record<string, { mat: string; geo: GFX.BufferGe
 let placesP: Promise<Places> | null = null
 export function loadPlaces(atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4): Promise<Places> {
   return (placesP ??= (async () => {
-    const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath('/draco/')).loadAsync(placesUrl)
+    const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).loadAsync(placesUrl)
     const parts = gltfParts(gltf, new Set(Object.keys(PLACES_META.buildings).flatMap((n) => [n, `${n}${FAR}`])))
     const mats: Places['mats'] = {}
     await Promise.all(Object.entries(PLACES_META.materials).map(async ([name, d]) => { mats[name] = await kitMaterial(d, atmos, shadow, farGrid, { VCOL_FULL: '' }) }))

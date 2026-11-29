@@ -1,3 +1,4 @@
+import { asset } from '../../paths'
 import * as pc from 'playcanvas'
 import { BufferAttribute, BufferGeometry, type TypedArray } from './geometry'
 import { Material } from './material'
@@ -23,7 +24,7 @@ export class MeshStandardMaterial extends Material {
 }
 
 export class DRACOLoader {
-  path = '/draco/'
+  path = asset('draco/')
   setDecoderPath(p: string): this { this.path = p; return this }
 }
 let dracoUp: string | null = null
