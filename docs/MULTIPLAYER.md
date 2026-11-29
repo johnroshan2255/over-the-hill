@@ -395,5 +395,6 @@ lobby that knows which room is where (Postgres only then).
    lights, ranger titles by your name.
 
 Order: the cap and matchmaking, the load test → the shared note → race to the tower, hill climb → fog hunt → king of
-the hill → the cosmetics. Open: event money (everyone in it plus a winner's bonus, or winner takes most); the first
+the hill → the cosmetics. (2026-11-30: the fog in the world was removed at the user's word — FOG HUNT needs a
+replacement; the hand-off with the order and the checks: `docs/NEXT_coop.md`.) Open: event money (everyone in it plus a winner's bonus, or winner takes most); the first
 server's region (India, Europe, the US).
