@@ -121,6 +121,12 @@ export class Survey {
     }
     if (changed) { this.dirty = true; this.saveT = 3; this.check() }
   }
+  /** (the harness — coopsurvey.mjs) every cell explored: [index, its middle x, z] */
+  seenCells(): [number, number, number][] {
+    const out: [number, number, number][] = []
+    for (let q = 0; q < this.seen.length; q++) if (this.seen[q]) out.push([q, -this.half + ((q % this.S) + 0.5) * CELL, -this.half + (((q / this.S) | 0) + 0.5) * CELL])
+    return out
+  }
   /** The cells a room's runs stand for (so many unexplored, so many explored, … — the wire's `survey`). */
   static cellsOf(runs: readonly number[]): number[] {
     const out: number[] = []

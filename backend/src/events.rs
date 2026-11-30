@@ -25,6 +25,8 @@ pub enum Kind {
     Climb,
     King,
     Hide,
+    /// A DROP RACE (docs/events/DROP.md): offered, accepted, to a place through the boxes — on its own clock.
+    Drop,
 }
 
 /// What a host asks for (`call`): one of them, or whichever comes next.
@@ -36,6 +38,7 @@ pub enum Pick {
     King,
     Hide,
     Any,
+    Drop,
 }
 
 impl Pick {
@@ -45,6 +48,7 @@ impl Pick {
             Pick::Climb => Some(Kind::Climb),
             Pick::King => Some(Kind::King),
             Pick::Hide => Some(Kind::Hide),
+            Pick::Drop => Some(Kind::Drop),
             Pick::Any => None,
         }
     }
@@ -141,11 +145,28 @@ pub struct HideSpec {
 }
 
 #[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DropSpec {
+    pub offer_ticks: u32,
+    pub gather_ticks: u32,
+    pub end_after_first_ticks: u32,
+    pub first_ticks: u32,
+    pub every_min_ticks: u32,
+    pub every_max_ticks: u32,
+    pub apart_ticks: u32,
+    pub pass_slack: f32,
+    pub pay: Vec<u32>,
+    pub finish_pay: u32,
+    pub nearest: usize,
+}
+
+#[derive(Deserialize, Debug)]
 pub struct Kinds {
     pub race: RaceSpec,
     pub climb: ClimbSpec,
     pub king: KingSpec,
     pub hide: HideSpec,
+    pub drop: DropSpec,
 }
 
 #[derive(Deserialize, Debug)]
@@ -186,12 +207,27 @@ pub struct HideCourse {
     pub start: [f32; 2],
 }
 
+/// A drop race's course: the start line, the boxes in order (the last the finish, at the place's road point) — each
+/// [x, z, dx, dz], the way through it — and its time limit.
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DropCourse {
+    pub name: String,
+    pub start: [f32; 2],
+    pub line: [f32; 4],
+    /// Through a box: within this of its middle (the road's half-width + the spec's slack).
+    pub pass: f32,
+    pub boxes: Vec<[f32; 4]>,
+    pub limit_ticks: u32,
+}
+
 #[derive(Deserialize, Debug)]
 pub struct Courses {
     pub race: Vec<RaceCourse>,
     pub climb: Vec<ClimbCourse>,
     pub king: Vec<KingCourse>,
     pub hide: Vec<HideCourse>,
+    pub drop: Vec<DropCourse>,
 }
 
 /// What earns a reward (docs/events/REWARDS.md): one of — so many events played, so many won, one of a kind won, one
@@ -238,10 +274,22 @@ pub struct Specs {
 pub struct Feats {
     pub played: u32,
     pub wins: u32,
-    pub won: [u32; 4],
+    /// Won of each kind (by `Kind`'s order). (Four long in an account kept before the drop race: read padded.)
+    #[serde(deserialize_with = "padded")]
+    pub won: [u32; 5],
     pub unlocked: Vec<String>,
     pub title: String,
     pub gear: Vec<String>,
+}
+
+/// (an account's `won` as it was kept: as long as the kinds were then — the rest 0)
+fn padded<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u32; 5], D::Error> {
+    let v: Vec<u32> = Vec::deserialize(d)?;
+    let mut out = [0; 5];
+    for (o, w) in out.iter_mut().zip(v) {
+        *o = w;
+    }
+    Ok(out)
 }
 
 impl Feats {
@@ -249,8 +297,10 @@ impl Feats {
         if let Some(k) = n.won {
             return self.won[k as usize] >= 1;
         }
+        // (one of each of the kinds the room calls in turn — docs/EVENTS.md's order; the drop race, on its own clock,
+        //  isn't one: a fifth would have taken Valley Ranger from those who have it)
         if n.each {
-            return self.won.iter().all(|w| *w >= 1);
+            return specs().rules.order.iter().all(|k| self.won[*k as usize] >= 1);
         }
         if n.wins > 0 {
             return self.wins >= n.wins;
@@ -298,6 +348,7 @@ impl Specs {
             Kind::Climb => self.courses.climb.len(),
             Kind::King => self.courses.king.len(),
             Kind::Hide => self.courses.hide.len(),
+            Kind::Drop => self.courses.drop.len(),
         }
     }
 
@@ -308,15 +359,17 @@ impl Specs {
             Kind::Climb => self.courses.climb[c].start,
             Kind::King => self.courses.king[c].start,
             Kind::Hide => self.courses.hide[c].start,
+            Kind::Drop => self.courses.drop[c].start,
         }
     }
 
-    fn run_ticks(&self, k: Kind) -> u32 {
+    fn run_ticks(&self, k: Kind, c: usize) -> u32 {
         match k {
             Kind::Race => self.kinds.race.run_ticks,
             Kind::Climb => self.kinds.climb.run_ticks,
             Kind::King => self.kinds.king.run_ticks,
             Kind::Hide => self.kinds.hide.head_ticks + self.kinds.hide.run_ticks,
+            Kind::Drop => self.courses.drop[c].limit_ticks,
         }
     }
 }
@@ -356,6 +409,8 @@ pub struct Entrant {
     at: u32,
     /// Ticks running outside the ground (the hider).
     outside: u32,
+    /// Where they were at the last tick (a drop race: a box is passed by crossing its line between two).
+    prev: Option<[f32; 2]>,
 }
 
 #[derive(Debug, Clone)]
@@ -408,6 +463,27 @@ pub struct Events {
     pub why: Why,
     seq: u32,
     seed: u32,
+    /// THE DROP RACE's own clock (docs/events/DROP.md): the next offer due; the course it ran last.
+    drop_at: Option<u32>,
+    last_drop: Option<usize>,
+}
+
+/// THROUGH A BOX (a drop race): within `pass` of its middle, or across its line — from behind it to past it, along
+/// the way through (dx, dz) — within `pass` of its middle where the line was crossed (a car at 30 m/s moves 1.5 m a
+/// tick; a pose can come late).
+fn through(b: &[f32; 4], a: [f32; 2], p: [f32; 2], pass: f32) -> bool {
+    let (bx, bz, dx, dz) = (b[0], b[1], b[2], b[3]);
+    if (p[0] - bx).hypot(p[1] - bz) <= pass {
+        return true;
+    }
+    let along = |q: [f32; 2]| (q[0] - bx) * dx + (q[1] - bz) * dz;
+    let side = |q: [f32; 2]| -(q[0] - bx) * dz + (q[1] - bz) * dx;
+    let (u0, u1) = (along(a), along(p));
+    if !(u0 < 0.0 && u1 >= 0.0) {
+        return false;
+    }
+    let t = u0 / (u0 - u1);
+    (side(a) + (side(p) - side(a)) * t).abs() <= pass
 }
 
 fn flat(a: [f32; 3], x: f32, z: f32) -> f32 {
@@ -416,7 +492,7 @@ fn flat(a: [f32; 3], x: f32, z: f32) -> f32 {
 
 impl Events {
     pub fn new(auto: bool, seed: u32) -> Events {
-        Events { auto, hold: false, next_at: None, last: None, now: None, why: Why::None, seq: 0, seed: seed | 1 }
+        Events { auto, hold: false, next_at: None, last: None, now: None, why: Why::None, seq: 0, seed: seed | 1, drop_at: None, last_drop: None }
     }
 
     fn rnd(&mut self) -> u32 {
@@ -431,6 +507,11 @@ impl Events {
         self.next_at = Some(tick + ticks);
     }
 
+    /// (the tests, a harness's own server) the next drop race offered `ticks` from `tick`.
+    pub fn drop_in(&mut self, tick: u32, ticks: u32) {
+        self.drop_at = Some(tick + ticks);
+    }
+
     /// Nothing on and nothing that could come: the room needn't gather its players for `step`.
     pub fn idle(&self) -> bool {
         self.now.is_none() && (!self.auto || self.hold)
@@ -441,8 +522,9 @@ impl Events {
         self.now.as_ref().map_or((0, 0), |r| (r.until.saturating_sub(tick), if r.phase == Phase::Run { r.head_until.saturating_sub(tick) } else { 0 }))
     }
 
-    /// AN EVENT CALLED: `pick` (a host's) or the next — any kind but the last, on any of its courses.
-    pub fn call(&mut self, tick: u32, pick: Option<Kind>) -> Result<(), String> {
+    /// AN EVENT CALLED: `pick` (a host's) or the next — any kind but the last, on any of its courses. A DROP RACE:
+    /// one of the courses whose start is nearest `near` (the room's players' middle), never the one run last.
+    pub fn call(&mut self, tick: u32, pick: Option<Kind>, near: Option<[f32; 2]>) -> Result<(), String> {
         if self.now.is_some() {
             return Err("an event is on already".into());
         }
@@ -464,24 +546,45 @@ impl Events {
         if n == 0 {
             return Err("that event has no course here".into());
         }
-        let course = self.rnd() as usize % n;
+        let course = if kind == Kind::Drop {
+            let mut pool: Vec<usize> = (0..n).filter(|c| n == 1 || Some(*c) != self.last_drop).collect();
+            if let Some([x, z]) = near {
+                let off = |c: &usize| {
+                    let st = s.courses.drop[*c].start;
+                    (st[0] - x).hypot(st[1] - z)
+                };
+                pool.sort_by(|a, b| off(a).total_cmp(&off(b)));
+                pool.truncate(s.kinds.drop.nearest.max(1));
+            }
+            let c = pool[self.rnd() as usize % pool.len()];
+            self.last_drop = Some(c);
+            c
+        } else {
+            self.rnd() as usize % n
+        };
         self.seq += 1;
         self.why = Why::None;
-        self.now = Some(Running { id: self.seq, kind, course, phase: Phase::Call, until: tick + s.rules.call_ticks, entrants: vec![], hider: 0, head_until: 0, tagger: 0 });
+        let call = if kind == Kind::Drop { s.kinds.drop.offer_ticks } else { s.rules.call_ticks };
+        self.now = Some(Running { id: self.seq, kind, course, phase: Phase::Call, until: tick + call, entrants: vec![], hider: 0, head_until: 0, tagger: 0 });
         Ok(())
     }
 
-    /// "I'M IN" (a game whose player stands in the start ring): taken while the call is up, from within the ring.
+    /// "I'M IN" (a game whose player stands in the start ring): taken while the call is up, from within the ring. A
+    /// DROP RACE's offer ACCEPTED: from anywhere (they're brought to the start), while there's room on the grid.
     pub fn enter(&mut self, event: u32, sid: u32, pid: &str, name: &str, p: Option<[f32; 3]>) -> Result<(), String> {
         let s = specs();
         let Some(r) = self.now.as_mut().filter(|r| r.id == event && r.phase == Phase::Call) else { return Err("that event isn't taking players".into()) };
         let st = s.start(r.kind, r.course);
         let Some(p) = p else { return Err("where are you? (no position yet)".into()) };
-        if flat(p, st[0], st[1]) > s.rules.start_radius + s.rules.enter_slack {
+        if r.kind == Kind::Drop {
+            if r.entrants.len() >= crate::world::MAX_ROOM as usize && !r.entrants.iter().any(|e| e.sid == sid) {
+                return Err("the grid is full".into());
+            }
+        } else if flat(p, st[0], st[1]) > s.rules.start_radius + s.rules.enter_slack {
             return Err("drive into the ring".into());
         }
         if !r.entrants.iter().any(|e| e.sid == sid) {
-            r.entrants.push(Entrant { sid, pid: pid.into(), name: name.into(), state: IN, score: 0.0, cp: 0, at: 0, outside: 0 });
+            r.entrants.push(Entrant { sid, pid: pid.into(), name: name.into(), state: IN, score: 0.0, cp: 0, at: 0, outside: 0, prev: None });
         }
         Ok(())
     }
@@ -504,12 +607,24 @@ impl Events {
         true
     }
 
+    /// Nothing running now: the next of its kind `wait` on — a drop race's own clock, or the others'; and the other
+    /// clock kept at least `apartTicks` off (never one straight after another).
     fn off(&mut self, tick: u32, why: Why, wait: u32) {
-        if let Some(r) = self.now.take() {
-            self.last = Some(r.kind);
+        let apart = specs().kinds.drop.apart_ticks;
+        match self.now.take().map(|r| r.kind) {
+            Some(Kind::Drop) => {
+                self.drop_at = Some(tick + wait);
+                self.next_at = Some(self.next_at.map_or(tick + apart, |n| n.max(tick + apart)));
+            }
+            k => {
+                if let Some(k) = k {
+                    self.last = Some(k);
+                }
+                self.next_at = Some(tick + wait);
+                self.drop_at = self.drop_at.map(|d| d.max(tick + apart));
+            }
         }
         self.why = why;
-        self.next_at = Some(tick + wait);
     }
 
     /// A TICK: `players` where everyone in the room is; `players_in` how many are in it (with or without a pose yet);
@@ -526,10 +641,21 @@ impl Events {
             }
             if players_in < s.rules.min_entrants {
                 self.next_at = None;
+                self.drop_at = None;
                 return tells;
             }
             let due = *self.next_at.get_or_insert(tick + s.rules.first_ticks);
-            if tick >= due && self.call(tick, None).is_ok() {
+            // (the drop race on its own clock — offered to the room, where its players are)
+            let drop_due = *self.drop_at.get_or_insert(tick + s.kinds.drop.first_ticks);
+            if tick >= drop_due && s.courses_of(Kind::Drop) > 0 {
+                let n = players.len().max(1) as f32;
+                let mid = [players.iter().map(|p| p.p[0]).sum::<f32>() / n, players.iter().map(|p| p.p[2]).sum::<f32>() / n];
+                if self.call(tick, Some(Kind::Drop), (!players.is_empty()).then_some(mid)).is_ok() {
+                    tells.push(Tell::State);
+                }
+                return tells;
+            }
+            if tick >= due && self.call(tick, None, None).is_ok() {
                 tells.push(Tell::State);
             }
             return tells;
@@ -543,13 +669,19 @@ impl Events {
                     r.until = r.until.min(tick + s.rules.all_in_ticks);
                 }
                 if tick >= r.until {
-                    // who is still in the ring (a little slack) is in
-                    r.entrants.retain(|e| at(e.sid).is_some_and(|p| flat(p.p, st[0], st[1]) <= s.rules.start_radius + s.rules.hold_slack));
+                    // who is still in the ring (a little slack) is in — a drop race's accepters wherever they are (they're
+                    // brought to the start), still in the room
+                    if r.kind == Kind::Drop {
+                        r.entrants.retain(|e| at(e.sid).is_some());
+                    } else {
+                        r.entrants.retain(|e| at(e.sid).is_some_and(|p| flat(p.p, st[0], st[1]) <= s.rules.start_radius + s.rules.hold_slack));
+                    }
                     if r.entrants.len() < s.rules.min_entrants {
                         self.off(tick, Why::Few, s.rules.retry_ticks);
                     } else {
                         r.phase = Phase::Count;
-                        r.until = tick + s.rules.count_ticks;
+                        // (a drop race: first the cars put on the grid — a fade, a moment to settle — then the count)
+                        r.until = tick + s.rules.count_ticks + if r.kind == Kind::Drop { s.kinds.drop.gather_ticks } else { 0 };
                         if r.kind == Kind::Hide {
                             let k = self.seed as usize % r.entrants.len();
                             r.hider = r.entrants[k].sid;
@@ -564,10 +696,11 @@ impl Events {
                     tells.push(Tell::State);
                 } else if tick >= r.until {
                     r.phase = Phase::Run;
-                    r.until = tick + s.run_ticks(r.kind);
+                    r.until = tick + s.run_ticks(r.kind, r.course);
                     r.head_until = if r.kind == Kind::Hide { tick + s.kinds.hide.head_ticks } else { 0 };
                     for e in &mut r.entrants {
                         e.at = tick;
+                        e.prev = at(e.sid).map(|p| [p.p[0], p.p[2]]);
                     }
                     tells.push(Tell::State);
                 }
@@ -608,6 +741,38 @@ impl Events {
                             }
                         }
                         // (the winner's in: thirty seconds for the rest)
+                        if first {
+                            r.until = r.until.min(tick + k.end_after_first_ticks);
+                        }
+                        over = !r.entrants.iter().any(|e| e.state == IN);
+                    }
+                    Kind::Drop => {
+                        let (k, c) = (&s.kinds.drop, &s.courses.drop[r.course]);
+                        let mut first = false;
+                        for e in r.entrants.iter_mut().filter(|e| e.state == IN) {
+                            let Some(p) = at(e.sid) else { continue };
+                            let now = [p.p[0], p.p[2]];
+                            let was = e.prev.unwrap_or(now);
+                            e.prev = Some(now);
+                            // the boxes in order: a box missed stays the next
+                            while e.cp < c.boxes.len() && through(&c.boxes[e.cp], was, now, c.pass) {
+                                e.cp += 1;
+                                e.at = tick;
+                            }
+                            if e.cp == c.boxes.len() {
+                                e.state = FINISHED;
+                                e.at = tick;
+                                e.score = c.boxes.len() as f32;
+                                first = true;
+                                continue;
+                            }
+                            // (how near the next: the share of the way from the one before — the start line, for the first)
+                            let to = c.boxes[e.cp];
+                            let from = if e.cp == 0 { [c.line[0], c.line[1]] } else { [c.boxes[e.cp - 1][0], c.boxes[e.cp - 1][1]] };
+                            let (leg, left) = ((to[0] - from[0]).hypot(to[1] - from[1]).max(1.0), (now[0] - to[0]).hypot(now[1] - to[1]));
+                            e.score = e.cp as f32 + (1.0 - left / leg).clamp(0.0, 0.99);
+                        }
+                        // (the winner's there: 45 s for the rest)
                         if first {
                             r.until = r.until.min(tick + k.end_after_first_ticks);
                         }
@@ -693,8 +858,14 @@ impl Events {
             }
             Phase::Done => {
                 if tick >= r.until {
-                    let jitter = if s.rules.gap_jitter_ticks > 0 { self.rnd() % (2 * s.rules.gap_jitter_ticks + 1) } else { 0 };
-                    self.off(tick, Why::Over, s.rules.gap_ticks + jitter - s.rules.gap_jitter_ticks.min(s.rules.gap_ticks));
+                    let wait = if r.kind == Kind::Drop {
+                        let d = &s.kinds.drop;
+                        d.every_min_ticks + self.rnd() % (d.every_max_ticks - d.every_min_ticks + 1)
+                    } else {
+                        let jitter = if s.rules.gap_jitter_ticks > 0 { self.rnd() % (2 * s.rules.gap_jitter_ticks + 1) } else { 0 };
+                        s.rules.gap_ticks + jitter - s.rules.gap_jitter_ticks.min(s.rules.gap_ticks)
+                    };
+                    self.off(tick, Why::Over, wait);
                     tells.push(Tell::State);
                 }
             }
@@ -714,6 +885,11 @@ fn result(r: &Running) -> Vec<Row> {
             // the finishers by when; then the rest still in it by how far they got (a tie: who got there first)
             order.sort_by(|a, b| (b.state == FINISHED).cmp(&(a.state == FINISHED)).then(if a.state == FINISHED && b.state == FINISHED { a.at.cmp(&b.at) } else { b.score.total_cmp(&a.score).then(a.at.cmp(&b.at)) }));
             order.iter().filter(|e| e.state != OUT && (e.state == FINISHED || e.score >= 1.0)).map(|e| e.sid).collect()
+        }
+        Kind::Drop => {
+            // only who got there places — by when; the rest listed by how far they got
+            order.sort_by(|a, b| (b.state == FINISHED).cmp(&(a.state == FINISHED)).then(if a.state == FINISHED && b.state == FINISHED { a.at.cmp(&b.at) } else { b.score.total_cmp(&a.score).then(a.at.cmp(&b.at)) }));
+            order.iter().filter(|e| e.state == FINISHED).map(|e| e.sid).collect()
         }
         Kind::Climb => {
             order.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.at.cmp(&b.at)));
@@ -746,8 +922,17 @@ fn result(r: &Running) -> Vec<Row> {
         .map(|e| {
             let place = placed.iter().position(|sid| *sid == e.sid).map_or(0, |i| i as u8 + 1);
             // (a place pays only when there were more entrants than places above it: two — the winner only)
-            let bonus = if place >= 1 && (place as usize) < n.max(2) { s.rules.pay.places.get(place as usize - 1).copied().unwrap_or(0) } else { 0 };
-            let pay = if e.state == OUT { 0 } else { s.rules.pay.part + bonus };
+            let placed = place >= 1 && (place as usize) < n.max(2);
+            let bonus = if placed { s.rules.pay.places.get(place as usize - 1).copied().unwrap_or(0) } else { 0 };
+            let pay = if r.kind == Kind::Drop {
+                // (a drop race: who got there — the places' pay, or a finisher's; who didn't, nothing)
+                let d = &s.kinds.drop;
+                if e.state != FINISHED { 0 } else if placed && (place as usize) <= d.pay.len() { d.pay[place as usize - 1] } else { d.finish_pay }
+            } else if e.state == OUT {
+                0
+            } else {
+                s.rules.pay.part + bonus
+            };
             Row { sid: e.sid, pid: e.pid.clone(), name: e.name.clone(), place, score: e.score, pay }
         })
         .collect()
@@ -767,7 +952,7 @@ mod tests {
     fn started(kind: Kind, sids: &[u32]) -> (Events, u32) {
         let s = specs();
         let mut ev = Events::new(false, 7);
-        ev.call(0, Some(kind)).unwrap();
+        ev.call(0, Some(kind), None).unwrap();
         let r = ev.now.as_ref().unwrap();
         let st = s.start(r.kind, r.course);
         let id = r.id;
@@ -807,7 +992,7 @@ mod tests {
         assert!(k.contains(&"king".to_string()) && k.contains(&"p_gold".to_string()), "{k:?}");
         let h = f.played_one(Kind::Hide, 1);
         assert!(h.contains(&"ghost".to_string()) && h.contains(&"valley".to_string()), "{h:?}");
-        assert_eq!((f.played, f.wins, f.won), (6, 4, [1, 1, 1, 1]));
+        assert_eq!((f.played, f.wins, f.won), (6, 4, [1, 1, 1, 1, 0]));
         f.wear("valley", &[]).unwrap();
         // nothing is earned twice; it goes to JSON and back as it is
         assert!(f.played_one(Kind::Race, 1).is_empty());
@@ -869,13 +1054,21 @@ mod tests {
         }
         assert_eq!(t, called + s.rules.call_ticks);
         assert!(ev.now.is_none() && ev.why == Why::Few);
+        // (the drop race's first offer — its own clock, 5 minutes after the second came — falls in the wait: offered,
+        //  accepted by nobody, off; the others' next kept 2 minutes clear of it)
+        let mut drop_end = 0;
         loop {
             t += 1;
             if !ev.step(t, &two, 2, FLAT).is_empty() {
-                break;
+                match ev.now.as_ref() {
+                    Some(r) if r.kind == Kind::Drop => assert_eq!(t, 10_000 + s.kinds.drop.first_ticks),
+                    Some(_) => break,
+                    None => drop_end = t,
+                }
             }
         }
-        assert_eq!(t, called + s.rules.call_ticks + s.rules.retry_ticks);
+        assert_eq!(drop_end, 10_000 + s.kinds.drop.first_ticks + s.kinds.drop.offer_ticks);
+        assert_eq!(t, (called + s.rules.call_ticks + s.rules.retry_ticks).max(drop_end + s.kinds.drop.apart_ticks));
         assert_ne!(ev.now.as_ref().unwrap().kind, first, "never the kind that ran last");
         // a room that isn't public calls none; held (a restart on its way), a public one doesn't either
         let mut own = Events::new(false, 1);
@@ -883,15 +1076,15 @@ mod tests {
         let mut held = Events::new(true, 1);
         held.hold = true;
         assert!((0..20_000).all(|t| held.step(t, &two, 2, FLAT).is_empty()));
-        assert!(held.call(0, Some(Kind::Race)).is_err());
+        assert!(held.call(0, Some(Kind::Race), None).is_err());
     }
 
     #[test]
     fn in_by_the_ring_only_and_one_alone_is_cancelled() {
         let s = specs();
         let mut ev = Events::new(false, 3);
-        ev.call(100, Some(Kind::King)).unwrap();
-        assert!(ev.call(101, Some(Kind::Race)).is_err(), "one at a time");
+        ev.call(100, Some(Kind::King), None).unwrap();
+        assert!(ev.call(101, Some(Kind::Race), None).is_err(), "one at a time");
         let (id, st) = (ev.now.as_ref().unwrap().id, s.start(Kind::King, ev.now.as_ref().unwrap().course));
         // 60 m off: not in; no position: not in; another event's id: not in; in the ring: in (once)
         assert!(ev.enter(id, 1, "a", "A", Some([st[0] + 60.0, 0.0, st[1]])).is_err());
@@ -1140,5 +1333,189 @@ mod tests {
         ev.left_room(hider);
         let told = ev.step(tick + 1, &[], 1, FLAT);
         assert!(matches!(told.first(), Some(Tell::Result(..))), "the hider gone: over");
+    }
+
+    /// (a drop race's box: `k` m before it (−) or past it (+) along the way through, `side` m off its middle)
+    fn by_box(b: &[f32; 4], k: f32, side: f32) -> [f32; 2] {
+        [b[0] + b[2] * k - b[3] * side, b[1] + b[3] * k + b[2] * side]
+    }
+
+    #[test]
+    fn through_a_box() {
+        let b = [100.0, 50.0, 0.6, 0.8];
+        let pass = 6.8;
+        // across its line 6 m off its middle, the poses 12 m before and after it: through
+        assert!(through(&b, by_box(&b, -12.0, 6.0), by_box(&b, 12.0, 6.0), pass));
+        // 9 m off: past it, not through it; backwards across it: no
+        assert!(!through(&b, by_box(&b, -12.0, 9.0), by_box(&b, 12.0, 9.0), pass));
+        assert!(!through(&b, by_box(&b, 12.0, 0.0), by_box(&b, -12.0, 0.0), pass));
+        // a pose inside it is through; far behind it, not yet
+        assert!(through(&b, by_box(&b, -30.0, 0.0), by_box(&b, -3.0, 2.0), pass));
+        assert!(!through(&b, by_box(&b, -60.0, 0.0), by_box(&b, -30.0, 0.0), pass));
+    }
+
+    #[test]
+    fn a_drop_race_is_offered_accepted_and_won() {
+        let s = specs();
+        let d = &s.kinds.drop;
+        let mut ev = Events::new(false, 11);
+        // the host offers one from where the room is: one of the courses starting nearest it
+        let room = [-400.0, -200.0];
+        ev.call(0, Some(Kind::Drop), Some(room)).unwrap();
+        let (id, ci) = (ev.now.as_ref().unwrap().id, ev.now.as_ref().unwrap().course);
+        let c = &s.courses.drop[ci];
+        let mut near: Vec<f32> = s.courses.drop.iter().map(|q| (q.start[0] - room[0]).hypot(q.start[1] - room[1])).collect();
+        near.sort_by(f32::total_cmp);
+        assert!((c.start[0] - room[0]).hypot(c.start[1] - room[1]) <= near[d.nearest - 1] + 0.01, "one of the {} nearest", d.nearest);
+        assert_eq!(ev.left(0).0, d.offer_ticks, "the offer is up 20 s");
+        // ACCEPTED from anywhere — 3 km off is no matter; 4 lets the card go (declines)
+        for sid in [1, 2, 3] {
+            ev.enter(id, sid, &format!("p{sid}"), &format!("P{sid}"), Some([3000.0, 0.0, -3000.0])).unwrap();
+        }
+        let far = car(4, 2000.0, 2000.0);
+        let mut tick = 0;
+        // three of four accepted: the offer runs its 20 s; then the count — the cars to the grid (3 s), then 5 … 1
+        let mut players = vec![car(1, 3000.0, -3000.0), car(2, 3000.0, -3000.0), car(3, 3000.0, -3000.0), far];
+        while ev.now.as_ref().unwrap().phase == Phase::Call {
+            tick += 1;
+            ev.step(tick, &players, 4, FLAT);
+        }
+        assert_eq!(tick, d.offer_ticks);
+        let r = ev.now.as_ref().unwrap();
+        assert_eq!((r.phase, r.entrants.iter().map(|e| e.sid).collect::<Vec<_>>()), (Phase::Count, vec![1, 2, 3]), "only who accepted — wherever they were");
+        assert_eq!(r.until, tick + d.gather_ticks + s.rules.count_ticks);
+        // (brought to the grid: all three behind the start line)
+        let line = c.line;
+        for p in players.iter_mut().take(3) {
+            let g = by_box(&line, -20.0, 0.0);
+            p.p = [g[0], 0.0, g[1]];
+        }
+        while ev.now.as_ref().unwrap().phase == Phase::Count {
+            tick += 1;
+            ev.step(tick, &players, 4, FLAT);
+        }
+        let t0 = tick;
+        assert_eq!(ev.now.as_ref().unwrap().until, t0 + c.limit_ticks, "the course's own limit");
+        // THE RUN: each takes a box every so many ticks, crossing its line 5 m off its middle (never a pose inside it);
+        // 1 the fastest, 3 next; 2 misses box 3 — it stays 2's next, the rest don't count
+        let pace = |sid: u32| match sid { 1 => 30, 3 => 40, _ => 35 };
+        let n = c.boxes.len();
+        let rows = loop {
+            tick += 1;
+            let since = tick - t0;
+            for p in players.iter_mut().take(3) {
+                let k = (since / pace(p.sid)) as usize;
+                let half = (since % pace(p.sid)) * 2 >= pace(p.sid);
+                let mut b = k.min(n - 1);
+                if p.sid == 2 && b == 3 {
+                    b = 4;
+                }
+                let q = if k >= n { by_box(&c.boxes[n - 1], 15.0, 0.0) } else { by_box(&c.boxes[b], if half { 12.0 } else { -12.0 }, 5.0) };
+                p.p = [q[0], 0.0, q[1]];
+            }
+            if let Some(Tell::Result(k, rows)) = ev.step(tick, &players, 4, FLAT).into_iter().find(|t| matches!(t, Tell::Result(..))) {
+                assert_eq!(k, Kind::Drop);
+                break rows;
+            }
+            if since == pace(2) * 6 {
+                let e2 = ev.now.as_ref().unwrap().entrants.iter().find(|e| e.sid == 2).unwrap();
+                assert_eq!(e2.cp, 3, "box 3 missed: still 2's next");
+            }
+            assert!(tick < t0 + c.limit_ticks + 10);
+        };
+        // 1 first, 3 second (three raced: second pays); 2 never got there — nothing; it ended 45 s after the winner
+        let of = |sid: u32| rows.iter().find(|r| r.sid == sid).unwrap();
+        assert_eq!((of(1).place, of(3).place, of(2).place), (1, 2, 0));
+        assert_eq!((of(1).pay, of(3).pay, of(2).pay), (d.pay[0], d.pay[1], 0));
+        assert!(rows.iter().all(|r| r.sid != 4), "who declined isn't in it");
+        let won_at = t0 + pace(1) * n as u32;
+        assert!(tick - won_at <= d.end_after_first_ticks + 1, "over {} ticks after the winner", tick - won_at);
+        // two raced and both got there: the second is a finisher (25), not a place
+        let mut ev = Events::new(false, 2);
+        ev.call(0, Some(Kind::Drop), None).unwrap();
+        let (id, c) = (ev.now.as_ref().unwrap().id, &s.courses.drop[ev.now.as_ref().unwrap().course]);
+        for sid in [1, 2] {
+            ev.enter(id, sid, "p", "P", Some([0.0, 0.0, 0.0])).unwrap();
+        }
+        let mut tick = 0;
+        let at_line = |sid| { let g = by_box(&c.line, -10.0, 0.0); car(sid, g[0], g[1]) };
+        while ev.now.as_ref().unwrap().phase != Phase::Run {
+            tick += 1;
+            ev.step(tick, &[at_line(1), at_line(2)], 2, FLAT);
+        }
+        let mut rows = vec![];
+        for (i, b) in c.boxes.iter().enumerate() {
+            tick += 1;
+            let p = by_box(b, 0.5, 0.0);
+            ev.step(tick, &[car(1, p[0], p[1]), if i + 1 == c.boxes.len() { at_line(2) } else { car(2, p[0], p[1]) }], 2, FLAT);
+        }
+        let last = c.boxes.last().unwrap();
+        for _ in 0..3 {
+            tick += 1;
+            let p = by_box(last, 0.5, 0.0);
+            if let Some(Tell::Result(_, r)) = ev.step(tick, &[car(1, p[0], p[1]), car(2, p[0], p[1])], 2, FLAT).into_iter().find(|t| matches!(t, Tell::Result(..))) {
+                rows = r;
+            }
+        }
+        assert_eq!(rows.iter().map(|r| (r.place, r.pay)).collect::<Vec<_>>(), [(1, d.pay[0]), (2, d.finish_pay)], "second of two: there, not a paid place");
+        // fewer than two accept: no race, the next offer 4 minutes on
+        let mut ev = Events::new(false, 3);
+        ev.call(0, Some(Kind::Drop), None).unwrap();
+        let id = ev.now.as_ref().unwrap().id;
+        ev.enter(id, 1, "p", "P", Some([0.0, 0.0, 0.0])).unwrap();
+        for t in 1..=d.offer_ticks {
+            ev.step(t, &[car(1, 0.0, 0.0), car(2, 9.0, 0.0)], 2, FLAT);
+        }
+        assert!(ev.now.is_none() && ev.why == Why::Few);
+    }
+
+    #[test]
+    fn a_drop_race_keeps_its_own_clock() {
+        let s = specs();
+        let d = &s.kinds.drop;
+        let mut ev = Events::new(true, 9);
+        let two = [car(1, 0.0, 0.0), car(2, 5.0, 0.0)];
+        let mut called: Vec<(u32, Kind)> = vec![];
+        let mut busy_from = 0;
+        // an hour of a public room of two who join nothing: what is called, and when
+        for t in 0..72_000 {
+            let was = ev.now.is_some();
+            ev.step(t, &two, 2, FLAT);
+            if let (false, Some(r)) = (was, ev.now.as_ref()) {
+                called.push((t, r.kind));
+                busy_from = t;
+            }
+            // (never two at once — and the drop race's offer never while another is on)
+            if was && ev.now.is_some() {
+                assert!(t - busy_from < 2000);
+            }
+        }
+        assert_eq!(called[0], (s.rules.first_ticks, called[0].1), "the others' first at 2 minutes");
+        assert_ne!(called[0].1, Kind::Drop);
+        let drops: Vec<u32> = called.iter().filter(|c| c.1 == Kind::Drop).map(|c| c.0).collect();
+        assert!(drops.len() >= 3, "{called:?}");
+        assert!(drops[0] >= d.first_ticks, "the first offer 5 minutes in at the soonest");
+        // (none accepted: each comes back 4 minutes after the last ran out; never within 2 minutes of another's start)
+        for w in called.windows(2) {
+            assert!(w[1].0 - w[0].0 >= d.apart_ticks.min(s.rules.retry_ticks), "{w:?}");
+        }
+        // the others' rotation is as it was: never the same kind twice running
+        let others: Vec<Kind> = called.iter().filter(|c| c.1 != Kind::Drop).map(|c| c.1).collect();
+        assert!(others.windows(2).all(|w| w[0] != w[1]), "{others:?}");
+    }
+
+    #[test]
+    fn an_account_kept_before_the_drop_race() {
+        // (an account's feats as the server kept them before: won four long) — read, the fifth 0
+        let f: Feats = serde_json::from_str(r#"{"played":5,"wins":4,"won":[1,1,1,1],"unlocked":["ranger"],"title":"ranger","gear":[]}"#).unwrap();
+        assert_eq!(f.won, [1, 1, 1, 1, 0]);
+        // a drop race won: Courier — Valley Ranger is the four kinds' (it was theirs already, a fifth isn't needed)
+        let mut g = Feats::default();
+        for k in [Kind::Race, Kind::Climb, Kind::King] {
+            g.played_one(k, 1);
+        }
+        assert!(g.played_one(Kind::Drop, 1).contains(&"courier".to_string()));
+        assert!(!g.unlocked.contains(&"valley".to_string()), "a drop win isn't the fourth kind");
+        assert!(g.played_one(Kind::Hide, 1).contains(&"valley".to_string()));
     }
 }

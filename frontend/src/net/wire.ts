@@ -97,7 +97,7 @@ export type Ev =
   /** (to us alone) what an event has just unlocked — the rewards' ids — and our counts now */
   | { t: 'earned'; items: string[]; played: number; wins: number }
 
-export type EventKind = 'race' | 'climb' | 'king' | 'hide'
+export type EventKind = 'race' | 'climb' | 'king' | 'hide' | 'drop'
 /** Why a player is reported. */
 export type Why = 'name' | 'abuse' | 'cheating' | 'griefing'
 export type Store = 'carry' | 'trailer'

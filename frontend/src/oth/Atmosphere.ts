@@ -434,6 +434,7 @@ layout(location = 0) out highp vec4 pc_fragColor;
 /** Uniform declarations + the shared functions. Include in vertex AND fragment shaders that need them. */
 export const ATMOS_GLSL = /* glsl */ `
 ${NO_BANKS ? "#define NO_BANKS" : ""}
+${QS.get("farwhite") === "1" ? "#define FAR_WHITE" : ""}
 uniform vec3 uCamPos;
 uniform vec3 uLodPos;
 uniform float uLens;
@@ -688,6 +689,16 @@ vec3 applyAtmos(vec3 col, vec3 wpos) {
   //  frames' bank behind the stones is the brightest thing in them after the sky)
   //  — and GOLD: the sun's own tint in it, not the far haze's pink)
   if (low > 0.0) { float cs = max(dot(dir, uSunDir), 0.0); fc = mix(fc, uHazeSun * (0.6 + 0.35 * cs * cs), low * 0.65 * (1.0 - uNight)); }   // (no brighter than that: toward a low sun the bank clipped to white — 13 % of a frame, measured)
+#ifndef FAR_WHITE
+  // THE FAR RANGES KEEP THEIR SHAPE (2026-12-01, the user: "why are all far away mountains pure white"): 5–8 km off the
+  // haze was 97.5 % of a mountain, its colour brought up to the horizon's sky — every far range a pale cut-out of the
+  // sky (white by day, glowing at dusk). Past ~2 km (all of it by 6.5 km) the haze a quarter darker — not toward the
+  // sun, where the air does glow — and never quite all of it: 8 % of the land's own light and shade left. Blue-grey
+  // layers under the sky, not white. (?farwhite=1: as it was — the A/B)
+  float farK = smoothstep(2200.0, 6500.0, L) * (1.0 - clamp(dot(dir, uSunDir) * 1.3, 0.0, 1.0) * (1.0 - uNight));
+  fc *= 1.0 - 0.24 * farK;
+  f = min(f, 1.0 - 0.08 * farK);
+#endif
   return mix(col, fc, f);
 }
 

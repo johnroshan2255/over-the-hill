@@ -126,7 +126,7 @@ export class Terrain {
       uRoadG: { value: new GFX.Vector4(map.roadHalf, 1 / (2 * map.roadHalf), map.roadHW, ROAD_REACH) },
       uSnowAt: { value: new GFX.Vector4(map.meta.outland?.snow?.x ?? 0, map.meta.outland?.snow?.z ?? 0, gameParams().get('snow') === '0' ? 0 : map.meta.outland?.snow?.r ?? 0, map.meta.outland?.snow?.line ?? 900) },   // (?snow=0: no early snow — the A/B)
       // (the outland's lakes, up to six: x, z, reach, level — reach 0: none)
-      ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].flatMap((k) => { const L = map.meta.outland?.lakes?.[k]; return [[`uLake${k}`, { value: L ? new GFX.Vector4(L.x, L.z, L.r, L.level) : new GFX.Vector4(0, 0, 0, 0) }], [`uLakeB${k}`, { value: L ? new GFX.Vector4(L.x1 ?? L.x, L.z1 ?? L.z, L.cut ? L.cut[0] / L.cut[2] : 0, L.cut ? L.cut[1] / L.cut[2] : 0) : new GFX.Vector4(0, 0, 0, 0) }]] })),
+      ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7, 8].flatMap((k) => { const L = map.meta.outland?.lakes?.[k]; return [[`uLake${k}`, { value: L ? new GFX.Vector4(L.x, L.z, L.r, L.level) : new GFX.Vector4(0, 0, 0, 0) }], [`uLakeB${k}`, { value: L ? new GFX.Vector4(L.x1 ?? L.x, L.z1 ?? L.z, L.cut ? L.cut[0] / L.cut[2] : 0, L.cut ? L.cut[1] / L.cut[2] : 0) : new GFX.Vector4(0, 0, 0, 0) }]] })),
       // (the outland's bog — x, z, reach — and its flower meadows, up to three)
       // (?zones=0: no boulder field's bed, bog or flower meadows painted — the A/B)
       uStony: { value: (() => { const Z = ZONES_ON() ? map.meta.outland?.zones?.find((q) => q.kind === 'rocks') : undefined; return Z ? new GFX.Vector4(Z.x, Z.z, Z.r * 1.12, 0) : new GFX.Vector4(0, 0, 0, 0) })() },
@@ -584,12 +584,12 @@ vec4 outlandMask(vec2 xz, float steep, float h, vec4 big, vec4 mid) {
   //  terrain.py DRY_GOLD. Measured over the play area's fields: 70 % green, 30 % golden)
   return vec4(clamp(rock, 0.0, 1.0), smoothstep(0.525, 0.645, big.g), 0.0, forest);
 }
-// THE OUTLAND'S LAKES (meta.outland.lakes — x, z, reach, level each; six uniforms: the gfx layer has no uniform arrays):
+// THE OUTLAND'S LAKES (meta.outland.lakes — x, z, reach, level each; nine — the falls' tarn the ninth, mapPrep.tarnsOf; no uniform arrays in the gfx layer):
 // the water's depth over ground at height h (metres; negative: that far above it, −9 away from every lake)
-uniform vec4 uLake0; uniform vec4 uLake1; uniform vec4 uLake2; uniform vec4 uLake3; uniform vec4 uLake4; uniform vec4 uLake5; uniform vec4 uLake6; uniform vec4 uLake7;
+uniform vec4 uLake0; uniform vec4 uLake1; uniform vec4 uLake2; uniform vec4 uLake3; uniform vec4 uLake4; uniform vec4 uLake5; uniform vec4 uLake6; uniform vec4 uLake7; uniform vec4 uLake8;
 // (each lake's other end — uLakeB.xy: a long lake lies within its reach of the LINE between the two, the canyon's; a
 //  round one's is its own middle)
-uniform vec4 uLakeB0; uniform vec4 uLakeB1; uniform vec4 uLakeB2; uniform vec4 uLakeB3; uniform vec4 uLakeB4; uniform vec4 uLakeB5; uniform vec4 uLakeB6; uniform vec4 uLakeB7;
+uniform vec4 uLakeB0; uniform vec4 uLakeB1; uniform vec4 uLakeB2; uniform vec4 uLakeB3; uniform vec4 uLakeB4; uniform vec4 uLakeB5; uniform vec4 uLakeB6; uniform vec4 uLakeB7; uniform vec4 uLakeB8;
 float lakeOne(vec4 L, vec4 B, vec2 xz, float h) {
   if (L.z <= 0.0) return -9.0;
   vec2 pa = xz - L.xy, ba = B.xy - L.xy;
@@ -599,8 +599,8 @@ float lakeOne(vec4 L, vec4 B, vec2 xz, float h) {
   return dot(d, d) < L.z * L.z ? L.w - h : -9.0;
 }
 float lakeDepth(vec2 xz, float h) {
-  return max(max(max(lakeOne(uLake0, uLakeB0, xz, h), lakeOne(uLake1, uLakeB1, xz, h)), max(lakeOne(uLake2, uLakeB2, xz, h), lakeOne(uLake3, uLakeB3, xz, h))),
-             max(max(lakeOne(uLake4, uLakeB4, xz, h), lakeOne(uLake5, uLakeB5, xz, h)), max(lakeOne(uLake6, uLakeB6, xz, h), lakeOne(uLake7, uLakeB7, xz, h))));
+  return max(max(max(max(lakeOne(uLake0, uLakeB0, xz, h), lakeOne(uLake1, uLakeB1, xz, h)), max(lakeOne(uLake2, uLakeB2, xz, h), lakeOne(uLake3, uLakeB3, xz, h))),
+             max(max(lakeOne(uLake4, uLakeB4, xz, h), lakeOne(uLake5, uLakeB5, xz, h)), max(lakeOne(uLake6, uLakeB6, xz, h), lakeOne(uLake7, uLakeB7, xz, h)))), lakeOne(uLake8, uLakeB8, xz, h));
 }
 // THE OUTLAND'S BOG and its FLOWER MEADOWS (meta.outland.zones / meadows — what mud.bin's two channels hold inside the
 // box): the mud thick at the bog's middle, broken by the paint's noise; the flowers in patches inside each meadow

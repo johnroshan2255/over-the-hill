@@ -112,7 +112,18 @@ await sleep(5000)
 }
 // (Ravi parked 150 m from the Fork's tower — near enough for the reveal, clear of its note; Meera far off, 1.6 km)
 const T = await A.evaluate((id) => window.__oth.towerOf(id), FORK)
-await put(B, T.x + 150, T.z, 300)
+// (on the flattest ground 130–170 m from it: due east is a 0.69 slope, where his car rolled on at 7 m/s and the reveal —
+//  which waits for a car at rest — never came)
+const R = await A.evaluate(([T, id]) => {
+  const m = window.__oth.world.map, h = (x, z) => m.height(x, z); let best = null
+  for (let r = 130; r <= 170; r += 10) for (let a = 0; a < 6.283; a += 0.13) {
+    const x = T.x + Math.cos(a) * r, z = T.z + Math.sin(a) * r
+    const s = Math.hypot(h(x + 3, z) - h(x - 3, z), h(x, z + 3) - h(x, z - 3)) / 6
+    if (m.inBox(x, z) && window.__oth.regionAt(x, z) === id && (!best || s < best.s)) best = { x, z, s }
+  }
+  return best
+}, [T, FORK])
+await put(B, R.x, R.z, 300)
 await put(C, T.x + 1100, T.z + 1200, 300)
 await sleep(2500)
 const before = { b: await note(B), c: await note(C), bCoins: await B.evaluate(() => window.__oth.coins), cCoins: await C.evaluate(() => window.__oth.coins) }
@@ -123,8 +134,14 @@ console.log('\n— 2 · Asha drives the land: Ravi\'s note fills —')
 {
   const spots = await driveLand(A, FORK, 0.17)
   const a = await note(A)
-  await sleep(1500)
-  const b = await note(B), c = await note(C)
+  // (the last cells Asha explored go after her last pose — Coop.tell — and the crew's arrive a moment later: up to 5 s)
+  let b = await note(B), c = await note(C)
+  for (let t = 0; t < 25 && (b.explored < a.explored - 1e-9 || c.explored < a.explored - 1e-9); t++) { await sleep(200); b = await note(B); c = await note(C) }
+  if (b.explored < a.explored - 1e-9) {
+    const [ac, bc] = await Promise.all([A, B].map((p) => p.evaluate(() => window.__oth.survey.cells())))
+    const has = new Set(bc.map((c) => c[0])), miss = ac.filter((c) => !has.has(c[0]))
+    console.log(`   (Asha's cells Ravi lacks: ${miss.map((c) => `#${c[0]} at ${c[1]},${c[2]}`).join('; ')})`)
+  }
   check(a.exploreDone, `Asha: ${pct(a.explored)} of the Fork explored, over ${spots} stops (its note asks ${pct(a.need.explore)})`)
   check(b.explored >= a.explored - 1e-9 && b.exploreDone, `Ravi, who never moved: ${pct(b.explored)} (was ${pct(before.b.explored)})`)
   check(c.explored >= a.explored - 1e-9, `Meera, 1.6 km off: ${pct(c.explored)}`)
@@ -162,7 +179,7 @@ console.log('\n— 4 · done for one, done for all —')
 console.log('\n— 5 · Asha surveys from the tower —')
 {
   // (Ravi still there, stopped — his handbrake on, as a parked player's)
-  await put(B, T.x + 150, T.z, 300)
+  await put(B, R.x, R.z, 300)
   await B.bringToFront()
   await B.keyboard.down('Space')
   await B.waitForFunction(() => Math.abs(window.__oth.car.speedKmh) < 1, { timeout: 15000, polling: 100 }).catch(() => {})

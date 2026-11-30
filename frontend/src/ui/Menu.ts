@@ -54,7 +54,7 @@ export interface MenuHandlers {
   /** Pause › ONLINE: a GPS route to player `sid`; a new public session; leave the session; `kick` — the host's word or
    *  our vote to put `sid` out; `report` them (`why`); `invite` — the way in copied (→ what was copied). What comes
    *  back (if anything) is shown as the screen's note. */
-  onSession?: (what: 'gps' | 'public' | 'leave' | 'kick' | 'report' | 'invite' | 'event', sid?: number, why?: 'name' | 'cheating' | 'griefing') => void | Promise<string>
+  onSession?: (what: 'gps' | 'public' | 'leave' | 'kick' | 'report' | 'invite' | 'event' | 'drop', sid?: number, why?: 'name' | 'cheating' | 'griefing') => void | Promise<string>
   /** (in a co-op session) a title and gear put on: the room is told, everyone sees — else the server's HTTP is asked. */
   onWear?: (title: string, gear: string[]) => Promise<void>
   /** Camp: its name and what you can do there. */
@@ -88,7 +88,7 @@ interface Choice<K extends keyof Settings = keyof Settings> { key: K; label: str
 const SWATCHES: { name: string; hex: string | null; reward?: string }[] = [{ name: 'Factory colour', hex: null }, ...PAINTS, ...EVENTS.rewards.paints.map((p) => ({ name: p.name, hex: p.hex, reward: p.id }))]
 /** What earns a reward, in words. */
 type Need = { played?: number; wins?: number; won?: string; each?: boolean }
-const needText = (n: Need): string => (n.won ? `Win ${/^[aeiou]/i.test((EVENTS.kinds as Record<string, { name: string }>)[n.won].name) ? 'an' : 'a'} ${(EVENTS.kinds as Record<string, { name: string }>)[n.won].name.toLowerCase()}` : n.each ? 'Win one of every event' : n.wins ? `Win ${n.wins} events` : `Play ${n.played === 1 ? 'an event' : `${n.played} events`}`)
+const needText = (n: Need): string => (n.won ? `Win ${/^[aeiou]/i.test((EVENTS.kinds as Record<string, { name: string }>)[n.won].name) ? 'an' : 'a'} ${(EVENTS.kinds as Record<string, { name: string }>)[n.won].name.toLowerCase()}` : n.each ? 'Win a race, a climb, a hill and a hide' : n.wins ? `Win ${n.wins} events` : `Play ${n.played === 1 ? 'an event' : `${n.played} events`}`)
 
 const DRIVING: Choice[] = [
   { key: 'gearbox', label: 'Gearbox', help: 'Automatic shifts for you. Manual: the ▲ ▼ gear box by the speed (tap or click), or X up / Z down on a keyboard.', options: [{ v: 'auto', label: 'Automatic' }, { v: 'manual', label: 'Manual' }] },
@@ -725,7 +725,7 @@ export class Menu {
   private onlineRows(): number {
     const o = this.h.online?.()
     if (!o) return 0
-    return this.tab === 0 ? o.players.length : o.canCall ? 5 : 4
+    return this.tab === 0 ? o.players.length : o.canCall ? 6 : 4
   }
   private onlineGo(i: number): void {
     const o = this.h.online?.()
@@ -735,9 +735,10 @@ export class Menu {
     else if (i === 2) this.h.onSession?.('public')
     else if (i === 3) this.h.onSession?.('leave')
     else if (i === 4 && o.canCall) this.onlineAsk('event')
+    else if (i === 5 && o.canCall) this.onlineAsk('drop')
   }
   /** Something asked of the session (a vote, a report, the invite copied): its answer shown as the note. */
-  private onlineAsk(what: 'kick' | 'report' | 'invite' | 'event', sid?: number, why?: 'name' | 'cheating' | 'griefing'): void {
+  private onlineAsk(what: 'kick' | 'report' | 'invite' | 'event' | 'drop', sid?: number, why?: 'name' | 'cheating' | 'griefing'): void {
     const r = this.h.onSession?.(what, sid, why)
     if (!r) return
     void r.then((note) => { this.onlineNote = note; if (this.screen === 'online') this.render() })
@@ -789,10 +790,11 @@ export class Menu {
       pick(1, el('button', 'oh-row' + (this.sel === 1 ? ' sel' : ''), [el('span', '', ['Invite code']), el('span', 'oh-val', [el('b', 'oh-code', [o.kind === 'solo' ? '—' : o.code])])])),
       pick(2, el('button', 'oh-row' + (this.sel === 2 ? ' sel' : ''), [el('span', '', ['Find a new public session']), el('span', 'oh-val', [el('b', '', ['Public'])])])),
       pick(3, el('button', 'oh-row' + (this.sel === 3 ? ' sel' : ''), [el('span', '', ['Leave the session']), el('span', 'oh-val', [el('b', '', ['To the title'])])])),
-      ...(o.canCall ? [pick(4, el('button', 'oh-row' + (this.sel === 4 ? ' sel' : ''), [el('span', '', ['Start an event']), el('span', 'oh-val', [el('b', '', ['For everyone'])])]))] : []),
+      ...(o.canCall ? [pick(4, el('button', 'oh-row' + (this.sel === 4 ? ' sel' : ''), [el('span', '', ['Start an event']), el('span', 'oh-val', [el('b', '', ['For everyone'])])])),
+        pick(5, el('button', 'oh-row' + (this.sel === 5 ? ' sel' : ''), [el('span', '', ['Offer a drop race']), el('span', 'oh-val', [el('b', '', ['Who accepts'])])]))] : []),
     ]
     rows[0].addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== 0) { this.sel = 0; this.render() } })
-    const help = ['What kind of session this is, and how many are in of how many it holds.', o.kind === 'solo' ? 'A solo session has no code: nobody else can come in.' : `Friends join with this code under CO-OP › JOIN WITH A CODE. Enter copies the way in.`, 'Leave this session for the public one with the most players (a new one if they are all full).', 'Leave the session — back to the title screen. Your land and what you built stay.', 'Call an event for everyone here: a race to a tower, a hill climb, king of the hill or hide & seek. A ring appears on the map — whoever drives into it within a minute is in.'][this.sel] ?? ''
+    const help = ['What kind of session this is, and how many are in of how many it holds.', o.kind === 'solo' ? 'A solo session has no code: nobody else can come in.' : `Friends join with this code under CO-OP › JOIN WITH A CODE. Enter copies the way in.`, 'Leave this session for the public one with the most players (a new one if they are all full).', 'Leave the session — back to the title screen. Your land and what you built stay.', 'Call an event for everyone here: a race to a tower, a hill climb, king of the hill or hide & seek. A ring appears on the map — whoever drives into it within a minute is in.', 'Offer everyone a race to one of the valley\'s places, a box to drive through every 125 m of road. Who accepts (Y) is brought to the start; the first there wins 300 ◆.'][this.sel] ?? ''
     const side = el('div', 'oh-side', [el('h4', '', [o.name]), ...(o.kind !== 'solo' ? [el('div', 'oh-bigcode', [o.code])] : []), el('p', '', [help]), ...(this.onlineNote ? [el('p', 'oh-note', [this.onlineNote])] : []), ...(o.offline ? [el('p', 'oh-note oh-err', [o.offline])] : [])])
     return [el('div', 'oh-list', rows), side]
   }

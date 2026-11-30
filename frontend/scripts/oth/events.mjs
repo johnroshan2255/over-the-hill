@@ -17,7 +17,7 @@ const MAP = 'valley', mapDir = path.join(root, 'frontend/public/oth', MAP)
 
 // ---- the specs
 const block = (file) => {
-  const md = fs.readFileSync(file, 'utf8')
+  const md = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') // (a Windows checkout's CRLF)
   const blocks = [...md.matchAll(/```json\n([\s\S]*?)```/g)]
   if (!blocks.length) throw new Error(`${file}: no json block`)
   const j = JSON.parse(blocks[blocks.length - 1][1])
@@ -237,9 +237,93 @@ for (const t of towers) {
   else console.warn(`hide: no ground by ${t.name}${best >= 0 ? ` (the nearest start is ${Math.round(dist[best])} m of road off)` : ''}`)
 }
 
-const courses = { race, climb, king, hide }
-for (const id of rules.order) if (!courses[id]?.length) throw new Error(`no course could be laid for "${id}"`)
-const json = JSON.stringify({ map: MAP, rules, kinds, rewards, courses }, null, 2) + '\n'
+// ---- DROP RACE (docs/events/DROP.md): to a place, from a start 900 m – 2.5 km of road off, a box every ~125 m
+const D = kinds.drop
+const shopsTs = fs.readFileSync(path.join(root, 'frontend/src/oth/shopDefs.ts'), 'utf8')
+const shops = [...shopsTs.matchAll(/\{ id: (\d+), name: (?:'([^']+)'|"([^"]+)"), x: (-?[\d.]+), z: (-?[\d.]+), rot: (-?[\d.]+) \}/g)].map((m) => ({ name: m[2] ?? m[3], x: Number(m[4]), z: Number(m[5]) }))
+if (shops.length !== 4) throw new Error(`shopDefs.ts: ${shops.length} shops read, 4 expected (SHOPS changed its shape?)`)
+const towerIds = new Set(towers.map((t) => t.id))
+const places = [
+  ...towers.map((t) => ({ name: t.name, x: t.x, z: t.z })),
+  ...shops,
+  ...meta.landmarks.filter((l) => !towerIds.has(l.id) && l.kind !== 'tower' && inBox(l.x, l.z)).map((l) => ({ name: l.name, x: l.x, z: l.z })),
+]
+const drop = []
+// (a way's polyline: its points, the road run to each; a point and the way's direction at any run along it)
+const along = (pts) => { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return cum }
+const at = (pts, cum, d) => {
+  d = Math.max(0, Math.min(cum[cum.length - 1], d))
+  let i = 1
+  while (i < cum.length - 1 && cum[i] < d) i++
+  const t = (d - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1])
+  return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]
+}
+const dirAt = (pts, cum, d, span = 8) => { const a = at(pts, cum, d - span), b = at(pts, cum, d + span), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l] }
+const d3 = (v) => Math.round(v * 1000) / 1000
+for (const pl of places) {
+  const [fin, off] = nearestNode(pl.x, pl.z)
+  if (fin < 0 || off > 150 || !inBox(nodes[fin][0], nodes[fin][1])) { console.warn(`drop: ${pl.name} has no road within 150 m`); continue }
+  const { dist, prev } = roads(fin)
+  const lo = D.courseMin + D.gridRun, hi = D.courseMax + D.gridRun
+  const cand = []
+  nodes.forEach((n, i) => { if (dist[i] >= lo && dist[i] <= hi && startOk(n, i)) cand.push(i) })
+  const away = (i) => Math.hypot(nodes[i][0] - pl.x, nodes[i][1] - pl.z), ang = (i) => Math.atan2(nodes[i][0] - pl.x, nodes[i][1] - pl.z)
+  // (two lengths, for a mix: the first ~1.3 km of road, the second ~2 km from another side — each a journey, not a
+  //  loop: the place at least 45 % of its road off as the crow flies)
+  const TARGET = [1300, 2000]
+  const picks = []
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const pool = cand.filter((i) => away(i) >= 0.45 * dist[i]).sort((a, b) => Math.abs(dist[a] - TARGET[picks.length] - D.gridRun) - Math.abs(dist[b] - TARGET[picks.length] - D.gridRun))
+    for (const s of pool) {
+    if (picks.length > attempt) break
+    if (picks.some((p) => Math.abs(Math.atan2(Math.sin(ang(s) - ang(p)), Math.cos(ang(s) - ang(p)))) < 1.2)) continue
+    // the way, start … the place's road point
+    const way = []
+    for (let u = s; u !== -1; u = prev[u]) way.push(u)
+    const pts = way.map((i) => [nodes[i][0], nodes[i][1]]), cum = along(pts), len = cum[cum.length - 1]
+    // THE GRID: five rows, two a row, on the first 40 m, facing along it — every slot on level, dry ground in the box
+    const grid = []
+    let level = true
+    for (let r = 0; r < D.gridRows && level; r++) {
+      const d = D.gridRun - 6 - r * D.gridGap, c = at(pts, cum, d), f = dirAt(pts, cum, d), hd = Math.atan2(-f[0], -f[1])
+      for (const side of [-1, 1]) {
+        const x = c[0] + -f[1] * D.gridSide * side, z = c[1] + f[0] * D.gridSide * side
+        if (!inBox(x, z) || slope(x, z, 3) > 0.25 || H(x, z) < lake + 2) { level = false; break }
+        grid.push([r1(x), r1(z), d3(hd)])
+      }
+    }
+    if (!level) continue
+    // THE BOXES from the start line on: ~125 m apart, 100 on a bend (the road turning > 30° in the 30 m after), never
+    // past 150, none within 60 m of the finish — and the finish at the place's road point
+    const ln = at(pts, cum, D.gridRun), lf = dirAt(pts, cum, D.gridRun)
+    const boxes = []
+    let last = D.gridRun
+    const bend = (d) => { const a = dirAt(pts, cum, d), b = dirAt(pts, cum, d + 30); return Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1]))) > (D.bendDeg * Math.PI) / 180 }
+    for (let d = D.gridRun + D.boxMin; d < len - D.finishClear; d += 5) {
+      const since = d - last
+      if (since >= D.boxMax || since >= D.boxEvery || (since >= D.boxMin && bend(d))) {
+        const c = at(pts, cum, d), f = dirAt(pts, cum, d)
+        boxes.push([r1(c[0]), r1(c[1]), d3(f[0]), d3(f[1])])
+        last = d
+      }
+    }
+    { const c = pts[pts.length - 1], f = dirAt(pts, cum, len - 8, 8); boxes.push([r1(c[0]), r1(c[1]), d3(f[0]), d3(f[1])]) }
+    // (every box on a road: the nearest trail point within the road's half-width + 2 m)
+    if (boxes.some(([x, z]) => nearestNode(x, z)[1] > meta.trails.hw + 6)) continue
+    const run = Math.round(len - D.gridRun)
+    picks.push(s)
+    drop.push({ name: pl.name, to: pl.name, place: [r1(pl.x), r1(pl.z)], len: run, start: [r1(ln[0]), r1(ln[1])], line: [r1(ln[0]), r1(ln[1]), d3(lf[0]), d3(lf[1])], pass: r1(meta.trails.hw + D.passSlack), boxes, grid, limitTicks: Math.round((run / D.speedForLimit) * rules.tickHz) + D.limitSlackTicks })
+    }
+  }
+  if (!picks.length) console.warn(`drop: no course to ${pl.name} (${cand.length} starts ${lo}–${hi} m of road off, none with a level grid)`)
+}
+// (two to one place: told apart)
+for (const c of drop) { const same = drop.filter((q) => q.name === c.name); if (same.length > 1 && !/ · [AB]$/.test(c.name)) same.forEach((q, i) => { q.name += ` · ${'AB'[i]}` }) }
+
+const courses = { race, climb, king, hide, drop }
+for (const id of [...rules.order, 'drop']) if (!courses[id]?.length) throw new Error(`no course could be laid for "${id}"`)
+// (an array of numbers on one line — a drop course is ~70 of them: a number a line was 6 000 lines, 111 KB)
+const json = JSON.stringify({ map: MAP, rules, kinds, rewards, courses }, null, 2).replace(/\[\s+(-?[\d.e-]+(?:,\s+-?[\d.e-]+)*)\s+\]/g, (_, l) => `[${l.split(/,\s+/).join(', ')}]`) + '\n'
 if (process.argv.includes('--check')) {
   if (!fs.existsSync(out) || fs.readFileSync(out, 'utf8') !== json) { console.error('proto/events.json is out of date: node scripts/oth/events.mjs'); process.exit(1) }
   console.log('proto/events.json is up to date')
@@ -251,5 +335,6 @@ if (process.argv.includes('--check')) {
   for (const c of climb) console.log(`  climb  ${c.name.padEnd(34)} ${c.rise} m to climb (it stands ${c.prominence} m out), the top at ${c.peak.map(Math.round).join(', ')}`)
   for (const c of king) console.log(`  king   ${c.name.padEnd(34)} the top at ${c.top.map(Math.round).join(', ')}, a road ${c.roadOff} m off`)
   for (const c of hide) console.log(`  hide   ${c.name.padEnd(24)} from ${c.start.map(Math.round).join(', ')}`)
+  for (const c of drop) console.log(`  drop   ${c.name.padEnd(28)} ${String(c.len).padStart(4)} m, ${c.boxes.length} boxes (every ${Math.round(c.len / c.boxes.length)} m), limit ${secs(c.limitTicks)}`)
   console.log(`  pays   ${rewards.titles.length} titles (${rewards.titles.map((t) => t.name).join(', ')}), ${rewards.paints.length} paints (${rewards.paints.map((t) => t.name).join(', ')})`)
 }

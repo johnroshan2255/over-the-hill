@@ -215,12 +215,21 @@ function meetStill<L extends Line & { widen: number }>(L: L, map: MapData): L {
   })
   if (lv.every((v) => v === null)) return L
   const y = [...L.y]
+  // (… HANDED BACK to its own profile over the 40 m after the hold, and never under the ground — 2026-11-30: a stream
+  //  steeper than 5 % never met its profile again, held under its own bed for its whole length — stream 21, 150 m of
+  //  dry gravel from its pond up to the fall over it, its ribbon 3–9 m under the ground)
+  const BACK = 40
   const pull = (i: number, at: number, level: number) => {
-    const r = SLOPE * Math.max(0, Math.abs(s[i] - at) - HOLD)
-    y[i] = Math.min(Math.max(y[i], level - r), level + r)
+    const d = Math.abs(s[i] - at)
+    if (d >= HOLD + BACK) return
+    const r = SLOPE * Math.max(0, d - HOLD), held = Math.min(Math.max(y[i], level - r), level + r)
+    const u = Math.max(0, d - HOLD) / BACK, k = u * u * (3 - 2 * u)
+    y[i] = held + (y[i] - held) * k
   }
   for (let i = 0, at = NaN, level = 0; i < n; i++) { const v = lv[i]; if (v !== null) { at = s[i]; level = v } if (!Number.isNaN(at)) pull(i, at, level) }
   for (let i = n - 1, at = NaN, level = 0; i >= 0; i--) { const v = lv[i]; if (v !== null) { at = s[i]; level = v } if (!Number.isNaN(at)) pull(i, at, level) }
+  // (off the still water itself, 10 cm over the bed at the least: drawn — the bed was carved to the stream's own surface)
+  for (let i = 0; i < n; i++) if (lv[i] === null) y[i] = Math.max(y[i], map.height(L.x[i], L.z[i]) + 0.1)
   return { ...L, y }
 }
 

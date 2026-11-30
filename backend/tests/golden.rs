@@ -98,6 +98,7 @@ fn events() -> Vec<Value> {
         Ev::Event { id: 7, kind: events::Kind::Race, phase: events::Phase::Call, course: 2, left: 1200, head: 0, entrants: vec![2, 300], hider: 0, why: events::Why::None },
         Ev::Event { id: 8, kind: events::Kind::Hide, phase: events::Phase::Run, course: 0, left: 4500, head: 900, entrants: vec![2, 3, 4], hider: 3, why: events::Why::None },
         Ev::Event { id: 0, kind: events::Kind::Race, phase: events::Phase::Off, course: 0, left: 0, head: 0, entrants: vec![], hider: 0, why: events::Why::Few },
+        Ev::Event { id: 9, kind: events::Kind::Drop, phase: events::Phase::Count, course: 31, left: 160, head: 0, entrants: vec![300, 2, 4], hider: 0, why: events::Why::None },
         Ev::Standing { id: 7, left: 4100, rows: vec![StandRow { sid: 2, score: 3.5, state: 0 }, StandRow { sid: 300, score: 7.0, state: 1 }, StandRow { sid: 4, score: 1.25, state: 2 }] },
         Ev::Look { sid: 2, title: "runner", gear: &gear },
         Ev::Look { sid: 3, title: "", gear: &[] },
@@ -147,6 +148,7 @@ fn intents() -> Vec<Value> {
         json!({ "t": "enter", "req": 19, "event": 7 }),
         json!({ "t": "call", "req": 20, "kind": "king" }),
         json!({ "t": "call", "req": null, "kind": "any" }),
+        json!({ "t": "call", "req": 21, "kind": "drop" }),
         json!({ "t": "wear", "req": 21, "title": "runner", "gear": ["rack"] }),
         json!({ "t": "wear", "req": null, "title": "", "gear": [] }),
     ];

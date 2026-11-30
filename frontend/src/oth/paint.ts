@@ -222,7 +222,9 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   g.snow = smoothstep(sl, sl + 70.0, h) * (1.0 - smoothstep(0.28, 0.42, steep));
   col = mix(col, SNOW, g.snow);
   // water + its gravel edge (mask B = 1): pebbles
-  g.bed = smoothstep(0.9, 0.97, m.b);
+  // (… never up a CLIFF: the wet mask runs down a fall's face with its stream, and its gravel stood there as an orange
+  //  stripe from the lip to the pool — 2026-11-30, the user's waterfall screenshots; gravel lies on the flat, the face is rock)
+  g.bed = smoothstep(0.9, 0.97, m.b) * (1.0 - smoothstep(0.18, 0.36, steep));
   float peb = g.bed > 0.01 ? dotsAt(xz, 0.6, 0.5, 0.07, max(0.015, foot * 0.5)) * near : 0.0;
   col = mix(col, BED * (0.8 + 0.18 * p.grain.g + 0.12 * p.fine.g + 0.12 * p.grain.b) * grain * (1.0 + 0.25 * peb) * mix(vec3(1.0), vec3(0.9, 0.96, 0.92), p.mid.g), g.bed);
   // the DIRT TRACKS — ONE look on every track, anywhere (the user: "the same texture for all paths", after their

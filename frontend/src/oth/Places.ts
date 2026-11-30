@@ -104,6 +104,8 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
     if (mk[0] > 0.35 && !o.onRock) return false
     // (trailDist reads only 8 m out: farther, the coarser trackDist, ≤ 48 m)
     if ((o.offTrack > 7.5 ? map.trackDist(x, z) : map.trailDist(x, z)) < o.offTrack) return false
+    // (… and off the roads of the outland's kind in the box: the dead ends' joins — roadjoin.ts)
+    if (map.roadEdge(x, z) < o.offTrack - hw) return false
     if (pads.some((l) => !AREA.has(l.kind) && (l.x - x) ** 2 + (l.z - z) ** 2 < (l.r + 5) ** 2)) return false
     if (placed.some(x, z, o.spacing, (i) => { const p = props[i]; return p.kind === o.kind && (p.x - x) ** 2 + (p.z - z) ** 2 < o.spacing * o.spacing })) return false
     return clearOf(x, z, o.clear)

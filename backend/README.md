@@ -124,8 +124,8 @@ within 10 minutes is as they were (and told so) — a reload healed you, and got
 | `say` | `phrase` (0–11: the game's quick phrases, `frontend/src/net/phrases.ts`) | told to the others as `said` (`sid`, `phrase`): the only chat a PUBLIC session has — one every 2 s, three at once (`slow down`) |
 | `kick` | `sid` | that player OUT: in a session of your own the HOST's word; in a public one your VOTE — more than half of the others, two at least, within 90 s (`vote` `{sid, by, votes, need}` told to all). Out: their socket closed `kicked from the session`, a `notice` to the rest, never let back into that room |
 | `report` | `sid`, `why`: `name` \| `abuse` \| `cheating` \| `griefing` | kept for whoever runs the server (`/v1/admin/reports`); once a player about another in a session |
-| `enter` | `event` | "I'M IN" (the events, below): your player stands in that event's start ring while its call is up — checked (within the ring + 6 m) | `drive into the ring` |
-| `call` | `kind`: `race` \| `climb` \| `king` \| `hide` \| `any` | THE HOST starts an event in a session of their own, two or more in (a public session calls its own) | `only the host can start an event` |
+| `enter` | `event` | "I'M IN" (the events, below): your player stands in that event's start ring while its call is up — checked (within the ring + 6 m). A DROP RACE's offer ACCEPTED: from anywhere, while the offer is up and the grid has room (10) | `drive into the ring`, `the grid is full` |
+| `call` | `kind`: `race` \| `climb` \| `king` \| `hide` \| `any` \| `drop` | THE HOST starts an event in a session of their own, two or more in (a public session calls its own); `drop` offers a drop race, from near where the room's players are | `only the host can start an event` |
 | `wear` | `title` (a reward's id; `""`: none), `gear` | what you wear of what the events have earned you — each must be unlocked on your account; told to everyone as `look` | `that title isn't yours yet` |
 | `seen` | `cells` (the survey's 64 m grid, row by row from the north-west: the cells just passed that the room hadn't) | THE CREW'S ONE SURVEY NOTE (below): taken within 400 m of your pose, kept, told to the others as `seen` (`sid`, `cells`) |
 | `dent` | `px py pz` (in the car's own space), `dx dy dz` (the way it pushed), `dv` (m/s), `kind`: `crash` \| `shot` \| `repair` \| `land` (a hard landing: `px` the wheel 0–3, `dv` how fast it came down) \| `blast` (it went up) | a blow to the sender's car (the game's `CarDamage.hit` / `landing` / `explode`) or its repair, relayed as `dent` (`sid`, …): the others dent the car they draw of theirs the same way; kept for newcomers |
@@ -157,7 +157,14 @@ Fewer than two in the ring when the call ends: `off`, `few`. The pay (◆, added
 entrant who stays, 120 / 60 / 30 more to the places. **What they earn** (docs/events/REWARDS.md): every event played to
 its end is counted on the player's ACCOUNT (`feats`: played, won, won of each kind, the titles and paints unlocked, the
 title worn) — `GET /v1/me/rewards`, `PUT /v1/me/look` `{title, gear}` outside a session, `wear` in one.
-`POST /v1/admin/event` `{world, in}` (the admin's): that room's next event due in `in` seconds.
+**The DROP RACE** (docs/events/DROP.md — `kind` `drop`): its `call` is an OFFER (20 s) — `enter` from anywhere accepts;
+the accepters go to the start grid (each game puts its car on its slot: its place in `entrants`) for `count` (3 + 5 s);
+`run` through the course's boxes in order (judged from the poses: within its middle's reach, or across its line);
+only who gets there is paid (300 / 100 / 50, 25 a finisher). On its own clock in a public room: the first 5 minutes after
+the second player, then every 6–10 minutes, never within 2 minutes of another event. `feats.won` is five long (an
+account kept before it, four long, is read padded).
+`POST /v1/admin/event` `{world, in, drop}` (the admin's): that room's next event — its next drop race's offer, with
+`drop: true` — due in `in` seconds.
 
 **The crew's one survey note** (2026-11-30 — docs/MULTIPLAYER.md §12): what a room has explored TOGETHER is the room's
 — the land (a bit a cell of the survey's grid: the 4 km box in 64 m cells, 64 × 64), the places found, the regions

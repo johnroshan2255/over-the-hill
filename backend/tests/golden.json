@@ -747,6 +747,25 @@
       }
     },
     {
+      "hex": "490904021fa0010003ac0202040000",
+      "json": {
+        "course": 31,
+        "entrants": [
+          300,
+          2,
+          4
+        ],
+        "head": 0,
+        "hider": 0,
+        "id": 9,
+        "kind": "drop",
+        "left": 160,
+        "phase": "count",
+        "t": "event",
+        "why": "none"
+      }
+    },
+    {
       "hex": "4a07842003020000604000ac020000e04001040000a03f02",
       "json": {
         "id": 7,
@@ -1228,6 +1247,14 @@
       "json": {
         "kind": "any",
         "req": null,
+        "t": "call"
+      }
+    },
+    {
+      "hex": "681605",
+      "json": {
+        "kind": "drop",
+        "req": 21,
         "t": "call"
       }
     },

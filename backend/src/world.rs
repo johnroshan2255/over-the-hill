@@ -455,9 +455,9 @@ pub enum Cmd {
     Close { why: String },
     /// No event is called from here on (the server drains for a restart).
     Hold,
-    /// (tests, the harness's own server) the next event due in `ticks`.
+    /// (tests, the harness's own server) the next event due in `ticks` — a drop race's offer, with `drop`.
     #[allow(dead_code)]
-    EventIn { ticks: u32 },
+    EventIn { ticks: u32, drop: bool },
     /// (tests) everything the world holds, as JSON.
     #[allow(dead_code)]
     Dump { reply: oneshot::Sender<serde_json::Value> },
@@ -779,7 +779,8 @@ impl World {
             }
             Cmd::Notice { text } => self.all(&Ev::Notice { text: &text }),
             Cmd::Hold => self.events.hold = true,
-            Cmd::EventIn { ticks } => self.events.due_in(self.tick, ticks),
+            Cmd::EventIn { ticks, drop: false } => self.events.due_in(self.tick, ticks),
+            Cmd::EventIn { ticks, drop: true } => self.events.drop_in(self.tick, ticks),
             Cmd::Close { why } => {
                 let sids: Vec<u32> = self.members.keys().copied().collect();
                 for sid in sids {
@@ -1382,7 +1383,11 @@ impl World {
                 if self.members.len() < events::specs().rules.min_entrants {
                     return Err("an event needs two players".into());
                 }
-                self.events.call(self.tick, kind.kind())?;
+                // (a drop race goes from near where the room is)
+                let at: Vec<[f32; 3]> = self.members.keys().filter_map(|s| self.ent(*s, 0).map(|e| e.p)).collect();
+                let n = at.len().max(1) as f32;
+                let mid = (!at.is_empty()).then(|| [at.iter().map(|p| p[0]).sum::<f32>() / n, at.iter().map(|p| p[2]).sum::<f32>() / n]);
+                self.events.call(self.tick, kind.kind(), mid)?;
                 self.all(&self.event_ev());
                 Ok(())
             }

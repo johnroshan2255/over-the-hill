@@ -1,6 +1,7 @@
 import EVENTS from '../../../proto/events.json'
 import * as GFX from './gfx'
 import { GroundRing } from './GroundRing'
+import { DropGates, type Gate } from './DropGates'
 import type { MapData } from './MapData'
 import type { Session } from '../net/Session'
 import type { Ev, EventKind } from '../net/wire'
@@ -19,6 +20,12 @@ import type { Ev, EventKind } from '../net/wire'
  *   RESULT card — and our pay into the purse.
  * HIDE & SEEK: for a seeker the hider's arrow is off the maps and their name shows only within 30 m (`host.hide`);
  * a seeker's car is held through the hider's head start.
+ * A DROP RACE (docs/events/DROP.md): its call is an OFFER — the card for everyone, Y / a tap accepts (`enter`, from
+ * anywhere), N / ✕ declines (the card goes; only this game knows). Whoever accepted is BROUGHT TO THE GRID when it
+ * closes (`host.toGrid` — their slot is their place in the entrants' list), held through the count, then through the
+ * BOX GATES in order (DropGates.ts — the next bright, the one after faint): passed as the server passes them, judged
+ * here too from our own position each frame (the gate flashes at once; the server's standings, once a second, have
+ * the last word). Who didn't accept sees nothing of it but its mark on the map.
  * Off (SETTINGS › PLAY › CO-OP EVENTS): none of it — nothing shown, never entered.
  */
 export type { EventKind } from '../net/wire'
@@ -27,7 +34,20 @@ type Row = Extract<Ev, { t: 'result' }>['rows'][number]
 
 const R = EVENTS.rules, K = EVENTS.kinds, C = EVENTS.courses
 const TICK = 1000 / R.tickHz
-export const EVENT_NAMES: Record<EventKind, string> = { race: K.race.name, climb: K.climb.name, king: K.king.name, hide: K.hide.name }
+export const EVENT_NAMES: Record<EventKind, string> = { race: K.race.name, climb: K.climb.name, king: K.king.name, hide: K.hide.name, drop: K.drop.name }
+const D = K.drop
+/** (a drop race's box: [x, z, dx, dz] → a gate) */
+const gate = (b: number[]): Gate => ({ x: b[0], z: b[1], dx: b[2], dz: b[3] })
+/** THROUGH A BOX — as the server's events.rs `through`: within `pass` of its middle, or across its line (from behind it to
+ *  past it, along the way through) within `pass` of its middle where the line was crossed. */
+export function throughBox(b: number[], ax: number, az: number, px: number, pz: number, pass: number): boolean {
+  const [bx, bz, dx, dz] = b
+  if (Math.hypot(px - bx, pz - bz) <= pass) return true
+  const u0 = (ax - bx) * dx + (az - bz) * dz, u1 = (px - bx) * dx + (pz - bz) * dz
+  if (!(u0 < 0 && u1 >= 0)) return false
+  const s0 = -(ax - bx) * dz + (az - bz) * dx, s1 = -(px - bx) * dz + (pz - bz) * dx, t = u0 / (u0 - u1)
+  return Math.abs(s0 + (s1 - s0) * t) <= pass
+}
 
 export interface EventHost {
   session: Session
@@ -45,6 +65,13 @@ export interface EventHost {
   pay(n: number): void
   /** our car held on its brakes (the count; a seeker's wait) */
   hold(on: boolean): void
+  /** (a drop race) our car put on the start grid at (x, z) facing `heading` — behind a fade; out of the bike, off
+   *  our feet into it */
+  toGrid(x: number, z: number, heading: number): void
+  /** (a drop race) why we can't race now (a passenger in someone's car …) — null: we can */
+  canRace(): string | null
+  /** (a drop race) the GPS's line to the next box (null: the race is over for us — the GPS given back) */
+  gps(t: { x: number; z: number; name: string } | null): void
   /** the player whose arrow is off the maps and whose name shows only close (the hider, when we seek) — 0: nobody */
   hide(sid: number): void
 }
@@ -52,6 +79,8 @@ export interface EventHost {
 interface Cur { id: number; kind: EventKind; phase: 'call' | 'count' | 'run' | 'done'; course: number; endAt: number; headAt: number; entrants: number[]; hider: number }
 interface Target { x: number; z: number; r: number; label: string }
 
+/** 1st, 2nd, 3rd, 4th … */
+const ord = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
 const mmss = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 const el = (tag: string, cls: string, text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e }
 
@@ -68,7 +97,24 @@ export class CoopEvents {
   private readonly result = el('div', 'oth-event-result')
   private readonly mark = el('div', 'oth-event-mark')
   private readonly markDist = el('span', '')
+  private readonly acts = el('div', 'oth-event-acts')
+  /** THE MISSION TITLE and its end (GTA San Andreas': the race's name big on the screen as it starts — "DROP RACE /
+   *  to Lookout Peak" —, and "RACE WON! +300 ◆" as its "MISSION PASSED! $300") */
+  private readonly splash = el('div', 'oth-event-splash')
+  private splashT = 0
   private readonly ring: GroundRing
+  private readonly gates: DropGates
+  /** (a drop race) the offer we declined (its id); the one we were put on the grid for; the next box as we judge it
+   *  (and for which race), where we were last frame; a box missed */
+  private declined = 0
+  private gridFor = 0
+  private box = 0
+  private boxFor = 0
+  private last: { x: number; z: number } | null = null
+  private missed = false
+  /** (the GPS's waypoint as we last set it: "id:box" — set again only when the next box changes) */
+  private gpsKey = ''
+  private readonly onKey: (e: KeyboardEvent) => void
   private readonly off: () => void
   private hudT = 0
   private enterT = 0
@@ -79,13 +125,30 @@ export class CoopEvents {
   lastResult: Row[] | null = null
 
   constructor(private readonly h: EventHost) {
-    this.card.append(this.title, this.clock, this.where, this.line)
+    this.card.append(this.title, this.clock, this.where, this.line, this.acts)
     this.mark.append(el('i', ''), this.markDist)
-    document.body.append(this.card, this.count, this.board, this.result, this.mark)
+    document.body.append(this.card, this.count, this.board, this.result, this.mark, this.splash)
     this.ring = new GroundRing(h.map, { fill: true, lift: 0.16, renderOrder: 5 })
     this.ring.visible = false
     h.scene.add(this.ring.mesh)
     if (this.ring.fill) h.scene.add(this.ring.fill)
+    this.gates = new DropGates(h.map, { width: D.gateWidth, height: D.gateHeight, depth: D.gateDepth })
+    h.scene.add(this.gates.group)
+    // THE OFFER's two answers: a tap (or a click), or Y / N — N is the minimap's key otherwise: taken first while an
+    // offer is up (a capture listener), so it doesn't fold the minimap too
+    const yes = el('button', 'yes'), no = el('button', '')
+    yes.append(el('kbd', '', 'Y'), 'Accept'); no.append(el('kbd', '', 'N'), 'Decline')
+    yes.addEventListener('click', (e) => { e.stopPropagation(); this.accept() })
+    no.addEventListener('click', (e) => { e.stopPropagation(); this.decline() })
+    for (const b of [yes, no]) b.addEventListener('pointerdown', (e) => e.stopPropagation())
+    this.acts.append(yes, no)
+    this.onKey = (e) => {
+      // (not under the pause menu, nor typing)
+      if (!this.offering || e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.tagName === 'INPUT' || document.querySelector('.oh-front')) return
+      if (e.code === 'KeyY') { e.stopPropagation(); e.preventDefault(); this.accept() }
+      else if (e.code === 'KeyN') { e.stopPropagation(); e.preventDefault(); this.decline() }
+    }
+    window.addEventListener('keydown', this.onKey, true)
     this.off = h.session.on((e) => {
       if (e.t === 'event') this.onEvent(e)
       else if (e.t === 'standing') { if (this.cur?.id === e.id) { this.stand = e.rows; this.cur.endAt = performance.now() + e.left * TICK } }
@@ -97,6 +160,34 @@ export class CoopEvents {
 
   /** In the room's event (an entrant) — the game leaves the camp prompt and such alone meanwhile. */
   get mine(): boolean { return !!this.cur && this.cur.phase !== 'done' && this.cur.entrants.includes(this.h.session.me.sid) }
+  /** A drop race offered to us, not answered yet (the card's buttons and Y / N are live). */
+  get offering(): boolean {
+    const c = this.cur
+    return !!c && c.kind === 'drop' && c.phase === 'call' && this.declined !== c.id && !c.entrants.includes(this.h.session.me.sid) && this.h.enabled()
+  }
+  /** (a drop race) accept the offer: in — brought to the start when it closes. */
+  accept(): void {
+    const c = this.cur
+    if (!c || c.kind !== 'drop' || c.phase !== 'call') return
+    const why = this.h.canRace()
+    if (why) { this.h.toast(why, 3200); return }
+    this.h.session.ask({ t: 'enter', event: c.id }).then(() => this.h.chime(), (e: unknown) => this.h.toast(e instanceof Error ? e.message : 'Not now', 3000))
+  }
+  /** The big title in the middle of the screen for `ms` (`win`: the end's gold). */
+  private title2(head: string, sub: string, ms: number, win = false): void {
+    this.splash.replaceChildren(el('b', '', head), el('span', '', sub))
+    this.splash.classList.toggle('win', win)
+    this.splash.classList.add('on')
+    clearTimeout(this.splashT)
+    this.splashT = window.setTimeout(() => this.splash.classList.remove('on'), ms)
+  }
+  /** (a drop race) decline: the card goes; nothing else changes. */
+  decline(): void { if (this.cur?.kind === 'drop' && this.cur.phase === 'call') { this.declined = this.cur.id; this.hudT = 0 } }
+  /** (the harness) a drop race as this game judges it: the next box, a box missed, the gates drawn */
+  get drop(): { box: number; missed: boolean; gates: number; declined: boolean; next: number[] | null } | null {
+    const c = this.cur
+    return c?.kind === 'drop' ? { box: this.box, missed: this.missed, gates: this.gates.shown, declined: this.declined === c.id, next: C.drop[c.course].boxes[this.box] ?? null } : null
+  }
   /** (the harness) the event as this game has it */
   get state(): (Cur & { left: number; target: Target | null; shown: boolean }) | null {
     return this.cur ? { ...this.cur, left: Math.max(0, this.cur.endAt - performance.now()), target: this.target(), shown: this.card.classList.contains('on') } : null
@@ -106,7 +197,10 @@ export class CoopEvents {
     const now = performance.now(), was = this.cur
     if (e.phase === 'off') {
       // (called off before it ran — and we had come to its ring: said)
-      if (was && was.phase !== 'done' && this.h.enabled() && (was.entrants.includes(this.h.session.me.sid) || this.near(was) < 60)) {
+      // (a drop race: only who accepted is told — a drop race has no ring to stand near)
+      const told = was && was.phase !== 'done' && this.h.enabled() && (was.entrants.includes(this.h.session.me.sid) || (was.kind !== 'drop' && this.near(was) < 60))
+      if (told && was.kind === 'drop') this.h.toast(e.why === 'few' ? 'Nobody else accepted — no race this time' : 'The race is off', 3500)
+      else if (told) {
         this.h.toast(e.why === 'few' ? 'Not enough players came — the event is off' : 'The event is off', 3500)
       }
       this.cur = null
@@ -119,7 +213,20 @@ export class CoopEvents {
     if (fresh) { this.stand = []; this.result.classList.remove('on'); this.lastResult = null; this.names.clear() }
     for (const sid of e.entrants) this.name(sid)
     if (!this.h.enabled()) return
-    if (fresh && e.phase === 'call') { this.h.toast(`${EVENT_NAMES[e.kind]} · ${this.courseName()} — drive into the ring to join`, 5200); this.h.chime() }
+    const me = this.h.session.me.sid
+    if (fresh && e.phase === 'call') {
+      if (e.kind === 'drop') this.h.chime()   // (the offer's card says the rest)
+      else { this.h.toast(`${EVENT_NAMES[e.kind]} · ${this.courseName()} — drive into the ring to join`, 5200); this.h.chime() }
+    }
+    // A DROP RACE CLOSED with us in it: to our slot on the grid (once), our box count from the start line
+    if (e.kind === 'drop' && e.phase === 'count' && e.entrants.includes(me) && this.gridFor !== e.id) {
+      this.gridFor = e.id
+      const dc = C.drop[e.course], g = dc.grid, slot = g[Math.max(0, e.entrants.indexOf(me)) % g.length]
+      this.h.toGrid(slot[0], slot[1], slot[2])
+      // (the title once the fade lifts: the race's name, where it goes, how many are on the grid)
+      setTimeout(() => { if (this.cur?.id === e.id) this.title2(EVENT_NAMES.drop, `to ${dc.to} · ${(dc.len / 1000).toFixed(1)} km · ${e.entrants.length} racing`, 2600) }, 1100)
+    }
+    if (e.kind === 'drop' && this.boxFor !== e.id && (e.phase === 'count' || e.phase === 'run')) { this.boxFor = e.id; this.box = 0; this.last = null; this.missed = false }
     if (was && was.phase !== e.phase && e.phase === 'run' && this.mine) {
       this.h.chime()
       if (e.kind === 'hide') this.h.toast(e.hider === this.h.session.me.sid ? 'You hide — get away, out of sight' : `${this.name(e.hider)} hides — wait for the count`, 4200)
@@ -134,8 +241,15 @@ export class CoopEvents {
     this.release()
     if (!this.h.enabled() || !this.cur || this.cur.id !== id) return
     const kind = this.cur.kind
+    // (a drop race we weren't in: no card — it was theirs)
+    if (kind === 'drop' && !me) return
+    this.gates.hide()
+    // (a drop race: GTA's end first — "RACE WON! +300 ◆", a place, or not there — then the card with everyone's)
+    const late = kind === 'drop' ? 3200 : 0
+    if (kind === 'drop' && me) this.title2(me.place === 1 ? 'Race won!' : me.place ? `${ord(me.place)} place` : "Didn't make it", me.pay ? `+${me.pay} ◆` : 'only who gets there is paid', late, me.place === 1)
     // the card: the places first, each one's score and pay — ours marked
-    const score = (r: Row) => (kind === 'race' ? (r.place && r.score > C.race[this.cur!.course].points.length ? 'Up the tower' : `${Math.floor(r.score)} checkpoints`) : kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
+    const boxes = kind === 'drop' ? C.drop[this.cur.course].boxes.length : 0
+    const score = (r: Row) => (kind === 'race' ? (r.place && r.score > C.race[this.cur!.course].points.length ? 'Up the tower' : `${Math.floor(r.score)} checkpoints`) : kind === 'drop' ? (r.score >= boxes ? 'There' : `${Math.floor(r.score)} / ${boxes} boxes`) : kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
     this.result.replaceChildren(
       el('b', '', EVENT_NAMES[kind]),
       el('span', '', me ? (me.place === 1 ? 'You won' : me.place ? `You came ${['', 'first', 'second', 'third'][me.place] ?? `${me.place}th`}` : 'Over') : 'Over'),
@@ -145,9 +259,9 @@ export class CoopEvents {
         return row
       }),
     )
-    this.result.classList.add('on')
+    setTimeout(() => this.result.classList.add('on'), late)
     if (me) this.h.chime()
-    setTimeout(() => this.result.classList.remove('on'), R.resultTicks * TICK)
+    setTimeout(() => this.result.classList.remove('on'), late + R.resultTicks * TICK)
   }
 
   /** (an entrant's name outlives their leaving the room: the standings still say who "left") */
@@ -158,7 +272,7 @@ export class CoopEvents {
     if (n) { this.names.set(sid, n); return n }
     return this.names.get(sid) ?? 'Someone'
   }
-  private courseName(): string { const c = this.cur; return c ? (C[c.kind] as { name: string }[])[c.course]?.name ?? '' : '' }
+  private courseName(): string { const c = this.cur; return c ? (c.kind === 'drop' ? C.drop[c.course]?.to : (C[c.kind] as { name: string }[])[c.course]?.name) ?? '' : '' }
   private start(c: Cur): [number, number] { return (C[c.kind] as { start: number[] }[])[c.course].start as [number, number] }
   private near(c: Cur): number { const p = this.h.pos(), s = this.start(c); return Math.hypot(p.x - s[0], p.z - s[1]) }
   private myScore(): number { return this.stand.find((r) => r.sid === this.h.session.me.sid)?.score ?? 0 }
@@ -168,6 +282,15 @@ export class CoopEvents {
     const c = this.cur
     if (!c || c.phase === 'done') return null
     const s = this.start(c)
+    if (c.kind === 'drop') {
+      // (the offer: nowhere to go — you're brought; then the next box, the finish last)
+      const mine = c.entrants.includes(this.h.session.me.sid)
+      if (c.phase === 'call' || !mine) return null
+      const bx = C.drop[c.course].boxes, k = Math.min(this.box, bx.length - 1)
+      if (c.phase !== 'run') return { x: s[0], z: s[1], r: 4, label: 'The start' }
+      if (this.box >= bx.length || this.stand.find((r) => r.sid === this.h.session.me.sid)?.state === 1) return null
+      return { x: bx[k][0], z: bx[k][1], r: 4, label: k === bx.length - 1 ? 'The finish' : `Box ${k + 1}` }
+    }
     if (c.phase !== 'run') return { x: s[0], z: s[1], r: R.startRadius, label: 'Start' }
     if (c.kind === 'race') {
       const pts = C.race[c.course].points, cp = Math.min(pts.length - 1, Math.floor(this.myScore()))
@@ -183,6 +306,11 @@ export class CoopEvents {
   /** The event's places for the map and the minimap (a diamond each, named). */
   marks(out: { x: number; z: number; heading: number; colour: string; name: string; site?: boolean }[]): void {
     if (!this.cur || !this.h.enabled()) return
+    // (a drop race: where it goes — for everyone, in it or not; and, for who's in it, the next box)
+    if (this.cur.kind === 'drop' && this.cur.phase !== 'done') {
+      const dc = C.drop[this.cur.course]
+      out.push({ x: dc.place[0], z: dc.place[1], heading: 0, colour: '#f2a93b', name: `${EVENT_NAMES.drop} · ${dc.to}`, site: true })
+    }
     const t = this.target()
     if (t) out.push({ x: t.x, z: t.z, heading: 0, colour: '#f2a93b', name: `${EVENT_NAMES[this.cur.kind]} · ${t.label}`, site: true })
   }
@@ -197,13 +325,55 @@ export class CoopEvents {
   /** Every frame. */
   update(dt: number): void {
     const c = this.cur, on = !!c && this.h.enabled()
-    if (!on) {
-      if (this.card.classList.contains('on')) { this.card.classList.remove('on'); document.body.classList.remove('oth-event-on'); this.board.classList.remove('on'); this.mark.classList.remove('on'); this.ring.visible = false; this.release() }
+    this.gates.update(dt)
+    // (a drop race not ours — declined, let run out, or it closed without us: nothing of it but its mark on the map)
+    const notOurs = !!c && c.kind === 'drop' && !c.entrants.includes(this.h.session.me.sid) && (c.phase !== 'call' || this.declined === c.id)
+    if (!on || notOurs) {
+      if (this.gpsKey) { this.gpsKey = ''; this.h.gps(null) }
+      if (this.card.classList.contains('on')) { this.card.classList.remove('on', 'offer'); document.body.classList.remove('oth-event-on'); this.board.classList.remove('on'); this.mark.classList.remove('on'); this.ring.visible = false; this.release() }
+      this.gates.hide()
       return
     }
     const now = performance.now(), me = this.h.session.me.sid, mine = c.entrants.includes(me), p = this.h.pos()
+    // A DROP RACE's BOXES, judged here as the server judges them (the gate goes the moment we're through; the server's
+    // standings — once a second — can only move us on, never back)
+    if (c.kind === 'drop' && mine && (c.phase === 'count' || c.phase === 'run')) {
+      const dc = C.drop[c.course], bx = dc.boxes, n = bx.length
+      if (c.phase === 'run') {
+        const was = this.last ?? { x: p.x, z: p.z }
+        while (this.box < n && throughBox(bx[this.box], was.x, was.z, p.x, p.z, dc.pass)) {
+          this.gates.passed(gate(bx[this.box]), this.box === n - 1)
+          this.box++
+          if (this.box < n) this.h.tick(); else this.h.chime()
+        }
+        const srv = this.stand.find((r) => r.sid === me)
+        if (srv) this.box = Math.max(this.box, srv.state === 1 ? n : Math.floor(srv.score))
+        // (missed: past the next box's line and nearer the one after it — the next stays the one missed)
+        if (this.box < n - 1) {
+          const b = bx[this.box], q = bx[this.box + 1]
+          this.missed = (p.x - b[0]) * b[2] + (p.z - b[1]) * b[3] > 6 && Math.hypot(p.x - q[0], p.z - q[1]) < Math.hypot(p.x - b[0], p.z - b[1])
+        } else this.missed = false
+      }
+      this.last = { x: p.x, z: p.z }
+      // (the count: the start line's gate in front of the grid, box 1 beyond it)
+      if (c.phase === 'count') this.gates.show([gate(dc.line), gate(bx[0])], 0)
+      else this.gates.show(bx.map(gate), this.box)
+      // (the GPS to the next box — the one missed, if one was — once a box)
+      const done = this.box >= n || this.stand.find((r) => r.sid === me)?.state === 1
+      const key = c.phase === 'run' && !done ? `${c.id}:${this.box}` : ''
+      if (key !== this.gpsKey) {
+        this.gpsKey = key
+        // (aimed 30 m PAST a box, along the way through: the GPS "arrives" ~15 m short of what it's sent to — sent to
+        //  the box, its line and the autopilot stopped before the gate; the finish itself is the end)
+        const b = bx[Math.min(this.box, n - 1)], past = this.box === n - 1 ? 0 : 30
+        this.h.gps(key ? { x: b[0] + b[2] * past, z: b[1] + b[3] * past, name: this.box === n - 1 ? `Drop race · ${dc.to}` : `Drop race · box ${this.box + 1}` } : null)
+      }
+    } else {
+      this.gates.hide()
+      if (this.gpsKey) { this.gpsKey = ''; this.h.gps(null) }
+    }
     // "I'm in": said while we stand in the start ring, till the server lists us (asked again every 1.5 s: a pose late)
-    if (c.phase === 'call' && !mine && (this.enterT -= dt) <= 0 && this.near(c) <= R.startRadius) {
+    if (c.phase === 'call' && c.kind !== 'drop' && !mine && (this.enterT -= dt) <= 0 && this.near(c) <= R.startRadius) {
       this.enterT = 1.5
       this.h.session.ask({ t: 'enter', event: c.id }).catch(() => {})
     }
@@ -212,17 +382,18 @@ export class CoopEvents {
     const hold = mine && (c.phase === 'count' || (seeking && now < c.headAt))
     if (hold !== this.held) { this.held = hold; this.h.hold(hold) }
     this.h.hide(c.kind === 'hide' && c.phase !== 'done' && mine && c.hider !== me && c.hider ? c.hider : 0)
-    // the count: 5 … 1
-    if (c.phase === 'count' && mine) {
-      const n = Math.max(1, Math.ceil((c.endAt - now) / 1000))
+    // the count: 5 … 1 (a drop race: first the cars to the grid — no number till the last five)
+    const left = Math.ceil((c.endAt - now) / 1000)
+    if (c.phase === 'count' && mine && left <= R.countTicks / R.tickHz) {
+      const n = Math.max(1, left)
       if (n !== this.countWas) { this.countWas = n; this.count.textContent = String(n); this.count.classList.add('on'); this.h.tick() }
-    } else if (this.countWas !== -1) {
+    } else if (this.countWas !== -1 && !(c.phase === 'count' && mine)) {
       this.countWas = -1
       if (c.phase === 'run' && mine) { this.count.textContent = c.kind === 'hide' && c.hider !== me ? 'Wait' : 'Go'; setTimeout(() => this.count.classList.remove('on'), 900) } else this.count.classList.remove('on')
     }
     // the ring and the mark that points to it
     const t = this.target()
-    this.ring.visible = !!t
+    this.ring.visible = !!t && c.kind !== 'drop'
     if (t) {
       this.ring.set(t.x, t.z, t.r, t.r > 100 ? 2.4 : 0.9)
       this.ring.uniforms.uTime.value += dt
@@ -234,7 +405,17 @@ export class CoopEvents {
     const d = t ? Math.max(0, Math.hypot(t.x - p.x, t.z - p.z) - (t.r > 100 ? 0 : t.r)) : 0
     const dist = d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / 5) * 5} m`
     let line = '', clock = mmss(c.endAt - now)
-    if (c.phase === 'call') line = mine ? `You're in · ${c.entrants.length} ready` : `Drive into the ring to join · ${dist}${c.entrants.length ? ` · ${c.entrants.length} in` : ''}`
+    const dc = c.kind === 'drop' ? C.drop[c.course] : null
+    if (dc && c.phase === 'call') line = mine ? `You're in · ${c.entrants.length} / 10 — to the start when it closes` : c.entrants.length ? `Winner ${D.pay[0]} ◆ · ${c.entrants.length} in: ${c.entrants.slice(0, 3).map((s) => this.name(s)).join(', ')}${c.entrants.length > 3 ? ' …' : ''}` : `Winner ${D.pay[0]} ◆ — accept and you're brought to the start`
+    else if (dc && c.phase === 'count') line = c.endAt - now > (R.countTicks / R.tickHz) * 1000 ? 'To the start…' : 'Get ready'
+    else if (dc && c.phase === 'run') {
+      const n = dc.boxes.length, done = this.box >= n || this.stand.find((r) => r.sid === me)?.state === 1
+      // (where we stand among them — GTA's race HUD: "2nd of 3")
+      const rank = this.stand.length ? this.stand.slice().sort((a, b) => (b.state === 1 ? 1 : 0) - (a.state === 1 ? 1 : 0) || b.score - a.score).findIndex((r) => r.sid === me) + 1 : 0
+      const pos = rank > 0 && c.entrants.length > 1 ? ` · ${ord(rank)} of ${c.entrants.length}` : ''
+      line = done ? "You're there — waiting for the rest" : this.missed ? `Missed box ${this.box + 1} — back to it · ${dist}` : this.box === n - 1 ? `To the finish · ${dist}${pos}` : `Box ${this.box + 1} / ${n} · ${dist}${pos}`
+    }
+    else if (c.phase === 'call') line = mine ? `You're in · ${c.entrants.length} ready` : `Drive into the ring to join · ${dist}${c.entrants.length ? ` · ${c.entrants.length} in` : ''}`
     else if (c.phase === 'count') line = mine ? 'Get ready' : `${c.entrants.length} about to start`
     else if (c.phase === 'done') line = 'Over'
     else if (!mine) line = `${c.entrants.length} playing — the next one is yours`
@@ -246,7 +427,7 @@ export class CoopEvents {
     else if (c.hider === me) { if (now < c.headAt) { line = 'Hide! They come in'; clock = mmss(c.headAt - now) } else line = 'Stay out of sight · stay in the ground' }
     else if (now < c.headAt) { line = `${this.name(c.hider)} is hiding · you go in`; clock = mmss(c.headAt - now) }
     else line = `Find ${this.name(c.hider)} — get within ${K.hide.tagRadius} m`
-    const title = EVENT_NAMES[c.kind], where = this.courseName()
+    const title = EVENT_NAMES[c.kind], where = dc ? `to ${dc.to} · ${(dc.len / 1000).toFixed(1)} km` : this.courseName()
     if (this.title.textContent !== title) this.title.textContent = title
     if (this.where.textContent !== where) this.where.textContent = where
     if (this.line.textContent !== line) this.line.textContent = line
@@ -254,12 +435,13 @@ export class CoopEvents {
     this.card.classList.add('on')
     document.body.classList.add('oth-event-on')
     this.card.classList.toggle('mine', mine)
+    this.card.classList.toggle('offer', this.offering)
     // the standings (a run we're in, or watch): the best first
     const show = c.phase === 'run' && this.stand.length > 0 && c.kind !== 'hide'
     this.board.classList.toggle('on', show)
     if (show) {
       const rows = this.stand.slice().sort((a, b) => (b.state === 1 ? 1 : 0) - (a.state === 1 ? 1 : 0) || b.score - a.score).slice(0, 6)
-      const fmt = (r: { score: number; state: number }) => (r.state === 2 ? 'left' : c.kind === 'race' ? (r.state === 1 ? 'up' : `${Math.floor(r.score)}`) : c.kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
+      const fmt = (r: { score: number; state: number }) => (r.state === 2 ? 'left' : c.kind === 'race' ? (r.state === 1 ? 'up' : `${Math.floor(r.score)}`) : c.kind === 'drop' ? (r.state === 1 ? 'there' : `${Math.floor(r.score)} / ${dc!.boxes.length}`) : c.kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
       const key = rows.map((r) => `${r.sid}:${fmt(r)}`).join('|')
       if (this.board.dataset.k !== key) {
         this.board.dataset.k = key
@@ -290,9 +472,12 @@ export class CoopEvents {
   dispose(): void {
     this.off()
     this.release()
+    window.removeEventListener('keydown', this.onKey, true)
+    this.h.scene.remove(this.gates.group)
     this.h.scene.remove(this.ring.mesh)
     if (this.ring.fill) this.h.scene.remove(this.ring.fill)
-    for (const e of [this.card, this.count, this.board, this.result, this.mark]) e.remove()
+    for (const e of [this.card, this.count, this.board, this.result, this.mark, this.splash]) e.remove()
+    clearTimeout(this.splashT)
     document.body.classList.remove('oth-event-on')
   }
 }

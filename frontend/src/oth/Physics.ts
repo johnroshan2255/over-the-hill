@@ -302,9 +302,12 @@ export class OthPhysics {
       this.treeGrid = t ? G : null
       this.treeGridN = t?.count ?? 0
     } else if (this.trees && this.treeGrid && this.trees.count > this.treeGridN) {
-      const t = this.trees
-      for (let i = this.treeGridN; i < t.count; i++) add(this.treeGrid, t.data[i * TREE_STRIDE], t.data[i * TREE_STRIDE + 2], i)
-      this.treeGridN = t.count
+      // (the outland's, appended after the start: 25 000 a restream, the rest at the next follow's — all 373 000 at once
+      //  were a long frame on a phone's CPU)
+      const t = this.trees, n = Math.min(t.count, this.treeGridN + 25000)
+      for (let i = this.treeGridN; i < n; i++) add(this.treeGrid, t.data[i * TREE_STRIDE], t.data[i * TREE_STRIDE + 2], i)
+      this.treeGridN = n
+      if (n < t.count) this.lastRockCell = Number.NaN
     }
   }
   /** Every index of grid G within r (+ pad) of (x, z), handed to f. */

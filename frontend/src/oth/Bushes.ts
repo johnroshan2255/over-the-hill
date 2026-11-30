@@ -89,14 +89,20 @@ export class Bushes {
     }
     this.count = n
   }
-  /** MORE BUSHES after the rest (World.outlandJob: the outland's, placed once the game has begun). */
-  append(more: Float32Array): void {
+  /** MORE BUSHES after the rest (World.outlandJob: the outland's, placed once the game has begun) — a generator, as
+   *  Trees.append: the data joined at once, the tiles a slice a step. */
+  *append(more: Float32Array, slice = 8000): Generator<void, void, void> {
     if (!more.length) return
     const d = new Float32Array(this.data.length + more.length)
     d.set(this.data); d.set(more, this.data.length)
     this.data = d
-    this.tile(d.length / STRIDE)
-    this.lastPos.set(1e9, 0, 0)
+    yield
+    const n = d.length / STRIDE
+    while (this.count < n) {
+      this.tile(Math.min(n, this.count + slice))
+      this.lastPos.set(1e9, 0, 0)
+      yield
+    }
   }
   private key(i: number, j: number): number { return (i + 512) * 1024 + (j + 512) }
 
@@ -378,7 +384,10 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
       const size = 0.9 + 1.5 * Math.pow(rnd(), 1.3), r = rnd(), kind = r < 0.06 ? 2 : r < 0.3 ? 1 : 0
       out.push(x, y - 0.12 * size, z, size, rnd() * Math.PI * 2, kind, rnd())
     }
+    // (a yield every 128 cells, not only at a row's end — as Trees.ts placeTrees': the outland is placed a slice a frame)
+    let cells = 0
     for (let gz = -ho; gz < ho; gz += GO, yield) for (let gx = -ho; gx < ho; gx += GO) {
+      if (++cells % 128 === 0) yield
       if (gx > -hb && gx < hb && gz > -hb && gz < hb) { gx = hb; continue }       // (the box: placed above)
       const thick = Math.min(1, Math.max(0, (0.6 * vn(gx, gz, 260, 61) + 0.4 * vn(gx, gz, 70, 62) - 0.47) / 0.2))
       s = cellSeed(Math.round(gx), Math.round(gz), 63)
@@ -388,7 +397,9 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
       bush(x, z, y)
     }
     // (the PARKLAND's groves — Trees.ts parklandOf: a ring of bushes about their feet, a few out on the meadow)
+    let groves = 0
     for (const [cx, cz, R] of parklandOf(map)) {
+      if (++groves % 64 === 0) yield
       s = cellSeed(Math.round(cx), Math.round(cz), 66)
       for (let q = 0, n = 3 + Math.floor(rnd() * 6); q < n; q++) {
         const a = rnd() * Math.PI * 2, d = R * (0.55 + 0.7 * rnd()), bx = cx + Math.cos(a) * d, bz = cz + Math.sin(a) * d, y = stand(bx, bz)
@@ -417,7 +428,9 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
   if (map.meta.paths?.lines.length) {
     let w = 0
     for (let k = 0; k < out.length; k += STRIDE) {
-      if (map.pathEdge(out[k], out[k + 2]) < 0.3 + out[k + 3] * 0.35) continue
+      if ((k / STRIDE) % 1500 === 1499) yield   // (the outland's 200 000-odd at once were a 280 ms step on a phone's CPU)
+      // (… or on a ROAD of the outland's kind in the box — the dead ends' joins, roadjoin.ts: the box's own placement knows only its tracks)
+      if (map.pathEdge(out[k], out[k + 2]) < 0.3 + out[k + 3] * 0.35 || map.roadEdge(out[k], out[k + 2]) < 0.6 + out[k + 3] * 0.35) continue
       if (w !== k) for (let c = 0; c < STRIDE; c++) out[w + c] = out[k + c]
       w += STRIDE
     }

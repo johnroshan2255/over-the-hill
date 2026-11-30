@@ -4,9 +4,12 @@
  * load the other world"; profiled: ~200 ms of this on the main thread froze the game at a crossing). MapData takes
  * the results as they come.
  */
-import type { Grid, MapMeta } from './MapData'
+import type { Grid, MapMeta, OutLake } from './MapData'
 import { fetchGrid } from './pack'
 import { pathField, planPaths } from './paths'
+import { gradeJoins, planJoins } from './roadjoin'
+import { VALLEY_REGIONS } from './Regions'
+import { SHOPS } from './shopDefs'
 
 /** Everything MapData and Terrain need, the arrays transferable. */
 export interface PreparedMap {
@@ -422,6 +425,154 @@ export function reconcileWater(meta: MapMeta, innerH: Float32Array): void {
     ease(f, I.s[m], m, I.ds < 0 ? 1 : -1, ry - S.y[m])
     downhill(f)
   })
+}
+
+/** (roadjoin.ts, in the loader) the dead ends found, joined and graded into both grids; the joins become outland
+ *  roads, and what was found is kept for the game (meta.joins — the rocks on them taken away; the harness reads it). */
+function joinDeadEnds(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, farRaw: Uint16Array, farH: Float32Array): void {
+  const half = -meta.inner.origin, inBox = (x: number, z: number) => Math.abs(x) < half - 4 && Math.abs(z) < half - 4
+  const height = (x: number, z: number) => (inBox(x, z) ? sampleGrid(innerH, meta.inner, x, z) : sampleGrid(farH, meta.far, x, z))
+  const W = meta.water, O = meta.outland
+  // the water: the lake and the ponds (their ellipse, the ground under their level), the outland's lakes, the river
+  // and the streams (within their half width + 4 m)
+  const still = [W.lake, ...(W.ponds ?? [])]
+  const flow = new Map<number, [number, number, number][]>()
+  for (const L of [W.river, ...(W.streams ?? [])]) for (let i = 0; i < L.x.length; i++) {
+    const k = Math.floor(L.x[i] / 32) * 100000 + Math.floor(L.z[i] / 32), a = flow.get(k)
+    if (a) a.push([L.x[i], L.z[i], L.hw[i] + 4]); else flow.set(k, [[L.x[i], L.z[i], L.hw[i] + 4]])
+  }
+  const wet = (x: number, z: number) => {
+    for (const P of still) {
+      const c = Math.cos(P.rot), s = Math.sin(P.rot), dx = x - P.cx, dz = z - P.cz
+      if (((dx * c + dz * s) / (P.rx + 6)) ** 2 + ((-dx * s + dz * c) / (P.rz + 6)) ** 2 < 1) return true
+    }
+    for (const L of O?.lakes ?? []) if (Math.hypot(x - L.x, z - L.z) < L.r + 6) return true
+    const ci = Math.floor(x / 32), cj = Math.floor(z / 32)
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const [fx, fz, r] of flow.get(i * 100000 + j) ?? []) if ((fx - x) ** 2 + (fz - z) ** 2 < r * r) return true
+    return false
+  }
+  // the places a road may end at — and whose ground a join keeps off
+  const places = [
+    ...(meta.landmarks ?? []).map((l) => ({ x: l.x, z: l.z, r: (l.r ?? 10) + 35 })),
+    ...VALLEY_REGIONS.flatMap((r) => (r.fresh ? [{ x: r.fresh.x, z: r.fresh.z, r: 45 }] : r.seat ? [{ x: r.seat.x, z: r.seat.z, r: 45 }] : [])),
+    ...SHOPS.map((s) => ({ x: s.x, z: s.z, r: 45 })),
+    ...(O?.places ?? []).map((q) => ({ x: q.x, z: q.z, r: (q.r ?? 20) + 45 })),
+    ...(O?.lakes ?? []).map((q) => ({ x: q.x, z: q.z, r: q.r + 40 })),
+    ...still.map((q) => ({ x: q.cx, z: q.cz, r: Math.max(q.rx, q.rz) + 30 })),
+  ]
+  const edge = Math.max(O?.play ?? 0, half) - 90, hw = O?.trails?.hw ?? meta.trails.hw
+  const j = planJoins(meta, { height, wet, edge }, places)
+  if (j.roads.length) {
+    gradeJoins(j.roads, j.profiles, hw, meta.inner, innerRaw, innerH, inBox)
+    gradeJoins(j.roads, j.profiles, hw, meta.far, farRaw, farH, (x, z) => !inBox(x, z))
+    if (O) (O.trails ??= { hw, lines: [] }).lines.push(...j.roads)
+  }
+  // (where no join reached: a LOOKOUT — an outland place, Wonders builds it: a deck over the brink, or a cairn and a
+  //  pennant — named for the place it looks toward)
+  if (O && j.lookouts.length) {
+    const used = new Set((O.places ?? []).map((q) => q.name))
+    j.lookouts.forEach((q, i) => {
+      let name = q.near ? `${q.near} ${q.deck ? 'Overlook' : 'Lookout'}` : q.deck ? 'The Brink' : "Road's End"
+      for (let k = 2; used.has(name); k++) name = `${name.replace(/ d+$/, '')} ${k}`
+      used.add(name)
+      ;(O.places ??= []).push({ id: 500 + i, kind: 'view', name, x: q.x, z: q.z, y: height(q.x, q.z), r: 30, rot: q.rot, deck: q.deck })
+    })
+  }
+  meta.joins = { roads: j.roads, ends: j.ends }
+}
+
+/**
+ * WHERE THE RIVER ENDS (2026-11-30, the whole country played): the valley's river leaves the box to the south and its
+ * line goes on 550 m past the edge — over ground that rises from its 25 m to 114 m: a third of a kilometre of it under
+ * a hillside, the ribbon stopping dead in the meadow past the bridge (scripts/harness/watercheck.mjs). The lake it
+ * could feed stands at 131 m; the only low ground is the pocket just past the edge (24–29 m). So it ENDS THERE, as a
+ * river spreading out on flat ground does: its downstream points dropped while the land over them stands more than
+ * 0.4 m over the water, and its last 80 m narrowed to a trickle (a fifth of its width) — the ribbon's edges fade, so
+ * it thins out to nothing, never a square cut. Only the part outside the box is looked at (the box's own ground is the
+ * river's). Returns the points dropped. */
+export function endRiver(meta: MapMeta, farH: Float32Array): number {
+  const R = meta.water.river, half = -meta.inner.origin
+  let cut = 0
+  while (R.x.length > 2) {
+    const x = R.x[0], z = R.z[0]
+    if (Math.abs(x) < half && Math.abs(z) < half) break
+    if (sampleGrid(farH, meta.far, x, z) - R.y[0] <= 0.4) break
+    for (const k of ['x', 'z', 'y', 'hw', 'wk'] as const) R[k]?.shift()
+    cut++
+  }
+  if (!cut) return 0
+  // (the last 80 m narrowed — index 0 is the mouth)
+  let s = 0
+  for (let i = 0; i < R.x.length; i++) {
+    if (i) s += Math.hypot(R.x[i] - R.x[i - 1], R.z[i] - R.z[i - 1])
+    if (s >= 80) break
+    const u = s / 80
+    R.hw[i] *= 0.2 + 0.8 * u * u * (3 - 2 * u)
+  }
+  return cut
+}
+
+/**
+ * THE BEDS CARVED UNDER THE FLOWING WATER (2026-11-30, the user's screenshots: "lot of places like this where water cut
+ * offs, I want continuous water fall" — a fall's sheet over dry rock, a stream gone into its bank): reconcileWater
+ * moves the water to the ground; nothing moved the ground to the water, and at 8 of the 29 falls the ground at the foot
+ * stood 0.4–1 m over the pool, the streams below them under their banks for 4–15 m (5 m deep at two) — the ribbon
+ * drawn under the land: no water there (scripts/harness/watercheck.mjs).
+ * Now, after the water is reconciled and before anything is derived from the heights: along the river and every
+ * stream, inside the box, every metre, the ground ONLY LOWERED to a bed — 0.15 m under the surface at the ribbon's
+ * edge, 0.6 m at its middle — with banks rising 1 in 2 beyond its edge to meet the land. Never where the land stands
+ * more than 6 m over the water (the cliff a fall drops from, a ridge the line cuts through on the map: its fall's
+ * lip keeps its shape). A track through the water without a bridge is a FORD: 25 cm under the surface; a track beside
+ * it is left alone. Under a bridge, the bed as anywhere. Both grids at once (the 16-bit one the game draws, the heights everything else reads). ?beds=0: as it was. */
+export function carveBeds(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, track: Float32Array): number {
+  const g = meta.inner, n = g.n, C = g.step, o = g.origin, e = -o - 2 * C, k = 65535 / g.range
+  const W = meta.water, hwRoad = meta.trails.hw
+  const TN = Math.ceil((2 * -o) / 4) + 1
+  const onRoad = (x: number, z: number) => {
+    const i = Math.round((x - o) / 4), j = Math.round((z - o) / 4)
+    return i >= 0 && j >= 0 && i < TN && j < TN && track[j * TN + i] < hwRoad + 2
+  }
+  const bridges = meta.bridges ?? []
+  const onBridge = (x: number, z: number) => bridges.some((b) => {
+    const dx = b.x1 - b.x0, dz = b.z1 - b.z0, L2 = dx * dx + dz * dz || 1, t = ((x - b.x0) * dx + (z - b.z0) * dz) / L2
+    return t > -0.15 && t < 1.15 && (x - b.x0 - t * dx) ** 2 + (z - b.z0 - t * dz) ** 2 < (b.w * 0.5 + 3) ** 2
+  })
+  // the target per node: the lowest any line asks for (a node near two lines: the deeper bed)
+  const want = new Map<number, number>()
+  const orig = (j: number, i: number) => innerH[j * n + i]
+  for (const L of [W.river, ...(W.streams ?? [])]) {
+    for (let s = 0; s + 1 < L.x.length; s++) {
+      const seg = Math.hypot(L.x[s + 1] - L.x[s], L.z[s + 1] - L.z[s]), m = Math.max(1, Math.ceil(seg))
+      for (let t = 0; t <= m; t++) {
+        const u = t / m, px = L.x[s] + (L.x[s + 1] - L.x[s]) * u, pz = L.z[s] + (L.z[s + 1] - L.z[s]) * u
+        if (Math.abs(px) > e || Math.abs(pz) > e) continue
+        const py = L.y[s] + (L.y[s + 1] - L.y[s]) * u, hw = L.hw[s] + (L.hw[s + 1] - L.hw[s]) * u, R = hw + 4
+        const ci = Math.round((px - o) / C), cj = Math.round((pz - o) / C), r = Math.ceil(R / C)
+        for (let j = Math.max(0, cj - r); j <= Math.min(n - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(n - 1, ci + r); i++) {
+          const x = o + i * C, z = o + j * C, d = Math.sqrt((x - px) ** 2 + (z - pz) ** 2)
+          if (d > R) continue
+          const h = orig(j, i)
+          if (h - py > 6) continue
+          let target = d <= hw ? py - 0.15 - 0.45 * (1 - (d / hw) ** 2) : py - 0.15 + (d - hw) * 0.5
+          // (a TRACK through the water with no bridge — the river's nine fords: the road 25 cm under the surface across
+          //  the water's width, a car drives through it; off the water, the road's ground is left as it is)
+          if (onRoad(x, z) && !onBridge(x, z)) { if (d > hw) continue; target = Math.max(target, py - 0.25) }
+          if (target >= h) continue
+          const key = j * n + i, was = want.get(key)
+          if (was === undefined || target < was) want.set(key, target)
+        }
+      }
+    }
+  }
+  let cut = 0
+  for (const [key, target] of want) {
+    innerH[key] = target
+    innerRaw[key] = Math.max(0, Math.min(65535, Math.round((target - g.min) * k)))
+    // (the 16-bit grid's own rounding: what's drawn is what the heights say, to a millimetre)
+    innerH[key] = innerRaw[key] / k + g.min
+    cut++
+  }
+  return cut
 }
 
 /**
@@ -1219,7 +1370,7 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean } = {}): Promise<PreparedMap> {
   const meta = (await (await fetch(`${base}/meta.json`)).json()) as MapMeta
   // (the valley alone when it's asked for — ?outland=0 (MapData.outlandOn); the terrain's own shaping of the outland's
   //  ground runs as ever below, from the meta as it was: the hills round the valley look as they did)
@@ -1240,6 +1391,7 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   const lap = (k: string) => { const t2 = performance.now(); ms[k] = Math.round(t2 - tl); tl = t2 }
   lap('fetch')
   joinRoads(shaped, new Uint8Array(t), farRaw)   // (first: the joined ends are ROAD to everything after — the sculpt keeps off them)
+  if (o.beds !== false && whole) tarnsOf(meta, farRaw)   // (the falls' tarns: lakes before anything keeps off the lakes)
   lap('joinRoads')
   if (o.sculpt !== false) sculptLowlands(shaped, farRaw)               // (before anything is derived from the heights)
   lap('sculpt')
@@ -1279,8 +1431,19 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
     meta.paths = planPaths(meta, innerRaw, farRaw, mask, keepOff)
   }
   lap('paths')
+  carveTarns(meta, farRaw)
   const innerH = heightsOf(innerRaw, meta.inner), farH = heightsOf(farRaw, meta.far)
   lap('heights')
+  // THE DEAD ENDS JOINED (roadjoin.ts — 2026-11-30): laid and GRADED here, before the water's beds, the normals and
+  // the road field (which paints them: they join the outland's roads) — the valley's world only
+  if (o.joins !== false && meta.id === 'valley') joinDeadEnds(meta, innerRaw, innerH, farRaw, farH)
+  lap('joins')
+  // THE WATER TO THE GROUND, THEN THE GROUND TO THE WATER (carveBeds — 2026-11-30): before the normals and everything
+  // else read the heights
+  if (o.beds !== false && whole) endRiver(meta, farH)
+  reconcileWater(meta, innerH)
+  if (o.beds !== false) carveBeds(meta, innerRaw, innerH, fields.track)
+  lap('beds')
   const orock = o.orock === false ? new Uint8Array(meta.far.n * meta.far.n) : outlandRock(meta, farH)
   lap('orock')
   const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock)
@@ -1289,7 +1452,6 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   const road = roadField(meta)
   if (meta.paths?.lines.length && road.n > 2) pathField(road.tex, road.n, road.half, ROAD_STEP, meta.paths.lines)
   lap('roadField')
-  reconcileWater(meta, innerH)
   const { tex: water, body: waterBody } = waterOwner(meta, innerH)
   lap('water')
   onProgress?.(0.9)
@@ -1300,6 +1462,65 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   if (o.walls !== false) wallsToRock(meta, mask)
   lap('walls')
   return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail: new Uint8Array(t), mud: new Uint8Array(u), fields, water, waterBody, pyramid, courts, vales, ms }
+}
+
+/**
+ * THE FALLS' SOURCES (2026-12-01 — the user: "continuous water", and watercheck's one fall with no water at its top):
+ * Skyfall (wilds.py) dropped 164 m from the canyon's rim into the Emerald Narrows — off a bare bench of rock, nothing
+ * above it. Each outland fall gets a TARN behind its lip: a round outland lake (meta.outland.lakes, so the paint, the
+ * water's sheet — Wonders.addLakes —, the shore and everything placed keep to it) its edge on the lip, so its
+ * water is the fall's top. Its far side over the canyon is MapData.cutLakes' (no sheet hanging in the air). Added before
+ * the ground is shaped (`tarnsOf`: the sculpts keep off a lake); its bowl cut just before the heights are read
+ * (`carveTarns`: the 8 m grid, only ever lowered).
+ */
+export const TARN_R = 24
+export function tarnsOf(meta: MapMeta, raw: Uint16Array): void {
+  const O = meta.outland, g = meta.far, q = g.range / 65535
+  if (!O) return
+  const H = (x: number, z: number) => {
+    const fx = Math.min(g.n - 1.001, Math.max(0, (x - g.origin) / g.step)), fz = Math.min(g.n - 1.001, Math.max(0, (z - g.origin) / g.step))
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * g.n + i
+    return ((raw[k] * (1 - u) + raw[k + 1] * u) * (1 - v) + (raw[k + g.n] * (1 - u) + raw[k + g.n + 1] * u) * v) * q + g.min
+  }
+  O.lakes ??= []
+  for (const f of meta.water?.falls ?? []) {
+    if (!(f as { outland?: boolean }).outland) continue
+    // (inland: from its foot to its lip, across — the lip stands back from the canyon's middle, the foot under it)
+    const dx = f.x - f.bx, dz = f.z - f.bz, l = Math.hypot(dx, dz)
+    if (l < 1) continue
+    const nx = dx / l, nz = dz / l, d = TARN_R
+    // (the lip ON THE RIM: wilds.py's stood 7–10 m out over the face, 25 m under the bench — a tarn reaching it covered the
+    //  face: its bed painted down it, its water hung over it. The rim: the first ground, walking out from the bench along
+    //  the fall, that is 1.5 m under its top)
+    let e = 0
+    for (let t = 40; t >= -10; t -= 0.5) if (H(f.x + nx * t, f.z + nz * t) < f.y - 1.5) { e = t + 0.5; break }
+    f.x = +(f.x + nx * e).toFixed(1); f.z = +(f.z + nz * e).toFixed(1)
+    O.lakes.push({ name: 'Skyfall Tarn', x: +(f.x + nx * d).toFixed(1), z: +(f.z + nz * d).toFixed(1), r: TARN_R, level: +(f.y + 0.4).toFixed(2), depth: 3, tarn: +Math.atan2(-nz, -nx).toFixed(3),
+      // (its own CUT: the line across the lip — no water, no bed past it. MapData.cutLakes' flood can't find one: the
+      //  canyon's face below the lip is low ground that runs on from the bowl)
+      cut: [+(-nx).toFixed(4), +(-nz).toFixed(4), d + 0.5] } as OutLake & { tarn: number })
+  }
+}
+export function carveTarns(meta: MapMeta, raw: Uint16Array): number {
+  const g = meta.far, n = g.n, q = g.range / 65535
+  let moved = 0
+  for (const L of meta.outland?.lakes ?? []) {
+    const lip = (L as { tarn?: number }).tarn
+    if (lip === undefined) continue
+    const r = L.r + g.step, i0 = Math.max(0, Math.floor((L.x - r - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((L.x + r - g.origin) / g.step))
+    const j0 = Math.max(0, Math.floor((L.z - r - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((L.z + r - g.origin) / g.step))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      // (its shore uneven — a round pool's ring read as built: 70–100 % of its reach, whole toward the lip, where it spills)
+      const ox = g.origin + i * g.step - L.x, oz = g.origin + j * g.step - L.z, a = Math.atan2(oz, ox) - lip
+      const off = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))), shape = 0.8 + 0.12 * Math.sin(3 * a + 1.3) + 0.08 * Math.sin(5 * a + 0.4)
+      const d = Math.hypot(ox, oz) / (L.r * (off < 0.5 ? 1 : off < 1.1 ? shape + (1 - shape) * (1.1 - off) / 0.6 : shape))
+      // (a bowl 3 m deep at its middle, 0.5 m under the water at its edge; one cell more, the shore's slope to it)
+      const want = d < 1 ? L.level - 0.5 - (L.depth - 0.5) * (1 - d * d) : L.level + (d - 1) * L.r * 0.35
+      const k = j * n + i, h = raw[k] * q + g.min
+      if (want < h) { raw[k] = Math.max(0, Math.round((want - g.min) / q)); moved++ }
+    }
+  }
+  return moved
 }
 
 /** Every array buffer in a prepared map (posted from the worker without a copy). */

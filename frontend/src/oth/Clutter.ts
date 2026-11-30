@@ -213,6 +213,8 @@ export class Clutter {
           if (map.lakeShore(x, z, y, 0.6) || Math.abs(map.height(x + ux * 1.3, z + uz * 1.3) - map.height(x - ux * 1.3, z - uz * 1.3)) > 1.6 || Math.abs(map.height(x - uz * 1.2, z + ux * 1.2) - map.height(x + uz * 1.2, z - ux * 1.2)) > 1.0) continue
           map.maskAt(x, z, this.mk)
           if (this.mk[2] > 0.5) continue
+          // (… nor its posts driven into bare rock — the box's mask, or the outland's: as the clutter below)
+          if ((map.inBox(x, z) ? this.mk[0] : map.outlandMaskAt(x, z, this.mo)[0]) > 0.22) continue
           // (along the way: local +x = (ux, uz); a hair out of true, a broken bay now and then)
           q.setFromEuler(e.set((rnd() - 0.5) * 0.06, Math.atan2(-uz, ux) + (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.08, 'YXZ'))
           m4.compose(new GFX.Vector3(x + ux * 1.25, y - 0.03, z + uz * 1.25), q, new GFX.Vector3(1, 1, 1))
@@ -227,13 +229,23 @@ export class Clutter {
   }
 
   /** MORE TREES (the outland's, appended after the game has begun — World.outlandJob): counted into the woods; the cells
-   *  made so far made again when next needed. */
-  addTrees(data: Float32Array, from: number, count: number, stride: number): void {
+   *  made so far whose woods changed made again when next needed (only those: all of them at once was a long frame).
+   *  A generator: `slice` trees a step. */
+  *addTrees(data: Float32Array, from: number, count: number, stride: number, slice = 40000): Generator<void, void, void> {
+    const touched = new Uint8Array(this.fn * this.fn)
     for (let i = from; i < count; i++) {
       const o = i * stride, gi = Math.floor((data[o] - this.fo) / FGRID), gj = Math.floor((data[o + 2] - this.fo) / FGRID)
-      if (gi >= 0 && gj >= 0 && gi < this.fn && gj < this.fn) this.forest[gj * this.fn + gi] += 1
+      if (gi >= 0 && gj >= 0 && gi < this.fn && gj < this.fn) { this.forest[gj * this.fn + gi] += 1; touched[gj * this.fn + gi] = 1 }
+      if ((i - from) % slice === slice - 1) yield
     }
-    this.cells.clear()
+    // (a cell's woods are its 32 m square's and the 8 round it)
+    for (const key of [...this.cells.keys()]) {
+      const ci = Math.floor(key / 8192) - 4096, cj = (key % 8192) - 4096
+      const gi = Math.floor((ci * CELL + CELL / 2 - this.fo) / FGRID), gj = Math.floor((cj * CELL + CELL / 2 - this.fo) / FGRID)
+      let hit = false
+      for (let j = gj - 1; j <= gj + 1 && !hit; j++) for (let i = gi - 1; i <= gi + 1; i++) if (i >= 0 && j >= 0 && i < this.fn && j < this.fn && touched[j * this.fn + i]) { hit = true; break }
+      if (hit) this.cells.delete(key)
+    }
   }
 
   /** Trees in the 32 m cell round (x, z) and its neighbours' share: 0 open … 1 woods. */
@@ -245,6 +257,7 @@ export class Clutter {
   }
 
   private readonly mk: [number, number, number, number] = [0, 0, 0, 0]
+  private readonly mo: [number, number, number, number] = [0, 0, 0, 0]
   private readonly m4 = new GFX.Matrix4()
   private readonly q4 = new GFX.Quaternion()
   private readonly e4 = new GFX.Euler()
@@ -271,6 +284,11 @@ export class Clutter {
       if (sl > 0.75) continue
       map.maskAt(x, z, this.mk)
       if (this.mk[2] > 0.5) continue // (water, its gravel)
+      // (NOTHING on bare ROCK — 2026-11-30, the user's frame: ferns and dead branches strewn over a grey slab: the box's
+      //  mask only reached 0.45 here, the ground paints rock from ~0.22 — its noise ±0.2 —, and out of the box the mask
+      //  is the outland's, which the clutter never asked: Terrain.ts / MapData.outlandMaskAt, its bare patches too)
+      const rockHere = map.inBox(x, z) ? this.mk[0] : map.outlandMaskAt(x, z, this.mo)[0]
+      if (rockHere > 0.22) continue
       let k: Kind
       if (this.mk[0] > 0.45 || sl > 0.45) { if (rnd() > 0.3) continue; k = 'stones' } // (thin on bare rock: evenly sprinkled, they read as dice)
       else if (way < 6 && pick < 0.4) k = LOOK && pick < 0.16 ? 'boulder' : 'stones'

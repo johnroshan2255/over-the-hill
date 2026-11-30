@@ -182,15 +182,22 @@ export class Trees {
   }
   /** MORE TREES after the rest (World.outlandJob: the outland's woods, placed once the game has begun): numbered after
    *  every tree there is — no tree's number changes (co-op's felled trees are by number). Returns the first's. They
-   *  cast no shade (the shade's grid is the box's). */
-  append(more: Float32Array): number {
+   *  cast no shade (the shade's grid is the box's). A GENERATOR: the data joined at once, the tiles taken a slice of
+   *  `slice` trees a step — a tree counts (drawn, a trunk, felled) once it's in its tile (373 000 tiled at once were
+   *  130 ms on a phone's CPU — World.outlandJob runs it within its budget). Returns the first's number. */
+  *append(more: Float32Array, slice = 8000): Generator<void, number, void> {
     const first = this.count
     if (!more.length) return first
     const d = new Float32Array(this.data.length + more.length)
     d.set(this.data); d.set(more, this.data.length)
     this.data = d
-    this.tile(d.length / TREE_STRIDE)
-    this.lastPos.set(1e9, 0, 0)
+    yield
+    const n = d.length / TREE_STRIDE
+    while (this.count < n) {
+      this.tile(Math.min(n, this.count + slice))
+      this.lastPos.set(1e9, 0, 0)
+      yield
+    }
     return first
   }
 
@@ -1135,7 +1142,11 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
       ...(map.meta.outland?.zones ?? []).flatMap((Z) => (Z.kind === 'rocks' ? [[Z.x, Z.z, Z.r * 1.1]] : Z.kind === 'bog' ? [[Z.x, Z.z, Z.r * 0.85]] : []) as [number, number, number][]),
       // (… and of the wilds' places: the World Tree stands alone on its hill, the crater's floor is a meadow, the arch's feet are bare)
       ...(map.meta.outland?.places ?? []).flatMap((q) => (q.kind === 'worldtree' ? [[q.x, q.z, 1.4 * (q.h ?? 150)]] : q.kind === 'crater' ? [[q.x, q.z, (q.floor ?? 170) + 20]] : q.kind === 'arch' ? [[q.x, q.z, 42]] : q.kind === 'view' ? [[q.x, q.z, 22]] : []) as [number, number, number][])]
+    // (a yield every 96 cells, not only at a row's end: a row is ~1 100 cells, 15–35 ms on a phone's CPU — the outland
+    //  is placed after the start, a slice a frame: World.outlandJob)
+    let cells = 0
     for (let gz = -ho; gz < ho; gz += GO, yield) for (let gx = -ho; gx < ho; gx += GO) {
+      if (++cells % 96 === 0) yield
       if (gx > -hb && gx < hb && gz > -hb && gz < hb) { gx = hb; continue }       // (the box: placed above)
       const region = vn(gx / 420 + 7.3, gz / 420 - 2.1)
       if (region < R0) continue
@@ -1204,6 +1215,7 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
     if (gameParams().get('park') !== '0') {
       const PG = 72
       for (let gz = -ho; gz < ho; gz += PG, yield) for (let gx = -ho; gx < ho; gx += PG) {
+        if (++cells % 24 === 0) yield
         if (gx > -hb && gx < hb && gz > -hb && gz < hb) { gx = hb; continue }
         let q = cellSeed(Math.round(gx), Math.round(gz), 97)
         const r1 = () => ((q = (Math.imul(q ^ (q >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)

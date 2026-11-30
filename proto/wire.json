@@ -13,8 +13,8 @@
     "rope": ["none", "hand", "hooked"],
     "kind": ["public", "friends", "invite", "solo"],
     "why": ["name", "abuse", "cheating", "griefing"],
-    "event_kind": ["race", "climb", "king", "hide"],
-    "event_pick": ["race", "climb", "king", "hide", "any"],
+    "event_kind": ["race", "climb", "king", "hide", "drop"],
+    "event_pick": ["race", "climb", "king", "hide", "any", "drop"],
     "event_phase": ["off", "call", "count", "run", "done"],
     "event_why": ["none", "few", "left", "over"]
   },

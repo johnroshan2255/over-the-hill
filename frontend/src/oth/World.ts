@@ -15,6 +15,7 @@ import { planWardens, Wardens } from './Wardens'
 import { type Landmark, MapData } from './MapData'
 import { gameParams } from '../settings'
 import { placeThings } from './Places'
+import type { DeadEnd } from './roadjoin'
 import { dressHills, NOTES, planSites, regrowPads } from './Sites'
 import { Props } from './Props'
 import type { Tier } from './quality'
@@ -143,6 +144,12 @@ export class World {
       return t
     })
     const rocks = await step('rocks', () => new Rocks(map, atmos, shadow, tier, env.farGrid))
+    // THE DEAD ENDS JOINED (roadjoin.ts — 2026-11-30, the user: "roads cut off in the middle … join them"): laid and
+    // graded as the map loaded (mapPrep.ts — they're outland roads now: the woods, the bushes and the small things keep
+    // off them as off any road); the stones already on a join's line taken away here
+    const joins = map.meta.joins
+    if (joins?.roads.length) rocks.removeWithin(joins.roads.flatMap((L) => L.map(([x, z]) => [x, z, map.roadHW + 2.5] as [number, number, number])))
+    const deadEnds: DeadEnd[] = joins?.ends ?? []
     await sliced('rock footprint', rocks.stampFootprint())
     const grass = await step('grass', () => new Grass(map, atmos, terrain, tier, rocks.footprint, env.renderer))
     const water = await step('water', () => new Water(map, atmos, terrain, tier, rocks.footprint))
@@ -171,6 +178,9 @@ export class World {
     // (the trees, bushes and stones kept off the fresh towers and the shops: their ground)
     // (and every tower: an old one given a new seat — Regions.ts — stands where the map planted trees)
     if (id === 'valley') for (const l of map.meta.landmarks ?? []) if ((l.id >= 400 && l.id < 420) || l.kind === 'tower') (plan.keep as [number, number, number][]).push([l.x, l.z, l.kind === 'shop' ? 14 : 8])
+    // (… and the LOOKOUTS at the roads' ends no join reached — roadjoin.ts, outland places the valley's own placement
+    //  doesn't know: the cairn's ground, the deck's run out over the brink)
+    for (const q of map.meta.outland?.places ?? []) if (q.id >= 500 && q.kind === 'view') (plan.keep as [number, number, number][]).push([q.x, q.z, 12], ...(q.deck ? [[q.x + Math.cos(q.rot ?? 0) * 14, q.z + Math.sin(q.rot ?? 0) * 14, 14] as [number, number, number]] : []))
     // THE WARDENS' COUNTRY (Wardens.ts): its ruins planned now, so the trees, bushes and stones keep off them
     const wplan = await step('wardens plan', () => planWardens(map, rocks))
     const wk = new Map<number, [number, number, number][]>()
@@ -295,36 +305,65 @@ export class World {
     } : null
     w.outlandJob = late ? async (budget: number, frame: () => Promise<void>) => {
       const tJob = performance.now()
-      // (a slice of `budget` ms, then the frame; the same generators as the load's, their outland part alone)
-      const run = async (gen: Generator<void, void, void>) => {
-        let s = performance.now()
-        for (const _ of gen) if (performance.now() - s > budget) { await frame(); s = performance.now() }
+      // (a slice of `budget` ms, then the frame; the same generators as the load's, their outland part alone. Each phase's
+      //  longest single step kept — w.ojob: a step is what can't be cut, the frame's floor while it runs)
+      let busy = 0, frames = 0
+      const run = async <R>(k: string, gen: Generator<void, R, void>): Promise<R> => {
+        let s = performance.now(), worst = 0
+        for (;;) {
+          const t = performance.now(), r = gen.next()
+          worst = Math.max(worst, performance.now() - t)
+          if (r.done) { w.ojob[k] = Math.round(worst * 10) / 10; busy += performance.now() - s; return r.value }
+          if (performance.now() - s > budget) { busy += performance.now() - s; frames++; await frame(); s = performance.now() }
+        }
       }
-      // (… and what's on the places' ground taken off, as the valley's were — a slice at a time)
-      function* keep(a: number[], stride: number, o: number[]): Generator<void, void, void> {
+      // (… and what's on the places' ground taken off, as the valley's were — a slice at a time: 250 a step, the
+      //  places' and the Wardens' look-ups are ~20 µs a tree on a phone's CPU)
+      // (… and a TREE kept off the outland's small things — Places.ts chose them before these trees were there: a log,
+      //  a stump, a pile, stones, a cairn each clear of a trunk by what it would have kept from one, as in the load —
+      //  27 of them had a trunk through them)
+      const PC: Partial<Record<string, number>> = { log: 2.1, stump: 1.4, logs: 1.7, stones: 0.95, cairn: 1.5 }
+      const pg = new Map<number, number[]>()
+      for (const p of placed.props) {
+        const r = PC[p.kind]
+        if (r === undefined || (Math.abs(p.x) < map.half && Math.abs(p.z) < map.half)) continue
+        const h = Math.floor(p.x / 16) * 4096 + Math.floor(p.z / 16), l = pg.get(h)
+        if (l) l.push(p.x, p.z, r); else pg.set(h, [p.x, p.z, r])
+      }
+      const clearOfProps = (x: number, z: number) => {
+        const ci = Math.floor(x / 16), cj = Math.floor(z / 16)
+        for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+          const l = pg.get(i * 4096 + j)
+          if (l) for (let k = 0; k < l.length; k += 3) if ((x - l[k]) ** 2 + (z - l[k + 1]) ** 2 < l[k + 2] * l[k + 2]) return false
+        }
+        return true
+      }
+      function* keep(a: number[], stride: number, o: number[], props: boolean): Generator<void, void, void> {
         for (let i = 0; i < a.length; i += stride) {
-          if (open(a[i], a[i + 2])) for (let k = 0; k < stride; k++) o.push(a[i + k])
-          if ((i / stride) % 2000 === 0) yield
+          if (open(a[i], a[i + 2]) && (!props || clearOfProps(a[i], a[i + 2]))) for (let k = 0; k < stride; k++) o.push(a[i + k])
+          if ((i / stride) % 250 === 249) yield
         }
       }
       const tOut: number[] = [], bOut: number[] = [], tKeep: number[] = [], bKeep: number[] = []
-      await run(placeTrees(map, rocks, tOut, 'out'))
-      await run(placeBushes(map, rocks, bOut, 'out'))
-      await run(keep(tOut, TREE_STRIDE, tKeep))
-      await run(keep(bOut, 7, bKeep))
+      await run('placeTrees', placeTrees(map, rocks, tOut, 'out'))
+      await run('placeBushes', placeBushes(map, rocks, bOut, 'out'))
+      await run('keepTrees', keep(tOut, TREE_STRIDE, tKeep, true))
+      await run('keepBushes', keep(bOut, 7, bKeep, false))
       tOut.length = bOut.length = 0
-      // (each joined on a frame of its own: together they were one 50–100 ms frame on a phone's CPU)
-      await frame()
-      const first = trees.append(new Float32Array(tKeep))
-      await frame()
-      bushes.append(new Float32Array(bKeep))
-      await frame()
-      clutter?.addTrees(trees.data, first, trees.count, TREE_STRIDE)
-      await frame()
+      // THE JOINS, each a slice at a time too (all at once they were 130 + 50 + 15 ms on a phone's CPU — the tiles, the
+      // woods' counts): the trees, the bushes, the clutter's woods. The physics' grid, the GPS's obstacles: main.ts
+      // (World.outlandFirst — from where the outland's trees are numbered)
+      const first = await run('trees', trees.append(new Float32Array(tKeep)))
+      w.outlandFirst = first
+      await run('bushes', bushes.append(new Float32Array(bKeep)))
+      if (clutter) await run('clutter', clutter.addTrees(trees.data, first, trees.count, TREE_STRIDE))
+      w.ojob.perFrame = Math.round((busy / Math.max(1, frames)) * 100) / 100
+      w.ojob.frames = frames
       w.timings.outland = performance.now() - tJob
       w.timings.outlandTrees = trees.count - first
     } : null
     w.farGrid.copy(farGrid)
+    w.deadEnds = deadEnds
     Object.assign(w.timings, timings)
     w.wonders = wonders
     w.group.add(wonders.group)
@@ -359,6 +398,12 @@ export class World {
   /** THE OUTLAND'S WOODS AND BUSHES (World.build: placed after the game has begun — main.ts runs it, `budget` ms a
    *  slice, `frame` between): null when there's no outland or once it's run. */
   outlandJob: ((budget: number, frame: () => Promise<void>) => Promise<void>) | null = null
+  /** (the outland job: each phase's longest single step, ms — for the harness) */
+  readonly ojob: Record<string, number> = {}
+  /** (roadjoin.ts) every road end that stopped for nothing, and whether a join reached it */
+  deadEnds: DeadEnd[] = []
+  /** the first of the outland's trees (numbered after the valley's — World.outlandJob); −1 till they're placed */
+  outlandFirst = -1
 
   /** (the cave world's making, kept for after the game has begun; then its showing) */
   caveJob: (() => Promise<void>) | null = null

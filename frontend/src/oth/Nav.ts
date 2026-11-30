@@ -464,8 +464,11 @@ export class Guide {
   }
 
   get here(): WorldId { return this.world }
-  /** What's in the way changed (the outland's trees appended — World.outlandJob): gathered again when next asked. */
+  /** What's in the way changed: gathered again when next asked. */
   obstaclesChanged(): void { this.built = null }
+  /** What's in the way as gathered so far (null: not yet — gathered whole when first asked): more is added to it (the
+   *  outland's trunks, a slice a frame — main.ts) rather than all of it gathered again in one frame. */
+  get gathered(): Obstacles | null { return this.built }
   /** Metres / seconds still to go. */
   get remaining(): number { return this.route?.remaining ?? 0 }
   get remainingTime(): number { return this.route?.remainingTime ?? 0 }

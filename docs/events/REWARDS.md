@@ -19,7 +19,7 @@ more WON, and one more won of that KIND. A reward's `need` is one of:
 | `played: n` | n events played |
 | `wins: n` | n events won, of any kind |
 | `won: kind` | one event of that kind won |
-| `each: true` | one of every kind won |
+| `each: true` | one of every kind in `docs/EVENTS.md`'s `order` won |
 
 ## The titles
 
@@ -30,7 +30,8 @@ more WON, and one more won of that KIND. A reward's `need` is one of:
 | Summit Hand | a hill climb won | |
 | Hill King | a king of the hill won | |
 | Ghost | a hide & seek won | hidden to the end — or the one who found them |
-| Valley Ranger | one of each won | |
+| Courier | a drop race won | first to the place (`events/DROP.md`) |
+| Valley Ranger | one of each won | the four kinds the room calls in turn — race, climb, king, hide (a drop race, on its own clock, is not one of them) |
 | Old Hand | 25 played | |
 
 One is worn at a time (or none): chosen in the GARAGE › RANGER.
@@ -55,6 +56,7 @@ showroom's.
     { "id": "summit", "name": "Summit Hand", "need": { "won": "climb" } },
     { "id": "king", "name": "Hill King", "need": { "won": "king" } },
     { "id": "ghost", "name": "Ghost", "need": { "won": "hide" } },
+    { "id": "courier", "name": "Courier", "need": { "won": "drop" } },
     { "id": "valley", "name": "Valley Ranger", "need": { "each": true } },
     { "id": "oldhand", "name": "Old Hand", "need": { "played": 25 } }
   ],

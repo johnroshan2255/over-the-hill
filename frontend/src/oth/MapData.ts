@@ -118,6 +118,9 @@ export interface MapMeta {
   /** (made as the map loads — paths.ts planPaths: the NARROW WAYS — paths to the lakes, the valleys and the far places,
    *  shortcuts, secret passages; the towns' alleys added by the Wardens, MapData.addPaths) */
   paths?: Paths
+  /** (made as the map loads — roadjoin.ts: the DEAD ENDS JOINED) the joins laid (each also an outland road) and every
+   *  road end that stopped for nothing — joined, or not and why */
+  joins?: { roads: [number, number][][]; ends: import('./roadjoin').DeadEnd[] }
   outland?: {
     play: number
     peaks: { x: number; z: number; h: number; name?: string }[]
@@ -454,6 +457,7 @@ export class MapData {
   private cutLakes(): void {
     const S = this.meta.far.step
     for (const L of this.meta.outland?.lakes ?? []) {
+      if ((L as { tarn?: number }).tarn !== undefined) continue   // (a fall's tarn: its cut is its own — mapPrep.tarnsOf)
       delete L.cut
       if (gameParams().get('lakecut') === '0') continue   // (?lakecut=0: as it was — the A/B)
       const x0 = Math.min(L.x, L.x1 ?? L.x) - L.r, z0 = Math.min(L.z, L.z1 ?? L.z) - L.r
@@ -606,7 +610,7 @@ export class MapData {
         else resolve(e.data.map as PreparedMap)
       }
       w.addEventListener('message', on)
-      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
+      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
     })
     return new MapData(p)
   }
@@ -691,6 +695,30 @@ export class MapData {
     const P = (this.meta.paths ??= { hw: PATH_HW, lines: [], kind: [], to: [] })
     for (const L of lines) { P.lines.push(L); P.kind.push(kind); P.to.push(to) }
     pathField(this.road, this.roadN, this.roadHalf, ROAD_STEP, lines)
+    this.roadTex.needsUpdate = true
+  }
+  /** MORE ROADS, made after the map (roadjoin.ts: the dead ends joined): into meta.outland.trails (the GPS routes over
+   *  them) and the road field's R (the ground paints them, the grass and the woods keep off) — the same signed distance
+   *  to the edge mapPrep.ts roadField writes; the texture sent again. */
+  addRoads(lines: [number, number][][]): void {
+    if (!lines.length || this.roadHalf <= 1) return
+    const T = (this.meta.outland!.trails ??= { hw: this.roadHW, lines: [] })
+    T.lines.push(...lines)
+    const n = this.roadN, half = this.roadHalf, hw = this.roadHW, R = hw + ROAD_REACH, tex = this.road
+    for (const L of lines) for (let k = 0; k + 1 < L.length; k++) {
+      const ax = L[k][0], az = L[k][1], dx = L[k + 1][0] - ax, dz = L[k + 1][1] - az, l2 = dx * dx + dz * dz || 1e-9
+      const i0 = Math.max(0, Math.floor((Math.min(ax, ax + dx) - R + half) / ROAD_STEP)), i1 = Math.min(n - 1, Math.floor((Math.max(ax, ax + dx) + R + half) / ROAD_STEP))
+      const j0 = Math.max(0, Math.floor((Math.min(az, az + dz) - R + half) / ROAD_STEP)), j1 = Math.min(n - 1, Math.floor((Math.max(az, az + dz) + R + half) / ROAD_STEP))
+      for (let j = j0; j <= j1; j++) {
+        const z = -half + (j + 0.5) * ROAD_STEP
+        for (let i = i0; i <= i1; i++) {
+          const x = -half + (i + 0.5) * ROAD_STEP
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), ex = x - ax - t * dx, ez = z - az - t * dz
+          const v = Math.round(Math.max(0, Math.min(1, (Math.sqrt(ex * ex + ez * ez) - hw + ROAD_REACH) / (2 * ROAD_REACH))) * 255)
+          if (v < tex[(j * n + i) * 2]) tex[(j * n + i) * 2] = v
+        }
+      }
+    }
     this.roadTex.needsUpdate = true
   }
   /** Metres from x, z to the nearest track's or road's EDGE, either kind (negative on it): what the tyres, the dust

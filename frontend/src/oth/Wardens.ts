@@ -1834,36 +1834,14 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
       writing(c.x + 3, c.z + 3, nm)
     }
   }
-  // ---- THE GATES over the roads: every ~1.6 km along each outland road, square across it
+  // ---- (THE GATES over the roads are GONE — 2026-12-01, the user's frames: "a lot of gates like this in the middle of the
+  //  road … remove those things on the centre of the road": each arch stood a quarter turn out — ALONG its road, a pier
+  //  in the middle of it, the colliders across it (the ways' filter took the one in the road) — and from the side its
+  //  flat face read as "paper, not an actual wall". 78 of them, every ~1.6 km of the outland's roads; the towns' own
+  //  gates on their streets stay)
   const roads = map.meta.outland?.trails?.lines ?? []
   const hw = map.roadHW
   let along = 0
-  for (const line of roads) {
-    for (let k = 1; k + 1 < line.length; k++) {
-      const [x0, z0] = line[k - 1], [x1, z1] = line[k + 1], [x, z] = line[k]
-      along += Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1])
-      kindNow = 'gate'
-      if (along < 1600 || !inLand(x, z, 20) || busy(x, z)) continue
-      const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz)
-      if (l < 1) continue
-      const tx = dx / l, tz = dz / l, span = 2 * hw + 7, Hh = span * 0.95
-      // (straight here, and the ground across it level enough for its two piers)
-      const ya = H(x - tz * span * 0.45, z + tx * span * 0.45), yb = H(x + tz * span * 0.45, z - tx * span * 0.45)
-      if (Math.abs(ya - yb) > 2.5 || keepOff.hit(x, z, 0)) continue
-      along = 0
-      const rot = Math.atan2(tx, tz) + Math.PI / 2, foot = Math.min(ya, yb, H(x, z)) - 0.6
-      P('arch', x, foot, z, rot, span, Hh + 0.6, 3)
-      for (const s of [-1, 1]) {
-        const px = x - tz * s * span * 0.4, pz = z + tx * s * span * 0.4
-        C(px, foot + Hh * 0.35, pz, rot, span * 0.1, Hh * 0.35, 1.5)
-        const qx = x - tz * s * (span * 0.5 + 2) + tx * 3, qz = z + tx * s * (span * 0.5 + 2) + tz * 3
-        PC('lantern', qx, H(qx, qz) - 0.1, qz, rot, 1.6, 2, 1.6)
-      }
-      plan.keep.push([x, z, span * 0.6])
-      take(x, z, 20)
-      writing(x - tz * (span * 0.5 + 3) - tx * 3, z + tx * (span * 0.5 + 3) - tz * 3, 'A Warden gate')
-    }
-  }
   // ---- THE SHRINES and the WRITINGS by the roads: every ~450 m of road, a small thing at its verge
   along = 0
   for (const line of roads) {

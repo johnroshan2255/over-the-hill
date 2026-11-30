@@ -15,13 +15,8 @@ import type { TerrainShadow } from './TerrainShadow'
  * moved, never rebuilt), the camera waits outside on the door, the car comes out mended and the price is taken (main.ts
  * `shopRepair`). On the map a wrench once its region is unlocked (Regions.hides).
  */
-export interface ShopDef { id: number; name: string; x: number; z: number; rot: number }
-export const SHOPS: ShopDef[] = [
-  { id: 410, name: 'Summit Repairs', x: 858, z: -448, rot: -0.975 },
-  { id: 411, name: 'Falls Road Garage', x: 322, z: 510, rot: 0.111 },
-  { id: 412, name: 'Northfork Repairs', x: 4, z: 1346, rot: 0.852 },
-  { id: 413, name: "Hank's Repairs", x: -311, z: -781, rot: -1.909 },
-]
+// (their places: shopDefs.ts — the map's loader reads them too)
+export { SHOPS, type ShopDef } from './shopDefs'
 
 /** One shop as it stands: its landmark, its door (0 up … 1 down), the door's mesh. */
 export interface Shop { l: Landmark; door: number; mesh: GFX.Object3D }

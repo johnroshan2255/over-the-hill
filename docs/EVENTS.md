@@ -14,6 +14,12 @@ read. Every time is a whole number of the server's 20 Hz ticks.
 | HILL CLIMB | `events/CLIMB.md` | the highest ground reached on the peak in two minutes |
 | KING OF THE HILL | `events/KING.md` | the longest alone in the hilltop's ring, in your car — push the others out |
 | HIDE & SEEK | `events/HIDE.md` | one hides — off every map, their name only seen close; the rest find them |
+| DROP RACE | `events/DROP.md` | OFFERED, not called: who accepts is brought to a start grid; first to a place through a box every ~125 m (2026-11-30) |
+
+The DROP RACE is the odd one: it keeps **its own clock** (5 minutes after the second player, then every 6–10 minutes,
+never within 2 minutes of another event), is **entered by accepting a card** (Y / a tap — no ring), its accepters are
+**put on a grid** at the start, and **only who gets there is paid** (300 / 100 / 50, 25 a finisher). Its rules are its
+spec's: what follows is the other four's, unless the spec says otherwise.
 
 (FOG HUNT, the plan's fourth, needed the fog in the world, removed 2026-11-29. HIDE & SEEK stands in its place — the
 user's to confirm, or to swap for CONVOY: `docs/NEXT_coop.md`.)
@@ -93,6 +99,9 @@ themselves vary by (± 0.5 ms a window): nothing that shows. With no event on, o
 - **No spectating**: a player not in an event sees its card and its standings, nothing more.
 - **ROOF RACKS and LIGHTS** (`REWARDS.md`): not built — models, a part a car.
 - **CONVOY**, if hide & seek isn't wanted: not built (`docs/NEXT_coop.md`).
+- **THE DROP RACE** (built 2026-11-30 — `events/DROP.md`, `docs/NEXT_races.md` Part 2): `cargo test` (`through_a_box`,
+  `a_drop_race_is_offered_accepted_and_won`, `a_drop_race_keeps_its_own_clock`, `an_account_kept_before_the_drop_race`);
+  `scripts/harness/coopdrop.mjs` in browsers; its gates' cost `MODE=drop coopcost.mjs` (under the noise).
 
 ```json
 {

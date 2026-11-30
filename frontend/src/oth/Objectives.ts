@@ -52,6 +52,8 @@ export class Objectives {
   /** the objective as last worked out, and the region it's about (the quest log's "now") */
   private cur: { head: string; text: string; sub: string; region: number } = { head: '', text: '', sub: '', region: -1 }
   private gpsKey = ''
+  /** The objective's waypoint set again at the next update (a drop race had the GPS — Events.ts — and gave it back). */
+  gpsAgain(): void { this.gpsKey = '(again)' }
   private shown = ''
   private readonly v = new GFX.Vector3()
   // (the marker's parts held, and what was last written: a frame writes the DOM only where something changed)

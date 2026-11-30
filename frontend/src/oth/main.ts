@@ -551,8 +551,10 @@ async function boot() {
   let coop: Coop | null = null
   /** THE ROOM'S EVENTS (Events.ts — docs/EVENTS.md): shown and joined; made with the session. */
   let coopEvents: CoopEvents | null = null
-  /** (an event's count, a seeker's wait: our car held on its brakes — ours to let go) */
-  let eventHold = false
+  /** WHAT HOLDS OUR CAR ON ITS BRAKES — an event's count, a seeker's wait, the repair kit, a shop's bay: each its own
+   *  hold, the car held while any is (one flag shared, the first to let go let go for all — a kit used in a count) */
+  const carHolds = new Set<string>()
+  const holdCar = (why: string, on: boolean) => { if (on) carHolds.add(why); else carHolds.delete(why); car.held = carHolds.size > 0 }
   /** SETTINGS › CO-OP › EVENTS (kept here: asked every frame) */
   let eventsOn = settingsAtLoad.events !== false
   /** (co-op) hooks our car's damage to the wire — again whenever the car is changed (a new car, a new CarDamage). */
@@ -772,8 +774,8 @@ async function boot() {
   // it, the car brought to you (as in GTA). Where a vehicle goes: beside the other, on dry ground clear of trunks.
   const clearAt = (x: number, z: number, r: number): boolean => {
     if (map.waterAt(x, z) !== null || !map.inBox(x, z)) return false
-    const d = world.trees.data
-    for (let i = 0; i < world.trees.count; i++) if ((d[i * TREE_STRIDE] - x) ** 2 + (d[i * TREE_STRIDE + 2] - z) ** 2 < r * r) return false
+    // (the trees' 64 m tiles — every tree scanned was 390 000 since the outland's woods came in)
+    if (world.trees.nearestIndex(x, z, r, 0) >= 0) return false
     // (not on a slope steeper than ~30 %)
     const h = map.height(x, z)
     return Math.abs(map.height(x + r, z) - h) < 0.3 * r && Math.abs(map.height(x, z + r) - h) < 0.3 * r
@@ -1482,6 +1484,8 @@ async function boot() {
   const howTo = new HowTo(() => isMobileDevice())
   /** WHAT TO DO NOW (Objectives.ts) — the tips only for a real first game (a harness's ?save=0 run: ?tips=1) */
   let objWp: object | null = null
+  /** (a drop race's waypoint — the next box: Events.ts sets it, gives it back) */
+  let eventWp: object | null = null
   const objectives = new Objectives({
     camera, regions, survey, places: () => world.places, isFound: (l) => world.landmarks.found.has(l.id),
     pos: () => ride.pos, height: (x, z) => world.map.height(x, z), onFoot: () => onFoot, foot: (l) => ladderFoot(l),
@@ -1574,12 +1578,12 @@ async function boot() {
     journal.kits = n - 1; keepJournal(); readouts.kits(journal.kits)
     // the work: the car held, the spanners heard, then mended
     kitBusy = true
-    car.held = true
+    holdCar('kit', true)
     toast('Repairing…', 2300)
     audio.toolwork(2.2)
     setTimeout(() => {
       kitBusy = false
-      car.held = false
+      holdCar('kit', false)
       if (car.damage !== dm) return
       dm.repair()
       hurtSaid = false
@@ -1914,7 +1918,7 @@ async function boot() {
   const shopRepair = (s: Shop, extra: number) => {
     const dm = car.damage
     if (!dm) return
-    car.held = true
+    holdCar('shop', true)
     const cr = Math.cos(s.l.rot), sr = Math.sin(s.l.rot), D = SHOP.d / 2
     const W = (lx: number, ly: number, lz: number) => new GFX.Vector3(s.l.x + lx * cr + lz * sr, s.l.y + ly, s.l.z - lx * sr + lz * cr)
     const eye = W(3.2, 3.0, D + 10.5), at = W(0, 1.8, D)
@@ -1938,7 +1942,7 @@ async function boot() {
       }
       if (t > 4.9) {
         shops.setDoor(s, 0)
-        car.held = false
+        holdCar('shop', false)
         camHold = null
         cut = null
         cineOn(false)
@@ -2200,7 +2204,7 @@ async function boot() {
       kick: kind === 'public' ? 'vote' : kind !== 'solo' && S.isHost ? 'host' : 'none',
       offline: S.closed ? 'Offline — the connection to the server is gone. Leave the session and join again.' : S.reconnecting ? `Reconnecting… (${S.reconnecting})` : '' }
   }
-  const onlineDo = (what: 'gps' | 'public' | 'leave' | 'kick' | 'report' | 'invite' | 'event', sid?: number, why?: 'name' | 'cheating' | 'griefing'): void | Promise<string> => {
+  const onlineDo = (what: 'gps' | 'public' | 'leave' | 'kick' | 'report' | 'invite' | 'event' | 'drop', sid?: number, why?: 'name' | 'cheating' | 'griefing'): void | Promise<string> => {
     if (!coop) return
     const S = coop.session, nameOf = () => S.remotes.get(sid ?? -1)?.name ?? 'them'
     // (the answers come back as the ONLINE screen's note)
@@ -2208,6 +2212,7 @@ async function boot() {
     if (what === 'kick') return S.kick(sid ?? 0).then(() => (S.world.visibility === 'public' ? `Your vote to kick ${nameOf()} is in` : `${nameOf()} kicked`), said)
     if (what === 'report') return S.report(sid ?? 0, why ?? 'griefing').then(() => `${nameOf()} reported — thank you`, said)
     if (what === 'event') return S.callEvent('any').then(() => { setPaused(false); return 'An event is called — its ring is on the map' }, said)
+    if (what === 'drop') return S.callEvent('drop').then(() => { setPaused(false); return 'A drop race is offered to everyone — Y to accept' }, said)
     if (what === 'invite') {
       // (on CrazyGames: their own link to the game with our session in it; elsewhere the code)
       const link = inviteLink(S.world.code), text = link ?? S.world.code
@@ -2794,8 +2799,34 @@ async function boot() {
         enabled: () => eventsOn && !behindTitle,
         toast, chime: () => audio.chime(), tick: () => audio.tick(),
         pay: (n) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
-        hold: (on) => { if (on) { eventHold = true; car.held = true } else if (eventHold) { eventHold = false; car.held = false } },
+        hold: (on) => holdCar('event', on),
         hide: (sid) => { if (coop) coop.remotes.hide = sid },
+        // A DROP RACE (docs/events/DROP.md): who accepted is brought to the grid — behind a fade, into our own car
+        // (off the bike, off our feet), what was hitched left where it was; a passenger, or on a ladder, can't race
+        // (the GPS to the next box: ours to set over the objective's waypoint — never over one the player set — and
+        //  given back once the race is over; the objective's comes back by itself)
+        gps: (t) => {
+          if (!t) { if (eventWp && guide.waypoint === eventWp) { guide.set(null); objectives.gpsAgain() } eventWp = null; return }
+          if (guide.waypoint && guide.waypoint !== objWp && guide.waypoint !== eventWp) return
+          if (guide.waypoint === objWp) objWp = null
+          guide.set({ world: world.id, x: t.x, z: t.z, name: t.name }, ride.pos)
+          eventWp = guide.waypoint
+        },
+        canRace: () => (passenger ? "You're riding with someone — get out to race" : climb ? 'Off the ladder first' : !car.sim ? 'Your car is on its way' : null),
+        toGrid: (x, z, h) => {
+          if (passenger || climb || !car.sim) { toast('You weren\'t in your car — the race goes on without you', 3500); return }
+          void fadeAround(() => {
+            cut = null
+            if (riding) { two.park(); riding = false }
+            if (onFoot) { hero.hide(); onFoot = false }
+            winch.keysOn = true
+            winch.setWorld()   // (a line out — in the hand, hooked to a car — back on its drum)
+            if (trailer?.hitched) trailer.unhitch()
+            physics.follow(x, z)
+            if (car.parked) car.unpark({ x, z, heading: h }); else car.placeAt(x, z, h)
+            chase.frame(9, 1.6); chase.snap()
+          }, 'To the start…')
+        },
       })
       // WHAT AN EVENT HAS JUST EARNED US (docs/events/REWARDS.md — the server's word): said, with where to put it on
       session.on((e) => {
@@ -3057,9 +3088,16 @@ async function boot() {
   // ms a frame (?obudget=ms); then the trunks, the GPS's way round them and the clutter know them
   { const job = world.outlandJob
     world.outlandJob = null
-    if (job) void caveDone.then(() => job(num('obudget', 3), () => new Promise<void>((r) => requestAnimationFrame(() => r())))).then(() => {
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    if (job) void caveDone.then(() => job(num('obudget', 3), frame)).then(async () => {
       physics.trunksDirty()
-      guide.obstaclesChanged()
+      // (the GPS's obstacles: the outland's trunks added to what it has gathered, 20 000 a frame — gathering all
+      //  ~390 000 again at its next plan was one long frame)
+      const o = guide.gathered, w = world, d = w.trees.data
+      if (o && w.outlandFirst >= 0) for (let i = w.outlandFirst; i < w.trees.count; i++) {
+        o.add(d[i * TREE_STRIDE], d[i * TREE_STRIDE + 2], 0.6)
+        if ((i - w.outlandFirst) % 20000 === 19999) await frame()
+      }
       outlandPlaced = true
     })
     else outlandPlaced = true }
@@ -3144,6 +3182,7 @@ async function boot() {
     /** (the harness) the survey notes: a region's as it stands; one filled — its land explored, its places marked found */
     survey: {
       state: (id: number) => survey.state(id),
+      cells: () => survey.seenCells(),
       fill: (id: number) => {
         const need = survey.state(id).need.places
         for (const l of world.places) {

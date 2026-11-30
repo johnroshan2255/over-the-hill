@@ -86,7 +86,9 @@ export class Falls {
         for (let r = 0; r <= ROWS; r++) {
           const t = r / ROWS, w = f.hw * (1 + 0.18 * t), y = f.y + 0.05 - (H + 0.1) * t
           for (const side of [-1, 1]) {
-            const o = Math.max(reach(t), r === 0 ? 0 : Math.min(far, lip.face(y + 0.3, w * side) + 0.35))
+            // (1.5 m clear of the face, not 0.35: the ground is drawn from coarser meshes a few tens of metres off, whose
+            //  faces stand out past the true cliff — they cut into the sheet, half a fall gone behind the rock; 2026-11-30)
+            const o = Math.max(reach(t), r === 0 ? 0 : Math.min(far, lip.face(y + 0.3, w * side) + 1.5))
             if (r === ROWS) foot += o / 2
             pos.push(lip.x + dx * o + sx * w * side, y, lip.z + dz * o + sz * w * side)
             box.expandByPoint(new GFX.Vector3(pos[pos.length - 3], pos[pos.length - 2], pos[pos.length - 1]))
@@ -177,7 +179,10 @@ void main() {
   float a2 = texture(uNoise, vec2(across / 0.32 + 0.37, (tau - uTime) * 1.6 + 0.21)).g;
   // AIR: none in the glassy curl over the lip, more the further it falls, in ropes (a1) and strands (a2)
   float lip = 1.0 - smoothstep(0.0, min(0.35, 1.2 / vDrop), t);
-  float air = clamp(0.55 * a1 + 0.45 * a2 + 0.45 * smoothstep(0.03, 0.75, t) - 0.3, 0.0, 1.0) * (1.0 - lip);
+  // (2026-11-30, the user: "water cut offs — I want continuous water fall": the clear teal over grey rock read as more
+  //  rock, the sheet as a strand of foam down one side; a fall this steep is aerated water across its width — more air
+  //  sooner, the clear water lighter and nearly opaque)
+  float air = clamp(0.55 * a1 + 0.45 * a2 + 0.6 * smoothstep(0.02, 0.5, t) - 0.18, 0.0, 1.0) * (1.0 - lip);
   float foam = smoothstep(0.25, 0.7, air);
   // the sheet's facing (from the screen: no attribute), toward the eye, tilted by the detail across and down it
   vec3 V = normalize(uCamPos - vWorld);
@@ -188,14 +193,14 @@ void main() {
   float F = 0.02 + 0.6 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   // the body: clear dark water over the lip, its colour lighter as it thins and falls; then the foam's white
   vec3 light = ambient(vec3(0.0, 1.0, 0.0)) * 1.25 + uSunColor * 0.55;
-  vec3 c = mix(DEEP, AQUA, smoothstep(0.0, 0.6, t) * 0.6 + 0.4 * a1) * light;
+  vec3 c = mix(DEEP, AQUA, 0.35 + smoothstep(0.0, 0.4, t) * 0.5 + 0.15 * a1) * light;
   c = mix(c, uSkyHorizon * vec3(0.8, 0.92, 0.97), F * (1.0 - foam)); // (the sky on the clear water: a vertical sheet sees its horizon)
   c = mix(c, FOAM * light, foam);
   // the foot lost in spray
   c = mix(c, FOAM * light, smoothstep(0.8, 0.98, t));
   // torn edges (strands), the clear water see-through a little, the spray thinning out at the bottom
   float edge = 1.0 - smoothstep(0.55, 1.0, abs(vUV.x) + (a2 - 0.5) * 0.5 + (a1 - 0.5) * 0.2);
-  float alpha = edge * mix(0.8, 1.0, max(foam, F)) * smoothstep(0.0, 0.02, t) * (1.0 - smoothstep(0.9, 1.0, t) * (0.5 + 0.5 * a2));
+  float alpha = edge * mix(0.92, 1.0, max(foam, F)) * smoothstep(0.0, 0.02, t) * (1.0 - smoothstep(0.9, 1.0, t) * (0.5 + 0.5 * a2));
   if (alpha < 0.02) discard;
   gl_FragColor = vec4(applyAtmos(c, vWorld), alpha);
   #include <tonemapping_fragment>

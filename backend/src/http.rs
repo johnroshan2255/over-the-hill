@@ -532,6 +532,22 @@ impl Limits {
     }
 }
 
+/// GOODBYE (2026-11-30): the close frame with its reason, and then the player's own frames READ AND DROPPED until their
+/// game closes too (or 2 s go by). Dropped at once, a socket with their unread poses in it is torn down with a reset
+/// (Linux and Windows both), and the reset can take the close frame with it: a kicked or flooding player saw only "the
+/// connection is gone", never why (tests/flow.rs ready_for_strangers, on Windows).
+async fn goodbye(sink: &mut futures_util::stream::SplitSink<WebSocket, Message>, stream: &mut futures_util::stream::SplitStream<WebSocket>, code: u16, reason: &str) {
+    let _ = sink.send(Message::Close(Some(axum::extract::ws::CloseFrame { code, reason: reason.to_string().into() }))).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while let Some(Ok(m)) = stream.next().await {
+            if matches!(m, Message::Close(_)) {
+                break;
+            }
+        }
+    })
+    .await;
+}
+
 /// One player's connection: their messages in, the world's out.
 async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow, feats: crate::events::Feats, stats: Arc<Stats>) {
     let (out_tx, mut out_rx) = mpsc::channel::<Out>(512);
@@ -543,7 +559,7 @@ async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow, feats: crate:
     let sid = match joined.await {
         Ok(Ok(sid)) => sid,
         Ok(Err(why)) => {
-            let _ = sink.send(Message::Close(Some(axum::extract::ws::CloseFrame { code: 4000, reason: why.into() }))).await;
+            goodbye(&mut sink, &mut stream, 4000, &why).await;
             return;
         }
         Err(_) => return,
@@ -563,7 +579,7 @@ async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow, feats: crate:
                             if sink.feed(Message::Binary(b)).await.is_err() { break 'conn }
                         }
                         Some(Out::Close(why)) => {
-                            let _ = sink.send(Message::Close(Some(axum::extract::ws::CloseFrame { code: 4001, reason: why.into() }))).await;
+                            goodbye(&mut sink, &mut stream, 4001, &why).await;
                             break 'conn;
                         }
                         None => break 'conn,
@@ -586,7 +602,7 @@ async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow, feats: crate:
                         if limits.flooding() {
                             stats.flooders.fetch_add(1, Relaxed);
                             tracing::warn!("player {} let go: flooding", p.id);
-                            let _ = sink.send(Message::Close(Some(axum::extract::ws::CloseFrame { code: 4002, reason: "too many messages".into() }))).await;
+                            goodbye(&mut sink, &mut stream, 4002, "too many messages").await;
                             break;
                         }
                         continue;
@@ -684,14 +700,17 @@ struct EventBody {
     /// Seconds from now.
     #[serde(default)]
     r#in: u32,
+    /// A drop race's offer (docs/events/DROP.md — on its own clock), not the next of the others.
+    #[serde(default)]
+    drop: bool,
 }
 
 /// A room's NEXT EVENT due in `in` seconds (whoever runs the server: an event now, for a room that's waiting; the
 /// harness). The room calls it as it would have by itself — a public room with two in it.
 async fn admin_event(State(app): State<Shared>, _: Admin, Json(b): Json<EventBody>) -> Res<Json<Value>> {
     let world = app.hub.get(&app.db, &app.maps, &b.world).await?.ok_or(AppError(StatusCode::NOT_FOUND, "no such world".into()))?;
-    let _ = world.tx.send(Cmd::EventIn { ticks: b.r#in.min(3600) * 20 }).await;
-    Ok(Json(json!({ "world": b.world, "in": b.r#in })))
+    let _ = world.tx.send(Cmd::EventIn { ticks: b.r#in.min(3600) * 20, drop: b.drop }).await;
+    Ok(Json(json!({ "world": b.world, "in": b.r#in, "drop": b.drop })))
 }
 
 /// THE HEALTH PAGE (`GET /status`): the same, for a person — refreshed every 5 s.

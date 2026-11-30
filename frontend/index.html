@@ -602,6 +602,23 @@
       body.touch .oth-event em { font-size: 22px; }
       body.touch .oth-event small { font-size: 11px; }
       body.touch .oth-event-stand { top: calc(190px + env(safe-area-inset-top)); font-size: 12px; width: 251px; }
+      /* THE MISSION TITLE (oth/Events.ts — GTA San Andreas': the race's name as it starts, "RACE WON! +300 ◆" as it ends) */
+      .oth-event-splash { position: fixed; left: 50%; top: 22vh; transform: translateX(-50%); z-index: 9; display: none; flex-direction: column; align-items: center; gap: 4px; color: #f4efe6; text-align: center; text-transform: uppercase; pointer-events: none; animation: oth-splash-in .35s ease-out; }
+      .oth-event-splash.on { display: flex; }
+      .oth-event-splash b { font: 400 clamp(44px, 9vh, 92px)/1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .03em; text-shadow: 0 4px 0 rgba(8, 8, 10, .6), 0 0 26px rgba(8, 8, 10, .45); }
+      .oth-event-splash span { padding: 3px 14px 2px; background: rgba(8, 8, 10, .72); border-top: 3px solid #f2a93b; font: 600 clamp(15px, 2.4vh, 22px) 'Barlow Condensed', system-ui; letter-spacing: .12em; }
+      .oth-event-splash.win b { color: #f2c14a; }
+      @keyframes oth-splash-in { from { opacity: 0; transform: translateX(-50%) scale(1.12); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
+      body.oth-cine-on .oth-event-splash, body.oth-map-open .oth-event-splash { display: none; }
+      /* A DROP RACE's OFFER (oth/Events.ts — docs/events/DROP.md): accept / decline under its line, a tap or Y / N */
+      .oth-event.offer { border-left-color: #f2a93b; }
+      .oth-event-acts { grid-column: 1 / span 2; display: none; gap: 6px; margin-top: 6px; pointer-events: auto; }
+      .oth-event.offer .oth-event-acts { display: flex; }
+      .oth-event-acts button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 5px 8px 4px; border: 0; border-radius: 0; background: rgba(244, 239, 230, .12); color: #f4efe6; font: 600 14px 'Barlow Condensed', system-ui; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+      .oth-event-acts button.yes { background: #f2a93b; color: #120c04; }
+      .oth-event-acts kbd { padding: 0 5px; border: 1px solid currentColor; font: inherit; font-size: 12px; opacity: .8; }
+      body.touch .oth-event-acts kbd { display: none; }
+      body.touch .oth-event-acts button { padding: 8px 6px 7px; font-size: 13px; }
       /* (an event on: what's in his hands and the bot's line step down under it) */
       body.oth-event-on .oth-hands, body.oth-event-on .oth-bot { transform: translateY(190px); }
       body.oth-cine-on .oth-event, body.oth-cine-on .oth-event-stand, body.oth-cine-on .oth-event-mark, body.oth-cine-on .oth-event-count, body.oth-map-open .oth-event-stand, body.oth-map-open .oth-event-mark, body.oth-map-open .oth-event-count { display: none; }
