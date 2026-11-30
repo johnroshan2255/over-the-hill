@@ -232,3 +232,33 @@ Not measured yet: a real phone (the LOW tier renders correctly headless — no r
   with nobody seeing the cut.
 - More dressing kinds from the frames: a broken cart, a signpost at the gate, banners on the towers, smoke from the
   burned houses.
+
+## The flowing water as PlayCanvas's water (2026-11-30)
+
+The user: "the waterfall and the water moving animation look bad, but the ponds where the water doesn't move look real
+good" — then: "use PlayCanvas water, no extras, no new cost, or less by removing the old". PlayCanvas's own water
+(`node_modules/playcanvas/scripts/esm/water.mjs`, its "water" example) on its cheap path is the ponds' recipe: the
+movement is in the LIGHT, never the colour — two layers of detail tilt the normal (the second turned and 1.73× finer,
+so they never line up), the body's colour by depth, the sky by Fresnel ((1 − N·V)^5), the sun's highlight, FOAM where
+the water is shallow (1 − smoothstep(0, foamDepth, depth)) broken up by the same two layers. Its reflection and
+refraction cameras and its depth pre-pass are the expensive extras — not taken: our depth is the height grid's.
+
+- **The river and the streams** (`Water.ts`, RAPIDS): that recipe, the two layers scrolling downstream in the ribbon's
+  own metres (they bend with the river) at the water's speed — nothing stretched. Foam along the banks, over the
+  boulders, and in patches all over where it runs fast (whitewater riding the current). Was: noise stretched 10× along
+  the current, slid at full speed and cut into white streaks (a striped sheet on a conveyor), three reads — now two.
+- **The waterfalls** (`Falls.ts`, the sheet): shaded as water — its facing from the screen's derivatives (no
+  attribute), tilted by the detail; the sky on the clear water by Fresnel (`uSkyHorizon`: a vertical sheet sees its
+  horizon); white where air is beaten in, more the further it falls. Its streaks run on the TIME the water has fallen,
+  √(2d/g): they crawl over the lip and race lower down (one speed top to bottom read as a belt). Was: three flat
+  painted tones with hard steps and a painted bright line. The same two reads.
+
+**Cost** (`abq.mjs "wold=1|"`, the old against the new on one build, interleaved, 1080p uncapped, then the old code
+removed): ULTRA falls 3.04 / 2.87 ms (new / old), cascade 2.76 / 2.64, river 2.78 / 2.87, rapids 2.50 / 2.57, lake
+2.69 / 2.75; LOW falls 1.98 / 2.05, river 1.84 / 1.72, rapids 1.60 / 1.53 — every difference inside the run-to-run
+spread (0.3–0.5 ms within one variant; a second 6-round run had the same variant twice 0.28 ms apart, the river
+lower with the new). By the shader: the river one texture read fewer a pixel, the falls the same reads and a few
+operations more. Views: `abq.mjs` falls, cascade, river, rapids.
+
+Not changed: the ponds and the lake (they were this already), the falls' foam disc and mist. Seen on the way, not
+from this: on the cascade under Eagle Point the bank's sand colour shows through the middle of the sheet.

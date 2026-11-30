@@ -167,26 +167,37 @@ const vec3 FOAM = vec3(0.9, 0.95, 0.97);
 void main() {
   float down = vUV.y * vDrop, across = vUV.x * 2.2;
   float t = vUV.y;
-  float a1 = texture(uNoise, vec2(across / 1.1, (down - uTime * 5.0) / 11.0)).r;
-  float a2 = texture(uNoise, vec2(across / 0.32 + 0.37, (down - uTime * 7.5) / 3.2)).g;
-  float v = 0.55 * a1 + 0.45 * a2 + 0.28 * smoothstep(0.05, 0.7, t) - 0.12;
-  // the lip: a smooth glassy curl over the first metre, then it breaks
+  // AS PLAYCANVAS'S WATER (2026-11-30 — the user: "the waterfall looks bad, the ponds real good"; scripts/esm/water.mjs):
+  // the falling sheet SHADED as water — its own facing tilted by the detail, the sky by Fresnel, white where air is
+  // beaten into it — not three flat painted tones sliding down at one speed. The two reads it had, nothing more.
+  // FALLING WATER SPEEDS UP: the texture's way down is the TIME the water has fallen, √(2·d / g) — its streaks crawl
+  // over the lip, stretch and race lower down (a fixed speed read as a belt)
+  float tau = sqrt(2.0 * down / 9.81);
+  float a1 = texture(uNoise, vec2(across / 1.1, (tau - uTime) * 0.55)).r;
+  float a2 = texture(uNoise, vec2(across / 0.32 + 0.37, (tau - uTime) * 1.6 + 0.21)).g;
+  // AIR: none in the glassy curl over the lip, more the further it falls, in ropes (a1) and strands (a2)
   float lip = 1.0 - smoothstep(0.0, min(0.35, 1.2 / vDrop), t);
-  v = mix(v, 0.18 + 0.15 * a1, lip);
-  // three painted tones, a soft step between them
-  vec3 c = mix(DEEP, AQUA, smoothstep(0.36, 0.42, v));
-  c = mix(c, FOAM, smoothstep(0.55, 0.61, v));
-  float brk = (1.0 - smoothstep(0.0, 0.03, abs(t - min(0.3, 1.0 / vDrop)))) * 0.8; // (the bright line where it breaks)
-  c = mix(c, FOAM, brk);
-  // the foot: white spray
-  c = mix(c, FOAM, smoothstep(0.78, 0.97, t));
-  // torn edges (strands), the clear sheet see-through a little, the spray thinning out at the bottom
-  float edge = 1.0 - smoothstep(0.55, 1.0, abs(vUV.x) + (a2 - 0.5) * 0.5 + (a1 - 0.5) * 0.2);
-  float alpha = edge * mix(0.72, 1.0, smoothstep(0.36, 0.6, v)) * smoothstep(0.0, 0.02, t) * (1.0 - smoothstep(0.9, 1.0, t) * (0.5 + 0.5 * a2));
-  if (alpha < 0.02) discard;
-  // lit like the stylized rock: the sun, the sky, soft (a falling sheet faces every way at once)
+  float air = clamp(0.55 * a1 + 0.45 * a2 + 0.45 * smoothstep(0.03, 0.75, t) - 0.3, 0.0, 1.0) * (1.0 - lip);
+  float foam = smoothstep(0.25, 0.7, air);
+  // the sheet's facing (from the screen: no attribute), toward the eye, tilted by the detail across and down it
+  vec3 V = normalize(uCamPos - vWorld);
+  vec3 Ns = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  if (dot(Ns, V) < 0.0) Ns = -Ns;
+  vec3 across3 = normalize(cross(vec3(0.0, 1.0, 0.0), Ns) + vec3(1e-4, 0.0, 0.0));
+  vec3 N = normalize(Ns + across3 * (a2 - 0.5) * 0.7 + vec3(0.0, (a1 - 0.5) * 0.5, 0.0));
+  float F = 0.02 + 0.6 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  // the body: clear dark water over the lip, its colour lighter as it thins and falls; then the foam's white
   vec3 light = ambient(vec3(0.0, 1.0, 0.0)) * 1.25 + uSunColor * 0.55;
-  gl_FragColor = vec4(applyAtmos(c * light, vWorld), alpha);
+  vec3 c = mix(DEEP, AQUA, smoothstep(0.0, 0.6, t) * 0.6 + 0.4 * a1) * light;
+  c = mix(c, uSkyHorizon * vec3(0.8, 0.92, 0.97), F * (1.0 - foam)); // (the sky on the clear water: a vertical sheet sees its horizon)
+  c = mix(c, FOAM * light, foam);
+  // the foot lost in spray
+  c = mix(c, FOAM * light, smoothstep(0.8, 0.98, t));
+  // torn edges (strands), the clear water see-through a little, the spray thinning out at the bottom
+  float edge = 1.0 - smoothstep(0.55, 1.0, abs(vUV.x) + (a2 - 0.5) * 0.5 + (a1 - 0.5) * 0.2);
+  float alpha = edge * mix(0.8, 1.0, max(foam, F)) * smoothstep(0.0, 0.02, t) * (1.0 - smoothstep(0.9, 1.0, t) * (0.5 + 0.5 * a2));
+  if (alpha < 0.02) discard;
+  gl_FragColor = vec4(applyAtmos(c, vWorld), alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

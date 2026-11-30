@@ -900,6 +900,28 @@ const WRITINGS: [string, string][] = [
 const WORDS = ['Ash', 'Ember', 'Hollow', 'Long Dawn', 'Quiet Hours', 'Last Light', 'Salt', 'Thorn', 'Seven Winds', 'Lanterns', 'Sleeping Sun', 'Wren', 'Heath', 'Cinder', 'Gale', 'Amber', 'Willow', 'Briar', 'Harrow', 'Linden', 'First Frost', 'Open Hand', 'Low Moon', 'Kestrel', 'Bracken', 'Morrow', 'Still Water', 'High Grass', 'Old Roots', 'Grey Rain', 'Far Bells', 'Dusk', 'Nine Wells', 'Red Leaf', 'Moth', 'Barley', 'Tallow', 'Swallow', 'Fernhollow', 'Sedge', 'Rowan', 'Hearth', 'Sorrel', 'Tinder', 'Larkspur', 'Oriel', 'Wicken', 'Hazel', 'Sparrow', 'Lantern Hill', 'Cold Spring', 'Owl', 'Mallow', 'Gorse', 'Yarrow', 'Cloudberry', 'Elder', 'Starling', 'Long Shadow']
 
 /** THE PLAN — seeded, made once a map (cached): where every site, piece, collider and writing goes. */
+/** The plan's KEEP-OFF circles in a grid of 64 m cells, each in every cell its square reaches (2026-11-30, the whole
+ *  country played: every spot a site was tried at scanned the whole list — a third of the plan's time). The same
+ *  answer as the scan: two circles that meet share a point, and the cell it's in holds both squares. */
+class KeepOff {
+  private readonly cells = new Map<number, [number, number, number][]>()
+  constructor(list: [number, number, number][]) { for (const [x, z, r] of list) this.add(x, z, r) }
+  add(x: number, z: number, r: number): void {
+    const e: [number, number, number] = [x, z, r]
+    for (let i = Math.floor((x - r) / 64); i <= Math.floor((x + r) / 64); i++) for (let j = Math.floor((z - r) / 64); j <= Math.floor((z + r) / 64); j++) {
+      const k = i * 8192 + j, l = this.cells.get(k)
+      if (l) l.push(e); else this.cells.set(k, [e])
+    }
+  }
+  /** Is (x, z) within r of a circle's edge — (x − kx)² + (z − kz)² < (kr + r)² for any? */
+  hit(x: number, z: number, r: number): boolean {
+    for (let i = Math.floor((x - r) / 64); i <= Math.floor((x + r) / 64); i++) for (let j = Math.floor((z - r) / 64); j <= Math.floor((z + r) / 64); j++) {
+      for (const [kx, kz, kr] of this.cells.get(i * 8192 + j) ?? []) if ((x - kx) ** 2 + (z - kz) ** 2 < (kr + r) ** 2) return true
+    }
+    return false
+  }
+}
+
 export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
   const hit = PLANS.get(map)
   if (hit) return hit
@@ -927,12 +949,12 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
   const slopeAt = (x: number, z: number, d = 5) => Math.hypot(H(x + d, z) - H(x - d, z), H(x, z + d) - H(x, z - d)) / (2 * d)
   /** THE DRESSING'S own seed per site (2026-11-13): the plan's rnd untouched — every site's shape and name as before. */
   const dressRnd = (x: number, z: number, k: number) => { let s = cellSeed(Math.round(x), Math.round(z), 300 + k); return () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296) }
-  const keepOff: [number, number, number][] = [
+  const keepOff = new KeepOff([
     ...(map.meta.bridges ?? []).flatMap((b) => [[b.x0, b.z0, 40], [b.x1, b.z1, 40]] as [number, number, number][]),
     ...(map.meta.outland?.places ?? []).map((q) => [q.x, q.z, q.kind === 'worldtree' ? 1.5 * (q.h ?? 150) : q.kind === 'lake' ? 30 : Math.max(60, q.r * 0.9)] as [number, number, number]),
     ...(map.meta.landmarks ?? []).filter((l) => Math.abs(l.x) > map.half || Math.abs(l.z) > map.half).map((l) => [l.x, l.z, l.r + 40] as [number, number, number]),
     ...(map.meta.outland?.zones ?? []).map((Z) => [Z.x, Z.z, Z.r + 20] as [number, number, number]),
-  ]
+  ])
   // the sites taken so far (a hash of 200 m cells, each tagged with its kind): a kind keeps its own spacing (near with
   // that kind), and every site keeps ~110 m from any other (busy)
   const taken = new Map<number, [number, number, number, string][]>()
@@ -961,7 +983,7 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
   /** Ground for a site of radius r at (x, z): in the land, off the roads (8 m past r), the lakes, the crags, the places;
    *  its ground's spread over 9 points (null: no). */
   const ground = (x: number, z: number, r: number, maxSpread: number, road = true): { lo: number; hi: number } | null => {
-    if (!inLand(x, z, r) || keepOff.some(([kx, kz, kr]) => (x - kx) ** 2 + (z - kz) ** 2 < (kr + r) ** 2)) return null
+    if (!inLand(x, z, r) || keepOff.hit(x, z, r)) return null
     let lo = Infinity, hi = -Infinity
     for (const [a, d] of [[0, 0], [0, 1], [1.57, 1], [3.14, 1], [4.71, 1], [0.78, 0.6], [2.36, 0.6], [3.93, 0.6], [5.5, 0.6]]) {
       const px = x + Math.cos(a) * r * d, pz = z + Math.sin(a) * r * d, h = H(px, pz)
@@ -1046,9 +1068,9 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
     const a = Math.atan2(v.ex - v.x, v.ez - v.z), L = at(v.x, v.z, a), f = v.floor
     // (the way in kept CLEAR: no tree, bush, rock, crag or ruin in the ravine or across the hollow's mouth — a crag on
     //  the ravine's floor stopped the autopilot's car three times)
-    for (const [px, pz] of v.path) { plan.keep.push([px, pz, 11]); keepOff.push([px, pz, 16]) }
+    for (const [px, pz] of v.path) { plan.keep.push([px, pz, 11]); keepOff.add(px, pz, 16) }
     for (let d = 0; d <= v.r; d += 10) { const q = L(0, d); plan.keep.push([q[0], q[1], 9]) }
-    keepOff.push([v.x, v.z, v.r + 6])
+    keepOff.add(v.x, v.z, v.r + 6)
     PC('paving', v.x, f - 0.4, v.z, a + 0.785, 7.5, 1.1, 7.5)
     F(v.x, v.z, 7.5, 7.5, a + 0.785)
     for (const [lx, lz, sc, tx, tz] of [[0, 0, 1, 0, 0], [-1.7, 0.6, 0.62, 0.28, 0.22], [1.5, -0.9, 0.55, -0.24, -0.3], [0.5, 1.9, 0.4, 0.35, 0.1], [-0.9, -1.8, 0.45, -0.3, 0.2]]) { const q = L(lx, lz); P('crystal', ...up(q, f + 0.65), rnd() * 6.28, 2 * sc, 7 * sc, 2 * sc, tx, tz) }
@@ -1604,7 +1626,7 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
         const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
         for (const sd of both ? [-1, 1] : [sideNow]) {
           const o = rhw + 3.4, ax = x + nx * o * sd, az = z + nz * o * sd, bx = x1 + nx * o * sd, bz = z1 + nz * o * sd
-          if (near(ax, az, 3) || keepOff.some(([kx, kz, kr]) => (ax - kx) ** 2 + (az - kz) ** 2 < kr * kr)) continue
+          if (near(ax, az, 3) || keepOff.hit(ax, az, 0)) continue
           lowWall(ax, az, bx, bz, rnd, 1.05, true)
         }
       } else gap -= seg
@@ -1623,7 +1645,7 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
       const r = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
       const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, side = r() < 0.5 ? -1 : 1, o = rhw + 9 + r() * 5
       const px = x - (dz / l) * o * side, pz = z + (dx / l) * o * side
-      if (!inLand(px, pz, 10) || H(px, pz) > 600 || near(px, pz, 40) || keepOff.some(([kx, kz, kr]) => (px - kx) ** 2 + (pz - kz) ** 2 < kr * kr)) continue
+      if (!inLand(px, pz, 10) || H(px, pz) > 600 || near(px, pz, 40) || keepOff.hit(px, pz, 0)) continue
       if (D('watch', px, pz, Math.atan2(dx, dz) + (side > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 0.5, 0.8, 0.25, 0.3)) acc = 0
     }
   }
@@ -1827,7 +1849,7 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
       const tx = dx / l, tz = dz / l, span = 2 * hw + 7, Hh = span * 0.95
       // (straight here, and the ground across it level enough for its two piers)
       const ya = H(x - tz * span * 0.45, z + tx * span * 0.45), yb = H(x + tz * span * 0.45, z - tx * span * 0.45)
-      if (Math.abs(ya - yb) > 2.5 || keepOff.some(([kx, kz, kr]) => (x - kx) ** 2 + (z - kz) ** 2 < kr * kr)) continue
+      if (Math.abs(ya - yb) > 2.5 || keepOff.hit(x, z, 0)) continue
       along = 0
       const rot = Math.atan2(tx, tz) + Math.PI / 2, foot = Math.min(ya, yb, H(x, z)) - 0.6
       P('arch', x, foot, z, rot, span, Hh + 0.6, 3)

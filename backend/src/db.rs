@@ -17,6 +17,10 @@ use crate::world::{Rules, WorldInfo};
 enum Write {
     Put { world: String, kind: &'static str, id: String, data: String },
     Del { world: String, kind: &'static str, id: String },
+    /// A player reported (world, who by, who, why).
+    Report([String; 6]),
+    /// A player's feats (their id, the JSON).
+    Feats(String, String),
     Flush(mpsc::Sender<()>),
 }
 
@@ -24,12 +28,17 @@ enum Write {
 pub struct Db {
     conn: Arc<Mutex<Connection>>,
     tx: mpsc::Sender<Write>,
+    /// The file (a backup reads it through a connection of its own).
+    path: Arc<std::path::PathBuf>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct PlayerRow {
     pub id: String,
     pub name: String,
+    /// Shut out by whoever runs the server (`POST /v1/admin/ban`): every request refused.
+    #[serde(skip)]
+    pub banned: bool,
 }
 
 const SCHEMA: &str = "
@@ -42,6 +51,10 @@ CREATE TABLE IF NOT EXISTS worlds (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQU
 CREATE TABLE IF NOT EXISTS members (world TEXT NOT NULL, player TEXT NOT NULL, joined INTEGER NOT NULL, PRIMARY KEY (world, player));
 CREATE TABLE IF NOT EXISTS things (world TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL,
   PRIMARY KEY (world, kind, id));
+CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, world TEXT NOT NULL, reporter TEXT NOT NULL,
+  reporter_name TEXT NOT NULL, reported TEXT NOT NULL, reported_name TEXT NOT NULL, why TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS things_kick ON things (id) WHERE kind = 'kick';
+CREATE TABLE IF NOT EXISTS feats (player TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL);
 ";
 
 type Key = (String, &'static str, String);
@@ -57,11 +70,25 @@ impl Db {
                 return Err(e.into());
             }
         }
+        // (2026-11-30: a public room that stood empty is CLOSED — when; its row kept for the stats, never listed again)
+        if let Err(e) = conn.execute("ALTER TABLE worlds ADD COLUMN closed INTEGER", []) {
+            if !e.to_string().contains("duplicate column") {
+                return Err(e.into());
+            }
+        }
+        // (2026-11-30: a player BANNED by whoever runs the server)
+        if let Err(e) = conn.execute("ALTER TABLE players ADD COLUMN banned INTEGER NOT NULL DEFAULT 0", []) {
+            if !e.to_string().contains("duplicate column") {
+                return Err(e.into());
+            }
+        }
+        // (matchmaking reads the open public rooms on every FIND: never a walk over the closed ones kept for the stats)
+        conn.execute("CREATE INDEX IF NOT EXISTS worlds_open_public ON worlds (created) WHERE visibility = 'public' AND closed IS NULL", [])?;
         let conn = Arc::new(Mutex::new(conn));
         let (tx, rx) = mpsc::channel::<Write>();
         let c = conn.clone();
         std::thread::Builder::new().name("db-writer".into()).spawn(move || writer(c, rx))?;
-        Ok(Db { conn, tx })
+        Ok(Db { conn, tx, path: Arc::new(path.to_path_buf()) })
     }
 
     /// Runs `f` on the connection off the async threads.
@@ -114,7 +141,7 @@ impl Db {
 
     pub async fn player_by_token(&self, token_hash: String) -> anyhow::Result<Option<PlayerRow>> {
         self.call(move |c| {
-            c.query_row("SELECT id, name FROM players WHERE token_hash = ?1", [token_hash], |r| Ok(PlayerRow { id: r.get(0)?, name: r.get(1)? }))
+            c.query_row("SELECT id, name, banned FROM players WHERE token_hash = ?1", [token_hash], |r| Ok(PlayerRow { id: r.get(0)?, name: r.get(1)?, banned: r.get::<_, i64>(2)? != 0 }))
                 .optional()
         })
         .await
@@ -173,11 +200,11 @@ impl Db {
     }
 
     pub async fn world(&self, id: String) -> anyhow::Result<Option<WorldInfo>> {
-        self.call(move |c| c.query_row("SELECT id, code, name, map, owner, rules FROM worlds WHERE id = ?1", [id], world_row).optional()).await
+        self.call(move |c| c.query_row("SELECT id, code, name, map, owner, rules, visibility FROM worlds WHERE id = ?1 AND closed IS NULL", [id], world_row).optional()).await
     }
 
     pub async fn world_by_code(&self, code: String) -> anyhow::Result<Option<WorldInfo>> {
-        self.call(move |c| c.query_row("SELECT id, code, name, map, owner, rules FROM worlds WHERE code = ?1", [code], world_row).optional())
+        self.call(move |c| c.query_row("SELECT id, code, name, map, owner, rules, visibility FROM worlds WHERE code = ?1 AND closed IS NULL", [code], world_row).optional())
             .await
     }
 
@@ -197,7 +224,7 @@ impl Db {
 
     pub async fn worlds_of(&self, player: String) -> anyhow::Result<Vec<Session>> {
         self.call(move |c| {
-            let mut st = c.prepare(&format!("{SESSION} JOIN members m ON m.world = w.id WHERE m.player = ?1 ORDER BY m.joined DESC"))?;
+            let mut st = c.prepare(&format!("{SESSION} JOIN members m ON m.world = w.id WHERE m.player = ?1 AND w.closed IS NULL ORDER BY m.joined DESC"))?;
             let rows = st.query_map([player], session_row)?;
             rows.collect()
         })
@@ -206,17 +233,125 @@ impl Db {
 
     /// One world with its session kind and its owner's name.
     pub async fn session(&self, id: String) -> anyhow::Result<Option<Session>> {
-        self.call(move |c| c.query_row(&format!("{SESSION} WHERE w.id = ?1"), [id], session_row).optional()).await
+        self.call(move |c| c.query_row(&format!("{SESSION} WHERE w.id = ?1 AND w.closed IS NULL"), [id], session_row).optional()).await
     }
 
-    /// The PUBLIC sessions (GTA's: anyone may be put in one), the newest first.
+    /// The PUBLIC sessions open now (GTA's: anyone may be put in one), the newest first.
     pub async fn public_worlds(&self) -> anyhow::Result<Vec<Session>> {
         self.call(move |c| {
-            let mut st = c.prepare(&format!("{SESSION} WHERE w.visibility = 'public' ORDER BY w.created DESC LIMIT 200"))?;
+            let mut st = c.prepare(&format!("{SESSION} WHERE w.visibility = 'public' AND w.closed IS NULL ORDER BY w.created DESC"))?;
             let rows = st.query_map([], session_row)?;
             rows.collect()
         })
         .await
+    }
+
+    /// A room CLOSED (it stood empty — `Hub::sweep`): marked, never listed or entered again; what was in it and who
+    /// had been (nobody can come back to it) dropped. The row stays: how many rooms there were, how long each lived.
+    pub async fn close_world(&self, id: String) -> anyhow::Result<()> {
+        // (what the room's task wrote last is on disk before its rows go)
+        self.flush().await;
+        self.call(move |c| {
+            let tx = c.transaction()?;
+            tx.execute("UPDATE worlds SET closed = ?2 WHERE id = ?1", params![id, now_ms() as i64])?;
+            tx.execute("DELETE FROM things WHERE world = ?1", [&id])?;
+            tx.execute("DELETE FROM members WHERE world = ?1", [&id])?;
+            tx.commit()
+        })
+        .await
+    }
+
+    // ---- kicked, reported, banned
+
+    /// The sessions `player` was put out of (their `kick` rows): matchmaking never sends them back.
+    pub async fn kicked_from(&self, player: String) -> anyhow::Result<Vec<String>> {
+        self.call(move |c| {
+            let mut st = c.prepare("SELECT world FROM things WHERE kind = 'kick' AND id = ?1")?;
+            let rows = st.query_map([player], |r| r.get(0))?;
+            rows.collect()
+        })
+        .await
+    }
+
+    pub async fn is_kicked(&self, world: String, player: String) -> anyhow::Result<bool> {
+        self.call(move |c| {
+            c.query_row("SELECT 1 FROM things WHERE world = ?1 AND kind = 'kick' AND id = ?2", [world, player], |_| Ok(())).optional().map(|o| o.is_some())
+        })
+        .await
+    }
+
+    /// A player reported (written behind, with the rooms' things).
+    pub fn report(&self, world: &str, reporter: &str, reporter_name: &str, reported: &str, reported_name: &str, why: &str) {
+        let _ = self.tx.send(Write::Report([world, reporter, reporter_name, reported, reported_name, why].map(String::from)));
+    }
+
+    /// The newest reports, and how many there are of each player reported (for whoever runs the server).
+    pub async fn reports(&self, limit: u32) -> anyhow::Result<serde_json::Value> {
+        self.call(move |c| {
+            let mut st = c.prepare(
+                "SELECT r.at, r.world, r.reporter, r.reporter_name, r.reported, r.reported_name, r.why,
+                        (SELECT COUNT(DISTINCT x.reporter) FROM reports x WHERE x.reported = r.reported), COALESCE(p.banned, 0)
+                 FROM reports r LEFT JOIN players p ON p.id = r.reported ORDER BY r.id DESC LIMIT ?1",
+            )?;
+            let rows = st.query_map([limit], |r| {
+                Ok(serde_json::json!({
+                    "at": r.get::<_, i64>(0)?, "world": r.get::<_, String>(1)?, "by": r.get::<_, String>(2)?, "by_name": r.get::<_, String>(3)?,
+                    "player": r.get::<_, String>(4)?, "name": r.get::<_, String>(5)?, "why": r.get::<_, String>(6)?,
+                    "reporters": r.get::<_, i64>(7)?, "banned": r.get::<_, i64>(8)? != 0,
+                }))
+            })?;
+            Ok(serde_json::Value::Array(rows.collect::<rusqlite::Result<Vec<_>>>()?))
+        })
+        .await
+    }
+
+    /// A player banned (or let back): → whether there is such a player.
+    pub async fn ban(&self, player: String, on: bool) -> anyhow::Result<bool> {
+        self.call(move |c| c.execute("UPDATE players SET banned = ?2 WHERE id = ?1", params![player, on as i64]).map(|n| n > 0)).await
+    }
+
+    // ---- what the events have earned a player (events.rs `Feats` — docs/events/REWARDS.md)
+
+    pub async fn feats(&self, player: String) -> anyhow::Result<crate::events::Feats> {
+        // (what a room wrote a moment ago is on disk first)
+        self.flush().await;
+        self.call(move |c| {
+            let s: Option<String> = c.query_row("SELECT data FROM feats WHERE player = ?1", [player], |r| r.get(0)).optional()?;
+            Ok(s.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+        })
+        .await
+    }
+
+    /// A player's feats kept (written behind, with the rooms' things).
+    pub fn put_feats(&self, player: &str, f: &crate::events::Feats) {
+        let _ = self.tx.send(Write::Feats(player.into(), serde_json::to_string(f).expect("feats")));
+    }
+
+    // ---- upkeep
+
+    /// THE DATABASE COPIED to `to` as it stands (SQLite's `VACUUM INTO`: a whole, consistent file, made through a
+    /// connection of its own — the rooms write on meanwhile). `to` must not exist.
+    pub async fn backup_to(&self, to: std::path::PathBuf) -> anyhow::Result<()> {
+        self.flush().await;
+        let path = self.path.clone();
+        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            let c = Connection::open(path.as_path())?;
+            c.busy_timeout(Duration::from_secs(30))?;
+            c.execute("VACUUM INTO ?1", [to.to_string_lossy().as_ref()])?;
+            Ok(())
+        })
+        .await?
+    }
+
+    /// The rows of rooms closed more than `days` ago, dropped (their stats have been read by then).
+    pub async fn prune_closed(&self, days: u64) -> anyhow::Result<usize> {
+        let before = now_ms().saturating_sub(days * 86_400_000) as i64;
+        self.call(move |c| c.execute("DELETE FROM worlds WHERE closed IS NOT NULL AND closed < ?1", [before])).await
+    }
+
+    /// (the health page, the tests) the rooms closed so far.
+    pub async fn closed_count(&self) -> anyhow::Result<u32> {
+        self.call(move |c| c.query_row("SELECT COUNT(*) FROM worlds WHERE closed IS NOT NULL", [], |r| r.get(0))).await
     }
 
     /// FRIENDS: the players `player` has shared a world with that wasn't public (a code passed between them).
@@ -241,7 +376,7 @@ impl Db {
     pub async fn friends_worlds(&self, player: String) -> anyhow::Result<Vec<Session>> {
         self.call(move |c| {
             let mut st = c.prepare(&format!(
-                "{SESSION} WHERE w.visibility = 'friends' AND w.owner <> ?1 AND w.owner IN (
+                "{SESSION} WHERE w.visibility = 'friends' AND w.closed IS NULL AND w.owner <> ?1 AND w.owner IN (
                    SELECT b.player FROM members a JOIN members b ON a.world = b.world JOIN worlds x ON x.id = a.world
                    WHERE a.player = ?1 AND x.visibility <> 'public') ORDER BY w.created DESC LIMIT 100"
             ))?;
@@ -274,7 +409,13 @@ fn world_row(r: &rusqlite::Row) -> rusqlite::Result<WorldInfo> {
         name: r.get(2)?,
         map: r.get(3)?,
         owner: r.get(4)?,
-        rules: serde_json::from_str::<Rules>(&rules).unwrap_or_default(),
+        // (a world made when a room held 16: ten now)
+        rules: {
+            let mut r = serde_json::from_str::<Rules>(&rules).unwrap_or_default();
+            r.max_players = r.max_players.clamp(1, crate::world::MAX_ROOM);
+            r
+        },
+        visibility: r.get(6)?,
     })
 }
 
@@ -315,6 +456,24 @@ fn writer(conn: Arc<Mutex<Connection>>, rx: mpsc::Receiver<Write>) {
             }
             Ok(Write::Del { world, kind, id }) => {
                 pending.insert((world, kind, id), None);
+            }
+            Ok(Write::Report(r)) => {
+                let c = conn.lock().unwrap();
+                if let Err(e) = c.execute(
+                    "INSERT INTO reports (at, world, reporter, reporter_name, reported, reported_name, why) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![now_ms() as i64, r[0], r[1], r[2], r[3], r[4], r[5]],
+                ) {
+                    tracing::error!("a report not kept: {e}");
+                }
+            }
+            Ok(Write::Feats(player, data)) => {
+                let c = conn.lock().unwrap();
+                if let Err(e) = c.execute(
+                    "INSERT INTO feats (player, data, updated) VALUES (?1, ?2, ?3) ON CONFLICT(player) DO UPDATE SET data = excluded.data, updated = excluded.updated",
+                    params![player, data, now_ms() as i64],
+                ) {
+                    tracing::error!("a player's feats not kept: {e}");
+                }
             }
             Ok(Write::Flush(done)) => {
                 commit(&mut pending);

@@ -72,6 +72,8 @@ export class OthPhysics {
   private propGrid: Map<number, number[]> | null = null
   private treeGrid: Map<number, number[]> | null = null
   private treeGridOf: Trees | null = null
+  /** (how many of its trees the grid holds: the outland's are appended after the game has begun — Trees.append) */
+  private treeGridN = 0
   /** each rock SHAPE's hull, made once: its vertices (the shape's own space) and its faces */
   private readonly hulls = new Map<number, { v: Float32Array; idx: Uint32Array | null } | null>()
   /** what's to be built, nearest first (rocks 0, props 1, trunks 2) — and the ground tiles still to come */
@@ -298,6 +300,11 @@ export class OthPhysics {
       const G = new Map<number, number[]>(), t = this.trees
       if (t) for (let i = 0; i < t.count; i++) add(G, t.data[i * TREE_STRIDE], t.data[i * TREE_STRIDE + 2], i)
       this.treeGrid = t ? G : null
+      this.treeGridN = t?.count ?? 0
+    } else if (this.trees && this.treeGrid && this.trees.count > this.treeGridN) {
+      const t = this.trees
+      for (let i = this.treeGridN; i < t.count; i++) add(this.treeGrid, t.data[i * TREE_STRIDE], t.data[i * TREE_STRIDE + 2], i)
+      this.treeGridN = t.count
     }
   }
   /** Every index of grid G within r (+ pad) of (x, z), handed to f. */

@@ -1,10 +1,12 @@
 import type { Bag } from './wire'
-import type { Rules, WorldInfo } from './wire'
+import type { Rules, SessionKind, WorldInfo } from './wire'
+export type { SessionKind } from './wire'
 
 /**
  * THE SERVER'S API (backend/README.md) — the player's account and their worlds. The server is reached on the page's
  * own origin (`/v1`: the Vite dev / preview server passes it through — vite.config.ts), so a phone on the Wi-Fi gets it
- * the same way. The account is a name and a token kept in this browser (no passwords yet).
+ * the same way — or at the address the build was given (`SERVER` below). The account is a name and a token kept in
+ * this browser (no passwords yet).
  *
  * ONE PLAYER A TAB (2026-11-28 — the user: "joined players are not showing anywhere"): the account was the browser's,
  * so a second tab was the SAME player — its name box showed the first's, renaming it renamed both, and driving in the
@@ -15,8 +17,7 @@ import type { Rules, WorldInfo } from './wire'
  */
 export interface Account { id: string; name: string; token: string }
 /** A session as the server lists it: who's in now, its kind (GTA's — public / friends / invite / solo), its host. */
-export type SessionKind = 'public' | 'friends' | 'invite' | 'solo'
-export interface WorldRow extends WorldInfo { online: number; visibility: SessionKind; owner_name: string }
+export interface WorldRow extends WorldInfo { online: number; owner_name: string }
 
 const BASE_KEY = 'overhill.player.v1'
 let KEY = BASE_KEY
@@ -87,10 +88,20 @@ export class ApiError extends Error {
   constructor(readonly status: number, msg: string) { super(msg) }
 }
 
+/** WHERE THE SERVER IS (2026-11-30 — docs/NEXT_coop.md §3): the page's own origin by default (`/v1` — the dev and
+ *  preview servers pass it through, and a host that serves the game beside the server does too); a build for a host
+ *  that only serves files — CrazyGames — is told the server's own address: `VITE_SERVER=https://play.example.com npm
+ *  run build` (the server then names this page's origin in `OVERHILL_ORIGINS`). `?server=` overrides it (a test). */
+export const SERVER: string = (() => {
+  let s = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_SERVER ?? ''
+  try { s = new URLSearchParams(location.search).get('server') ?? s } catch { /* (no page: the tests) */ }
+  return /^https?:\/\/[^/]+/.test(s) ? s.replace(/\/+$/, '') : ''
+})()
+
 async function call<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
   let res: Response
   try {
-    res = await fetch(path, {
+    res = await fetch(SERVER + path, {
       method,
       headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -177,9 +188,18 @@ export const friendsSessions = (a: Account) => call<WorldRow[]>('GET', '/v1/sess
 /** Into a session by its id (public: anyone; friends': a friend of the host; else one you're in already). */
 export const enterWorld = (a: Account, id: string) => call<WorldRow>('POST', `/v1/worlds/${encodeURIComponent(id)}/enter`, {}, a.token)
 
+/** WHAT THE EVENTS HAVE EARNED A PLAYER (the server's `feats` — docs/events/REWARDS.md): events played and won (`won`:
+ *  of each kind — race, climb, king, hide), the rewards unlocked (ids: proto/events.json `rewards`), what's worn. */
+export interface Feats { played: number; wins: number; won: number[]; unlocked: string[]; title: string; gear: string[] }
+export const myRewards = (a: Account) => call<Feats>('GET', '/v1/me/rewards', undefined, a.token)
+/** A title ('' none) and gear worn — outside a session (in one, the room's `wear` does it: Session.wear). */
+export const putLook = (a: Account, title: string, gear: string[] = []) => call<Feats>('PUT', '/v1/me/look', { title, gear }, a.token)
+
 /** The world's WebSocket address (ws / wss as the page is). */
 export function socketUrl(world: string, a: Account): string {
-  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/v1/worlds/${encodeURIComponent(world)}/ws?token=${encodeURIComponent(a.token)}`
+  // (the server's own address when the build names one — SERVER: https → wss)
+  const base = SERVER ? SERVER.replace(/^http/, 'ws') : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`
+  return `${base}/v1/worlds/${encodeURIComponent(world)}/ws?token=${encodeURIComponent(a.token)}`
 }
 
 /** The co-op world to start in (the title screen's CO-OP → the game, across the module load). */

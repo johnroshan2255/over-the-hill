@@ -31,7 +31,7 @@ if (process.argv.includes('--check')) {
   console.log(`  a crash from ${d.crash.minDv} m/s of ΔV in a step (${kmh(d.crash.minDv)} km/h)`)
   for (const v of [5, 10, 14, 20, 28]) {
     const r = Math.min(d.deform.radius.max, d.deform.radius.base + d.deform.radius.perDv * v), dep = Math.min(d.deform.maxPerHit, d.deform.depthPerDv * (v - d.crash.minDv))
-    console.log(`  ΔV ${String(v).padStart(2)} m/s (${String(kmh(v)).padStart(3)} km/h): dent ${(dep * 100).toFixed(0).padStart(2)} cm deep, ${r.toFixed(2)} m round; engine −${Math.round(d.engine.bayDamagePerDv * (v - d.crash.minDv))} of ${d.engine.health} (in the bay); axle +${(d.wheel.bendPerDv * (v - d.crash.minDv) * 57.3).toFixed(1)}° at the wheel`)
+    console.log(`  ΔV ${String(v).padStart(2)} m/s (${String(kmh(v)).padStart(3)} km/h): dent ${(dep * 100).toFixed(0).padStart(2)} cm deep, ${r.toFixed(2)} m round; engine −${Math.round(d.engine.bayDamagePerDv * (v - d.crash.minDv))} of ${d.engine.health} (in the bay); axle +${(d.wheel.bendPerDv * Math.max(0, v - d.wheel.bendFromDv) * 57.3).toFixed(1)}° at the wheel (jammed at ${(d.wheel.jam * 57.3).toFixed(0)}°)`)
   }
   console.log(`  burning ${d.engine.burnTicks / TICK_HZ} s before it goes up`)
 }

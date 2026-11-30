@@ -182,3 +182,16 @@
 .oh-buy { display: block; width: 100%; margin: 10px 0 4px; padding: 9px 12px 8px; border: 0; border-radius: 0; background: var(--oh-accent); color: var(--oh-accent-ink); font: inherit; font-size: 17px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; }
 .oh-buy.poor { background: rgba(244, 239, 230, 0.16); color: rgba(244, 239, 230, 0.55); }
 .oh-buy:hover { filter: brightness(1.1); }
+
+/* ONLINE › PLAYERS: what can be done about the player chosen (a route, a kick / a vote, a report) */
+.oh-acts { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 8px; }
+.oh-act { display: flex; align-items: center; gap: 10px; padding: 7px 10px; background: rgba(244, 239, 230, .07); border: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: uppercase; text-align: left; cursor: pointer; }
+.oh-act:hover, .oh-act:active { background: #f2a93b; color: #120c04; }
+.oh-act kbd { flex: 0 0 auto; min-width: 22px; padding: 1px 5px; background: rgba(244, 239, 230, .16); font: inherit; font-size: .8em; text-align: center; }
+.oh-act:hover kbd, .oh-act:active kbd { background: rgba(18, 12, 4, .2); }
+
+/* WHAT THE EVENTS PAY (docs/events/REWARDS.md): a paint not yet earned, a title not yet earned, a title by a name */
+.oh-swatch.locked { opacity: .38; }
+.oh-swatch.locked .oh-price { opacity: 1; }
+.oh-row.oh-locked { opacity: .5; }
+.oh-title { color: #f2a93b; }

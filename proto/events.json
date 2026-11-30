@@ -1,0 +1,569 @@
+{
+  "map": "valley",
+  "rules": {
+    "tickHz": 20,
+    "firstTicks": 2400,
+    "gapTicks": 9600,
+    "gapJitterTicks": 1200,
+    "retryTicks": 4800,
+    "callTicks": 1200,
+    "allInTicks": 60,
+    "countTicks": 100,
+    "resultTicks": 200,
+    "standingTicks": 20,
+    "minEntrants": 2,
+    "startRadius": 14,
+    "enterSlack": 6,
+    "holdSlack": 10,
+    "pay": {
+      "part": 40,
+      "places": [
+        120,
+        60,
+        30
+      ]
+    },
+    "order": [
+      "race",
+      "climb",
+      "king",
+      "hide"
+    ]
+  },
+  "kinds": {
+    "climb": {
+      "id": "climb",
+      "name": "Hill climb",
+      "runTicks": 2400,
+      "bounds": 700,
+      "summitRadius": 15,
+      "airSlack": 2.5,
+      "minGain": 5,
+      "prominence": 120,
+      "prominenceRing": 500,
+      "roadWithin": 600,
+      "startMin": 350,
+      "startMax": 600,
+      "startBelow": 60,
+      "spec": "docs/events/CLIMB.md"
+    },
+    "hide": {
+      "id": "hide",
+      "name": "Hide & seek",
+      "headTicks": 900,
+      "runTicks": 3600,
+      "bounds": 450,
+      "outTicks": 100,
+      "tagRadius": 8,
+      "tagRise": 6,
+      "nameWithin": 30,
+      "spec": "docs/events/HIDE.md"
+    },
+    "king": {
+      "id": "king",
+      "name": "King of the hill",
+      "runTicks": 3600,
+      "ringRadius": 12,
+      "knoll": 8,
+      "knollRing": 60,
+      "levelDeg": 14,
+      "roadWithin": 150,
+      "startMin": 150,
+      "startMax": 300,
+      "spec": "docs/events/KING.md"
+    },
+    "race": {
+      "id": "race",
+      "name": "Race to the tower",
+      "runTicks": 4800,
+      "endAfterFirstTicks": 600,
+      "checkpointRadius": 22,
+      "footRadius": 12,
+      "deckRadius": 9,
+      "deckRise": 11,
+      "roadMin": 700,
+      "roadMax": 1000,
+      "checkpointEvery": 170,
+      "spec": "docs/events/RACE.md"
+    }
+  },
+  "rewards": {
+    "titles": [
+      {
+        "id": "ranger",
+        "name": "Ranger",
+        "need": {
+          "played": 1
+        }
+      },
+      {
+        "id": "runner",
+        "name": "Trail Runner",
+        "need": {
+          "won": "race"
+        }
+      },
+      {
+        "id": "summit",
+        "name": "Summit Hand",
+        "need": {
+          "won": "climb"
+        }
+      },
+      {
+        "id": "king",
+        "name": "Hill King",
+        "need": {
+          "won": "king"
+        }
+      },
+      {
+        "id": "ghost",
+        "name": "Ghost",
+        "need": {
+          "won": "hide"
+        }
+      },
+      {
+        "id": "valley",
+        "name": "Valley Ranger",
+        "need": {
+          "each": true
+        }
+      },
+      {
+        "id": "oldhand",
+        "name": "Old Hand",
+        "need": {
+          "played": 25
+        }
+      }
+    ],
+    "paints": [
+      {
+        "id": "p_ranger",
+        "name": "Ranger Green",
+        "hex": "#4b5a35",
+        "need": {
+          "played": 3
+        }
+      },
+      {
+        "id": "p_signal",
+        "name": "Signal Orange",
+        "hex": "#d9631e",
+        "need": {
+          "played": 10
+        }
+      },
+      {
+        "id": "p_gold",
+        "name": "Summit Gold",
+        "hex": "#c99a1d",
+        "need": {
+          "wins": 3
+        }
+      },
+      {
+        "id": "p_ember",
+        "name": "Ember",
+        "hex": "#8f2a1c",
+        "need": {
+          "wins": 10
+        }
+      }
+    ],
+    "gear": []
+  },
+  "courses": {
+    "race": [
+      {
+        "name": "Eagle Point Tower · A",
+        "start": [
+          1455.4,
+          -165.4
+        ],
+        "heading": 1.1,
+        "points": [
+          [
+            1301.5,
+            -184.1
+          ],
+          [
+            1149.8,
+            -211.9
+          ],
+          [
+            1021.8,
+            -241.9
+          ],
+          [
+            946.7,
+            -347.5
+          ],
+          [
+            841,
+            -441.3
+          ],
+          [
+            760,
+            -580
+          ]
+        ],
+        "tower": {
+          "id": 400,
+          "region": 0,
+          "x": 760,
+          "z": -580,
+          "y": 299.3
+        },
+        "road": 995,
+        "footOff": 45
+      },
+      {
+        "name": "Eagle Point Tower · B",
+        "start": [
+          195.9,
+          -699.6
+        ],
+        "heading": -2.3,
+        "points": [
+          [
+            320.3,
+            -604.8
+          ],
+          [
+            461.3,
+            -543.1
+          ],
+          [
+            526.3,
+            -444.9
+          ],
+          [
+            632.9,
+            -399.8
+          ],
+          [
+            759,
+            -449.2
+          ],
+          [
+            760,
+            -580
+          ]
+        ],
+        "tower": {
+          "id": 400,
+          "region": 0,
+          "x": 760,
+          "z": -580,
+          "y": 299.3
+        },
+        "road": 997,
+        "footOff": 45
+      },
+      {
+        "name": "Lookout Peak",
+        "start": [
+          -494.8,
+          -558.2
+        ],
+        "heading": 2.3,
+        "points": [
+          [
+            -644,
+            -481.2
+          ],
+          [
+            -759.6,
+            -436.1
+          ],
+          [
+            -886.5,
+            -442.7
+          ],
+          [
+            -1009.5,
+            -485.2
+          ],
+          [
+            -1079.9,
+            -613.1
+          ],
+          [
+            -1180,
+            -645.5
+          ]
+        ],
+        "tower": {
+          "id": 3,
+          "region": 1,
+          "x": -1180,
+          "z": -645.5,
+          "y": 314.2
+        },
+        "road": 966,
+        "footOff": 31
+      },
+      {
+        "name": "Fork Lookout",
+        "start": [
+          -183.9,
+          -1048.6
+        ],
+        "heading": 2.7,
+        "points": [
+          [
+            -278.3,
+            -911.2
+          ],
+          [
+            -344.4,
+            -754.9
+          ],
+          [
+            -440.3,
+            -615.8
+          ],
+          [
+            -398.5,
+            -470.5
+          ],
+          [
+            -434.8,
+            -361.2
+          ],
+          [
+            -385,
+            -171
+          ]
+        ],
+        "tower": {
+          "id": 401,
+          "region": 2,
+          "x": -385,
+          "z": -171,
+          "y": 127.5
+        },
+        "road": 997,
+        "footOff": 122
+      },
+      {
+        "name": "Heron Ridge Tower · A",
+        "start": [
+          -470.5,
+          1421.7
+        ],
+        "heading": 1.5,
+        "points": [
+          [
+            -631.4,
+            1456
+          ],
+          [
+            -784.7,
+            1522.3
+          ],
+          [
+            -935.5,
+            1570.2
+          ],
+          [
+            -1092.4,
+            1548
+          ],
+          [
+            -1241.5,
+            1537.2
+          ],
+          [
+            -1190,
+            1330
+          ]
+        ],
+        "tower": {
+          "id": 402,
+          "region": 4,
+          "x": -1190,
+          "z": 1330,
+          "y": 155.5
+        },
+        "road": 997,
+        "footOff": 136
+      },
+      {
+        "name": "Heron Ridge Tower · B",
+        "start": [
+          -1387.1,
+          768.4
+        ],
+        "heading": -3.1,
+        "points": [
+          [
+            -1361.7,
+            931.8
+          ],
+          [
+            -1389.9,
+            1100.3
+          ],
+          [
+            -1520.6,
+            1209.4
+          ],
+          [
+            -1539.6,
+            1349.1
+          ],
+          [
+            -1385.4,
+            1330.7
+          ],
+          [
+            -1190,
+            1330
+          ]
+        ],
+        "tower": {
+          "id": 402,
+          "region": 4,
+          "x": -1190,
+          "z": 1330,
+          "y": 155.5
+        },
+        "road": 997,
+        "footOff": 136
+      }
+    ],
+    "climb": [
+      {
+        "name": "The top over Lookout Peak",
+        "start": [
+          -637,
+          -490.9
+        ],
+        "base": 92.3,
+        "peak": [
+          -1146,
+          -650,
+          322.6
+        ],
+        "rise": 230,
+        "prominence": 180
+      },
+      {
+        "name": "The top over Eagle Point",
+        "start": [
+          993.6,
+          -270.4
+        ],
+        "base": 229.6,
+        "peak": [
+          806,
+          -570,
+          322.5
+        ],
+        "rise": 93,
+        "prominence": 170
+      },
+      {
+        "name": "The top over Old Hut",
+        "start": [
+          -600,
+          532
+        ],
+        "base": 113.9,
+        "peak": [
+          -954,
+          262,
+          271.9
+        ],
+        "rise": 158,
+        "prominence": 157
+      },
+      {
+        "name": "The top over Valley View",
+        "start": [
+          567.9,
+          1009.9
+        ],
+        "base": 147.6,
+        "peak": [
+          918,
+          998,
+          269.7
+        ],
+        "rise": 122,
+        "prominence": 132
+      }
+    ],
+    "king": [
+      {
+        "name": "The knoll by Eagle Point Tower",
+        "start": [
+          1192.2,
+          -112.4
+        ],
+        "top": [
+          1310,
+          -18,
+          173.9
+        ],
+        "roadOff": 48
+      },
+      {
+        "name": "The knoll by Heron Ridge Tower · A",
+        "start": [
+          -1151.9,
+          987.9
+        ],
+        "top": [
+          -1162,
+          838,
+          101.3
+        ],
+        "roadOff": 121
+      },
+      {
+        "name": "The knoll by Heron Ridge Tower · B",
+        "start": [
+          -1009.7,
+          1560.2
+        ],
+        "top": [
+          -866,
+          1606,
+          124.1
+        ],
+        "roadOff": 28
+      }
+    ],
+    "hide": [
+      {
+        "name": "Eagle Point",
+        "start": [
+          892.8,
+          -349.3
+        ],
+        "road": 251
+      },
+      {
+        "name": "The Fork",
+        "start": [
+          -428.2,
+          -371.1
+        ],
+        "road": 148
+      },
+      {
+        "name": "Heron Ridge",
+        "start": [
+          -1485,
+          1368.1
+        ],
+        "road": 251
+      }
+    ]
+  }
+}

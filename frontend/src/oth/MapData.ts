@@ -7,6 +7,10 @@ import { samplePaint } from './noiseTex'
 import { OBARE_T } from './Terrain'
 
 const OBARE = gameParams().get('orock2') !== '0'
+/** THE WHOLE COUNTRY PLAYED — the valley and the outland round it (2026-11-30, the user: "in the valley it's okay, but
+ *  the other places … make it like the valley"; the map was the valley alone from 2026-11-28, mapPrep.shrinkToValley).
+ *  ?outland=0: the valley alone. */
+export const outlandOn = (): boolean => new URLSearchParams(typeof location !== 'undefined' ? location.search : '').get('outland') !== '0'
 
 /** The map loader's worker (one for every load) and its request count. */
 let loader: Worker | null = null
@@ -144,6 +148,12 @@ export function lakeOff(L: OutLake, x: number, z: number): number {
   if (L.x1 === undefined || L.z1 === undefined) return Math.hypot(x - L.x, z - L.z)
   const bx = L.x1 - L.x, bz = L.z1 - L.z, t = Math.max(0, Math.min(1, ((x - L.x) * bx + (z - L.z) * bz) / Math.max(1e-6, bx * bx + bz * bz)))
   return Math.hypot(x - L.x - bx * t, z - L.z - bz * t)
+}
+/** (a quick test before `lakeOff`: within a lake's box — its point or line, ± r. 2026-11-30: the map's chart and the
+ *  placing asked every lake of millions of spots, 0.9 s of a phone's load, nearly all of them far from any lake) */
+export function nearLake(L: OutLake, x: number, z: number): boolean {
+  const x1 = L.x1 ?? L.x, z1 = L.z1 ?? L.z
+  return x > Math.min(L.x, x1) - L.r && x < Math.max(L.x, x1) + L.r && z > Math.min(L.z, z1) - L.r && z < Math.max(L.z, z1) + L.r
 }
 /** A place of the outland: the World Tree, the crater, the mesa, the stone arch, a peak, a view, a pass, a lake. */
 export interface OutPlace { id: number; kind: 'worldtree' | 'crater' | 'mesa' | 'arch' | 'peak' | 'view' | 'pass' | 'lake' | 'canyon' | 'rocks' | 'bog' | 'ford'; deck?: boolean; name: string; x: number; z: number; y: number; r: number; rot?: number; h?: number; seed?: number; floor?: number; breach?: number; top?: number; peak?: string }
@@ -331,9 +341,11 @@ export class MapData {
     // THE PLAYABLE LAND (2026-11-10, the user: "make it all playable, just restrict the last 2 km round the world"): the
     // 16 km world less a 2 km rim — ±6144 m, 12 km across. Inside the old 4 km box the ground is its 2 m grid; beyond
     // it the world's own grid (`height()` has always answered there). The valley only, for now.
-    // THE MAP SHRUNK TO THE VALLEY (2026-11-28 — mapPrep.shrinkToValley): the box alone is played — the outland's
-    // woods, rocks, roads, ruins, wonders and towers not built (each keys on `play`). ?outland=1: the whole country.
-    const whole = meta.id === 'valley' && new URLSearchParams(typeof location !== 'undefined' ? location.search : '').get('outland') === '1'
+    // THE MAP SHRUNK TO THE VALLEY (2026-11-28 — mapPrep.shrinkToValley): the box alone was played — the outland's
+    // woods, rocks, roads, ruins, wonders and towers not built (each keys on `play`). THE WHOLE COUNTRY AGAIN
+    // (2026-11-30 — outlandOn): its woods and bushes placed after the game has begun (World.outlandJob), its rock models
+    // off (Rocks.ts OMODELS). ?outland=0: the valley alone.
+    const whole = meta.id === 'valley' && outlandOn()
     this.play = whole ? Math.max(this.half, this.farHalf - 2048) : this.half
     this.mask = mask
     const mn = meta.mask.n
@@ -594,7 +606,7 @@ export class MapData {
         else resolve(e.data.map as PreparedMap)
       }
       w.addEventListener('message', on)
-      w.postMessage({ id, base, leaf, whole: new URLSearchParams(location.search).get('outland') === '1', courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
+      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
     })
     return new MapData(p)
   }
@@ -648,12 +660,12 @@ export class MapData {
 
   /** An outland LAKE's level at (x, z) where its water lies over the ground (meta.outland.lakes), else null. */
   lakeAt(x: number, z: number): number | null {
-    for (const L of this.meta.outland?.lakes ?? []) if (lakeOff(L, x, z) < L.r && this.height(x, z) < L.level) return L.level
+    for (const L of this.meta.outland?.lakes ?? []) if (nearLake(L, x, z) && lakeOff(L, x, z) < L.r && this.height(x, z) < L.level) return L.level
     return null
   }
   /** In an outland lake at (x, z) on ground at y, or within `over` m of height above its water (the wet shore)? */
   lakeShore(x: number, z: number, y: number, over: number): boolean {
-    for (const L of this.meta.outland?.lakes ?? []) if (y < L.level + over && lakeOff(L, x, z) < L.r) return true
+    for (const L of this.meta.outland?.lakes ?? []) if (y < L.level + over && nearLake(L, x, z) && lakeOff(L, x, z) < L.r) return true
     return false
   }
 

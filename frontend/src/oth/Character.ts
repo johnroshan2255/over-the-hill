@@ -1,4 +1,5 @@
 import { asset } from '../paths'
+import type RAPIER from '@dimforge/rapier3d-compat'
 import * as GFX from './gfx'
 import { group, Groups } from '../physics/PhysicsWorld'
 import type { Atmosphere } from './Atmosphere'
@@ -46,6 +47,19 @@ export type ClipName = RopeClip | ClimbClip | 'idle' | 'walk' | 'run' | 'sprint'
 export type FightClip = 'guard' | 'jab' | 'cross' | 'hook' | 'uppercut' | 'body_hook' | 'knee' | 'kick_front' | 'kick_round' | 'kick_low'
   | 'block' | 'block_hit' | 'dodge' | 'duck' | 'hit_head' | 'hit_head_l' | 'hit_head_r' | 'hit_body' | 'hit_leg' | 'stagger'
   | 'knockdown' | 'die_back' | 'die_fwd' | 'taunt'
+
+/**
+ * WHAT A WALKER'S STEPS MEET (2026-11-30 — the user: "human and car does not have collision"): the ground, the rocks,
+ * the trees, the props — and THE CARS. A car's own shapes leave the Player group out of what they meet (VehicleSim: a
+ * walker is a kinematic body — touching, it would shove two tonnes along, or over), and a query's groups are tried
+ * BOTH ways: asked as a Player, the walker's controller never saw a car at all — he walked through his own, 14 m in a
+ * line (scratch walkcar.mjs). So the controller asks as a Player AND a Monster: a car's exact body (its trimesh, which
+ * meets monsters) stops his steps; nothing touches physically, so nothing is shoved. Other players' walkers ask for a
+ * Player (Remotes), the ground and the rest for anything.
+ * NEVER A BIKE (as before): a body marked `noWalker` (MtbSim: the bike, its thrown rider) is walked through.
+ */
+const WALKER_MEETS = group(Groups.Player | Groups.Monster, Groups.Terrain | Groups.Static | Groups.Vehicle | Groups.VehicleMesh)
+const notWalkerFree = (c: RAPIER.Collider): boolean => !(c.parent()?.userData as { noWalker?: boolean } | undefined)?.noWalker
 
 interface Channel { bone: number; path: 'translation' | 'rotation'; times: Float32Array; values: Float32Array }
 interface Clip { name: string; dur: number; loop: boolean; speed: number; channels: Channel[] }
@@ -287,6 +301,15 @@ export class Character {
   private kbx = 0
   private kbz = 0
   push(vx: number, vz: number): void { this.kbx += vx; this.kbz += vz }
+  /** MOVED BODILY by (dx, dz) at once (a car has come onto where he stands — main.ts `carShove`: out of it, whatever
+   *  he's doing on foot; the controller would only stop HIM walking into IT). */
+  shove(dx: number, dz: number): void {
+    if (!this.body || this.ride || this.seat) return
+    const t = this.body.translation()
+    this.body.setTranslation({ x: t.x + dx, y: t.y, z: t.z + dz }, true)
+    this.pos.x += dx
+    this.pos.z += dz
+  }
   /** He faces one way and goes another (aiming; steered with `face`): his legs turn to it (pose). */
   private strafes = false
   /** How far into the clip playing (s). */
@@ -1396,7 +1419,7 @@ export class Character {
     // (… and what he's been knocked back by, dying away)
     const desired = { x: (fx * this.speed + this.kbx) * dt, y: this.vy * dt, z: (fz * this.speed + this.kbz) * dt }
     if (this.kbx !== 0 || this.kbz !== 0) { const k = Math.exp(-dt * 7); this.kbx *= k; this.kbz *= k; if (this.kbx * this.kbx + this.kbz * this.kbz < 4e-4) this.kbx = this.kbz = 0 }
-    this.cc.computeColliderMovement(this.col, desired, undefined, group(Groups.Player, Groups.Terrain | Groups.Static | Groups.Vehicle | Groups.VehicleMesh))
+    this.cc.computeColliderMovement(this.col, desired, undefined, WALKER_MEETS, notWalkerFree)
     const mv = this.cc.computedMovement()
     const was = this.grounded
     this.grounded = this.cc.computedGrounded()

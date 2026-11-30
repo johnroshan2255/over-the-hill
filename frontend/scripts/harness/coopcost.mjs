@@ -1,3 +1,5 @@
+// (MODE=event — docs/EVENTS.md: an event called, its START RING in view 30 m off, its card and its mark on the screen —
+//  shown vs not: SETTINGS › CO-OP › EVENTS on vs off)
 // CO-OP's COST (MODE=claims: a claim in view — the flag, its stakes and rope, its edge — on vs off instead; MODE=armed:
 // A holding the AK-47 vs A's fists — what a friend's weapon costs, its model and its hold) (CLAUDE.md: every feature's cost per tier, uncapped 1080p, interleaved): two players; A stands on foot
 // by its parked car (the walker + the car: what a friend costs at their busiest), B's camera on them ~12 m off. B's frame
@@ -40,8 +42,12 @@ for (const tier of TIERS) {
   const armed = process.env.MODE === 'armed'
   // (both loaded at once: the first, drawing uncapped at ULTRA 1080p, starved the second's load past 2 minutes)
   const [pa, pb] = await Promise.all([open(A), open(B)])
-  const claims = process.env.MODE === 'claims'
-  if (claims) {
+  const claims = process.env.MODE === 'claims', event = process.env.MODE === 'event'
+  if (event) {
+    // (A, the host, calls a hill: its call is up a minute — the ring, the card, the mark)
+    await pa.evaluate(() => window.__oth.coop.session.callEvent('king'))
+    await sleep(1500)
+  } else if (claims) {
     // (A claims land round where it stands; B looks at the flag from 20 m)
     await pa.evaluate(() => { const p = window.__oth.car.pos; return window.__oth.coop.session.ask({ t: 'claim', x: p.x + 14, z: p.z - 10, r: 30 }) })
     await sleep(1500)
@@ -50,13 +56,14 @@ for (const tier of TIERS) {
     await sleep(4500)
   }
   // B's camera on A, 12 m off, a little above
-  await pb.evaluate((claims) => {
+  await pb.evaluate((claims, event) => {
     const o = window.__oth
+    if (event) { const t = o.events.state.target, x = t.x + 30, z = t.z + 8; o.view(x, z, 5, Math.atan2(-(t.x - x), -(t.z - z)), -0.18); return }
     if (claims) { const c = o.coop.claims.list[0]; const x = c.x + 16, z = c.z + 12; o.view(x, z, 4, Math.atan2(-(c.x - x), -(c.z - z)), -0.05); return }
     const r = o.coop.remotes.list.find((x) => x.name === 'Asha')
     const a = r.heading + 2.2, x = r.x - Math.sin(a) * 12, z = r.z - Math.cos(a) * 12
     o.view(x, z, 2.5, Math.atan2(-(r.x - x), -(r.z - z)), -0.1)
-  }, claims)
+  }, claims, event)
   await pb.bringToFront()
   await pb.evaluate((m) => { window.__MODE = m }, process.env.MODE || '')
   await sleep(2500)
@@ -67,7 +74,7 @@ for (const tier of TIERS) {
       requestAnimationFrame(f)
     }, 700)
   }), WIN)) : pb.evaluate((off, WIN) => new Promise((res) => {
-    if (window.__MODE === 'claims') window.__oth.coop.claims.group.visible = !off; else window.__oth.coop.remotes.off = off
+    if (window.__MODE === 'event') window.__oth.setEvents(!off); else if (window.__MODE === 'claims') window.__oth.coop.claims.group.visible = !off; else window.__oth.coop.remotes.off = off
     setTimeout(() => {
       const ts = []
       const f = (t) => { ts.push(t); if (t - ts[0] < WIN) requestAnimationFrame(f); else res((ts.at(-1) - ts[0]) / (ts.length - 1)) }
@@ -85,7 +92,7 @@ for (const tier of TIERS) {
   const cpu = await pb.evaluate(() => ({ u: window.__oth.coop.updateMs, c: window.__oth.coop.cullMs }))
   const st = await pb.evaluate(() => window.__oth.stats())
   console.log(`        the others' CPU: posing ${cpu.u.toFixed(3)} ms, culling + tags ${cpu.c.toFixed(3)} ms`)
-  console.log(`${tier.padEnd(6)} ${claims ? 'a claim in view (flag + bounds)' : armed ? 'a friend holding the AK-47 (vs fists)' : 'a friend in view (walker + car)'}: ${mean(on).toFixed(3)} ms · without: ${mean(off).toFixed(3)} ms · cost ${(mean(on) - mean(off)).toFixed(3)} ms   (${(1000 / mean(on)).toFixed(0)} vs ${(1000 / mean(off)).toFixed(0)} fps; draws ${st.draws})`)
+  console.log(`${tier.padEnd(6)} ${event ? "an event's ring, card and mark" : claims ? 'a claim in view (flag + bounds)' : armed ? 'a friend holding the AK-47 (vs fists)' : 'a friend in view (walker + car)'}: ${mean(on).toFixed(3)} ms · without: ${mean(off).toFixed(3)} ms · cost ${(mean(on) - mean(off)).toFixed(3)} ms   (${(1000 / mean(on)).toFixed(0)} vs ${(1000 / mean(off)).toFixed(0)} fps; draws ${st.draws})`)
   console.log(`        on ${on.map((x) => x.toFixed(2)).join(' ')} | off ${off.map((x) => x.toFixed(2)).join(' ')}`)
   await pa.browserContext().close(); await pb.browserContext().close()
 }

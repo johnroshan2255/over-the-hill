@@ -10,7 +10,7 @@
 
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{BTreeSet, HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicU32, Ordering},
@@ -26,9 +26,11 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 use crate::{
     catalog::{self, Bag, CARRY_CAP, Mat, TRAILER_CAP},
     db::Db,
+    events::{self, Events, Feats, Tell},
     map::{Ground, Maps},
     proto::{self, ClientMsg, Entity, Envelope, ShapeOp, Store},
     sky::{self, Sky, Weather},
+    stats::Stats,
     util::{finite, now_ms, rand_id},
     weapons::{self, Fight, Weapon, Zone},
     wire,
@@ -61,6 +63,15 @@ const LOST_FOR: Duration = Duration::from_secs(600);
 const FAR_EVERY: u32 = 4;
 /// Getting into another's car: this near it (m) — the door's walk is the game's.
 const SEAT_REACH: f32 = 20.0;
+/// TEN A ROOM (2026-11-30 — docs/MULTIPLAYER.md §11, docs/NEXT_coop.md §1): every kind of session holds at most this
+/// many (16 before); more players are more rooms.
+pub const MAX_ROOM: u32 = 10;
+/// A public room nobody has been in for this long is closed (`Hub::sweep`): matchmaking never fills a dead room.
+pub const EMPTY_FOR: Duration = Duration::from_secs(120);
+/// A seat held for a player matchmaking has just sent to a room, till their socket comes (`Hub::hold`).
+const HOLD_FOR: Duration = Duration::from_secs(20);
+/// A vote to put a player out counts for this long.
+const VOTE_FOR: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
@@ -71,6 +82,7 @@ pub struct Rules {
     pub regrow_min: u32,
     /// A worked-out rock or scrap heap is back after (min).
     pub refill_min: u32,
+    /// How many may be in at once — at most MAX_ROOM (docs/MULTIPLAYER.md §11: ten a room, many rooms).
     pub max_players: u32,
     pub claim_min_r: f32,
     pub claim_max_r: f32,
@@ -85,7 +97,7 @@ impl Default for Rules {
             offline_guard: false,
             regrow_min: 120,
             refill_min: 60,
-            max_players: 16,
+            max_players: MAX_ROOM,
             claim_min_r: 12.0,
             claim_max_r: 40.0,
             claims_per_player: 1,
@@ -102,6 +114,8 @@ pub struct WorldInfo {
     pub map: String,
     pub owner: String,
     pub rules: Rules,
+    /// The session's kind (GTA Online's): "public" (found by matchmaking), "friends", "invite", "solo".
+    pub visibility: String,
 }
 
 // ---- the things (as stored and as sent)
@@ -299,6 +313,125 @@ pub enum Ev<'a> {
     /// THE SESSION'S HOST now (GTA Online's): the world's owner while they're in it, else whoever has been in longest —
     /// only they set the hour and the weather (`sky`). Told on joining and whenever it changes.
     Host { sid: u32 },
+    /// The server's word to everyone in the room (a restart on its way, a player put out).
+    Notice { text: &'a str },
+    /// A VOTE to put player `sid` out (a public session): `by` voted, `votes` of the `need` are in.
+    Vote { sid: u32, by: u32, votes: u32, need: u32 },
+    /// Player `sid` said quick phrase `phrase` (proto `Say`).
+    Said { sid: u32, phrase: u8 },
+    /// THE CREW'S SURVEY as the room has it (told to whoever joins): the grid's side (cells), the cells explored as
+    /// runs (so many not, so many explored, so many not … from the first cell on), the places found, the regions
+    /// surveyed.
+    Survey { side: u32, runs: Vec<u32>, found: Vec<u32>, regions: Vec<u32> },
+    /// Cells player `sid` has just explored that the room hadn't (proto `Seen`).
+    Seen { sid: u32, cells: &'a [u32] },
+    /// THE ROOM'S EVENT as it stands (docs/EVENTS.md): its number, kind and course (an index into proto/events.json's
+    /// courses of that kind), its phase and the ticks left in it (`head`: of the hider's head start), who's in, who
+    /// hides (0: nobody); `off` with `why` when none runs. Told on each change and to whoever joins.
+    Event { id: u32, kind: events::Kind, phase: events::Phase, course: u32, left: u32, head: u32, entrants: Vec<u32>, hider: u32, why: events::Why },
+    /// The standings, once a second through an event's run: each entrant's score and state (0 in, 1 finished, 2 out).
+    Standing { id: u32, left: u32, rows: Vec<StandRow> },
+    /// An event's result: the places (0: none), the scores, each player's pay (◆ — their own game adds it).
+    Result { id: u32, kind: events::Kind, rows: Vec<ResultRow<'a>> },
+    /// WHAT PLAYER `sid` WEARS of what the events have earned them (docs/events/REWARDS.md): a title's id ("": none),
+    /// the gear on their car. Told on joining (each one's who wears anything) and when it changes.
+    Look { sid: u32, title: &'a str, gear: &'a [String] },
+    /// (to the one player) what an event has just unlocked for them — the rewards' ids — and their counts now.
+    Earned { items: &'a [String], played: u32, wins: u32 },
+}
+
+#[derive(Serialize)]
+pub struct StandRow {
+    pub sid: u32,
+    pub score: f32,
+    pub state: u8,
+}
+
+#[derive(Serialize)]
+pub struct ResultRow<'a> {
+    pub sid: u32,
+    pub name: &'a str,
+    pub place: u8,
+    pub score: f32,
+    pub pay: u32,
+}
+
+/// THE CREW'S SURVEY (2026-11-30 — docs/NEXT_coop.md §4, docs/MULTIPLAYER.md §11.1): what the room has explored
+/// TOGETHER — the land (a bit a cell of the survey's grid), the places found, the regions surveyed from their towers.
+/// Anyone's counts for all; a newcomer is told all of it; kept with the room's things.
+pub struct Crew {
+    /// Cells a side (the box's width over SURVEY_CELL).
+    pub side: u32,
+    seen: Vec<u64>,
+    pub found: BTreeSet<u32>,
+    pub regions: BTreeSet<u32>,
+}
+
+impl Crew {
+    pub fn new(half: f32) -> Crew {
+        let side = ((2.0 * half / proto::SURVEY_CELL).round() as u32).clamp(1, 1024);
+        Crew { side, seen: vec![0; ((side * side) as usize).div_ceil(64)], found: BTreeSet::new(), regions: BTreeSet::new() }
+    }
+
+    pub fn cells(&self) -> u32 {
+        self.side * self.side
+    }
+
+    pub fn has(&self, q: u32) -> bool {
+        q < self.cells() && self.seen[(q / 64) as usize] >> (q % 64) & 1 == 1
+    }
+
+    /// Cell `q` explored → whether it was news.
+    pub fn see(&mut self, q: u32) -> bool {
+        if q >= self.cells() || self.has(q) {
+            return false;
+        }
+        self.seen[(q / 64) as usize] |= 1 << (q % 64);
+        true
+    }
+
+    /// A cell's middle (m), as the game's Survey.ts lays the grid: row by row from the north-west.
+    pub fn middle(&self, q: u32, half: f32) -> (f32, f32) {
+        let (i, j) = (q % self.side, q / self.side);
+        (-half + (i as f32 + 0.5) * proto::SURVEY_CELL, -half + (j as f32 + 0.5) * proto::SURVEY_CELL)
+    }
+
+    /// The cells as runs: so many unexplored, so many explored, … (nothing explored: no runs at all).
+    pub fn runs(&self) -> Vec<u32> {
+        let mut out = vec![];
+        let (mut on, mut n) = (false, 0u32);
+        for q in 0..self.cells() {
+            if self.has(q) == on {
+                n += 1;
+            } else {
+                out.push(n);
+                on = !on;
+                n = 1;
+            }
+        }
+        // (the last run only if it's of explored cells: trailing unexplored land needs no telling)
+        if on {
+            out.push(n);
+        }
+        out
+    }
+
+    pub fn set_runs(&mut self, runs: &[u32]) {
+        let (mut q, mut on) = (0u32, false);
+        for &n in runs {
+            if on {
+                for k in q..q.saturating_add(n).min(self.cells()) {
+                    self.see(k);
+                }
+            }
+            q = q.saturating_add(n);
+            on = !on;
+        }
+    }
+
+    pub fn explored(&self) -> u32 {
+        self.seen.iter().map(|w| w.count_ones()).sum()
+    }
 }
 
 pub enum Out {
@@ -310,10 +443,21 @@ pub enum Out {
 }
 
 pub enum Cmd {
-    Join { pid: String, name: String, tx: mpsc::Sender<Out>, reply: oneshot::Sender<Result<u32, String>> },
+    /// (`feats`: what the events have earned them, from their account — the room keeps it while they're in)
+    Join { pid: String, name: String, feats: Feats, tx: mpsc::Sender<Out>, reply: oneshot::Sender<Result<u32, String>> },
     Leave { sid: u32 },
-    Msg { sid: u32, env: Envelope },
-    Pose { sid: u32, t: u16, ents: Vec<Entity> },
+    /// (`at`: when the socket read it — its wait for the room is measured, stats.rs `queue`)
+    Msg { sid: u32, env: Envelope, at: Instant },
+    Pose { sid: u32, t: u16, ents: Vec<Entity>, at: Instant },
+    /// The server's word to the room (`Ev::Notice`) — a restart on its way.
+    Notice { text: String },
+    /// Everyone let go (the server stops): their games come back on their own.
+    Close { why: String },
+    /// No event is called from here on (the server drains for a restart).
+    Hold,
+    /// (tests, the harness's own server) the next event due in `ticks`.
+    #[allow(dead_code)]
+    EventIn { ticks: u32 },
     /// (tests) everything the world holds, as JSON.
     #[allow(dead_code)]
     Dump { reply: oneshot::Sender<serde_json::Value> },
@@ -348,6 +492,11 @@ struct Member {
     rope: Option<proto::Rope>,
     /// A PASSENGER: in player .0's car at seat .1 (1–3) — told to whoever joins after.
     seat: Option<(u32, u8)>,
+    /// What they may still say (chat, quick phrases: one every 2 s, three at once) and when it was last counted.
+    say: f32,
+    say_at: Instant,
+    /// What the events have earned them, and what they wear of it (their account's — kept as it changes).
+    feats: Feats,
 }
 
 type R = Result<(), String>;
@@ -387,14 +536,35 @@ pub struct World {
     /// Joins so far (each member's `since`), and the host last told (0: none).
     joins: u64,
     host_told: u32,
+    /// The server's measures (stats.rs).
+    stats: Arc<Stats>,
+    /// PUT OUT of this session (by player id — kept as `kick` rows): not let back in.
+    banned: HashSet<String>,
+    /// The votes to put a player out (a public session): the player → who voted, when.
+    votes: HashMap<u32, HashMap<u32, Instant>>,
+    /// Who has reported whom here (player ids): once each.
+    reported: HashSet<(String, String)>,
+    /// What the room has explored together (the crew's one survey note).
+    crew: Crew,
+    /// The room's events (events.rs — docs/EVENTS.md): called by itself in a public room, by the host elsewhere.
+    events: Events,
 }
 
 impl World {
     pub fn new(info: WorldInfo, rows: Vec<(String, String, String)>, db: Db, ground: Arc<Ground>) -> World {
+        World::with_stats(info, rows, db, ground, Arc::new(Stats::default()))
+    }
+
+    pub fn with_stats(info: WorldInfo, rows: Vec<(String, String, String)>, db: Db, ground: Arc<Ground>, stats: Arc<Stats>) -> World {
+        let crew = Crew::new(ground.half());
+        let events = Events::new(info.visibility == "public", now_ms() as u32);
         let mut w = World {
+            crew,
+            events,
             info,
             db,
             ground,
+            stats,
             online: Arc::new(AtomicU32::new(0)),
             members: HashMap::new(),
             next_sid: 1,
@@ -414,6 +584,9 @@ impl World {
             lost: HashMap::new(),
             joins: 0,
             host_told: 0,
+            banned: HashSet::new(),
+            votes: HashMap::new(),
+            reported: HashSet::new(),
         };
         for (kind, id, data) in rows {
             let ok = match kind.as_str() {
@@ -426,6 +599,13 @@ impl World {
                 "node" => serde_json::from_str(&data).map(|v| { let _ = w.nodes.insert(id.clone(), v); }),
                 "pond" => serde_json::from_str(&data).map(|v| { let _ = w.ponds.insert(id.clone(), v); }),
                 "inv" => serde_json::from_str(&data).map(|v| { let _ = w.invs.insert(id.clone(), v); }),
+                "kick" => { w.banned.insert(id.clone()); Ok(()) }
+                "crew" => serde_json::from_str::<Vec<u32>>(&data).map(|v| match id.as_str() {
+                    "seen" => w.crew.set_runs(&v),
+                    "found" => w.crew.found.extend(v),
+                    "regions" => w.crew.regions.extend(v),
+                    _ => {}
+                }),
                 _ => Ok(()),
             };
             if let Err(e) = ok {
@@ -450,7 +630,13 @@ impl World {
                     Some(c) => self.handle(c),
                     None => break,
                 },
-                _ = poses.tick() => self.send_poses(),
+                due = poses.tick() => {
+                    // (how late the tick ran, how long its work took: the health page's p99s)
+                    let t0 = Instant::now();
+                    self.stats.late.add(t0.saturating_duration_since(due.into_std()));
+                    self.send_poses();
+                    self.stats.tick.add(t0.elapsed());
+                }
                 _ = slow.tick() => self.regrow(now_ms()),
             }
             self.apply_kicks();
@@ -461,7 +647,7 @@ impl World {
 
     fn handle(&mut self, cmd: Cmd) {
         match cmd {
-            Cmd::Join { pid, name, tx, reply } => {
+            Cmd::Join { pid, name, feats, tx, reply } => {
                 // (the same player again — a reload, a second tab: the old connection goes)
                 let old: Vec<u32> = self.members.iter().filter(|(_, m)| m.pid == pid).map(|(s, _)| *s).collect();
                 for s in old {
@@ -470,8 +656,12 @@ impl World {
                     }
                     self.leave(s);
                 }
+                if self.banned.contains(&pid) {
+                    let _ = reply.send(Err("you were kicked from this session".into()));
+                    return;
+                }
                 if self.members.len() as u32 >= self.info.rules.max_players {
-                    let _ = reply.send(Err("the world is full".into()));
+                    let _ = reply.send(Err("the session is full".into()));
                     return;
                 }
                 // (a session id fits in 16 bits on the wire: the next free one, round again after 65535)
@@ -491,8 +681,9 @@ impl World {
                     }
                     None => Fight::new(),
                 };
-                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), since: self.joins, dents: vec![], rope: None, seat: None });
+                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), since: self.joins, dents: vec![], rope: None, seat: None, say: 3.0, say_at: now, feats });
                 self.joins += 1;
+                self.stats.joins.fetch_add(1, Ordering::Relaxed);
                 self.online.store(self.members.len() as u32, Ordering::Relaxed);
                 let m = &self.members[&sid];
                 let welcome = Ev::Welcome {
@@ -504,6 +695,12 @@ impl World {
                 self.to(sid, &welcome);
                 // (the hour and the weather: the world's, not the newcomer's own)
                 self.to(sid, &self.sky_ev());
+                // (what the crew has explored together: theirs too)
+                self.to(sid, &self.crew_ev());
+                // (an event on: where it stands)
+                if self.events.now.is_some() {
+                    self.to(sid, &self.event_ev());
+                }
                 // (their own health, if they came back hurt or down)
                 {
                     let f = &self.members[&sid].fight;
@@ -531,6 +728,9 @@ impl World {
                     if let Some((to, seat)) = om.seat {
                         self.to(sid, &Ev::Seat { sid: *o, to, seat });
                     }
+                    if !om.feats.title.is_empty() || !om.feats.gear.is_empty() {
+                        self.to(sid, &Ev::Look { sid: *o, title: &om.feats.title, gear: &om.feats.gear });
+                    }
                     let f = &om.fight;
                     if f.weapon != Weapon::Fists {
                         self.to(sid, &Ev::Armed { sid: *o, weapon: f.weapon });
@@ -544,6 +744,10 @@ impl World {
                 let m = &self.members[&sid];
                 let ev = Ev::Joined { sid, id: &m.pid, name: &m.name };
                 self.others(sid, &ev);
+                // (what the newcomer wears: everyone told — themselves too, so their game knows what the account has on)
+                if !m.feats.title.is_empty() || !m.feats.gear.is_empty() {
+                    self.all(&Ev::Look { sid, title: &m.feats.title, gear: &m.feats.gear });
+                }
                 let _ = reply.send(Ok(sid));
                 self.refresh_guards(None);
                 // (who hosts: the newcomer told whoever it is, everyone told if it's changed — the owner came back)
@@ -554,8 +758,12 @@ impl World {
                 }
             }
             Cmd::Leave { sid } => self.leave(sid),
-            Cmd::Pose { sid, t, ents } => self.pose(sid, t, ents),
-            Cmd::Msg { sid, env } => {
+            Cmd::Pose { sid, t, ents, at } => {
+                self.stats.queue.add(at.elapsed());
+                self.pose(sid, t, ents)
+            }
+            Cmd::Msg { sid, env, at } => {
+                self.stats.queue.add(at.elapsed());
                 if !self.spend_budget(sid) {
                     self.to(sid, &Ev::Err { req: env.req, msg: "slow down" });
                     return;
@@ -567,6 +775,18 @@ impl World {
                         }
                     }
                     Err(msg) => self.to(sid, &Ev::Err { req: env.req, msg: &msg }),
+                }
+            }
+            Cmd::Notice { text } => self.all(&Ev::Notice { text: &text }),
+            Cmd::Hold => self.events.hold = true,
+            Cmd::EventIn { ticks } => self.events.due_in(self.tick, ticks),
+            Cmd::Close { why } => {
+                let sids: Vec<u32> = self.members.keys().copied().collect();
+                for sid in sids {
+                    if let Some(m) = self.members.get(&sid) {
+                        let _ = m.tx.try_send(Out::Close(why.clone()));
+                    }
+                    self.leave(sid);
                 }
             }
             Cmd::Dump { reply } => {
@@ -590,9 +810,78 @@ impl World {
             self.unhook(sid);
             // (their passengers: out of a car that's gone)
             self.unseat(sid);
+            // (out of an event they were in: its entrants told)
+            if self.events.left_room(sid) {
+                self.all(&self.event_ev());
+            }
+            // (the votes about them, and theirs about others)
+            self.votes.remove(&sid);
+            for v in self.votes.values_mut() {
+                v.remove(&sid);
+            }
             self.refresh_guards(None);
             self.tell_host();
         }
+    }
+
+    /// A PUBLIC session: found by matchmaking — strangers together (a vote puts a player out; chat is quick phrases).
+    fn public(&self) -> bool {
+        self.info.visibility == "public"
+    }
+
+    /// May `sid` say something now? (chat, quick phrases: one every 2 s, three at once)
+    fn may_say(&mut self, sid: u32) -> R {
+        let m = self.members.get_mut(&sid).ok_or("who?")?;
+        let now = Instant::now();
+        m.say = (m.say + now.duration_since(m.say_at).as_secs_f32() * 0.5).min(3.0);
+        m.say_at = now;
+        if m.say < 1.0 {
+            return Err("slow down".into());
+        }
+        m.say -= 1.0;
+        Ok(())
+    }
+
+    /// `sid` wants `target` OUT: the host's word in a session of their own; a vote in a public one — more than half of
+    /// the others, two at least (so one player alone with another can put nobody out).
+    fn kick_vote(&mut self, sid: u32, target: u32) -> R {
+        if target == sid {
+            return Err("that's you".into());
+        }
+        if !self.members.contains_key(&target) {
+            return Err("they've left".into());
+        }
+        if !self.public() {
+            if sid != self.host() {
+                return Err("only the host can kick".into());
+            }
+            self.kick(target, "kicked by the host");
+            return Ok(());
+        }
+        let now = Instant::now();
+        let need = ((self.members.len() as u32 - 1) / 2 + 1).max(2);
+        let v = self.votes.entry(target).or_default();
+        v.retain(|_, at| now.duration_since(*at) < VOTE_FOR);
+        v.insert(sid, now);
+        let votes = v.len() as u32;
+        if votes >= need {
+            self.kick(target, "voted out");
+        } else {
+            self.all(&Ev::Vote { sid: target, by: sid, votes, need });
+        }
+        Ok(())
+    }
+
+    /// Player `target` put out: let go ("kicked from the session" — their game doesn't try again), never let back into
+    /// this session (kept: a `kick` row — matchmaking sends them elsewhere), everyone told.
+    fn kick(&mut self, target: u32, how: &str) {
+        let Some(m) = self.members.get(&target) else { return };
+        let (pid, name) = (m.pid.clone(), m.name.clone());
+        let _ = m.tx.try_send(Out::Close("kicked from the session".into()));
+        self.put("kick", &pid, &now_ms());
+        self.banned.insert(pid);
+        self.leave(target);
+        self.all(&Ev::Notice { text: &format!("{name} was {how}") });
     }
 
     /// THE HOST: the world's owner while they're in it, else whoever has been in longest (0: nobody in).
@@ -705,6 +994,80 @@ impl World {
         Ok(())
     }
 
+    /// THE ROOM'S EVENT as it stands (`off` when none runs).
+    fn event_ev(&self) -> Ev<'static> {
+        let (left, head) = self.events.left(self.tick);
+        match &self.events.now {
+            Some(r) => Ev::Event { id: r.id, kind: r.kind, phase: r.phase, course: r.course as u32, left, head, entrants: r.entrants.iter().filter(|e| e.state != events::OUT).map(|e| e.sid).collect(), hider: r.hider, why: events::Why::None },
+            None => Ev::Event { id: 0, kind: events::Kind::Race, phase: events::Phase::Off, course: 0, left: 0, head: 0, entrants: vec![], hider: 0, why: self.events.why },
+        }
+    }
+
+    /// (each tick) the room's event moved on, and what came of it told (events.rs `step`).
+    fn events_step(&mut self) {
+        if self.events.idle() {
+            return;
+        }
+        let players: Vec<events::Player> = self.members.iter().filter_map(|(sid, m)| m.ents.iter().find(|e| e.slot == 0).map(|e| events::Player { sid: *sid, kind: e.kind, p: e.p })).collect();
+        let ground = self.ground.clone();
+        let tells = self.events.step(self.tick, &players, self.members.len(), &|x, z| ground.height(x, z));
+        for t in tells {
+            match t {
+                Tell::State => self.all(&self.event_ev()),
+                Tell::Standing => {
+                    if let Some(r) = &self.events.now {
+                        let rows = r.entrants.iter().map(|e| StandRow { sid: e.sid, score: e.score, state: e.state }).collect();
+                        self.all(&Ev::Standing { id: r.id, left: self.events.left(self.tick).0, rows });
+                    }
+                }
+                Tell::Result(kind, rows) => {
+                    let id = self.events.now.as_ref().map_or(0, |r| r.id);
+                    self.all(&Ev::Result { id, kind, rows: rows.iter().map(|r| ResultRow { sid: r.sid, name: &r.name, place: r.place, score: r.score, pay: r.pay }).collect() });
+                    // WHAT IT HAS EARNED THEM (docs/events/REWARDS.md): everyone who stayed to its end has played one —
+                    // the winner won one; kept with their account, and what that unlocks told to them
+                    for r in rows.iter().filter(|r| r.pay > 0) {
+                        let Some(m) = self.members.get_mut(&r.sid).filter(|m| m.pid == r.pid) else { continue };
+                        let new = m.feats.played_one(kind, r.place);
+                        let (played, wins) = (m.feats.played, m.feats.wins);
+                        self.db.put_feats(&r.pid, &self.members[&r.sid].feats);
+                        if !new.is_empty() {
+                            self.to(r.sid, &Ev::Earned { items: &new, played, wins });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn crew_ev(&self) -> Ev<'static> {
+        let c = &self.crew;
+        Ev::Survey { side: c.side, runs: c.runs(), found: c.found.iter().copied().collect(), regions: c.regions.iter().copied().collect() }
+    }
+
+    /// LAND EXPLORED by `sid`: the cells near where they are that the room hadn't — kept, told to the others.
+    fn seen(&mut self, sid: u32, cells: Vec<u32>) -> R {
+        if cells.len() > 256 {
+            return Err("too many cells".into());
+        }
+        let Some(p) = self.ent(sid, 0).map(|e| e.p) else { return Ok(()) };
+        let half = self.ground.half();
+        let news: Vec<u32> = cells
+            .into_iter()
+            .filter(|&q| {
+                if q >= self.crew.cells() {
+                    return false;
+                }
+                let (x, z) = self.crew.middle(q, half);
+                (x - p[0]).hypot(z - p[2]) <= proto::SURVEY_REACH && self.crew.see(q)
+            })
+            .collect();
+        if !news.is_empty() {
+            self.put("crew", "seen", &self.crew.runs());
+            self.others(sid, &Ev::Seen { sid, cells: &news });
+        }
+        Ok(())
+    }
+
     fn sky_ev(&self) -> Ev<'static> {
         let s = &self.sky;
         Ev::Sky { hour: s.hour, weather: s.weather, spell: s.spell, left: s.left, cloud: s.cloud, rain: s.rain, wet: s.wet }
@@ -765,6 +1128,7 @@ impl World {
     fn send_poses(&mut self) {
         self.tick = self.tick.wrapping_add(1);
         self.get_up();
+        self.events_step();
         // (the sky on by a tick — told when a spell begins, and every SKY_EVERY ticks so no game's clock wanders)
         if self.sky.tick(0.05) || self.tick.is_multiple_of(sky::SKY_EVERY) {
             self.all(&self.sky_ev());
@@ -966,9 +1330,73 @@ impl World {
     fn on_msg(&mut self, sid: u32, msg: ClientMsg) -> R {
         match msg {
             ClientMsg::Chat { text } => {
+                // (strangers together speak in quick phrases only — `say`; typed chat is for a session of your own,
+                //  and its words are read: filter.rs)
+                if self.public() {
+                    return Err("typed chat is off in a public session — quick phrases only".into());
+                }
                 let Some(text) = crate::util::clean_name(&text, 200) else { return Err("say something".into()) };
+                self.may_say(sid)?;
+                let text = crate::filter::mask(&text);
                 let name = self.members.get(&sid).map(|m| m.name.as_str()).unwrap_or("");
                 self.all(&Ev::Chat { sid, name, text: &text });
+                Ok(())
+            }
+            ClientMsg::Say { phrase } => {
+                if phrase >= proto::PHRASES {
+                    return Err("no such phrase".into());
+                }
+                self.may_say(sid)?;
+                self.others(sid, &Ev::Said { sid, phrase });
+                Ok(())
+            }
+            ClientMsg::Wear { title, gear } => {
+                let m = self.members.get_mut(&sid).ok_or("who?")?;
+                m.feats.wear(&title, &gear)?;
+                self.db.put_feats(&self.members[&sid].pid, &self.members[&sid].feats);
+                let m = &self.members[&sid];
+                self.all(&Ev::Look { sid, title: &m.feats.title, gear: &m.feats.gear });
+                Ok(())
+            }
+            ClientMsg::Seen { cells } => self.seen(sid, cells),
+            ClientMsg::Enter { event } => {
+                let p = self.ent(sid, 0).map(|e| e.p);
+                let m = self.members.get(&sid).ok_or("who?")?;
+                let (pid, name) = (m.pid.clone(), m.name.clone());
+                let was = self.events.now.as_ref().map_or(0, |r| r.entrants.len());
+                self.events.enter(event, sid, &pid, &name, p)?;
+                // (one more in: everyone's card says so)
+                if self.events.now.as_ref().map_or(0, |r| r.entrants.len()) != was {
+                    self.all(&self.event_ev());
+                }
+                Ok(())
+            }
+            ClientMsg::Call { kind } => {
+                // (a public room calls its own; in a session of someone's own it's the host's to call)
+                if self.public() {
+                    return Err("a public session calls its own events".into());
+                }
+                if sid != self.host() {
+                    return Err("only the host can start an event".into());
+                }
+                if self.members.len() < events::specs().rules.min_entrants {
+                    return Err("an event needs two players".into());
+                }
+                self.events.call(self.tick, kind.kind())?;
+                self.all(&self.event_ev());
+                Ok(())
+            }
+            ClientMsg::Kick { sid: target } => self.kick_vote(sid, target),
+            ClientMsg::Report { sid: target, why } => {
+                if target == sid {
+                    return Err("that's you".into());
+                }
+                let t = self.members.get(&target).ok_or("they've left")?;
+                let me = self.members.get(&sid).ok_or("who?")?;
+                if !self.reported.insert((me.pid.clone(), t.pid.clone())) {
+                    return Err("you've reported them already".into());
+                }
+                self.db.report(&self.info.id, &me.pid, &me.name, &t.pid, &t.name, why.as_str());
                 Ok(())
             }
             ClientMsg::CutTree { tree, x, z, h } => self.cut_tree(sid, tree, x, z, h),
@@ -1018,7 +1446,16 @@ impl World {
                 if what > 1 || id > 1_000_000 {
                     return Err("bad unlock".into());
                 }
-                self.others(sid, &Ev::Unlock { sid, what, id });
+                // (the crew's: kept — a newcomer is told —, and news to the others only the first time)
+                let news = if what == 0 { self.crew.regions.len() < 64 && self.crew.regions.insert(id) } else { self.crew.found.len() < 4096 && self.crew.found.insert(id) };
+                if news {
+                    if what == 0 {
+                        self.put("crew", "regions", &self.crew.regions);
+                    } else {
+                        self.put("crew", "found", &self.crew.found);
+                    }
+                    self.others(sid, &Ev::Unlock { sid, what, id });
+                }
                 Ok(())
             }
             ClientMsg::Arm { weapon } => {
@@ -1639,13 +2076,30 @@ pub struct WorldHandle {
     pub online: Arc<AtomicU32>,
 }
 
-/// The worlds loaded: started when someone first joins (from the db), kept while the server runs.
+/// The worlds loaded: started when someone first joins (from the db), kept while the server runs — a PUBLIC room only
+/// till it has stood empty EMPTY_FOR (`sweep`).
 #[derive(Default)]
 pub struct Hub {
     worlds: Mutex<HashMap<String, WorldHandle>>,
+    /// MATCHMAKING's own book (never held across an await): the seats held, when each public room was last lived in.
+    book: std::sync::Mutex<Book>,
+    stats: Arc<Stats>,
+}
+
+#[derive(Default)]
+struct Book {
+    /// world → player → when matchmaking sent them there: a seat held till their socket comes (or HOLD_FOR passes), so
+    /// eleven who look at once aren't all sent to the one room with a seat left.
+    held: HashMap<String, HashMap<String, Instant>>,
+    /// A public world → when it was last seen with anyone in it or on their way (first seen: then).
+    lived: HashMap<String, Instant>,
 }
 
 impl Hub {
+    pub fn new(stats: Arc<Stats>) -> Hub {
+        Hub { stats, ..Hub::default() }
+    }
+
     pub async fn get(&self, db: &Db, maps: &Arc<Maps>, id: &str) -> anyhow::Result<Option<WorldHandle>> {
         let mut worlds = self.worlds.lock().await;
         if let Some(h) = worlds.get(id).filter(|h| !h.tx.is_closed()) {
@@ -1656,7 +2110,7 @@ impl Hub {
         let maps = maps.clone();
         let map = info.map.clone();
         let ground = tokio::task::spawn_blocking(move || maps.get(&map)).await?;
-        let world = World::new(info, rows, db.clone(), ground);
+        let world = World::with_stats(info, rows, db.clone(), ground, self.stats.clone());
         let (tx, rx) = mpsc::channel(1024);
         let h = WorldHandle { tx, online: world.online.clone() };
         tokio::spawn(world.run(rx));
@@ -1668,6 +2122,98 @@ impl Hub {
     pub async fn online(&self, id: &str) -> u32 {
         self.worlds.lock().await.get(id).map_or(0, |h| h.online.load(Ordering::Relaxed))
     }
+
+    /// Every room told (a notice, the end): `make` a command for each.
+    pub async fn tell(&self, make: impl Fn() -> Cmd) {
+        let handles: Vec<WorldHandle> = self.worlds.lock().await.values().cloned().collect();
+        for h in handles {
+            let _ = h.tx.send(make()).await;
+        }
+    }
+
+    /// (the health page) the rooms with anyone in, the players in them, the worlds loaded.
+    pub async fn counts(&self) -> (u32, u32, u32) {
+        let w = self.worlds.lock().await;
+        let (mut rooms, mut players) = (0, 0);
+        for h in w.values() {
+            let n = h.online.load(Ordering::Relaxed);
+            if n > 0 {
+                rooms += 1;
+                players += n;
+            }
+        }
+        (rooms, players, w.len() as u32)
+    }
+
+    /// Players in `id` or on their way to it (matchmaking's count: the seats held count as taken).
+    pub async fn filling(&self, id: &str, now: Instant) -> u32 {
+        let n = self.online(id).await;
+        let mut b = self.book.lock().unwrap();
+        let held = b.held.get_mut(id).map_or(0, |h| {
+            h.retain(|_, at| now.saturating_duration_since(*at) < HOLD_FOR);
+            h.len() as u32
+        });
+        n + held
+    }
+
+    /// Matchmaking sent `pid` to `id`: a seat held for them, the room lived in.
+    pub fn hold(&self, id: &str, pid: &str, now: Instant) {
+        let mut b = self.book.lock().unwrap();
+        b.held.entry(id.to_string()).or_default().insert(pid.to_string(), now);
+        b.lived.insert(id.to_string(), now);
+    }
+
+    /// `pid`'s socket has come to `id`: they're counted by the world itself from here.
+    pub fn arrived(&self, id: &str, pid: &str) {
+        let mut b = self.book.lock().unwrap();
+        if let Some(h) = b.held.get_mut(id) {
+            h.remove(pid);
+            if h.is_empty() {
+                b.held.remove(id);
+            }
+        }
+    }
+
+    /// ROOMS THAT COME AND GO: every public room nobody has been in (or on their way to) for EMPTY_FOR is closed — its
+    /// row marked (kept: the stats), its things and members dropped, its task ended. `now` is the caller's clock (the
+    /// tests move it on). → the rooms closed. A room found here for the first time (a restart: the book is empty) is
+    /// given the whole time from now, so players reconnecting after a restart find their room.
+    pub async fn sweep(&self, db: &Db, now: Instant) -> anyhow::Result<Vec<String>> {
+        let mut closed = vec![];
+        let open = db.public_worlds().await?;
+        for s in &open {
+            let id = &s.info.id;
+            let n = self.filling(id, now).await;
+            let dead = {
+                let mut b = self.book.lock().unwrap();
+                if n > 0 {
+                    b.lived.insert(id.clone(), now);
+                    false
+                } else {
+                    now.saturating_duration_since(*b.lived.entry(id.clone()).or_insert(now)) >= EMPTY_FOR
+                }
+            };
+            if !dead {
+                continue;
+            }
+            // (closed in the db first: nobody is sent to it or let in from here on; then let go — nobody holds its
+            //  handle but us, so its task ends with the last sender)
+            db.close_world(id.clone()).await?;
+            let mut worlds = self.worlds.lock().await;
+            if worlds.get(id).is_none_or(|h| h.online.load(Ordering::Relaxed) == 0) {
+                worlds.remove(id);
+            }
+            drop(worlds);
+            let mut b = self.book.lock().unwrap();
+            b.lived.remove(id);
+            b.held.remove(id);
+            closed.push(id.clone());
+        }
+        // (the book forgets rooms that are no longer open)
+        let mut b = self.book.lock().unwrap();
+        b.lived.retain(|id, _| open.iter().any(|s| &s.info.id == id));
+        Ok(closed)
+    }
 }
 
 #[cfg(test)]
@@ -1675,7 +2221,7 @@ mod tests {
     use super::*;
 
     fn world() -> World {
-        let info = WorldInfo { id: "w".into(), code: "ABCDEF".into(), name: "t".into(), map: "flat".into(), owner: "a".into(), rules: Rules::default() };
+        let info = WorldInfo { id: "w".into(), code: "ABCDEF".into(), name: "t".into(), map: "flat".into(), owner: "a".into(), rules: Rules::default(), visibility: "invite".into() };
         let dir = std::env::temp_dir().join(format!("overhill-unit-{}.db", rand_id(8)));
         World::new(info, vec![], Db::open(&dir).unwrap(), Arc::new(Ground::flat()))
     }
@@ -1683,7 +2229,7 @@ mod tests {
     fn join(w: &mut World, pid: &str) -> (u32, mpsc::Receiver<Out>) {
         let (tx, rx) = mpsc::channel(1024);
         let (rtx, mut rrx) = oneshot::channel();
-        w.handle(Cmd::Join { pid: pid.into(), name: pid.to_uppercase(), tx, reply: rtx });
+        w.handle(Cmd::Join { pid: pid.into(), name: pid.to_uppercase(), feats: Feats::default(), tx, reply: rtx });
         (rrx.try_recv().unwrap().unwrap(), rx)
     }
 
@@ -1692,7 +2238,7 @@ mod tests {
         if trailer {
             e.push(Entity::new(2, proto::KIND_TRAILER, 0, [x, 0.0, z - 5.0], [0.0, 0.0, 0.0, 1.0]));
         }
-        w.handle(Cmd::Pose { sid, t: 0, ents: e });
+        w.handle(Cmd::Pose { sid, t: 0, ents: e, at: Instant::now() });
     }
 
     fn act(w: &mut World, sid: u32, m: ClientMsg) -> R {
@@ -1700,7 +2246,7 @@ mod tests {
     }
 
     fn on_foot(w: &mut World, sid: u32, x: f32, z: f32) {
-        w.handle(Cmd::Pose { sid, t: 0, ents: vec![Entity::new(0, proto::KIND_FOOT, proto::FLAG_TELEPORT, [x, 0.0, z], [0.0, 0.0, 0.0, 1.0])] });
+        w.handle(Cmd::Pose { sid, t: 0, ents: vec![Entity::new(0, proto::KIND_FOOT, proto::FLAG_TELEPORT, [x, 0.0, z], [0.0, 0.0, 0.0, 1.0])], at: Instant::now() });
     }
 
     /// Every event a receiver has, by its tag name.
@@ -1763,7 +2309,7 @@ mod tests {
         let (b, mut rb) = join(&mut w, "b");
         let (c, mut rc) = join(&mut w, "c");
         // a drives (the jeep at 0, 0); b and c on foot beside it
-        w.handle(Cmd::Pose { sid: a, t: 0, ents: vec![Entity::new(0, 1, proto::FLAG_TELEPORT, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])] });
+        w.handle(Cmd::Pose { sid: a, t: 0, ents: vec![Entity::new(0, 1, proto::FLAG_TELEPORT, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])], at: Instant::now() });
         on_foot(&mut w, b, 3.0, 0.0);
         on_foot(&mut w, c, -3.0, 0.0);
         // b into a's front passenger seat: everyone told
@@ -2017,11 +2563,207 @@ mod tests {
         assert!(events(&mut ra).iter().any(|e| e["t"] == "up" && e["sid"] == b));
         assert_eq!(w.members[&b].fight.hp, 100.0);
         // in a car: no hit
-        w.handle(Cmd::Pose { sid: b, t: 0, ents: vec![Entity::new(0, 1, 0, [30.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])] });
+        w.handle(Cmd::Pose { sid: b, t: 0, ents: vec![Entity::new(0, 1, 0, [30.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])], at: Instant::now() });
         w.tick += 5;
         act(&mut w, a, shot(Weapon::Pistol)).unwrap();
         assert!(act(&mut w, a, hit(Zone::Body, 30.0)).unwrap_err().contains("on foot"));
         let _ = c;
+    }
+
+    #[test]
+    fn the_host_kicks_in_a_session_of_their_own() {
+        // (an invite-only session: `world()` — its owner is "a")
+        let mut w = world();
+        let (b, mut rb) = join(&mut w, "b");
+        let (a, _ra) = join(&mut w, "a");
+        let (c, mut rc) = join(&mut w, "c");
+        // a guest can't; the host can — at once, no vote
+        assert!(act(&mut w, b, ClientMsg::Kick { sid: c }).unwrap_err().contains("host"));
+        act(&mut w, a, ClientMsg::Kick { sid: c }).unwrap();
+        assert!(!w.members.contains_key(&c));
+        let mut closed = false;
+        while let Ok(o) = rc.try_recv() {
+            if let Out::Close(why) = o {
+                closed = why.contains("kicked");
+            }
+        }
+        assert!(closed, "the kicked are told why");
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "notice" && e["text"] == "C was kicked by the host"));
+        // not let back in
+        let (tx, _rx) = mpsc::channel(8);
+        let (rtx, mut rrx) = oneshot::channel();
+        w.handle(Cmd::Join { pid: "c".into(), name: "C".into(), feats: Feats::default(), tx, reply: rtx });
+        assert!(rrx.try_recv().unwrap().unwrap_err().contains("kicked"));
+        // typed chat in a session of your own: read — a bad word starred out
+        act(&mut w, a, ClientMsg::Chat { text: "what the fuck, wait".into() }).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "chat" && e["text"] == "what the ***, wait"));
+    }
+
+    #[test]
+    fn a_vote_needs_more_than_half_of_the_others() {
+        let mut w = world();
+        w.info.visibility = "public".into();
+        let sids: Vec<(u32, mpsc::Receiver<Out>)> = (0..6).map(|k| join(&mut w, &format!("p{k}"))).collect();
+        let s = |k: usize| sids[k].0;
+        // six in: five others — three must vote. Two do: still in; one of the two again: still two (a vote counts once)
+        act(&mut w, s(0), ClientMsg::Kick { sid: s(5) }).unwrap();
+        act(&mut w, s(1), ClientMsg::Kick { sid: s(5) }).unwrap();
+        act(&mut w, s(1), ClientMsg::Kick { sid: s(5) }).unwrap();
+        assert!(w.members.contains_key(&s(5)));
+        // a voter leaves: their vote goes with them
+        w.handle(Cmd::Leave { sid: s(1) });
+        act(&mut w, s(2), ClientMsg::Kick { sid: s(5) }).unwrap();
+        assert!(w.members.contains_key(&s(5)), "two votes of the three needed");
+        act(&mut w, s(3), ClientMsg::Kick { sid: s(5) }).unwrap();
+        assert!(!w.members.contains_key(&s(5)), "three of four others: out");
+        // two alone: neither can put the other out (two votes are always needed)
+        let mut w = world();
+        w.info.visibility = "public".into();
+        let (a, _ra) = join(&mut w, "a");
+        let (b, _rb) = join(&mut w, "b");
+        act(&mut w, a, ClientMsg::Kick { sid: b }).unwrap();
+        assert!(w.members.contains_key(&b));
+    }
+
+    #[test]
+    fn the_crews_one_survey_note() {
+        let mut w = world();
+        let (a, mut ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        // (told the crew's survey on joining: a 64-cell grid on the flat 4 km box, nothing explored yet)
+        let first = events(&mut ra).into_iter().find(|e| e["t"] == "survey").expect("told on joining");
+        assert_eq!(first["side"], 64);
+        assert!(first["runs"].as_array().unwrap().is_empty());
+        let half = w.ground.half();
+        let cell_at = |x: f32, z: f32| (((z + half) / 64.0) as u32) * 64 + ((x + half) / 64.0) as u32;
+        // a explores three cells where they are — and claims one 2 km off, and one outside the grid: those are dropped
+        at(&mut w, a, 100.0, 100.0, false);
+        let near = [cell_at(100.0, 100.0), cell_at(164.0, 100.0), cell_at(100.0, 36.0)];
+        let _ = events(&mut rb);
+        act(&mut w, a, ClientMsg::Seen { cells: vec![near[0], near[1], near[2], cell_at(1900.0, -1900.0), 99_999] }).unwrap();
+        let told = events(&mut rb).into_iter().find(|e| e["t"] == "seen").expect("b is told");
+        assert_eq!(told["sid"], a);
+        assert_eq!(told["cells"], serde_json::json!(near));
+        assert!(!events(&mut ra).iter().any(|e| e["t"] == "seen"), "not told back to who explored it");
+        assert_eq!(w.crew.explored(), 3);
+        // the same cells again, by b standing there too: nothing new, nobody told
+        at(&mut w, b, 100.0, 100.0, false);
+        act(&mut w, b, ClientMsg::Seen { cells: near.to_vec() }).unwrap();
+        assert!(!events(&mut ra).iter().any(|e| e["t"] == "seen"));
+        // a place found and a region surveyed: told to the others once, kept
+        act(&mut w, a, ClientMsg::Unlock { what: 1, id: 413 }).unwrap();
+        act(&mut w, b, ClientMsg::Unlock { what: 1, id: 413 }).unwrap();
+        act(&mut w, b, ClientMsg::Unlock { what: 0, id: 2 }).unwrap();
+        assert_eq!(events(&mut rb).iter().filter(|e| e["t"] == "unlock").count(), 1, "b hears a's find");
+        let heard: Vec<_> = events(&mut ra).into_iter().filter(|e| e["t"] == "unlock").collect();
+        assert_eq!(heard.len(), 1, "a hears b's region — not b's find of what the crew had: {heard:?}");
+        assert_eq!((heard[0]["what"].as_u64(), heard[0]["id"].as_u64()), (Some(0), Some(2)));
+        // a late joiner is told all of it
+        let (_c, mut rc) = join(&mut w, "c");
+        let s = events(&mut rc).into_iter().find(|e| e["t"] == "survey").unwrap();
+        assert_eq!(s["found"], serde_json::json!([413]));
+        assert_eq!(s["regions"], serde_json::json!([2]));
+        let mut back = Crew::new(half);
+        back.set_runs(&s["runs"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect::<Vec<_>>());
+        assert!(near.iter().all(|q| back.has(*q)) && back.explored() == 3, "the runs carry the cells");
+        // the runs: every pattern comes back as it went
+        let mut c = Crew::new(half);
+        for q in [0, 1, 2, 63, 64, 1000, 4094, 4095] {
+            c.see(q);
+        }
+        let mut d = Crew::new(half);
+        d.set_runs(&c.runs());
+        assert!((0..4096).all(|q| c.has(q) == d.has(q)));
+        assert_eq!(c.runs().iter().sum::<u32>(), 4096, "to the last cell when the last is explored");
+    }
+
+    #[test]
+    fn a_host_calls_an_event_and_the_room_runs_it() {
+        use crate::events::{Phase, Pick, specs};
+        let mut w = world();
+        let (b, mut rb) = join(&mut w, "b");
+        let (a, mut ra) = join(&mut w, "a");
+        // only the host (the owner, "a"), and only with two in; a public room calls its own
+        assert!(act(&mut w, b, ClientMsg::Call { kind: Pick::King }).unwrap_err().contains("host"));
+        act(&mut w, a, ClientMsg::Call { kind: Pick::King }).unwrap();
+        assert!(act(&mut w, a, ClientMsg::Call { kind: Pick::Race }).unwrap_err().contains("already"));
+        let ev = events(&mut rb).into_iter().rev().find(|e| e["t"] == "event").expect("everyone is told");
+        assert_eq!((ev["kind"].as_str(), ev["phase"].as_str(), ev["left"].as_u64()), (Some("king"), Some("call"), Some(specs().rules.call_ticks as u64)));
+        let (id, course) = (ev["id"].as_u64().unwrap() as u32, ev["course"].as_u64().unwrap() as usize);
+        let st = specs().courses.king[course].start;
+        // "I'm in" from 80 m off: no; from the ring: yes — and everyone's told who's in
+        at(&mut w, a, st[0] + 80.0, st[1], false);
+        assert!(act(&mut w, a, ClientMsg::Enter { event: id }).unwrap_err().contains("ring"));
+        at(&mut w, a, st[0], st[1], false);
+        at(&mut w, b, st[0] + 4.0, st[1], false);
+        act(&mut w, a, ClientMsg::Enter { event: id }).unwrap();
+        act(&mut w, b, ClientMsg::Enter { event: id }).unwrap();
+        let ev = events(&mut ra).into_iter().rev().find(|e| e["t"] == "event").unwrap();
+        assert_eq!(ev["entrants"].as_array().unwrap().len(), 2);
+        // both in: 3 s, the count's 5 s, and it runs — a newcomer is told where it stands
+        for _ in 0..(1 + specs().rules.all_in_ticks + specs().rules.count_ticks) {
+            w.send_poses();
+        }
+        assert_eq!(w.events.now.as_ref().unwrap().phase, Phase::Run);
+        let (_c, mut rc) = join(&mut w, "c");
+        let told = events(&mut rc).into_iter().find(|e| e["t"] == "event").expect("a newcomer is told the event");
+        assert_eq!(told["phase"], "run");
+        // a hold the top for a second: the standings come, a's time runs
+        let top = specs().courses.king[course].top;
+        at(&mut w, a, top[0], top[1], false);
+        let _ = events(&mut rb);
+        for _ in 0..40 {
+            w.send_poses();
+        }
+        let stand = events(&mut rb).into_iter().rev().find(|e| e["t"] == "standing").expect("the standings, once a second");
+        let row = stand["rows"].as_array().unwrap().iter().find(|r| r["sid"] == a).unwrap().clone();
+        assert!(row["score"].as_f64().unwrap() > 1.5, "{row}");
+        // b leaves the room: out of it — a plays on alone to the end and is paid as its king
+        w.handle(Cmd::Leave { sid: b });
+        let ev = events(&mut ra).into_iter().rev().find(|e| e["t"] == "event").unwrap();
+        assert_eq!(ev["entrants"], serde_json::json!([a]));
+        for _ in 0..specs().kinds.king.run_ticks {
+            w.send_poses();
+        }
+        let res = events(&mut ra).into_iter().find(|e| e["t"] == "result").expect("the result");
+        let mine = res["rows"].as_array().unwrap().iter().find(|r| r["sid"] == a).unwrap().clone();
+        assert_eq!((mine["place"].as_u64(), mine["pay"].as_u64()), (Some(1), Some(160)));
+        // WHAT IT EARNED: a first event played — Ranger —, won as king — Hill King: told to a; worn, everyone sees it
+        let earned = events(&mut ra).into_iter().find(|e| e["t"] == "earned");
+        let _ = earned; // (drained with the result above on some orders: read from the room itself)
+        assert_eq!(w.members[&a].feats.unlocked, ["ranger", "king"]);
+        assert_eq!((w.members[&a].feats.played, w.members[&a].feats.wins), (1, 1));
+        assert!(act(&mut w, a, ClientMsg::Wear { title: "runner".into(), gear: vec![] }).unwrap_err().contains("yours"));
+        act(&mut w, a, ClientMsg::Wear { title: "king".into(), gear: vec![] }).unwrap();
+        let look = events(&mut rc).into_iter().rev().find(|e| e["t"] == "look").expect("the others see the title");
+        assert_eq!((look["sid"].as_u64(), look["title"].as_str()), (Some(a as u64), Some("king")));
+        let (_d, mut rd) = join(&mut w, "d");
+        assert!(events(&mut rd).iter().any(|e| e["t"] == "look" && e["sid"] == a && e["title"] == "king"), "a newcomer is told what each wears");
+        // a public room: nobody calls one by hand
+        let mut p = world();
+        p.info.visibility = "public".into();
+        let (x, _rx) = join(&mut p, "a");
+        let (_y, _ry) = join(&mut p, "y");
+        assert!(act(&mut p, x, ClientMsg::Call { kind: Pick::Any }).unwrap_err().contains("public"));
+    }
+
+    #[test]
+    fn a_room_holds_ten() {
+        let mut w = world();
+        let mut keep = vec![];
+        for k in 0..MAX_ROOM {
+            keep.push(join(&mut w, &format!("p{k}")));
+        }
+        assert_eq!(w.members.len() as u32, MAX_ROOM);
+        // the eleventh: told plainly, not let in
+        let (tx, _rx) = mpsc::channel(8);
+        let (rtx, mut rrx) = oneshot::channel();
+        w.handle(Cmd::Join { pid: "late".into(), name: "LATE".into(), feats: Feats::default(), tx, reply: rtx });
+        assert_eq!(rrx.try_recv().unwrap().unwrap_err(), "the session is full");
+        // one of the ten again (a reload): their old connection goes, they're in — still ten
+        let (again, _r) = join(&mut w, "p3");
+        assert!(w.members.contains_key(&again));
+        assert_eq!(w.members.len() as u32, MAX_ROOM);
     }
 
     #[test]
@@ -2030,7 +2772,7 @@ mod tests {
         let (a, _ra) = join(&mut w, "a");
         at(&mut w, a, 0.0, 0.0, false);
         let jump = vec![Entity::new(0, 1, 0, [900.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])];
-        w.handle(Cmd::Pose { sid: a, t: 0, ents: jump });
+        w.handle(Cmd::Pose { sid: a, t: 0, ents: jump, at: Instant::now() });
         assert_eq!(w.ent(a, 0).unwrap().p[0], 0.0, "a 900 m jump in a frame is ignored");
     }
 

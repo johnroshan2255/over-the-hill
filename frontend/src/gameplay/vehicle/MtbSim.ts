@@ -496,6 +496,8 @@ export function buildBikeSim(MTB: MtbGeometry, TN: SimTune) {
       this.body = world.createRigidBody(
         R.RigidBodyDesc.dynamic().setCanSleep(false).setCcdEnabled(true).setLinearDamping(0).setAngularDamping(0.05).setGravityScale(this.gScale),
       )
+      // (a walker's steps never meet a bike — Character.ts WALKER_MEETS: marked so)
+      this.body.userData = { noWalker: true }
       const mk = (d: RAPIER.ColliderDesc, groups: number, friction = 0.4) =>
         world.createCollider(d.setDensity(0).setFriction(friction).setRestitution(0.05).setCollisionGroups(groups), this.body)
       // FRAME: one box from the bottom bracket's height to the top tube, head tube to seat — above the wheels' rays (its
@@ -1621,6 +1623,7 @@ export function buildBikeSim(MTB: MtbGeometry, TN: SimTune) {
         .setLinearDamping(0.05)
         .setAngularDamping(0.6)
       const bb = (this.bailBody = world.createRigidBody(desc))
+      bb.userData = { noWalker: true }
       world.createCollider(R.ColliderDesc.capsule(0.55, 0.19).setMass(M_RIDER).setFriction(0.8).setRestitution(0.1).setCollisionGroups(BAIL_GROUPS), bb)
       for (const col of this.riderCols) col.setEnabled(false)
       this.discF.setEnabled(true)

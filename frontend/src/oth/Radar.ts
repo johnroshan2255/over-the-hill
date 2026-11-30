@@ -64,7 +64,7 @@ export class Radar {
   private mpp0 = 0
   private head0 = 0
   private mpp = 1.7
-  private chartWas = false
+  private chartWas = 0
   private routeT = 0
   private plateT = 0
   private plateKey = ''
@@ -167,7 +167,7 @@ export class Radar {
     const routeMoved = !!r && (this.routeT -= dt) <= 0
     const cl = this.o.claims?.() ?? [], ck = cl.map((c) => `${c.x},${c.z},${c.r},${c.colour}`).join('|')
     if (ck !== this.claimsKey) { this.claimsKey = ck; this.mpp0 = 0 }
-    if (!this.mpp0 || Math.hypot(dx, dz) > 12 || Math.abs(this.mpp / this.mpp0 - 1) > 0.04 || turned > 0.07 || key !== this.routeKey || routeMoved || this.o.chart.ready !== this.chartWas) {
+    if (!this.mpp0 || Math.hypot(dx, dz) > 12 || Math.abs(this.mpp / this.mpp0 - 1) > 0.04 || turned > 0.07 || key !== this.routeKey || routeMoved || (this.o.chart.ready ? 1 : 0) + (this.o.chart.farReady ? 1 : 0) !== this.chartWas) {
       this.redraw(p.x, p.z, head)
       this.routeKey = key
       this.routeT = 0.25
@@ -203,7 +203,7 @@ export class Radar {
 
   private redraw(cx: number, cz: number, head: number): void {
     this.x0 = cx; this.z0 = cz; this.mpp0 = this.mpp; this.head0 = head
-    this.chartWas = this.o.chart.ready
+    this.chartWas = (this.o.chart.ready ? 1 : 0) + (this.o.chart.farReady ? 1 : 0)
     const g = this.g, D = this.D, dp = this.dpr, mpp = this.mpp, C = D / 2
     g.setTransform(dp, 0, 0, dp, 0, 0)
     const P = (x: number, z: number): [number, number] => [C + (x - cx) / mpp, C + (z - cz) / mpp]
@@ -214,7 +214,7 @@ export class Radar {
     g.fillRect(0, 0, D, D)
     const chart = this.o.chart
     // (the outland's own chart under the box's — 2026-11-11: the playable land beyond the box)
-    if (chart.ready && chart.far) {
+    if (chart.farReady && chart.far) {
       const fh = chart.farHalf, x0 = Math.max(-fh, view.x0), z0 = Math.max(-fh, view.z0), x1 = Math.min(fh, view.x1), z1 = Math.min(fh, view.z1)
       if (x1 > x0 && z1 > z0) {
         const cs = chart.far.width / (2 * fh), [ax, ay] = P(x0, z0)

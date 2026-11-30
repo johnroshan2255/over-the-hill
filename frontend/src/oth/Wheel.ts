@@ -33,6 +33,8 @@ export const ICONS = {
   /** a flag on its pole (BUILD: mark your land) */
   flag: 'M6 21V3 M6 4h11l-2.5 4L17 12H6',
   pause: 'M8 5v14M16 5v14',
+  /** a speech bubble (SAY: co-op's quick phrases) */
+  say: 'M4 5h16v10H11l-4 4v-4H4z M8 9h8M8 12h5',
   map: 'M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z M9 4v13.5M15 6.5V20',
   radar: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 12l6-5 M12 7.5a4.5 4.5 0 1 0 0.01 0',
   bike: 'M5.5 14a3.5 3.5 0 1 0 0.01 0z M18.5 14a3.5 3.5 0 1 0 0.01 0z M5.5 17.5 9 10h7l2.5 7.5 M9 10l3.5 7.5 M15 6h2.5l-1.5 4',

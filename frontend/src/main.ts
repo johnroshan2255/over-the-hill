@@ -4,7 +4,7 @@ import { coopRequested, requestCoop } from './net/api'
 import { loadSettings } from './settings'
 import { Menu } from './ui/Menu'
 import { fullscreenButton } from './ui/fullscreen'
-import { initPlatform, loadingStart, platform } from './platform'
+import { initPlatform, loadingStart, platform, takeInvite } from './platform'
 import { HowTo } from './oth/HowTo'
 import { isMobileDevice } from './rendering/quality/DeviceProfile'
 
@@ -66,10 +66,22 @@ async function start(resume: boolean, menu: Menu | null): Promise<void> {
 
 // THE PLATFORM (platform.ts — CrazyGames' SDK, framed only): begun now, alongside everything; the load reported
 loadingStart()
+/** (the title screen, when there is one: a friend's invite and "instant multiplayer" go through it) */
+let title: Menu | null = null
 void initPlatform().then(() => {
   // (CrazyGames has its own fullscreen button — "custom in-game fullscreen buttons are prohibited")
   if (platform.onCrazyGames) document.body.classList.add('oth-fs-none')
   else fullscreenButton() // (top right, from the title into the game)
+  // MULTIPLAYER, CrazyGames' way (docs.crazygames.com/requirements/multiplayer): started from a friend's invite —
+  // straight into their session, nothing to click through; from the multiplayer page ("instant multiplayer") —
+  // straight into a session of our own that friends can join; an invite taken while the title is still up — the same
+  // (once in play, oth/main.ts hears it)
+  if (!title) return
+  const t = title
+  platform.onInvite = (code) => t.joinCode(code)
+  const code = takeInvite()
+  if (code) t.joinCode(code)
+  else if (platform.instantMultiplayer) t.hostNow()
 })
 
 if (direct) {
@@ -77,7 +89,7 @@ if (direct) {
 } else {
   status.style.visibility = 'hidden' // (the title screen shows the loading)
   const howTo = new HowTo(() => isMobileDevice())
-  const menu: Menu = new Menu('title', { onHowTo: () => howTo.open(), onPlay: (resume) => { requestCoop(null); void start(resume, menu) }, onNewGame: () => { requestCoop(null); requestContinue(false); requestErase(); location.reload() }, onCoop: (world, kind) => { requestCoop(world, kind); void start(false, menu) } })
+  const menu: Menu = (title = new Menu('title', { onHowTo: () => howTo.open(), onPlay: (resume) => { requestCoop(null); void start(resume, menu) }, onNewGame: () => { requestCoop(null); requestContinue(false); requestErase(); location.reload() }, onCoop: (world, kind) => { requestCoop(world, kind); void start(false, menu) } }))
   // BEHIND THE TITLE (2026-11-28, the loading pass): the whole game loaded while the title is up — the map, the
   // world, the car, every shader — and let in when PLAY is pressed (oth/main.ts titleGate). ?behind=0: the old way,
   // only the files fetched ahead.

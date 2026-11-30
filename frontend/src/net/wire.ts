@@ -11,7 +11,9 @@ import WIRE from '../../../proto/wire.json'
 export interface Bag { wood: number; stone: number; metal: number }
 export interface PlayerView { sid: number; id: string; name: string }
 export interface Rules { offline_guard: boolean; regrow_min: number; refill_min: number; max_players: number; claim_min_r: number; claim_max_r: number; claims_per_player: number; creative: boolean }
-export interface WorldInfo { id: string; code: string; name: string; map: string; owner: string; rules: Rules }
+/** A session's kind (GTA Online's): found by matchmaking, a closed friend session, by its code, yours alone. */
+export type SessionKind = 'public' | 'friends' | 'invite' | 'solo'
+export interface WorldInfo { id: string; code: string; name: string; map: string; owner: string; rules: Rules; visibility: SessionKind }
 export interface Claim { id: string; owner: string; owner_name: string; x: number; z: number; r: number; y: number; stock: Bag; created: number }
 export interface Piece { id: string; kind: string; owner: string; claim: string; x: number; y: number; z: number; rot: number; variant: number }
 export type Mat = 'wood' | 'stone' | 'metal'
@@ -71,7 +73,33 @@ export type Ev =
   | { t: 'rope'; sid: number; state: RopeState; to: number; point: number; len: number; reel: boolean; x: number; y: number; z: number }
   /** (2026-11-28) player sid in player to's car at seat (1 front passenger, 2 back left, 3 back right) — to 0: out */
   | { t: 'seat'; sid: number; to: number; seat: number }
+  /** (2026-11-30) the server's word to the room: a restart on its way, a player put out */
+  | { t: 'notice'; text: string }
+  /** a vote to put player sid out (a public session): `by` voted — `votes` of the `need` are in */
+  | { t: 'vote'; sid: number; by: number; votes: number; need: number }
+  /** player sid said quick phrase `phrase` (net/phrases.ts) */
+  | { t: 'said'; sid: number; phrase: number }
+  /** (2026-11-30) THE CREW'S SURVEY as the room has it (told on joining): the grid's side, the cells explored as runs
+   *  (so many not, so many explored, …), the places found, the regions surveyed */
+  | { t: 'survey'; side: number; runs: number[]; found: number[]; regions: number[] }
+  /** cells player sid has just explored that the room hadn't */
+  | { t: 'seen'; sid: number; cells: number[] }
+  /** (2026-11-30) THE ROOM'S EVENT as it stands (docs/EVENTS.md): its kind and course (an index into proto/events.json's
+   *  courses of that kind), its phase and the ticks left in it (`head`: of the hider's head start), who's in, who hides;
+   *  `off` (with `why`) when none runs */
+  | { t: 'event'; id: number; kind: EventKind; phase: 'off' | 'call' | 'count' | 'run' | 'done'; course: number; left: number; head: number; entrants: number[]; hider: number; why: 'none' | 'few' | 'left' | 'over' }
+  /** the standings, once a second through an event's run (state: 0 in, 1 finished, 2 out) */
+  | { t: 'standing'; id: number; left: number; rows: { sid: number; score: number; state: number }[] }
+  /** an event's result: the places (0: none), the scores, each player's pay (◆) */
+  | { t: 'result'; id: number; kind: EventKind; rows: { sid: number; name: string; place: number; score: number; pay: number }[] }
+  /** what player sid WEARS of what the events have earned them (docs/events/REWARDS.md): a title's id ('' none), gear */
+  | { t: 'look'; sid: number; title: string; gear: string[] }
+  /** (to us alone) what an event has just unlocked — the rewards' ids — and our counts now */
+  | { t: 'earned'; items: string[]; played: number; wins: number }
 
+export type EventKind = 'race' | 'climb' | 'king' | 'hide'
+/** Why a player is reported. */
+export type Why = 'name' | 'abuse' | 'cheating' | 'griefing'
 export type Store = 'carry' | 'trailer'
 export type Zone = 'head' | 'body' | 'limb'
 /** A blow to a car (Damage.ts — in its own space), or its repair. */
@@ -106,6 +134,13 @@ export type Intent =
   | { t: 'sky'; hour: number | null; weather: SkySet; wait: boolean }
   | { t: 'rope'; state: RopeState; to: number; point: number; len: number; reel: boolean; x: number; y: number; z: number }
   | { t: 'seat'; to: number; seat: number }
+  | { t: 'kick'; sid: number }
+  | { t: 'report'; sid: number; why: Why }
+  | { t: 'say'; phrase: number }
+  | { t: 'seen'; cells: number[] }
+  | { t: 'enter'; event: number }
+  | { t: 'call'; kind: EventKind | 'any' }
+  | { t: 'wear'; title: string; gear: string[] }
 
 // ---- the schema, compiled once
 type Ty =

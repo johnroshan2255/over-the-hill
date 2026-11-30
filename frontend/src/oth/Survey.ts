@@ -61,6 +61,11 @@ export class Survey {
   onDone: ((id: number) => void) | null = null
   /** Told when a cell is seen (the fog thins there — Regions / MapFog). */
   onSeen: ((i: number, j: number) => void) | null = null
+  /** THE CREW'S ONE NOTE (2026-11-30 — docs/NEXT_coop.md §4: in co-op the land explored by anyone counts for all): the
+   *  cells the ROOM has (null: playing alone). What we pass that the room hasn't is told (`onCrew` — even land we knew
+   *  already: an old hand's driving counts for the crew); what the crew explores is ours too (`crewSeen`). */
+  private room: Uint8Array | null = null
+  onCrew: ((cells: number[]) => void) | null = null
   private wasDone = new Set<number>()
 
   constructor(private readonly regions: Regions, private readonly places: () => readonly Landmark[], private readonly isFound: (l: Landmark) => boolean, half: number, private readonly mapId: string, private readonly keep: boolean) {
@@ -95,6 +100,35 @@ export class Survey {
     try { localStorage.setItem(KEY(this.mapId), btoa(s)) } catch { /* (not kept) */ }
   }
 
+  /** In a co-op room whose survey grid is `side` cells a side (on joining, and again after a reconnect: the room's
+   *  cells start from what it then says — `crewSeen`). A grid that isn't ours: the crew's cells are left alone. */
+  joinCrew(side: number): boolean {
+    this.room = side === this.S ? new Uint8Array(this.S * this.S) : null
+    return !!this.room
+  }
+  /** Cells the crew has explored — the room's on joining, a friend's just now: the room's, and ours too. */
+  crewSeen(cells: readonly number[]): void {
+    if (!this.room) return
+    let changed = false
+    for (const q of cells) {
+      if (!(q >= 0 && q < this.seen.length)) continue
+      this.room[q] = 1
+      if (this.seen[q]) continue
+      this.seen[q] = 1
+      this.got[this.reg[q]]++
+      changed = true
+      this.onSeen?.(q % this.S, (q / this.S) | 0)
+    }
+    if (changed) { this.dirty = true; this.saveT = 3; this.check() }
+  }
+  /** The cells a room's runs stand for (so many unexplored, so many explored, … — the wire's `survey`). */
+  static cellsOf(runs: readonly number[]): number[] {
+    const out: number[] = []
+    let q = 0, on = false
+    for (const n of runs) { if (on) for (let k = 0; k < n; k++) out.push(q + k); q += n; on = !on }
+    return out
+  }
+
   /** Each frame: where the player is (any way of going about). Cells within SEE m seen, twice a second. */
   update(dt: number, x: number, z: number): void {
     if ((this.t -= dt) > 0) { if (this.dirty && (this.saveT -= dt) <= 0) { this.dirty = false; this.save() } return }
@@ -102,17 +136,22 @@ export class Survey {
     const S = this.S, H = this.half, r = Math.ceil(SEE / CELL)
     const ci = Math.floor((x + H) / CELL), cj = Math.floor((z + H) / CELL)
     let changed = false
+    let crew: number[] | null = null
     for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
       if (i < 0 || j < 0 || i >= S || j >= S) continue
       const q = j * S + i
-      if (this.seen[q]) continue
+      if (this.seen[q] && (!this.room || this.room[q])) continue
       const mx = -H + (i + 0.5) * CELL, mz = -H + (j + 0.5) * CELL
       if ((mx - x) ** 2 + (mz - z) ** 2 > SEE * SEE) continue
+      // (the crew's: news to the room though it may be none to us)
+      if (this.room && !this.room[q]) { this.room[q] = 1; (crew ??= []).push(q) }
+      if (this.seen[q]) continue
       this.seen[q] = 1
       this.got[this.reg[q]]++
       changed = true
       this.onSeen?.(i, j)
     }
+    if (crew) this.onCrew?.(crew)
     if (changed) { this.dirty = true; this.saveT = 3; this.check() }
   }
 

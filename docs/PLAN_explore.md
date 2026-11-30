@@ -449,3 +449,48 @@ something you did or you need it to play:
 - **kept**: discoveries and their ◆, the survey and the towers, repairs, camp and rest, the GPS and the autopilot, the
   winch, co-op, the engine dead / on fire / the car wrecked. (`texttest.mjs` in the session's scratchpad: a new game's
   first minute driven hard says only "badly damaged"; stopped at Hank's Garage, no card.)
+
+## 2026-11-30 (8) — the whole country again: the outland played, built after you're driving
+
+The user: *"fix the roads — in the valley it's okay, but the other places have a lot of plain places; make it like the
+valley, but check the fps"* — the outland (outside the 4 km box), *"for rocks use our rock texture / shader, no need of
+actual rocks"*, and of the ways offered: **on, its trees and bushes built after you're driving**.
+
+- **The map is the whole country by default** (`MapData.outlandOn`; the map worker's `whole`): the valley and the
+  outland round it, ±6144 m — its roads, woods, parkland, bushes, the Wardens' ruins and towns, the wonders, the old
+  towers. `?outland=0`: the valley alone, as §1 had it. The regions are the valley's five; a point out there is the
+  nearest tower's region (`Regions.of`), so the map's fog covers it with that region until its tower's climbed. The
+  edge's hold (`Vehicle.edge`, on `map.play`) is at the country's edge now — "The edge of the map — turn back".
+- **No rock models out there** (`Rocks.ts OMODELS`): the outland's boulders, boulder fields, crags and ledges,
+  outcrops and verge stones are off; the ground's own painted bare rock (Terrain's OBARE patches — the rock shader)
+  stays. `?orockmodels=1` brings them back (each still has its own `?orocks= ?zones= ?crags= ?orock2=`).
+- **The outland's trees and bushes are placed AFTER THE GAME HAS BEGUN** (`World.outlandJob`, run from main.ts once
+  the title's gone and the cave's made, 3 ms a frame — `?obudget=`): `placeTrees` / `placeBushes` take a `part`
+  (`'box'` in the load, `'out'` after — every outland cell is on its own seed, so the two are the same trees as one
+  run), kept off the places' and ruins' ground as the valley's are, then `Trees.append` / `Bushes.append` number them
+  after the valley's — **no valley tree's number moves** (co-op's felled trees are by number; `Gather` fells an
+  outland one once it stands, and fells only the valley's: the server's ground is the box). The trunks (`Physics`'
+  grid takes the new ones), the GPS's way round them (`Guide.obstaclesChanged`) and the clutter's woods
+  (`Clutter.addTrees`) follow. Placed late they stand on the ground as the places' pads left it (placed in the load,
+  811 of 417 000 stood where the ground was before the pads). `?olate=0`: all of it in the load (the A/B).
+  `__oth.outlandPlaced` says when it's done — `abq`, `drivecam` and `shot.mjs` wait for it.
+- **The load's other costs cut, the picture the same**: the places' ground looked up in a 64 m grid (World.ts `open`;
+  was every circle for every tree and bush), the lakes' box test before their shore (`MapData.nearLake`), the
+  Wardens' keep-off circles in a grid (`Wardens.ts KeepOff` — the plan 247 → 165 ms unthrottled; the sites, the trees
+  and the bushes hash the same as before), the map's outland chart painted after the start (`Chart.farGo`) — the
+  loading's warm-up of the map painted it whole: 2 s of a phone's load.
+
+**What it costs** (CPU ×4, LOW, the dev server — `loadcost.mjs`, `marks.mjs` in the session's scratchpad):
+
+| | the valley alone (`?outland=0`) | the whole country, everything in the load | now |
+|---|---|---|---|
+| ready | 13.8 s | ~23 s | 16.5 s |
+| the world's build | 2.5 s | 9.7 s | 4.7 s |
+| JS heap | 316 MB | 406 MB | 351–380 MB at ready, ~360 MB once the outland's placed |
+| download | 50.3 MB | 50.3 MB | 50.3 MB |
+
+The outland's placing after the start: ~29 s of frames at CPU ×4 (3 ms of each), 373 000 trees and their bushes. The
+start is in the valley's middle, 1.5 km and more from the outland: it's done long before you can drive there. What's
+still in the load for the outland: the Wardens' plan (0.7 s at ×4 — one solid computation, not sliced: run during play
+it would freeze a phone for most of a second), their build, the clutter, the landmarks', the map's preparing (the
+worker: ~0.6 s more).

@@ -1,6 +1,6 @@
-import { type Account, socketUrl } from './api'
+import { type Account, ApiError, enterWorld, socketUrl } from './api'
 import { type Ent, FLAG_TELEPORT, Kind, poseFrame, readPoses } from './pose'
-import { type Claim, decodeEv, encodeIntent, type Ev, type Intent, type Inv, type Loose, type Piece, type PlayerView, type Pond, type Stroke, type WireWeapon, type WireZone, type WorldInfo, type DentKind, type SkySet, type RopeState } from './wire'
+import { type Claim, decodeEv, encodeIntent, type Ev, type Intent, type Inv, type Loose, type Piece, type PlayerView, type Pond, type Stroke, type WireWeapon, type WireZone, type WorldInfo, type DentKind, type SkySet, type RopeState, type Why } from './wire'
 
 /**
  * A CO-OP SESSION — one world's WebSocket (backend/README.md): the world as the server says it is (players, claims and
@@ -106,6 +106,8 @@ export interface Remote {
   /** Their car's paint as their garage has it ("#rrggbb"; '' — the car's own) — the `ride` event: every screen alike. */
   paint: string
   weapon: WireWeapon; hp: number; down: boolean
+  /** What they WEAR of what the events have earned them (docs/events/REWARDS.md): a title's id ('' none), their gear. */
+  title: string; gear: string[]
   /** Their TOW ROPE as last told (Tow.ts): null — on its drum; `at` when it was told (performance.now: the reel's
    *  length run on between their word). */
   rope: { state: RopeState; to: number; point: number; len: number; reel: boolean; x: number; y: number; z: number; at: number } | null
@@ -120,7 +122,7 @@ export function colourOf(id: string): string {
 }
 
 /** Why a connection ended for good — no use trying again (the server's words: another tab took over, it's full). */
-const FATAL = /somewhere else|full|solo|code first|no such world|unknown player/i
+const FATAL = /somewhere else|full|solo|code first|no such world|unknown player|has ended|kicked|too many messages/i
 
 export class Session {
   readonly world: WorldInfo
@@ -163,6 +165,9 @@ export class Session {
   rtt = 0
   /** The world's hour and weather as last told (sky.rs) — joining, it comes right after the welcome. */
   sky: Extract<Ev, { t: 'sky' }> | null = null
+  /** THE CREW'S SURVEY as the room had it when we came (and again after a reconnect) — it comes right after the
+   *  welcome too; what's explored after that comes as `seen` / `unlock`. */
+  crew: Extract<Ev, { t: 'survey' }> | null = null
   /** Bytes in / out (the HUD's debug line). */
   bytesIn = 0
   bytesOut = 0
@@ -300,10 +305,29 @@ export class Session {
   unlock(what: 0 | 1, id: number): void {
     if (!this.closed) this.send(encodeIntent({ t: 'unlock', what, id }))
   }
+  /** LAND EXPLORED (Survey.ts): the cells we've just passed that the crew hadn't — the room keeps them, the others
+   *  are told. */
+  seen(cells: number[]): void {
+    if (!this.closed && cells.length) this.send(encodeIntent({ t: 'seen', cells }))
+  }
   /** A REPAIR KIT used on player `to`'s car (main.ts): their game mends it. */
   fix(to: number): void {
     if (!this.closed) this.send(encodeIntent({ t: 'fix', to }))
   }
+  /** PLAYER `sid` OUT of the session: the host's word in a session of their own; in a public one our VOTE (the
+   *  server counts them — more than half of the others, two at least). Rejects with why not. */
+  kick(sid: number): Promise<void> { return this.ask({ t: 'kick', sid }) }
+  /** Player `sid` reported to whoever runs the server (once each). */
+  report(sid: number, why: Why): Promise<void> { return this.ask({ t: 'report', sid, why }) }
+  /** A quick phrase said (net/phrases.ts) — the others are told. Rejects: said too fast. */
+  say(phrase: number): Promise<void> { return this.ask({ t: 'say', phrase }) }
+  /** WHAT WE WEAR of what the events have earned us (told by the server as it has it on joining — `look`). */
+  title = ''
+  gear: string[] = []
+  /** A title ('' none) and gear put on: the server checks they're ours and tells everyone. */
+  wear(title: string, gear: string[] = this.gear): Promise<void> { return this.ask({ t: 'wear', title, gear }) }
+  /** THE HOST STARTS AN EVENT (a session of their own — docs/EVENTS.md): which, or whichever comes next. */
+  callEvent(kind: import('./wire').EventKind | 'any' = 'any'): Promise<void> { return this.ask({ t: 'call', kind }) }
   /** INTO ANOTHER'S CAR (their sid) at `seat` — or out, to 0. Resolves when the server takes it. */
   seat(to: number, seat: number): Promise<void> {
     return this.ask({ t: 'seat', to, seat })
@@ -379,7 +403,15 @@ export class Session {
       this.reconnecting = ''
       this.onRejoined?.()
     } catch (e) {
-      this.ended(e instanceof Error ? e.message : 'The connection to the server was lost')
+      let why = e instanceof Error ? e.message : 'The connection to the server was lost'
+      // (a socket that won't open says nothing of why: asked over HTTP once it has failed twice — the room CLOSED while
+      //  we were away (a public room nobody was in for 2 minutes — the server's sweep), or filled: no use trying on)
+      if (!this.closed && this.tries >= 2) {
+        try { await enterWorld(this.account, this.world.id) } catch (h) {
+          if (h instanceof ApiError && (h.status === 404 || h.status === 403 || h.status === 409)) why = h.status === 404 ? 'The session has ended' : h.message
+        }
+      }
+      this.ended(why)
     }
   }
 
@@ -399,7 +431,7 @@ export class Session {
     for (const p of w.state.players) {
       if (p.sid === w.you.sid) continue
       const r = this.remotes.get(p.sid)
-      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', weapon: 'fists', hp: 100, down: false, rope: null })
+      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', weapon: 'fists', hp: 100, down: false, rope: null, title: '', gear: [] })
       else { this.addPlayer(p.sid, p.id, p.name); evs.push({ t: 'joined', sid: p.sid, id: p.id, name: p.name }) }
     }
     this.seats.clear()
@@ -451,7 +483,7 @@ export class Session {
   }
 
   private addPlayer(sid: number, id: string, name: string): void {
-    this.remotes.set(sid, { sid, id, name, colour: colourOf(id), car: '', paint: '', tracks: new Map(), clock: newClock(), weapon: 'fists', hp: 100, down: false, rope: null })
+    this.remotes.set(sid, { sid, id, name, colour: colourOf(id), car: '', paint: '', tracks: new Map(), clock: newClock(), weapon: 'fists', hp: 100, down: false, rope: null, title: '', gear: [] })
   }
 
   private message(b: Uint8Array): void {
@@ -511,6 +543,8 @@ export class Session {
       case 'left': this.remotes.delete(e.sid); this.seats.delete(e.sid); break
       case 'seat': { if (e.to) this.seats.set(e.sid, { to: e.to, seat: e.seat }); else this.seats.delete(e.sid); break }
       case 'sky': this.sky = e; break
+      case 'survey': this.crew = e; break
+      case 'look': { if (e.sid === this.me.sid) { this.title = e.title; this.gear = e.gear } const r = this.remotes.get(e.sid); if (r) { r.title = e.title; r.gear = e.gear } break }
       case 'rope': {
         if (e.sid === this.me.sid) break // (ours, changed by the server — their car gone: Tow.ts hears it)
         const r = this.remotes.get(e.sid)

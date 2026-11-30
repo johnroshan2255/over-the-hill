@@ -369,7 +369,7 @@ issues")** — `scripts/harness/hostpaint.mjs`:
 Not done: no jacking a car (only its player drives it), no drive-bys from a seat, a 2-door's back seats are not used
 (only its doors' seats); the friends list is who you've shared a session with — there are no friend requests.
 
-## §11 THE NEXT CO-OP — the plan (2026-11-29; not built)
+## §11 THE NEXT CO-OP — the plan (2026-11-29; built 2026-11-30: §12)
 
 The user: "once this is done, what about co-op — the limit 10, but it must handle a lot of rooms of 10 (a server to
 buy later); what do we do in multiplayer?" — then: "no trailers, no guns or fights; idea 3 (events) is really good,
@@ -398,3 +398,76 @@ Order: the cap and matchmaking, the load test → the shared note → race to th
 the hill → the cosmetics. (2026-11-30: the fog in the world was removed at the user's word — FOG HUNT needs a
 replacement; the hand-off with the order and the checks: `docs/NEXT_coop.md`.) Open: event money (everyone in it plus a winner's bonus, or winner takes most); the first
 server's region (India, Europe, the US).
+
+## 12. Ten a room, strangers, the crew's note, the events (2026-11-30 — §11 built)
+
+The user: "start, all, don't stop until it's done" (`docs/NEXT_coop.md`, in its order). What each step is, what it
+was checked with, what was found on the way.
+
+**1 · Ten a room, rooms that come and go.** Every session holds 10 (`world.rs MAX_ROOM`; an old world's 16 is read as
+10). Matchmaking counts who is ON THEIR WAY: a seat is held 20 s for each player it sends to a room (`Hub::hold`), so
+eleven who look at once are ten in one room and one in a new one — before, all eleven were sent to the one room and
+the last was told "full" at its door. A public room nobody has been in for 2 minutes is closed (`Hub::sweep`, every
+15 s; its row kept 30 days for the stats, its things and members dropped). A room by its code that's full says so:
+`That session is full (10 / 10)`. The game: `n / 10` in the chip and ONLINE; a public room that filled on the way —
+another found by itself; a line that stays down asks the server why (`Session.retry` → "The session has ended"), so
+a game never retries a closed room for a minute. `cargo test` (`ten_a_room_and_rooms_that_close`: the clock moved by
+hand, `a_room_holds_ten`); `coopsession.mjs` N=6.
+
+**2 · The load test** — `backend/README.md` "Fast": 100 / 200 / 300 rooms of ten bots through matchmaking, hopping
+rooms, a minute each on the laptop: **3 000 players at 1.54 cores, 84 MB, round trip p99 4 ms**, a player 3.94 KB/s
+down. Found by it: each socket kept a 128 KB read buffer (the library's default) — 462 MB and 2.5 cores at 3 000
+players; read into 8 KB, a third of the memory and half the CPU. One process holds it; nothing to split. Left: the
+same for an hour on the rented 4-core box.
+
+**3 · Ready for strangers.**
+- **wss, restarts, backups** (`backend/deploy/`): Caddy before the server (TLS, the sockets passed through), a systemd
+  unit that restarts it, `deploy.sh`; **a draining restart** — SIGTERM: nobody new let in (`503`), everyone told ("The
+  server restarts for an update in 5 minutes — you'll be back in on your own"), the rooms given `OVERHILL_DRAIN_SECS`
+  to empty, then let go with "the server is restarting": the games reconnect by themselves; **the database copied
+  nightly** (`VACUUM INTO`, 7 kept); **the health page** `/status` (players, rooms, the minute's p50 / p99 waits).
+- **Names filtered** (`filter.rs`: a bad name comes back as "Ranger 4821"; look-alikes, spelt-out and stretched words
+  read; "Scunthorpe", "Yamashita", "therapist" pass), **sends rate-limited** at the socket (poses 30 a second, the
+  rest 40; a flood — 200 over — let go: "too many messages") and at the door (sign-ups and matchmaking an address),
+  **kick and report**: the host's word in a session of their own, a VOTE in a public one (over half of the others,
+  two at least); the kicked are never sent back to that room; reports kept for `/v1/admin/reports`, a ban.
+- **Chat: quick phrases only** (the user's open choice, taken as the safest): T, twelve phrases, sent as a number —
+  nothing typed reaches a stranger; typed chat only in a session of your own, and read by the filter.
+- **CrazyGames** (their docs read 2026-11-30 — the invite button the hand-off named is deprecated): the ROOM told
+  (`updateRoom` — their Join / Invite work from it — and `leftRoom`), an invite taken at the start (`inviteParams`)
+  or while playing (the room join listener) straight into the session, "instant multiplayer" straight into a session
+  of one's own, their username as the player's name, `disableChat` obeyed (`?disableChat=true` forces it), an invite
+  link from ONLINE. The build is told the server's address: `VITE_SERVER=https://… npm run build`.
+- `cargo test` (`ready_for_strangers`: all of it over real sockets); **`coopstrangers.mjs`**, 40 of 40 in browsers: a
+  phrase said and not shown where chat is disabled, a report, a vote that puts a player out, a flood cut off, **a
+  draining restart with both players back in by themselves 5.2 s after the signal**, and **a player on https joining
+  over wss through Caddy** (`CADDY=<its binary>`: the shipped Caddyfile's own block, a local certificate).
+
+**4 · The crew's one survey note.** What a room has explored together is the room's (`world.rs Crew`: the land as a
+bit a 64 m cell, the places found, the regions surveyed — kept with the room's things, told whole to whoever joins:
+`survey`). A game tells the cells it passes that the ROOM hasn't (`seen` — even land its player knew: an old hand's
+driving counts for a new crew, and passing a place they'd found finds it for the crew), takes the crew's as its own,
+and the note is done for all when it's done for one. A tower surveyed by anyone: **the full reveal in the world for
+whoever stands within 400 m and can look** (on foot, a passenger, or stopped) — "Surveyed by Asha from Fork Lookout"
+—, **a card and the minimap's burn for the rest**; everyone paid. A late joiner gets the room's regions, places and
+land, paid as if they'd been there, said in one line. An old hand's own past is NOT handed to a room by their joining
+it — only what they do there. Found on the way: a jump (a reset) could have its cells judged by where the player had
+been — `seen` goes after the pose now (`Coop.tell`); "Asha found …" was said over "your notes are done" — one line
+now, the note's after it. **`coopsurvey.mjs`**, 31 of 31: one drives a region's land and two others' notes fill, the
+places and their pay shared, the reveal near and the card far, a late joiner, an old hand in a new crew, and the
+room's survey still there after the server restarts.
+
+**5 · The events** — `docs/EVENTS.md`: RACE TO THE TOWER, HILL CLIMB, KING OF THE HILL and — where the plan had FOG
+HUNT — HIDE & SEEK; server-run, specs first (`docs/events/*.md` → `proto/events.json`), 69 of 69 in browsers
+(`coopevent.mjs`).
+
+**6 · What the events pay** — `docs/events/REWARDS.md`: seven ranger titles and four paints, kept with the account on
+the server; a title over the name tag and in ONLINE. The ROOF RACKS and LIGHTS are not built (models, a part a car).
+
+**The budgets**: the wire 3.94 KB/s a player down at ten a room, all within 300 m (≤ 4.8 with its framing — under the
+5); a remote car costs nothing new a frame (a title is a string compared; an event's ring and card are under the
+noise — `MODE=event coopcost.mjs`). Not measured again here: nine other cars on a phone's CPU (`coopcost.mjs` at
+CPU ×4 — `docs/PLAN_perf_drive.md` §7, the draws, comes first).
+
+One machine only, as before: not on phones, not over a real network, not on CrazyGames' own page.
+

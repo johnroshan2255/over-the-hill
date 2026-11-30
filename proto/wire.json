@@ -10,13 +10,19 @@
     "dent": ["crash", "shot", "repair", "land", "blast"],
     "weather": ["auto", "clear", "cloudy", "rain"],
     "sky_set": ["keep", "auto", "clear", "cloudy", "rain"],
-    "rope": ["none", "hand", "hooked"]
+    "rope": ["none", "hand", "hooked"],
+    "kind": ["public", "friends", "invite", "solo"],
+    "why": ["name", "abuse", "cheating", "griefing"],
+    "event_kind": ["race", "climb", "king", "hide"],
+    "event_pick": ["race", "climb", "king", "hide", "any"],
+    "event_phase": ["off", "call", "count", "run", "done"],
+    "event_why": ["none", "few", "left", "over"]
   },
   "types": {
     "bag": { "obj": [["wood", "var"], ["stone", "var"], ["metal", "var"]] },
     "player": { "obj": [["sid", "var"], ["id", "str"], ["name", "str"]] },
     "rules": { "obj": [["offline_guard", "bool"], ["regrow_min", "var"], ["refill_min", "var"], ["max_players", "var"], ["claim_min_r", "f32"], ["claim_max_r", "f32"], ["claims_per_player", "var"], ["creative", "bool"]] },
-    "world": { "obj": [["id", "str"], ["code", "str"], ["name", "str"], ["map", "str"], ["owner", "str"], ["rules", "rules"]] },
+    "world": { "obj": [["id", "str"], ["code", "str"], ["name", "str"], ["map", "str"], ["owner", "str"], ["rules", "rules"], ["visibility", "kind"]] },
     "claim": { "obj": [["id", "str"], ["owner", "str"], ["owner_name", "str"], ["x", "f32"], ["z", "f32"], ["r", "f32"], ["y", "f32"], ["stock", "bag"], ["created", "u64"]] },
     "piece": { "obj": [["id", "str"], ["kind", "str"], ["owner", "str"], ["claim", "str"], ["x", "f32"], ["y", "f32"], ["z", "f32"], ["rot", "f32"], ["variant", "u8"]] },
     "loose": { "obj": [["id", "str"], ["mat", "mat"], ["qty", "var"], ["x", "f32"], ["y", "f32"], ["z", "f32"], ["claim", "strn"]] },
@@ -77,7 +83,17 @@
     "seat": [64, [["sid", "var"], ["to", "var"], ["seat", "u8"]]],
     "host": [65, [["sid", "var"]]],
     "unlock": [66, [["sid", "var"], ["what", "u8"], ["id", "var"]]],
-    "fix": [67, [["sid", "var"], ["to", "var"]]]
+    "fix": [67, [["sid", "var"], ["to", "var"]]],
+    "notice": [68, [["text", "str"]]],
+    "vote": [69, [["sid", "var"], ["by", "var"], ["votes", "var"], ["need", "var"]]],
+    "said": [70, [["sid", "var"], ["phrase", "u8"]]],
+    "survey": [71, [["side", "var"], ["runs", { "list": "var" }], ["found", { "list": "var" }], ["regions", { "list": "var" }]]],
+    "seen": [72, [["sid", "var"], ["cells", { "list": "var" }]]],
+    "event": [73, [["id", "var"], ["kind", "event_kind"], ["phase", "event_phase"], ["course", "var"], ["left", "var"], ["head", "var"], ["entrants", { "list": "var" }], ["hider", "var"], ["why", "event_why"]]],
+    "standing": [74, [["id", "var"], ["left", "var"], ["rows", { "list": { "obj": [["sid", "var"], ["score", "f32"], ["state", "u8"]] } }]]],
+    "result": [75, [["id", "var"], ["kind", "event_kind"], ["rows", { "list": { "obj": [["sid", "var"], ["name", "str"], ["place", "u8"], ["score", "f32"], ["pay", "var"]] } }]]],
+    "look": [76, [["sid", "var"], ["title", "str"], ["gear", { "list": "str" }]]],
+    "earned": [77, [["items", { "list": "str" }], ["played", "var"], ["wins", "var"]]]
   },
   "intents": {
     "chat": [10, [["text", "str"]]],
@@ -104,6 +120,13 @@
     "rope": [7, [["state", "rope"], ["to", "var"], ["point", "u8"], ["len", "f32"], ["reel", "bool"], ["x", "f32"], ["y", "f32"], ["z", "f32"]]],
     "seat": [6, [["to", "var"], ["seat", "u8"]]],
     "unlock": [5, [["what", "u8"], ["id", "var"]]],
-    "fix": [4, [["to", "var"]]]
+    "fix": [4, [["to", "var"]]],
+    "kick": [3, [["sid", "var"]]],
+    "report": [100, [["sid", "var"], ["why", "why"]]],
+    "say": [101, [["phrase", "u8"]]],
+    "seen": [102, [["cells", { "list": "var" }]]],
+    "enter": [103, [["event", "var"]]],
+    "call": [104, [["kind", "event_pick"]]],
+    "wear": [105, [["title", "str"], ["gear", { "list": "str" }]]]
   }
 }

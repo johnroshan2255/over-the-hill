@@ -392,7 +392,7 @@ export class MapView {
     const src: HTMLCanvasElement = this.o.chart.canvas
     // (the outland's chart under the box's: its relief and snow)
     const far = this.o.chart.far
-    if (far && this.o.chart.ready) {
+    if (far && this.o.chart.farReady) {
       const fh = this.o.chart.farHalf, fs = far.width
       g.imageSmoothingEnabled = true
       g.drawImage(far, ((V.cx - V.v + fh) / (2 * fh)) * fs, ((V.cz - V.v + fh) / (2 * fh)) * fs, (V.v / fh) * fs, (V.v / fh) * fs, 0, 0, S, S)

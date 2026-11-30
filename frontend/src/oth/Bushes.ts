@@ -28,8 +28,9 @@ const STRIDE = 7 // x, y, z, size, rotation, kind, seed
 const _dir = new GFX.Vector3()
 export class Bushes {
   readonly group = new GFX.Group()
-  readonly data: Float32Array
-  readonly count: number
+  /** (grown once by append: the outland's, placed after the game has begun) */
+  data: Float32Array
+  count: number
   private readonly tiles = new Map<number, number[]>()
   private readonly lods: { geo: GFX.InstancedBufferGeometry; a0: GFX.InstancedBufferAttribute; a1: GFX.InstancedBufferAttribute; max: number; n: number }[] = []
   private readonly frustum = new GFX.Frustum()
@@ -47,13 +48,8 @@ export class Bushes {
     this.reach = tier.bushReach
     if (!placed) { const out: number[] = []; for (const _ of placeBushes(map, rocks, out)); placed = new Float32Array(out) }
     this.data = placed
-    this.count = this.data.length / STRIDE
-    for (let i = 0; i < this.count; i++) {
-      const o = i * STRIDE, k = this.key(Math.floor(this.data[o] / TILE), Math.floor(this.data[o + 2] / TILE))
-      let l = this.tiles.get(k)
-      if (!l) this.tiles.set(k, (l = []))
-      l.push(i)
-    }
+    this.count = 0
+    this.tile(this.data.length / STRIDE)
     const mat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: new GFX.Vector4(map.far.n, map.far.step, map.far.origin, 0) }, uLeafTex: { value: leafTex } },
@@ -83,6 +79,25 @@ export class Bushes {
     }
   }
 
+  /** (the bushes from `count` to n into their 64 m tiles) */
+  private tile(n: number): void {
+    for (let i = this.count; i < n; i++) {
+      const o = i * STRIDE, k = this.key(Math.floor(this.data[o] / TILE), Math.floor(this.data[o + 2] / TILE))
+      let l = this.tiles.get(k)
+      if (!l) this.tiles.set(k, (l = []))
+      l.push(i)
+    }
+    this.count = n
+  }
+  /** MORE BUSHES after the rest (World.outlandJob: the outland's, placed once the game has begun). */
+  append(more: Float32Array): void {
+    if (!more.length) return
+    const d = new Float32Array(this.data.length + more.length)
+    d.set(this.data); d.set(more, this.data.length)
+    this.data = d
+    this.tile(d.length / STRIDE)
+    this.lastPos.set(1e9, 0, 0)
+  }
   private key(i: number, j: number): number { return (i + 512) * 1024 + (j + 512) }
 
   /** Terrain occlusion (main.ts sets it): tiles behind the hills are skipped. */
@@ -261,13 +276,14 @@ void main() {
 
 /** Where the bushes stand, into `out` (STRIDE numbers a bush): a row of the grid at a time — it YIELDS after each (a
  *  world built behind another spreads it over frames: World.build). */
-export function* placeBushes(map: MapData, rocks: Rocks, out: number[]): Generator<void, void, void> {
+/** part: as placeTrees' — 'box' the valley's, 'out' the outland's (after the trees' 'out': the parkland's groves), 'all'. */
+export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'all' | 'box' | 'out' = 'all'): Generator<void, void, void> {
   const G = 9, half = map.half - 50
   let s = 0x1b873593
   const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
   const mk: [number, number, number, number] = [0, 0, 0, 0]
   const hw = map.meta.trails.hw, fp = rocks.footprint.image.data as Uint8Array, g = map.inner
-  for (let gz = -half; gz < half; gz += G, yield) {
+  if (part !== 'out') for (let gz = -half; gz < half; gz += G, yield) {
     for (let gx = -half; gx < half; gx += G) {
       // (the desert: each cell its own seed — a mask change elsewhere moves no bush here; DESERT_MATCH round 6. The
       //  valley keeps its one stream)
@@ -295,15 +311,15 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[]): Generat
     }
   }
   // THE GROVES' BUSHES (Groves.ts): about the feet of each group of trees
-  for (const gv of grovesOf(map, rocks)) for (const [x, z, size, kind] of gv.bushes) {
+  if (part !== 'out') for (const gv of grovesOf(map, rocks)) for (const [x, z, size, kind] of gv.bushes) {
     s = cellSeed(Math.round(x * 3), Math.round(z * 3), 78)
     out.push(x, map.height(x, z) - 0.12 * size, z, size, rnd() * Math.PI * 2, kind, rnd())
   }
   // THE VERGES (2026-11-06, the user: "the valley feels empty"): ~3.6 bushes stood within 25 m of a track — groups of
   // one to three along both edges, thick on the green and at the forest's edge, sparse on the gold; each spot its own
   // seed, after the field: no bush above moves. ?verge=0: without them (the A/B)
-  if (gameParams().get('verge') === '0') return
-  for (const L of map.meta.trails.lines) {
+  // (?verge=0 used to end the placing here — the outland's bushes went with it; now only the verges go)
+  if (part !== 'out' && gameParams().get('verge') !== '0') for (const L of map.meta.trails.lines) {
     let t = 0
     for (let i = 1; i < L.length; i++) {
       const [x0, z0] = L[i - 1], dx = L[i][0] - x0, dz = L[i][1] - z0, l = Math.hypot(dx, dz)
@@ -339,7 +355,7 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[]): Generat
   // flanks, thinner up the hills and gone by 600 m, none on a slope a bush couldn't hold, on a road, in a lake or in
   // the snow; and a hedge of them along both verges of every road. A 13 m grid, each cell on its own seed (nothing in
   // the box moves; most cells turned away by the noise before the ground is asked). ?obush=0: none (the A/B).
-  if (map.play > map.half + 100 && new URLSearchParams(location.search).get('obush') !== '0') {
+  if (part !== 'box' && map.play > map.half + 100 && new URLSearchParams(location.search).get('obush') !== '0') {
     const GO = 13, ho = map.play - 60, hb = map.half - 50, sn = map.meta.outland?.snow
     // (2026-11-17 — the outland as the valley: half the valley's bushes / km² out there; now as many — the thickets
     //  fuller and the open country's scatter thicker. ?oveg=0: as it was)

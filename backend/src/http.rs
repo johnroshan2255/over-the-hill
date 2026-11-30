@@ -1,14 +1,19 @@
 //! THE HTTP API and the WebSocket upgrade (backend/README.md lists them).
 
-use std::sync::Arc;
+use std::{
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, Mutex, atomic::Ordering::Relaxed},
+    time::Instant,
+};
 
 use axum::{
     Json, Router,
     extract::{
-        FromRequestParts, Path, Query, State,
+        ConnectInfo, FromRequestParts, Path, Query, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
-    http::{StatusCode, request::Parts},
+    http::{HeaderValue, StatusCode, request::Parts},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -21,10 +26,13 @@ use tokio::sync::{mpsc, oneshot};
 use crate::{
     App, catalog,
     db::{PlayerRow, Session},
+    filter,
     map::MAPS,
-    proto, wire,
+    proto,
+    stats::Stats,
+    wire,
     util::{clean_name, hex, rand_code, rand_hex32, rand_id},
-    world::{Cmd, Out, Rules, WorldHandle, WorldInfo},
+    world::{Cmd, MAX_ROOM, Out, Rules, WorldHandle, WorldInfo},
 };
 
 type Shared = Arc<App>;
@@ -72,19 +80,134 @@ impl FromRequestParts<Shared> for Player {
 }
 
 async fn player_of(app: &Shared, token: &str) -> Res<Player> {
-    app.db
-        .player_by_token(token_hash(token.trim()))
-        .await?
-        .map(Player)
-        .ok_or(AppError(StatusCode::UNAUTHORIZED, "unknown player".into()))
+    let p = app.db.player_by_token(token_hash(token.trim())).await?.ok_or(AppError(StatusCode::UNAUTHORIZED, "unknown player".into()))?;
+    if p.banned {
+        return Err(AppError(StatusCode::FORBIDDEN, "this account is banned".into()));
+    }
+    Ok(Player(p))
+}
+
+/// WHO ASKS (their address): the socket's — or, behind our own proxy (Caddy on the loopback), the last address it
+/// wrote in `X-Forwarded-For`. Never a header a stranger sent us directly.
+pub struct Caller(pub IpAddr);
+
+impl FromRequestParts<Shared> for Caller {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &Shared) -> Res<Caller> {
+        let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+        let Some(peer) = peer else { return Ok(Caller(IpAddr::from([127, 0, 0, 1]))) };
+        if peer.is_loopback()
+            && let Some(f) = parts.headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
+            && let Some(ip) = f.rsplit(',').next().and_then(|a| a.trim().parse().ok())
+        {
+            return Ok(Caller(ip));
+        }
+        Ok(Caller(peer))
+    }
+}
+
+/// HOW OFTEN ONE ADDRESS MAY ASK (2026-11-30 — ready for strangers): new accounts and matchmaking, the two requests
+/// that make rows. A bucket an address and a kind: `per_min` a minute, as many at once. (A school's Chromebooks share
+/// an address: the limits are a classroom's worth, not a player's. The load test raises them — its bots are one address.)
+#[derive(Default)]
+pub struct Gate {
+    seen: Mutex<HashMap<(IpAddr, u8), (f32, Instant)>>,
+}
+
+impl Gate {
+    /// May `ip` do `kind` now?
+    pub fn pass(&self, ip: IpAddr, kind: u8, per_min: u32, now: Instant) -> bool {
+        let cap = per_min as f32;
+        let mut m = self.seen.lock().unwrap();
+        // (the book kept small: addresses not heard from for ten minutes forgotten once it has grown)
+        if m.len() > 20_000 {
+            m.retain(|_, (_, at)| now.saturating_duration_since(*at).as_secs() < 600);
+        }
+        let (tokens, at) = m.entry((ip, kind)).or_insert((cap, now));
+        *tokens = (*tokens + now.saturating_duration_since(*at).as_secs_f32() * cap / 60.0).min(cap);
+        *at = now;
+        if *tokens >= 1.0 {
+            *tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+const GATE_SIGNUP: u8 = 0;
+const GATE_FIND: u8 = 1;
+
+fn gate(app: &Shared, ip: IpAddr, kind: u8) -> Res<()> {
+    let per_min = if kind == GATE_SIGNUP { app.limits.signups_per_min } else { app.limits.finds_per_min };
+    if app.gate.pass(ip, kind, per_min, Instant::now()) {
+        Ok(())
+    } else {
+        app.stats.refused.fetch_add(1, Relaxed);
+        Err(AppError(StatusCode::TOO_MANY_REQUESTS, "too many requests — wait a minute".into()))
+    }
+}
+
+/// DRAINING (a restart on its way): nobody new is let in — who's in plays on, and their own lines come back.
+fn open_door(app: &Shared) -> Res<()> {
+    if app.draining.load(Relaxed) {
+        return Err(AppError(StatusCode::SERVICE_UNAVAILABLE, "The server is restarting for an update — try again in a minute".into()));
+    }
+    Ok(())
+}
+
+/// WHOEVER RUNS THE SERVER (`Authorization: Bearer <OVERHILL_ADMIN>`): the reports, a ban. No token set: no such pages.
+pub struct Admin;
+
+impl FromRequestParts<Shared> for Admin {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Shared) -> Res<Admin> {
+        let want = app.limits.admin.as_deref().filter(|t| t.len() >= 16).ok_or(AppError(StatusCode::NOT_FOUND, "not found".into()))?;
+        let got = parts.headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+        // (compared by their hashes: no telling by the time it takes how much of the token was right)
+        if token_hash(got) == token_hash(want) { Ok(Admin) } else { Err(AppError(StatusCode::UNAUTHORIZED, "not for you".into())) }
+    }
+}
+
+/// The pages allowed to call the API (`OVERHILL_ORIGINS`: a list; a `*` stands for one label or more of a host —
+/// `https://*.crazygames.com`). None named: any page (development) — the API takes a token in a header, never a cookie.
+fn cors(origins: &[String]) -> tower_http::cors::CorsLayer {
+    use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+    if origins.is_empty() {
+        return CorsLayer::permissive();
+    }
+    let list: Vec<String> = origins.to_vec();
+    CorsLayer::new()
+        .allow_methods(Any)
+        .allow_headers(Any)
+        .allow_origin(AllowOrigin::predicate(move |o: &HeaderValue, _| o.to_str().is_ok_and(|o| list.iter().any(|want| origin_matches(want, o)))))
+}
+
+pub fn origin_matches(want: &str, origin: &str) -> bool {
+    match want.split_once('*') {
+        None => want == origin,
+        // (the star: something, and nothing that leaves the host — no slash, no at-sign)
+        Some((head, tail)) => {
+            origin.len() > head.len() + tail.len() && origin.starts_with(head) && origin.ends_with(tail) && {
+                let mid = &origin[head.len()..origin.len() - tail.len()];
+                !mid.is_empty() && mid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+            }
+        }
+    }
 }
 
 pub fn router(app: Shared) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
+        .route("/status", get(status_page))
+        .route("/v1/status", get(status))
         .route("/v1/catalog", get(|| async { Json(catalog::catalog_json()) }))
         .route("/v1/players", post(create_player))
         .route("/v1/me", get(me).patch(rename))
+        .route("/v1/me/rewards", get(my_rewards))
+        .route("/v1/me/look", axum::routing::put(my_look))
         .route("/v1/saves/{player}", get(get_save).put(put_save))
         .route("/v1/worlds", get(list_worlds).post(create_world))
         .route("/v1/worlds/join", post(join_world))
@@ -92,7 +215,10 @@ pub fn router(app: Shared) -> Router {
         .route("/v1/sessions/public", post(find_public))
         .route("/v1/sessions/friends", get(friends_sessions))
         .route("/v1/worlds/{id}/ws", get(ws))
-        .layer(tower_http::cors::CorsLayer::permissive())
+        .route("/v1/admin/reports", get(admin_reports))
+        .route("/v1/admin/ban", post(admin_ban))
+        .route("/v1/admin/event", post(admin_event))
+        .layer(cors(&app.limits.origins))
         .with_state(app)
 }
 
@@ -101,8 +227,15 @@ struct NameBody {
     name: String,
 }
 
-async fn create_player(State(app): State<Shared>, Json(b): Json<NameBody>) -> Res<Json<Value>> {
-    let name = clean_name(&b.name, 20).ok_or(bad("a name is 1–20 characters"))?;
+/// A name as it may be shown: the player's own — or, if it holds a word a public game can't show (filter.rs), one of
+/// ours ("Ranger 4821"); the game shows what comes back.
+fn shown_name(name: String) -> String {
+    if filter::bad(&name) { filter::fallback_name() } else { name }
+}
+
+async fn create_player(State(app): State<Shared>, Caller(ip): Caller, Json(b): Json<NameBody>) -> Res<Json<Value>> {
+    gate(&app, ip, GATE_SIGNUP)?;
+    let name = shown_name(clean_name(&b.name, 20).ok_or(bad("a name is 1–20 characters"))?);
     let (id, token) = (rand_id(12), rand_hex32());
     app.db.create_player(id.clone(), name.clone(), token_hash(&token)).await?;
     Ok(Json(json!({ "id": id, "name": name, "token": token })))
@@ -113,9 +246,32 @@ async fn me(Player(p): Player) -> Json<PlayerRow> {
 }
 
 async fn rename(State(app): State<Shared>, Player(p): Player, Json(b): Json<NameBody>) -> Res<Json<PlayerRow>> {
-    let name = clean_name(&b.name, 20).ok_or(bad("a name is 1–20 characters"))?;
+    let name = shown_name(clean_name(&b.name, 20).ok_or(bad("a name is 1–20 characters"))?);
     app.db.rename_player(p.id.clone(), name.clone()).await?;
-    Ok(Json(PlayerRow { id: p.id, name }))
+    Ok(Json(PlayerRow { id: p.id, name, banned: false }))
+}
+
+/// WHAT THE EVENTS HAVE EARNED YOU (docs/events/REWARDS.md): played, won (and of which kind: race, climb, king, hide),
+/// the rewards unlocked (their ids — proto/events.json names them), the title and gear worn.
+async fn my_rewards(State(app): State<Shared>, Player(p): Player) -> Res<Json<crate::events::Feats>> {
+    Ok(Json(app.db.feats(p.id).await?))
+}
+
+#[derive(Deserialize)]
+struct LookBody {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    gear: Vec<String>,
+}
+
+/// WORN, chosen outside a session (the garage on the title screen; in a session the room's `wear` does it, and
+/// everyone sees): a title ("": none) and gear — each must be unlocked.
+async fn my_look(State(app): State<Shared>, Player(p): Player, Json(b): Json<LookBody>) -> Res<Json<crate::events::Feats>> {
+    let mut f = app.db.feats(p.id.clone()).await?;
+    f.wear(&b.title, &b.gear).map_err(|e| bad(&e))?;
+    app.db.put_feats(&p.id, &f);
+    Ok(Json(f))
 }
 
 fn own(p: &PlayerRow, id: &str) -> Res<()> {
@@ -173,13 +329,23 @@ fn kind_of(v: Option<&str>) -> Res<&'static str> {
     KINDS.iter().copied().find(|k| *k == v).ok_or(bad("no such kind of session"))
 }
 
-/// FIND A PUBLIC SESSION (GTA's matchmaking): the public world with the most players in it that still has room; none
-/// with anybody in — the newest empty one (two who look at once meet there); every one full, or none yet — a new one.
-async fn find_public(State(app): State<Shared>, Player(p): Player) -> Res<Json<Value>> {
+/// FIND A PUBLIC SESSION (GTA's matchmaking): the public room with the most players in it — or on their way to it —
+/// that still has room; none with anybody in — the newest empty one (two who look at once meet there); every one full,
+/// or none yet — a new one. The seat is HELD for them till their socket comes (`Hub::hold`): the eleventh to look gets
+/// a new room, not a full one. (Rooms nobody has been in for 2 minutes are closed — `Hub::sweep` — and never listed.)
+async fn find_public(State(app): State<Shared>, Caller(ip): Caller, Player(p): Player) -> Res<Json<Value>> {
+    open_door(&app)?;
+    gate(&app, ip, GATE_FIND)?;
+    let now = Instant::now();
     let mut best: Option<(u32, Session)> = None;
     let mut empty: Option<Session> = None;
+    // (never back into a room they were put out of)
+    let kicked = app.db.kicked_from(p.id.clone()).await?;
     for s in app.db.public_worlds().await? {
-        let n = app.hub.online(&s.info.id).await;
+        if kicked.contains(&s.info.id) {
+            continue;
+        }
+        let n = app.hub.filling(&s.info.id, now).await;
         if n >= s.info.rules.max_players {
             continue;
         }
@@ -192,13 +358,28 @@ async fn find_public(State(app): State<Shared>, Player(p): Player) -> Res<Json<V
     let s = match best.map(|(_, s)| s).or(empty) {
         Some(s) => s,
         None => {
-            let info = WorldInfo { id: rand_id(10), code: rand_code(), name: "Public session".into(), map: "valley".into(), owner: p.id.clone(), rules: Rules::default() };
+            let info = WorldInfo { id: rand_id(10), code: rand_code(), name: "Public session".into(), map: "valley".into(), owner: p.id.clone(), rules: Rules::default(), visibility: "public".into() };
             let info = app.db.create_world(info, "public").await?;
             app.db.session(info.id).await?.ok_or(AppError(StatusCode::INTERNAL_SERVER_ERROR, "the session went".into()))?
         }
     };
+    app.hub.hold(&s.info.id, &p.id, now);
     app.db.add_member(s.info.id.clone(), p.id).await?;
     Ok(Json(world_json(&app, &s).await))
+}
+
+/// "The session is full", said plainly (a room holds `max` — ten): to whoever isn't in it already (one who is may be
+/// coming back — a reload, a dropped line: the room itself lets their old connection go).
+async fn room_for(app: &Shared, s: &Session, pid: &str, member: bool) -> Res<()> {
+    open_door(app)?;
+    if app.db.is_kicked(s.info.id.clone(), pid.to_string()).await? {
+        return Err(AppError(StatusCode::FORBIDDEN, "You were kicked from that session".into()));
+    }
+    let n = app.hub.online(&s.info.id).await;
+    if !member && n >= s.info.rules.max_players {
+        return Err(AppError(StatusCode::CONFLICT, format!("That session is full ({n} / {})", s.info.rules.max_players)));
+    }
+    Ok(())
 }
 
 /// The CLOSED FRIEND SESSIONS you may enter — your friends' — with who's in each now.
@@ -221,6 +402,7 @@ async fn enter_world(State(app): State<Shared>, Player(p): Player, Path(id): Pat
     if !ok {
         return Err(AppError(StatusCode::FORBIDDEN, if s.vis == "solo" { "that's a solo session".into() } else { "you need its code".into() }));
     }
+    room_for(&app, &s, &p.id, member).await?;
     app.db.add_member(id, p.id).await?;
     Ok(Json(world_json(&app, &s).await))
 }
@@ -242,17 +424,21 @@ fn valley() -> String {
 }
 
 async fn create_world(State(app): State<Shared>, Player(p): Player, Json(b): Json<NewWorld>) -> Res<Json<Value>> {
+    open_door(&app)?;
     let name = clean_name(&b.name, 32).ok_or(bad("a world's name is 1–32 characters"))?;
+    if filter::bad(&name) {
+        return Err(bad("pick another name for the session"));
+    }
     if !MAPS.contains(&b.map.as_str()) && !(cfg!(debug_assertions) && b.map == "flat") {
         return Err(bad("no such map"));
     }
     let vis = kind_of(b.visibility.as_deref())?;
     let mut rules = b.rules.unwrap_or_default();
-    rules.max_players = if vis == "solo" { 1 } else { rules.max_players.clamp(1, 16) };
+    rules.max_players = if vis == "solo" { 1 } else { rules.max_players.clamp(1, MAX_ROOM) };
     rules.claim_min_r = rules.claim_min_r.clamp(4.0, 40.0);
     rules.claim_max_r = rules.claim_max_r.clamp(rules.claim_min_r, 120.0);
     rules.claims_per_player = rules.claims_per_player.clamp(1, 4);
-    let info = WorldInfo { id: rand_id(10), code: rand_code(), name, map: b.map, owner: p.id, rules };
+    let info = WorldInfo { id: rand_id(10), code: rand_code(), name, map: b.map, owner: p.id, rules, visibility: vis.into() };
     let w = app.db.create_world(info, vis).await?;
     session_json(&app, &w.id).await
 }
@@ -269,6 +455,8 @@ async fn join_world(State(app): State<Shared>, Player(p): Player, Json(b): Json<
     if s.vis == "solo" && s.info.owner != p.id {
         return Err(AppError(StatusCode::FORBIDDEN, "that's a solo session".into()));
     }
+    let member = app.db.is_member(w.id.clone(), p.id.clone()).await?;
+    room_for(&app, &s, &p.id, member).await?;
     app.db.add_member(w.id.clone(), p.id).await?;
     Ok(Json(world_json(&app, &s).await))
 }
@@ -284,16 +472,72 @@ async fn ws(State(app): State<Shared>, Path(id): Path<String>, Query(q): Query<W
     if !app.db.is_member(id.clone(), p.id.clone()).await? {
         return Err(AppError(StatusCode::FORBIDDEN, "join the world with its code first".into()));
     }
+    if app.db.is_kicked(id.clone(), p.id.clone()).await? {
+        return Err(AppError(StatusCode::FORBIDDEN, "you were kicked from this session".into()));
+    }
     let world = app.hub.get(&app.db, &app.maps, &id).await?.ok_or(AppError(StatusCode::NOT_FOUND, "no such world".into()))?;
-    Ok(up.max_message_size(256 * 1024).on_upgrade(move |s| conn(s, world, p)))
+    // (the seat matchmaking held for them: the room counts them itself from here)
+    app.hub.arrived(&id, &p.id);
+    // (what the events have earned them: the room keeps it while they're in)
+    let feats = app.db.feats(p.id.clone()).await?;
+    let stats = app.stats.clone();
+    // (the game's largest message is a few hundred bytes: 32 KB is far more than it ever sends)
+    // (and it reads them into 8 KB, not the 128 KB the library keeps by default: 120 KB a player less — 2 000 players'
+    //  worth is 240 MB)
+    Ok(up.max_message_size(32 * 1024).read_buffer_size(8 * 1024).on_upgrade(move |s| conn(s, world, p, feats, stats)))
+}
+
+/// A socket's SENDS, RATE-LIMITED (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): the game sends 20 poses a
+/// second and a handful of intents; a client that sends more is not the game. Each kind has a bucket — poses 30 a
+/// second (a burst of 45), everything else 40 (a burst of 80: the room's own "slow down" answers at 30) — and what
+/// comes over is DROPPED here, before it can fill the room's queue, which every player in the room shares. A flood —
+/// FLOOD frames dropped, the count draining at 20 a second — and the connection is let go ("too many messages").
+struct Limits {
+    pose: f32,
+    msg: f32,
+    strikes: f32,
+    at: Instant,
+}
+
+const POSE_RATE: f32 = 30.0;
+const POSE_BURST: f32 = 45.0;
+const INTENT_RATE: f32 = 40.0;
+const INTENT_BURST: f32 = 80.0;
+const FLOOD: f32 = 200.0;
+
+impl Limits {
+    fn new(now: Instant) -> Limits {
+        Limits { pose: POSE_BURST, msg: INTENT_BURST, strikes: 0.0, at: now }
+    }
+
+    /// May this frame go on? (false: dropped — `flooding` says whether to let them go)
+    fn take(&mut self, pose: bool, now: Instant) -> bool {
+        let dt = now.saturating_duration_since(self.at).as_secs_f32();
+        self.at = now;
+        self.pose = (self.pose + dt * POSE_RATE).min(POSE_BURST);
+        self.msg = (self.msg + dt * INTENT_RATE).min(INTENT_BURST);
+        self.strikes = (self.strikes - dt * 20.0).max(0.0);
+        let b = if pose { &mut self.pose } else { &mut self.msg };
+        if *b >= 1.0 {
+            *b -= 1.0;
+            true
+        } else {
+            self.strikes += 1.0;
+            false
+        }
+    }
+
+    fn flooding(&self) -> bool {
+        self.strikes > FLOOD
+    }
 }
 
 /// One player's connection: their messages in, the world's out.
-async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow) {
+async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow, feats: crate::events::Feats, stats: Arc<Stats>) {
     let (out_tx, mut out_rx) = mpsc::channel::<Out>(512);
     let (reply, joined) = oneshot::channel();
     let (mut sink, mut stream) = socket.split();
-    if world.tx.send(Cmd::Join { pid: p.id.clone(), name: p.name.clone(), tx: out_tx, reply }).await.is_err() {
+    if world.tx.send(Cmd::Join { pid: p.id.clone(), name: p.name.clone(), feats, tx: out_tx, reply }).await.is_err() {
         return;
     }
     let sid = match joined.await {
@@ -304,6 +548,8 @@ async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow) {
         }
         Err(_) => return,
     };
+    stats.conns.fetch_add(1, Relaxed);
+    let mut limits = Limits::new(Instant::now());
     'conn: loop {
         tokio::select! {
             out = out_rx.recv() => {
@@ -311,7 +557,11 @@ async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow) {
                 let mut next = out;
                 loop {
                     match next {
-                        Some(Out::Event(b) | Out::Bin(b)) => if sink.feed(Message::Binary(b)).await.is_err() { break 'conn },
+                        Some(Out::Event(b) | Out::Bin(b)) => {
+                            stats.frames_out.fetch_add(1, Relaxed);
+                            stats.bytes_out.fetch_add(b.len() as u64, Relaxed);
+                            if sink.feed(Message::Binary(b)).await.is_err() { break 'conn }
+                        }
                         Some(Out::Close(why)) => {
                             let _ = sink.send(Message::Close(Some(axum::extract::ws::CloseFrame { code: 4001, reason: why.into() }))).await;
                             break 'conn;
@@ -327,11 +577,25 @@ async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow) {
             },
             msg = stream.next() => match msg {
                 Some(Ok(Message::Binary(b))) => {
-                    if b.first() == Some(&proto::TAG_POSE) {
+                    stats.frames_in.fetch_add(1, Relaxed);
+                    stats.bytes_in.fetch_add(b.len() as u64, Relaxed);
+                    let now = Instant::now();
+                    let pose = b.first() == Some(&proto::TAG_POSE);
+                    if !limits.take(pose, now) {
+                        stats.dropped.fetch_add(1, Relaxed);
+                        if limits.flooding() {
+                            stats.flooders.fetch_add(1, Relaxed);
+                            tracing::warn!("player {} let go: flooding", p.id);
+                            let _ = sink.send(Message::Close(Some(axum::extract::ws::CloseFrame { code: 4002, reason: "too many messages".into() }))).await;
+                            break;
+                        }
+                        continue;
+                    }
+                    if pose {
                         if let Some((t, ents)) = proto::parse_pose_t(&b)
-                            && world.tx.send(Cmd::Pose { sid, t, ents }).await.is_err() { break }
+                            && world.tx.send(Cmd::Pose { sid, t, ents, at: now }).await.is_err() { break }
                     } else if let Some(env) = wire::decode_intent(&b) {
-                        if world.tx.send(Cmd::Msg { sid, env }).await.is_err() { break }
+                        if world.tx.send(Cmd::Msg { sid, env, at: now }).await.is_err() { break }
                     } else {
                         let e = wire::encode_ev(&json!({ "t": "err", "req": null, "msg": "a message the server can't read — update the game" }));
                         if sink.send(Message::Binary(e.into())).await.is_err() { break }
@@ -344,5 +608,145 @@ async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow) {
             },
         }
     }
+    stats.conns.fetch_sub(1, Relaxed);
     let _ = world.tx.send(Cmd::Leave { sid }).await;
+}
+
+// ---- the health page
+
+/// The process's memory in use (MB) — Linux's /proc; elsewhere not known.
+fn rss_mb() -> Option<f64> {
+    let s = std::fs::read_to_string("/proc/self/statm").ok()?;
+    let pages: f64 = s.split_whitespace().nth(1)?.parse().ok()?;
+    Some(pages * 4096.0 / 1_048_576.0)
+}
+
+/// THE SERVER AS IT STANDS (`GET /v1/status` — the health page reads it, the load test, a monitor): the rooms with
+/// anyone in and the players in them, the last whole minute's waits (a message for its room: `queue`; a room's tick
+/// behind its 50 ms: `late`; the tick's work: `tick` — p50 / p99 / max, ms) and traffic (`minute`: null in the first
+/// minute; `running`: the minute under way, so far), the totals since the start.
+async fn status(State(app): State<Shared>) -> Json<Value> {
+    let (rooms, players, loaded) = app.hub.counts().await;
+    let st = &app.stats;
+    let closed = app.db.closed_count().await.unwrap_or(0);
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "pid": std::process::id(),
+        "uptime_s": app.started.elapsed().as_secs(),
+        "draining": app.draining.load(Relaxed),
+        "rooms": rooms,
+        "players": players,
+        "room_size": MAX_ROOM,
+        "worlds_loaded": loaded,
+        "sockets": st.conns.load(Relaxed),
+        "rss_mb": rss_mb(),
+        "minute": st.minute(),
+        "running": st.running(Instant::now()),
+        "totals": {
+            "joins": st.joins.load(Relaxed),
+            "rooms_closed": closed,
+            "frames_dropped": st.dropped.load(Relaxed),
+            "flooders": st.flooders.load(Relaxed),
+            "requests_refused": st.refused.load(Relaxed),
+        },
+    }))
+}
+
+/// THE REPORTS (the newest 200; `reporters`: how many different players have reported that one).
+async fn admin_reports(State(app): State<Shared>, _: Admin) -> Res<Json<Value>> {
+    Ok(Json(app.db.reports(200).await?))
+}
+
+#[derive(Deserialize)]
+struct BanBody {
+    player: String,
+    #[serde(default = "yes")]
+    on: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A player banned (`on` false: let back). Their next request is refused; the room they're in lets them go when their
+/// line next drops (a kick does it at once).
+async fn admin_ban(State(app): State<Shared>, _: Admin, Json(b): Json<BanBody>) -> Res<Json<Value>> {
+    if !app.db.ban(b.player.clone(), b.on).await? {
+        return Err(AppError(StatusCode::NOT_FOUND, "no such player".into()));
+    }
+    Ok(Json(json!({ "player": b.player, "banned": b.on })))
+}
+
+#[derive(Deserialize)]
+struct EventBody {
+    world: String,
+    /// Seconds from now.
+    #[serde(default)]
+    r#in: u32,
+}
+
+/// A room's NEXT EVENT due in `in` seconds (whoever runs the server: an event now, for a room that's waiting; the
+/// harness). The room calls it as it would have by itself — a public room with two in it.
+async fn admin_event(State(app): State<Shared>, _: Admin, Json(b): Json<EventBody>) -> Res<Json<Value>> {
+    let world = app.hub.get(&app.db, &app.maps, &b.world).await?.ok_or(AppError(StatusCode::NOT_FOUND, "no such world".into()))?;
+    let _ = world.tx.send(Cmd::EventIn { ticks: b.r#in.min(3600) * 20 }).await;
+    Ok(Json(json!({ "world": b.world, "in": b.r#in })))
+}
+
+/// THE HEALTH PAGE (`GET /status`): the same, for a person — refreshed every 5 s.
+async fn status_page() -> axum::response::Html<&'static str> {
+    axum::response::Html(include_str!("status.html"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origins_match_by_name_or_star() {
+        assert!(origin_matches("https://play.example.com", "https://play.example.com"));
+        assert!(!origin_matches("https://play.example.com", "https://play.example.com.evil.io"));
+        assert!(origin_matches("https://*.crazygames.com", "https://games.crazygames.com"));
+        assert!(origin_matches("https://*.crazygames.com", "https://a.b.crazygames.com"));
+        assert!(!origin_matches("https://*.crazygames.com", "https://crazygames.com"));
+        assert!(!origin_matches("https://*.crazygames.com", "https://evil.io/x.crazygames.com"));
+        assert!(!origin_matches("https://*.crazygames.com", "http://games.crazygames.com"));
+    }
+
+    #[test]
+    fn an_address_is_held_to_its_rate() {
+        let g = Gate::default();
+        let (a, b) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        let t0 = Instant::now();
+        // 6 a minute: six at once, the seventh refused; another address is its own; ten seconds on, one more
+        assert!((0..6).all(|_| g.pass(a, 0, 6, t0)));
+        assert!(!g.pass(a, 0, 6, t0));
+        assert!(g.pass(b, 0, 6, t0));
+        assert!(g.pass(a, 1, 6, t0), "another kind is its own bucket");
+        assert!(g.pass(a, 0, 6, t0 + std::time::Duration::from_secs(10)));
+        assert!(!g.pass(a, 0, 6, t0 + std::time::Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn a_socket_is_held_to_its_rate() {
+        let t0 = Instant::now();
+        let mut l = Limits::new(t0);
+        // the game's own pace — 20 poses a second for a minute, an intent with every fifth — never drops one
+        let mut dropped = 0;
+        for k in 0..1200u32 {
+            let now = t0 + std::time::Duration::from_millis(50 * k as u64);
+            dropped += !l.take(true, now) as u32;
+            if k % 5 == 0 {
+                dropped += !l.take(false, now) as u32;
+            }
+        }
+        assert_eq!(dropped, 0);
+        assert!(!l.flooding());
+        // a thousand at once: all but the burst dropped, and they are let go
+        let now = t0 + std::time::Duration::from_secs(61);
+        let through = (0..1000).filter(|_| l.take(true, now)).count();
+        assert!(through <= POSE_BURST as usize, "{through}");
+        assert!(l.flooding());
+    }
 }

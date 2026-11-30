@@ -131,7 +131,8 @@ if (want('repair')) {
   check(s.whole && s.maxd === 0 && s.engine === 1000 && s.panes.every((q) => q === 0), `repaired: whole again (dent ${s.maxd}, engine ${s.engine})`)
 }
 
-// 4. FROM THE SIDE at 6 m/s: the axles of that side
+// 4. FROM THE SIDE at 6 m/s: the side dented, its axles UNHURT (2026-11-30 — the user: "the axle and all the tyres get
+//    serious damage too fast": only a crash of 25 km/h or more bends an axle — wheel.bendFromDv); then at 14 m/s: bent
 if (want('side')) {
   await p.evaluate(() => { window.__home2(); window.__oth.car.damage.repair(); window.__oth.car.peakDv = 0 })
   await sleep(1500)
@@ -142,9 +143,20 @@ if (want('side')) {
   // (a tall car thrown sideways at a wall rocks back onto its other side: that is a second blow, on the left)
   const l0 = (await p.evaluate(() => window.__log))[0]
   check(l0 && l0.at[0] > 0.5 && l0.dir[0] < -0.7 && l0.other !== null, `the blow is found on its right side, against the wall (${JSON.stringify(l0?.at)})`)
-  check(s.bend[1] > 1 && s.bend[3] > 1 && s.bend[1] + s.bend[3] > s.bend[0] + s.bend[2], `the right side's axles bent (${s.bend[1]}°, ${s.bend[3]}°), the left's less (${s.bend[0]}°, ${s.bend[2]}°)`)
-  check(Math.abs(s.toe[1]) + Math.abs(s.toe[3]) > 0.5, `its wheels out of line (toe ${s.toe[1]}°, ${s.toe[3]}°)`)
+  check(s.maxd > 0.03, `the side dented (${(s.maxd * 100).toFixed(0)} cm)`)
+  check(s.bend.every((x) => x < 0.5) && s.flat.every((x) => !x) && s.jam.every((x) => !x), `a 22 km/h knock: no axle bent, no tyre burst (${s.bend}°)`)
   await shot('2_side', 4.2, 1.5, -1.5)
+  // (a real side crash — 14 m/s, 50 km/h: that side's axles bent, out of line, none jammed, no tyre gone)
+  await p.evaluate(() => window.__unwall())
+  await p.evaluate(() => { window.__home2(); window.__oth.car.damage.repair(); window.__oth.car.peakDv = 0 })
+  await sleep(1500)
+  await p.evaluate(() => { window.__log.length = 0; window.__wall(0.6, true); window.__throw(14, true) })
+  await sleep(2600)
+  const h = await read()
+  console.log('side at 14 m/s:', JSON.stringify({ dv: h.peak, dent: h.maxd, bend: h.bend, toe: h.toe, jam: h.jam, flat: h.flat, engine: h.engine }))
+  check(h.bend[1] > 0.5 && h.bend[3] > 0.5 && h.bend[1] + h.bend[3] > h.bend[0] + h.bend[2], `a 50 km/h side crash: the right side's axles bent (${h.bend[1]}°, ${h.bend[3]}°), the left's less (${h.bend[0]}°, ${h.bend[2]}°)`)
+  check(h.jam.every((x) => !x) && h.bend.every((x) => x < 8), `none jammed, every axle under 8° (${h.bend}°)`)
+  check(Math.abs(h.toe[1]) + Math.abs(h.toe[3]) > 0.1, `its wheels out of line (toe ${h.toe[1]}°, ${h.toe[3]}°)`)
   await p.evaluate(() => window.__unwall())
   // (and — set back on its wheels if that tipped it — it still drives, pulling to that side)
   await p.keyboard.press('KeyR'); await sleep(1500)
@@ -154,13 +166,19 @@ if (want('side')) {
   await p.keyboard.down('Space'); await sleep(2000); await p.keyboard.up('Space')
 }
 
-// 5. DROPPED from 4 m: down on its stops
+// 5. DROPPED: from 4 m nothing (a jump off a bank, 2026-11-30 — till then it bent every axle, and a 3 m drop could
+//    burst a tyre: the stops' spring read a spike, not the car's fall); from 10 m the axles bent, none jammed or flat
 if (want('drop')) {
   await p.evaluate(() => { window.__home2(); window.__oth.car.damage.repair(); const c = window.__oth.car, t = c.sim.body.translation(); c.sim.place(t.x, t.y + 4, t.z, c.sim.heading); c.w0.on = false; c.peakDv = 0 })
   await sleep(3500)
   const s = await read()
   console.log('dropped 4 m:', JSON.stringify({ bend: s.bend, flat: s.flat, dent: s.maxd, engine: s.engine, peak: s.peak }))
-  check(s.bend.every((x) => x > 1 && x < 8) && s.jam.every((x) => !x), `a 4 m drop bends its axles, none jammed (${s.bend}°)`)
+  check(s.bend.every((x) => x < 0.5) && s.flat.every((x) => !x), `a 4 m drop: no axle bent, no tyre burst (${s.bend}°)`)
+  await p.evaluate(() => { window.__home2(); window.__oth.car.damage.repair(); const c = window.__oth.car, t = c.sim.body.translation(); c.sim.place(t.x, t.y + 10, t.z, c.sim.heading); c.w0.on = false; c.peakDv = 0 })
+  await sleep(4000)
+  const t10 = await read()
+  console.log('dropped 10 m:', JSON.stringify({ bend: t10.bend, flat: t10.flat, jam: t10.jam }))
+  check(t10.bend.some((x) => x > 0.3) && t10.bend.every((x) => x < 8) && t10.jam.every((x) => !x) && t10.flat.every((x) => !x), `a 10 m drop: the axles bent a little, none jammed, no tyre burst (${t10.bend}°)`)
   // (… and a jump's landing — 1.5 m — does nothing)
   await p.evaluate(() => { window.__home2(); window.__oth.car.damage.repair(); const c = window.__oth.car, t = c.sim.body.translation(); c.sim.place(t.x, t.y + 1.5, t.z, c.sim.heading); c.w0.on = false; c.peakDv = 0 })
   await sleep(3000)

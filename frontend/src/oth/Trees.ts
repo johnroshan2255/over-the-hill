@@ -47,9 +47,9 @@ const OAK_FW = 1.62
 const _dir = new GFX.Vector3()
 export class Trees {
   readonly group = new GFX.Group()
-  /** Every tree (TREE_STRIDE floats each). */
-  readonly data: Float32Array
-  readonly count: number
+  /** Every tree (TREE_STRIDE floats each) — grown once by append (the outland's, placed after the game has begun). */
+  data: Float32Array
+  count: number
   private readonly tiles = new Map<number, number[]>()
   private readonly tileMaxH = new Map<number, number>()
   private readonly lods: { geo: GFX.InstancedBufferGeometry; a0: GFX.InstancedBufferAttribute; a1: GFX.InstancedBufferAttribute; max: number; n: number }[] = []
@@ -85,14 +85,8 @@ export class Trees {
     this.ranges = [tier.treeNear, tier.treeMid, tier.treeFar, tier.treeReach * LOOK_REACH]   // (the far images' reach under the look's haze — Atmosphere LOOK_REACH)
     if (!placed) { const out: number[] = []; for (const _ of placeTrees(map, rocks, out)); placed = new Float32Array(out) }
     this.data = placed
-    this.count = this.data.length / TREE_STRIDE
-    for (let i = 0; i < this.count; i++) {
-      const o = i * TREE_STRIDE, k = this.key(Math.floor(this.data[o] / TILE), Math.floor(this.data[o + 2] / TILE))
-      let l = this.tiles.get(k)
-      if (!l) this.tiles.set(k, (l = []))
-      l.push(i)
-      this.tileMaxH.set(k, Math.max(this.tileMaxH.get(k) ?? 0, this.data[o + 1] + this.data[o + 3]))
-    }
+    this.count = 0
+    this.tile(this.data.length / TREE_STRIDE)
     // the forests' shade: stamped by the terrain shadow's worker at every sun position (off the main thread — at a low
     // sun every shadow is long: stamping 25 000 of them froze the game 100–180 ms each time, all evening and night)
     // (the BOX's trees only: the shade's grid is the box's — the outland's woods, MapData.play, cast none yet)
@@ -174,6 +168,31 @@ export class Trees {
   }
 
   private key(i: number, j: number): number { return (i + 512) * 1024 + (j + 512) }
+
+  /** (the trees from `count` to n into their 64 m tiles) */
+  private tile(n: number): void {
+    for (let i = this.count; i < n; i++) {
+      const o = i * TREE_STRIDE, k = this.key(Math.floor(this.data[o] / TILE), Math.floor(this.data[o + 2] / TILE))
+      let l = this.tiles.get(k)
+      if (!l) this.tiles.set(k, (l = []))
+      l.push(i)
+      this.tileMaxH.set(k, Math.max(this.tileMaxH.get(k) ?? 0, this.data[o + 1] + this.data[o + 3]))
+    }
+    this.count = n
+  }
+  /** MORE TREES after the rest (World.outlandJob: the outland's woods, placed once the game has begun): numbered after
+   *  every tree there is — no tree's number changes (co-op's felled trees are by number). Returns the first's. They
+   *  cast no shade (the shade's grid is the box's). */
+  append(more: Float32Array): number {
+    const first = this.count
+    if (!more.length) return first
+    const d = new Float32Array(this.data.length + more.length)
+    d.set(this.data); d.set(more, this.data.length)
+    this.data = d
+    this.tile(d.length / TREE_STRIDE)
+    this.lastPos.set(1e9, 0, 0)
+    return first
+  }
 
   // ============================================================================================ felling (co-op)
   /** FELLED (docs/MULTIPLAYER.md §1 — Gather.ts): these trees aren't drawn and have no trunk (Physics skips them). */
@@ -957,7 +976,10 @@ void main() {
 /** Deterministic placement from the forest mask, into `out` (TREE_STRIDE numbers a tree): a row of the grid at a
  *  time — it YIELDS after each, so a world built behind another one spreads the work over frames (World.build; ~80 ms
  *  in one go was the longest frame of a crossing's build). */
-export function* placeTrees(map: MapData, rocks: Rocks, out: number[]): Generator<void, void, void> {
+/** part: 'box' the valley's own (the box, its groves, off its roads), 'out' the outland's woods and parkland alone,
+ *  'all' both — the outland's cells each on their own seed, so 'box' then 'out' is 'all' (World.build: the outland's
+ *  placed after the game has begun). */
+export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'all' | 'box' | 'out' = 'all'): Generator<void, void, void> {
   const G = 6.5, half = map.half - 50
   const woods = gameParams().get('woods') !== '0'
   const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
@@ -986,7 +1008,7 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[]): Generato
     const ox = Math.sin(h.open), oz = Math.cos(h.open), along = dx * ox + dz * oz, across = Math.abs(dx * oz - dz * ox)
     return across < 22 || along < -h.r * 0.45
   })
-  for (let gz = -half; gz < half; gz += G, yield) {
+  if (part !== 'out') for (let gz = -half; gz < half; gz += G, yield) {
     for (let gx = -half; gx < half; gx += G) {
       // (jittered past the cell's edges: no rows — a dense grove's cells all hold a tree, and an even grid shows)
       const x = gx + (rnd() * 1.7 - 0.35) * G, z = gz + (rnd() * 1.7 - 0.35) * G
@@ -1066,7 +1088,7 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[]): Generato
   }
   // THE GROVES (Groves.ts — 2026-11-07, the user: "some places with a group of trees, 5–10 together, and bushes, like a
   //  natural place"): after the rest, each on its own seed — no tree above moves
-  for (const gv of grovesOf(map, rocks)) {
+  if (part !== 'out') for (const gv of grovesOf(map, rocks)) {
     for (const [x, z, h, species] of gv.trees) {
       const k = hash01(x + 0.13, z - 0.41)
       out.push(x, map.height(x, z) - 0.3, z, h, k * Math.PI * 2, species, hash01(x - 0.27, z + 0.61), hash01(x + 0.83, z + 0.07))
@@ -1075,7 +1097,7 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[]): Generato
   // (the outland's roads run a little way into the box, to its own tracks — scripts/oth/wilds.py: no tree stands on
   //  one. Taken off AFTER the box's placement, so its one shared random sequence is as it was: no other tree moves)
   // (… nor in a NARROW WAY — paths.ts: 1.4 m clear of its edge, the crowns still meeting over it)
-  if (map.roadHalf > 1) {
+  if (part !== 'out' && map.roadHalf > 1) {
     let w = 0
     for (let k = 0; k < out.length; k += 8) {
       if (map.roadEdge(out[k], out[k + 2]) < 2.2 || map.pathEdge(out[k], out[k + 2]) < 1.4) continue
@@ -1090,7 +1112,7 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[]): Generato
   // ranges stand bare above it), never on a slope a tree couldn't hold. Spruce, with larch stands and — low down —
   // broadleaf groves. An 11 m grid (the box's is 6.5): ~1.1 M cells, each on its own seed, most turned away by the
   // noises alone before the ground is asked. The tiles (64 m) keep the frame's cost to what is near.
-  if (map.play > map.half + 100) {
+  if (part !== 'box' && map.play > map.half + 100) {
     const GO = 11, ho = map.play - 60, hb = map.half - 50
     // MORE WOODS (2026-11-12, the user after playing it: "make it congested, not a big plain place … check out the initial
     // place for that" — the valley's box is forest with clearings; the outland was clearings with a few stands): the

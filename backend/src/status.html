@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Ridgewild server</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0b0b0c; color: #e9e6df; font: 500 16px/1.35 "Barlow Condensed", "Arial Narrow", system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 16px 48px; }
+  h1 { font-size: 30px; margin: 0 0 4px; letter-spacing: .06em; }
+  h1 b { color: #f0a020; }
+  #state { color: #9a968c; margin: 0 0 22px; }
+  #state.bad { color: #e2543f; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 22px; }
+  .tile { background: #151517; border-left: 3px solid #f0a020; padding: 10px 12px; }
+  .tile span { display: block; color: #9a968c; font-size: 13px; }
+  .tile b { font-size: 30px; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; background: #151517; margin-bottom: 22px; }
+  th, td { padding: 7px 12px; text-align: right; font-variant-numeric: tabular-nums; border-bottom: 1px solid #232326; }
+  th { color: #9a968c; font-weight: 500; font-size: 13px; }
+  th:first-child, td:first-child { text-align: left; }
+  td small { color: #9a968c; text-transform: none; letter-spacing: 0; }
+  h2 { font-size: 15px; color: #9a968c; margin: 0 0 6px; font-weight: 500; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ridgewild <b>server</b></h1>
+  <p id="state">Asking…</p>
+  <div class="tiles" id="tiles"></div>
+  <h2 id="span">The last whole minute (ms)</h2>
+  <table id="waits"></table>
+  <h2>Since it started</h2>
+  <table id="totals"></table>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id)
+  const esc = (v) => String(v).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+  const ms = (v) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2))
+  const up = (s) => (s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h` : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.floor(s / 60)} min ${s % 60} s`)
+  async function tick() {
+    try {
+      const s = await (await fetch('v1/status', { cache: 'no-store' })).json()
+      $('state').className = s.draining ? 'bad' : ''
+      $('state').textContent = `${s.draining ? 'Draining — a restart is on its way · ' : ''}Version ${s.version} · up ${up(s.uptime_s)} · process ${s.pid}`
+      const tiles = [['Players', s.players], ['Rooms', s.rooms], ['A room holds', s.room_size], ['Sockets', s.sockets], ['Memory', s.rss_mb == null ? '—' : `${s.rss_mb.toFixed(0)} MB`]]
+      $('tiles').innerHTML = tiles.map(([k, v]) => `<div class="tile"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')
+      const m = s.minute ?? s.running
+      $('span').textContent = s.minute ? 'The last whole minute (ms)' : `The first minute, ${Math.round(s.running.seconds)} s in (ms)`
+      const rows = [['A message waiting for its room', m.queue], ['A room’s tick behind its 50 ms', m.late], ['A tick’s work', m.tick]]
+      $('waits').innerHTML = '<tr><th></th><th>p50</th><th>p99</th><th>worst</th><th>of</th></tr>' +
+        rows.map(([k, q]) => `<tr><td>${esc(k)}</td><td>${ms(q.p50)}</td><td>${ms(q.p99)}</td><td>${ms(q.max)}</td><td>${q.n.toLocaleString()}</td></tr>`).join('') +
+        `<tr><td>Frames a second <small>in / out</small></td><td colspan="4">${m.frames_in_s.toFixed(0)} / ${m.frames_out_s.toFixed(0)}</td></tr>` +
+        `<tr><td>KB a second <small>in / out</small></td><td colspan="4">${m.kb_in_s.toFixed(1)} / ${m.kb_out_s.toFixed(1)}</td></tr>`
+      const t = s.totals
+      $('totals').innerHTML = [['Joins', t.joins], ['Rooms closed (stood empty)', t.rooms_closed], ['Frames dropped (sent too fast)', t.frames_dropped], ['Connections let go for flooding', t.flooders], ['Requests refused (too many)', t.requests_refused]]
+        .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${Number(v).toLocaleString()}</td></tr>`).join('')
+    } catch {
+      $('state').className = 'bad'
+      $('state').textContent = 'The server is not answering'
+    }
+  }
+  tick()
+  setInterval(tick, 5000)
+</script>
+</body>
+</html>

@@ -15,7 +15,11 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   mire: ['valley', false, 3353.9, -2905.0, 9, 0.7, -0.2], court: ['valley', false, -617, -4756, 14, 0.69, -0.3], hand: ['valley', false, 4118, 838, 8, 2.5, 0.0],   // (2026-11-12: a mire on a road, a sunken court, the Hand in Mirror Pool)
   boxedge: ['valley', false, 672, -2015, 2.5, 0, -0.08], gorge: ['valley', false, -4520, -1600, 35, 2.35, -0.45], tarn: ['valley', false, 5430, -4020, 30, 2.356, -0.35], giant: ['valley', false, 2200, 250, 3, 2.3, 0.0], ring: ['valley', false, -330, -4190, 3, 0.4, -0.02],   // (the box's rim on a road; a gorge's walls — 2026-11-11)
   forest: ['valley', false, 260, 640, 2.2, 0.6, -0.05], fortGate: ['valley', false, 4160.0, -1155.3, 3, 0.0915, -0.12],   // (a Warden fort's gate from inside: the masonry, its camp, a watchtower — the look, 2026-11-13)
-  lake: ['valley', false, -160, -1320, 3, -1.2, -0.04], cliff: ['valley', false, 1102, -1700, 2.2, 0, -0.02], rockhill: ['valley', false, -864.6, -449.9, 2.4, 2.454, -0.05], caveFront: ['valley', false, -1190, 1900, 3.5, 0.0, 0.02], pavedHut: ['valley', false, -721, 640, 4, 0, -0.25], pavedRuin: ['valley', false, 1925, -382, 4, 0, -0.25], caveHall: ['valley', false, -1191.4, 1799.6, 4.5, 0.33, 0.0], caveAbove: ['valley', false, -1133, 1949.6, 120, 0.32, -0.57], oasis: ['desert', false, -330, 420, 3, -1.2, -0.02], plain: ['desert', false, -300, 1100, 2, 0.3, 0.02] }
+  lake: ['valley', false, -160, -1320, 3, -1.2, -0.04],
+  // (the flowing water — 2026-11-30, PlayCanvas's water recipe on it: a waterfall into its pool, a cascade, the river
+  //  from its bank, a stream's rapids under falls)
+  falls: ['valley', false, 1335, -127, 14, -1.307, 0.0], cascade: ['valley', false, 878.3, -1098.5, 19.3, -1.821, 0.0],
+  river: ['valley', false, -117.6, 273.4, 3, -0.095, -0.25], rapids: ['valley', false, 768.9, -1145.1, 12.1, -1.944, 0.0], cliff: ['valley', false, 1102, -1700, 2.2, 0, -0.02], rockhill: ['valley', false, -864.6, -449.9, 2.4, 2.454, -0.05], caveFront: ['valley', false, -1190, 1900, 3.5, 0.0, 0.02], pavedHut: ['valley', false, -721, 640, 4, 0, -0.25], pavedRuin: ['valley', false, 1925, -382, 4, 0, -0.25], caveHall: ['valley', false, -1191.4, 1799.6, 4.5, 0.33, 0.0], caveAbove: ['valley', false, -1133, 1949.6, 120, 0.32, -0.57], oasis: ['desert', false, -330, 420, 3, -1.2, -0.02], plain: ['desert', false, -300, 1100, 2, 0.3, 0.02] }
 const CHROME = process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const ANGLE = process.platform === 'win32' ? 'd3d11' : 'metal'
 const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new',
@@ -38,6 +42,8 @@ for (const view of views) {
     await p.goto(`http://localhost:${port}/?tier=${tier}&hour=12&dpr=fixed&time=0&weather=clear&world=${v[0]}&sound=0&save=0${api}${q ? `&${q}` : ''}`, { waitUntil: 'load' })
     await p.bringToFront() // (a page in a background tab draws no frames: the game never gets ready)
     await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 180000, polling: 250 })
+    // (the outland's woods placed after the start — World.outlandJob: measured with them)
+    await p.waitForFunction(() => window.__oth.outlandPlaced !== false, { timeout: 300000, polling: 250 })
     await p.evaluate((v) => { const o = window.__oth; if (v[1]) o.drive(true); else o.view(v[2], v[3], v[4], v[5], v[6]) }, v)
     // (a variant's hide=a+b: those parts of the world not drawn — what they cost; trees.2: only the part's 3rd child)
     const hide = new URLSearchParams(q).get('hide')

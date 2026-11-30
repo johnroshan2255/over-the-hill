@@ -18,7 +18,12 @@ export class Chart {
    *  chart over its middle. */
   readonly far: HTMLCanvasElement | null = null
   readonly farHalf: number = 0
+  /** The box's chart painted (the map and the minimap draw it). */
   ready = false
+  /** … and the outland's (`far`): painted only once `farGo` — 2026-11-30, the whole country back: ~1.1 s of a phone's
+   *  load went to the outland's chart while the world was still building; now after the game has begun (main.ts). */
+  farReady = false
+  farGo = false
   private readonly gen: Generator<void, void, void>
 
   constructor(map: MapData, readonly S: number) {
@@ -27,14 +32,19 @@ export class Chart {
     this.gen = this.paint(map)
   }
 
-  /** Paint for up to `ms`. */
+  /** Paint for up to `ms` (the outland's part only once `farGo`). */
   step(ms: number): void {
-    if (this.ready) return
+    if (this.farReady || (this.ready && !this.farGo)) return
     const t = performance.now()
-    while (performance.now() - t < ms) if (this.gen.next().done) { this.ready = true; return }
+    while (performance.now() - t < ms) {
+      if (this.ready && !this.farGo) return
+      if (this.gen.next().done) { this.ready = true; this.farReady = !!this.far; return }
+    }
   }
 
-  finish(): void { while (!this.ready) this.step(1e9) }
+  /** Everything painted now (the full map opened: what it shows) — the outland's part too once `farGo` (the map opened
+   *  behind the loading, to warm it, paints the box's alone: 2 s of a phone's load was the outland's, there). */
+  finish(): void { while (!this.farReady && !(this.ready && (!this.far || !this.farGo))) this.step(1e9) }
 
   private *paint(map: MapData): Generator<void, void, void> {
     const S = this.S, g = this.canvas.getContext('2d')!, img = g.createImageData(S, S), half = map.half, mk: [number, number, number, number] = [0, 0, 0, 0]
@@ -78,7 +88,8 @@ export class Chart {
       if ((j & 7) === 7) yield
     }
     g.putImageData(img, 0, 0)
-    if (this.far) yield* this.paintFar(map, this.far)
+    // (the box's chart is drawn from here on; the outland's waits for `farGo`)
+    if (this.far) { this.ready = true; yield; yield* this.paintFar(map, this.far) }
   }
 
   /** The outland: meadow, rock where it's steep, the early snow (meta.outland.snow) and the far ranges', hillshade, 80 m contours. */

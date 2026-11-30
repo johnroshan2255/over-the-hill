@@ -7,7 +7,8 @@ use overhill_server::{
     catalog::{Bag, Mat},
     weapons::{Weapon, Zone},
     wire,
-    world::{Claim, Ev, Inv, Loose, NodeView, Piece, PlayerView, Pond, Rules, StateView, Stroke, StumpView, WorldInfo},
+    events,
+    world::{Claim, Ev, Inv, Loose, NodeView, Piece, PlayerView, Pond, ResultRow, Rules, StandRow, StateView, Stroke, StumpView, WorldInfo},
 };
 use serde_json::{Value, json};
 
@@ -27,8 +28,9 @@ fn events() -> Vec<Value> {
     let stroke = Stroke { mat: "gravel".into(), x: 1.0, z: 2.0, r: 1.5 };
     let pond = Pond { id: "po".into(), claim: "c1".into(), x: 1.0, z: 2.0, r: 6.0, level: 66.75 };
     let inv = Inv { carry: Bag::new(1, 2, 0), trailer: Bag::new(30, 0, 4) };
-    let info = WorldInfo { id: "w1".into(), code: "ABC234".into(), name: "Over the ridge".into(), map: "valley".into(), owner: "p1".into(), rules: Rules::default() };
+    let info = WorldInfo { id: "w1".into(), code: "ABC234".into(), name: "Over the ridge".into(), map: "valley".into(), owner: "p1".into(), rules: Rules::default(), visibility: "public".into() };
     let paint = vec![stroke.clone()];
+    let (gear, earned) = (vec!["rack".to_string(), "lights".to_string()], vec!["ranger".to_string(), "p_ranger".to_string()]);
     let state = StateView {
         players: vec![PlayerView { sid: 1, id: "p1", name: "Asha" }, PlayerView { sid: 300, id: "p2", name: "Ravi ✓" }],
         claims: vec![&claim],
@@ -87,6 +89,20 @@ fn events() -> Vec<Value> {
         Ev::Rope { sid: 3, state: overhill_server::proto::RopeState::Hooked, to: 2, point: 1, len: 12.5, reel: true, x: 0.0, y: 0.0, z: 0.0 },
         Ev::Seat { sid: 4, to: 300, seat: 2 },
         Ev::Seat { sid: 4, to: 0, seat: 0 },
+        Ev::Notice { text: "The server restarts for an update in 5 minutes — you'll be back in on your own" },
+        Ev::Vote { sid: 3, by: 2, votes: 2, need: 5 },
+        Ev::Said { sid: 2, phrase: 7 },
+        Ev::Survey { side: 64, runs: vec![130, 3, 61, 2], found: vec![5, 413], regions: vec![2] },
+        Ev::Survey { side: 64, runs: vec![], found: vec![], regions: vec![] },
+        Ev::Seen { sid: 2, cells: &[130, 131, 4095] },
+        Ev::Event { id: 7, kind: events::Kind::Race, phase: events::Phase::Call, course: 2, left: 1200, head: 0, entrants: vec![2, 300], hider: 0, why: events::Why::None },
+        Ev::Event { id: 8, kind: events::Kind::Hide, phase: events::Phase::Run, course: 0, left: 4500, head: 900, entrants: vec![2, 3, 4], hider: 3, why: events::Why::None },
+        Ev::Event { id: 0, kind: events::Kind::Race, phase: events::Phase::Off, course: 0, left: 0, head: 0, entrants: vec![], hider: 0, why: events::Why::Few },
+        Ev::Standing { id: 7, left: 4100, rows: vec![StandRow { sid: 2, score: 3.5, state: 0 }, StandRow { sid: 300, score: 7.0, state: 1 }, StandRow { sid: 4, score: 1.25, state: 2 }] },
+        Ev::Look { sid: 2, title: "runner", gear: &gear },
+        Ev::Look { sid: 3, title: "", gear: &[] },
+        Ev::Earned { items: &earned, played: 3, wins: 1 },
+        Ev::Result { id: 7, kind: events::Kind::Race, rows: vec![ResultRow { sid: 300, name: "Ravi", place: 1, score: 7.0, pay: 160 }, ResultRow { sid: 2, name: "Asha", place: 2, score: 3.5, pay: 100 }, ResultRow { sid: 4, name: "Dev ✓", place: 0, score: 1.25, pay: 0 }] },
     ];
     evs.iter().map(|e| json!({ "hex": hex(&wire::encode_ev(e)), "json": serde_json::to_value(e).unwrap() })).collect()
 }
@@ -124,6 +140,15 @@ fn intents() -> Vec<Value> {
         json!({ "t": "rope", "req": null, "state": "hand", "to": 0, "point": 0, "len": 4.5, "reel": false, "x": 0.0, "y": 0.0, "z": 0.0 }),
         json!({ "t": "seat", "req": 16, "to": 300, "seat": 1 }),
         json!({ "t": "seat", "req": null, "to": 0, "seat": 0 }),
+        json!({ "t": "kick", "req": 17, "sid": 3 }),
+        json!({ "t": "report", "req": 18, "sid": 300, "why": "cheating" }),
+        json!({ "t": "say", "req": null, "phrase": 4 }),
+        json!({ "t": "seen", "req": null, "cells": [130, 131, 4095] }),
+        json!({ "t": "enter", "req": 19, "event": 7 }),
+        json!({ "t": "call", "req": 20, "kind": "king" }),
+        json!({ "t": "call", "req": null, "kind": "any" }),
+        json!({ "t": "wear", "req": 21, "title": "runner", "gear": ["rack"] }),
+        json!({ "t": "wear", "req": null, "title": "", "gear": [] }),
     ];
     v.into_iter().map(|j| json!({ "hex": hex(&wire::encode_intent(&j).unwrap_or_else(|e| panic!("{j}: {e}"))), "json": j })).collect()
 }

@@ -1221,7 +1221,7 @@ export function shrinkToValley(meta: MapMeta): void {
 
 export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean } = {}): Promise<PreparedMap> {
   const meta = (await (await fetch(`${base}/meta.json`)).json()) as MapMeta
-  // (the valley alone, unless the whole country's asked for — ?outland=1; the terrain's own shaping of the outland's
+  // (the valley alone when it's asked for — ?outland=0 (MapData.outlandOn); the terrain's own shaping of the outland's
   //  ground runs as ever below, from the meta as it was: the hills round the valley look as they did)
   const whole = o.whole === true || meta.id !== 'valley'
   const shaped = whole ? meta : structuredClone(meta)

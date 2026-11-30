@@ -24,6 +24,11 @@ const ROUND = 2
 const CELL = 128
 /** The crags' cells (m): bigger than the stones' — they're drawn ~2.5 km out. */
 const CRAG_CELL = 256
+/** THE OUTLAND'S ROCK MODELS (its boulders, boulder fields, crags and ledges, outcrops and verge stones): off since the
+ *  outland is played (2026-11-30 — the user: "for rocks use our rock texture/shader, no need actual rocks": the ground's
+ *  painted bare rock stays, Terrain's OBARE). ?orockmodels=1: back (each still has its own ?orocks= ?zones= ?crags=
+ *  ?orock2=). */
+const OMODELS = gameParams().get('orockmodels') === '1'
 
 /** A seed of its own for a cell / an item at (a, b) (salt: which loop) — placement one change elsewhere can't move. */
 export function cellSeed(a: number, b: number, salt: number): number {
@@ -463,7 +468,7 @@ export class Rocks {
     // gullies' sides: a hillside to pick a way through), a lone boulder now and then on the open floors; none over
     // 780 m (the high faces are the terrain's own rock), on a road or its verge, or in a lake. A 60 m grid, each cell
     // on its own seed, AFTER every stone of the valley's (its one random sequence is as it was). ?orocks=0: none.
-    if (map.play > map.half + 100 && new URLSearchParams(location.search).get('orocks') !== '0') {
+    if (map.play > map.half + 100 && OMODELS && new URLSearchParams(location.search).get('orocks') !== '0') {
       const ho = map.play - 80, hb = map.half - 40
       for (let gz = -ho; gz < ho; gz += 60) for (let gx = -ho; gx < ho; gx += 60) {
         if (gx > -hb && gx < hb && gz > -hb && gz < hb) { gx = hb; continue }
@@ -482,7 +487,7 @@ export class Rocks {
     // THE BOULDER FIELD (meta.outland.zones `rocks` — the user: "offroad places"): a round of ground thick with stones,
     // boulders 1.3–3.4 m across with rubble between them, a 5 m grid's cells two in three filled at its middle — no line
     // through it: a way to be picked (its bed bare stone: Terrain.ts `stonyAt`; no tree stands in it: Trees.ts)
-    if (map.play > map.half + 100 && new URLSearchParams(location.search).get('orocks') !== '0' && new URLSearchParams(location.search).get('zones') !== '0') {
+    if (map.play > map.half + 100 && OMODELS && new URLSearchParams(location.search).get('orocks') !== '0' && new URLSearchParams(location.search).get('zones') !== '0') {
       for (const Z of map.meta.outland?.zones ?? []) {
         if (Z.kind !== 'rocks') continue
         for (let gz = Z.z - Z.r; gz < Z.z + Z.r; gz += 5) for (let gx = Z.x - Z.r; gx < Z.x + Z.r; gx += 5) {
@@ -505,7 +510,7 @@ export class Rocks {
     //     the shelves that break up a meadow.
     // A 56 m grid, each cell on its own seed (nothing else moves); clear of the roads and their banks, the lakes, the
     // box, the wilds' places and the bridges' ends. Drawn on their own pass out to `cragReach` (`update`). ?crags=0: none.
-    if (map.play > map.half + 100 && gameParams().get('crags') !== '0') {
+    if (map.play > map.half + 100 && OMODELS && gameParams().get('crags') !== '0') {
       const ho = map.play - 90, hb = map.half + 60, G = 64
       const keepOff: [number, number, number][] = [
         ...(map.meta.bridges ?? []).flatMap((b) => [[b.x0, b.z0, 30], [b.x1, b.z1, 30]] as [number, number, number][]),
@@ -645,7 +650,7 @@ export class Rocks {
     //              paints): 4–9 blocks 2–14 m, none on a patch's middle or a hillside (the look's rule above)
     //   THE VERGES along the outland's roads — stones in ones, twos and threes, a boulder set back now and then
     // ?orock2=0: none (the A/B).
-    if (map.play > map.half + 100 && gameParams().get('orock2') !== '0') {
+    if (map.play > map.half + 100 && OMODELS && gameParams().get('orock2') !== '0') {
       const smoothRise = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
       const ho = map.play - 80, hb = map.half - 40, hwR = map.roadHW
       const om: [number, number, number, number] = [0, 0, 0, 0]

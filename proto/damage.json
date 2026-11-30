@@ -2,7 +2,7 @@
   "tickHz": 20,
   "id": "damage",
   "crash": {
-    "minDv": 1.5,
+    "minDv": 2.5,
     "maxDv": 30
   },
   "deform": {
@@ -38,17 +38,18 @@
   },
   "wheel": {
     "radius": 0.75,
-    "bendPerDv": 0.018,
+    "bendFromDv": 7,
+    "bendPerDv": 0.006,
     "maxCamber": 0.21,
     "toePerCamber": 0.35,
     "gripLoss": 0.45,
     "bendDrag": 0.03,
-    "jam": 0.15,
+    "jam": 0.24,
     "jamDrag": 0.05,
     "hubDrag": 0.12,
-    "tearOff": 0.2,
-    "tearOffDv": 14,
-    "burstDv": 9,
+    "tearOff": 0.25,
+    "tearOffDv": 20,
+    "burstDv": 15,
     "flat": {
       "radius": 0.8,
       "grip": 0.55,
@@ -60,14 +61,14 @@
     }
   },
   "landing": {
-    "bendFrom": 6.2,
-    "bendPerMs": 0.03,
-    "burstFrom": 10
+    "bendFrom": 11,
+    "bendPerMs": 0.012,
+    "burstFrom": 15
   },
   "engine": {
     "health": 1000,
-    "bayDamagePerDv": 30,
-    "elsewherePerDv": 5,
+    "bayDamagePerDv": 12,
+    "elsewherePerDv": 1.5,
     "steamAt": 650,
     "smokeAt": 450,
     "misfireAt": 300,

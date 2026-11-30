@@ -178,16 +178,18 @@ export class Gather {
   /** Felled trees hidden and stumped (once per world entered: they come in the welcome, and as they're cut). */
   private applyStumps(): void {
     const w = this.here()
-    const id = w && this.parts ? w.id : ''
+    // (again when the trees grow: the outland's are appended after the game has begun — Trees.append; a felled one of
+    //  theirs waits till it stands)
+    const id = w && this.parts ? `${w.id}:${w.trees.count}` : ''
     if (id === this.appliedWorld) return
     this.appliedWorld = id
     if (!w || !this.parts) return
-    for (const [i] of this.session.stumps) { w.trees.fell(i); this.physics.dropTrunk(i); this.stump(i) }
+    for (const [i] of this.session.stumps) if (i < w.trees.count) { w.trees.fell(i); this.physics.dropTrunk(i); this.stump(i) }
   }
 
   private treeCut(i: number, x: number, z: number, by: number): void {
     const w = this.here()
-    if (!w) return
+    if (!w || i >= w.trees.count) return   // (an outland tree not placed here yet: applyStumps fells it when it is)
     this.swings.delete(i)
     // (away from whoever cut it: ours here, theirs from where they stand now)
     let fx = x - this.hero.pos.x, fz = z - this.hero.pos.z
@@ -461,7 +463,9 @@ export class Gather {
     }
     // a tree, a boulder
     const ti = w.trees.nearestIndex(p.x, p.z, REACH_TREE + 0.5)
-    if (ti >= 0) { const t = w.trees.treeAt(ti); if (Math.hypot(t.x - p.x, t.z - p.z) < REACH_TREE + 0.4) return { kind: 'tree', i: ti, x: t.x, z: t.z, h: t.h } }
+    // (the valley's trees alone: the server's ground is the 4 km box — backend map.rs; out in the outland a felled
+    //  tree's wood would land at the box's edge height)
+    if (ti >= 0) { const t = w.trees.treeAt(ti); if (Math.hypot(t.x - p.x, t.z - p.z) < REACH_TREE + 0.4 && Math.abs(t.x) < w.map.half && Math.abs(t.z) < w.map.half) return { kind: 'tree', i: ti, x: t.x, z: t.z, h: t.h } }
     const r = w.rocks.nearestBoulder(p.x, p.z, REACH_ROCK)
     if (r) {
       const key = `rock:${r.i}`, size = Math.max(2, Math.min(12, Math.round(r.rock.s * 4)))

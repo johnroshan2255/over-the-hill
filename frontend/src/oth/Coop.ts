@@ -13,6 +13,8 @@ import type { Bag } from '../net/wire'
 import type { TerrainShadow } from './TerrainShadow'
 import { type Ent, FLAG_AIM, FLAG_HITCHED, FLAG_TELEPORT, Kind, Slot } from '../net/pose'
 import type { Session } from '../net/Session'
+import { PHRASES } from '../net/phrases'
+import { inRoom, leftRoom, platform } from '../platform'
 
 /**
  * CO-OP IN THE GAME (docs/MULTIPLAYER.md, step 1): the session's world brought into ours — our pose sent (20 a second
@@ -88,15 +90,23 @@ export class Coop {
       if (e.t === 'joined') { this.names.set(e.sid, e.name); if (!quiet) this.toast(`${e.name} joined`, 3000) }
       else if (e.t === 'left') { if (!quiet) this.toast(`${this.names.get(e.sid) ?? 'Someone'} left`, 3000); this.names.delete(e.sid) }
       else if (quiet) return
-      else if (e.t === 'chat') this.toast(`${e.name}: ${e.text}`, 5000)
+      // (what's said: not shown when the platform has chat disabled — CrazyGames' setting, platform.ts)
+      else if (e.t === 'chat') { if (!platform.disableChat) this.toast(`${e.name}: ${e.text}`, 5000) }
+      else if (e.t === 'said') { const p = PHRASES[e.phrase]; if (p && !platform.disableChat) this.toast(`${this.names.get(e.sid) ?? 'Someone'}: ${p}`, 4500) }
+      // (the server's word: a restart on its way, a player put out)
+      else if (e.t === 'notice') this.toast(e.text, 6500)
+      else if (e.t === 'vote') {
+        const who = e.sid === session.me.sid ? 'you' : this.names.get(e.sid) ?? 'a player'
+        this.toast(`Vote to kick ${who}: ${e.votes} of ${e.need}${e.sid === session.me.sid || e.by === session.me.sid ? '' : ' — pause › ONLINE to vote'}`, 6000)
+      }
       // (someone took from OUR land while we were away)
       else if (e.t === 'raid' && e.owner === session.me.id) this.toast(`${e.by_name} took ${bagText(e.bag)} from your land!`, 6000)
       else if (e.t === 'claim' && e.claim.owner !== session.me.id) this.toast(`${e.claim.owner_name} planted a flag`, 3000)
       else if (e.t === 'dent') this.remotes.dent(e.sid, e.px, e.py, e.pz, e.dx, e.dy, e.dz, e.dv, e.kind)
     })
-    session.onClose = (why) => { this.toast(`Co-op: ${why}`, 6000); this.writeChip() }
-    // (the line dropped: tried again on its own — GTA's)
-    session.onReconnect = () => { this.toast('Connection lost — reconnecting…', 3000); this.writeChip() }
+    session.onClose = (why) => { this.toast(`Co-op: ${why}`, 6000); this.writeChip(); leftRoom() }
+    // (the line dropped: tried again on its own — GTA's; a restart of the server says so)
+    session.onReconnect = (why) => { this.toast(/restart/i.test(why) ? 'The server is restarting — back in a moment…' : 'Connection lost — reconnecting…', 3500); this.writeChip() }
     session.onRejoined = () => { this.toast('Reconnected', 2500); this.chipKey = ''; this.writeChip() }
     const n = session.remotes.size
     this.toast(`Co-op · ${session.world.name} · code ${session.world.code}${n ? ` · ${n} here` : ''}`, 4500)
@@ -116,6 +126,12 @@ export class Coop {
     for (const o of this.remotes.list) out.push(new GFX.Vector3(o.x, 0, o.z))
     return out
   }
+
+  /** SAID AFTER OUR POSE (what the server checks against where we are — the land we've explored: Survey.ts): held
+   *  till the pose of where we now stand has gone, so a jump (a reset, a rest at camp) is never judged by where we
+   *  were. Standing still, the last pose is where we are: said at once. */
+  private readonly afterPose: (() => void)[] = []
+  tell(f: () => void): void { this.afterPose.push(f) }
 
   /** (the harness) the others' CPU each frame, smoothed (ms): posing them, culling them + their tags */
   updateMs = 0
@@ -142,7 +158,8 @@ export class Coop {
         this.last.p.copy(me.p); this.last.q.copy(me.q); this.last.kind = me.kind; this.last.parked = me.parked?.kind ?? -1; this.last.aim = aim
         if (tr) { this.last.tp.copy(tr.p); this.last.th = tr.hitched }
         this.sinceSend = moved ? Math.min(SEND_EVERY, Math.max(0, this.sinceSend - SEND_EVERY)) : 0
-      }
+        for (const f of this.afterPose.splice(0)) f()
+      } else if (!moved && this.afterPose.length) for (const f of this.afterPose.splice(0)) f()
     }
     this.me = me
     this.claims.update(dt, this.player(), this.camera, this.ours())
@@ -163,10 +180,13 @@ export class Coop {
   }
 
   private chipKey = ''
-  /** The session's kind (the title screen's choice — net/api coopKind): a solo session has no code to show. */
-  kind = ''
+  /** The session's kind (the server's word — the welcome's world): a solo session has no code to show. */
+  get kind(): string { return this.session.world.visibility }
   private writeChip(): void {
     const S = this.session, n = S.remotes.size + 1
+    // (the platform told our room, and whether a friend may still come: a seat left, not a solo session — CrazyGames'
+    //  Join / Invite work from it)
+    if (!S.closed) inRoom(S.world.id, S.world.code, this.kind !== 'solo' && n < S.world.rules.max_players)
     const land = this.claims.here, landText = land ? (land.owner === S.me.id ? 'On your land' : `On ${land.owner_name}'s land · ${S.guards.get(land.id) ? 'guarded' : 'open'}`) : ''
     const key = S.closed ? 'off' : S.reconnecting ? 're' : `${S.world.name}|${S.world.code}|${n}|${Math.round(S.rtt / 5) * 5}|${landText}`
     if (key === this.chipKey) return
@@ -176,7 +196,7 @@ export class Coop {
       el('b', S.closed ? 'Offline' : S.reconnecting ? 'Reconnecting' : 'Co-op'),
       el('span', S.world.name),
       ...(this.kind === 'solo' ? [] : [el('span', `Code ${S.world.code}`)]),
-      ...(S.closed || S.reconnecting ? [] : [el('span', `${n} ${n === 1 ? 'player' : 'players'}`), el('small', `${Math.round(S.rtt)} ms`)]),
+      ...(S.closed || S.reconnecting ? [] : [el('span', `${n} / ${S.world.rules.max_players} players`), el('small', `${Math.round(S.rtt)} ms`)]),
       ...(landText ? [el('i', landText)] : []),
     )
   }
@@ -188,6 +208,7 @@ export class Coop {
     this.remotes.dispose()
     this.chip.remove()
     this.session.close()
+    leftRoom()
   }
 }
 

@@ -464,6 +464,8 @@ export class Guide {
   }
 
   get here(): WorldId { return this.world }
+  /** What's in the way changed (the outland's trees appended — World.outlandJob): gathered again when next asked. */
+  obstaclesChanged(): void { this.built = null }
   /** Metres / seconds still to go. */
   get remaining(): number { return this.route?.remaining ?? 0 }
   get remainingTime(): number { return this.route?.remainingTime ?? 0 }

@@ -129,7 +129,7 @@ Times in the server's 20 Hz ticks. Speeds in m/s.
 ```json
 {
   "id": "damage",
-  "crash": { "minDv": 1.5, "maxDv": 30 },
+  "crash": { "minDv": 2.5, "maxDv": 30 },
   "deform": {
     "radius": { "base": 0.35, "perDv": 0.11, "max": 1.6 },
     "depthPerDv": 0.022,
@@ -144,25 +144,26 @@ Times in the server's 20 Hz ticks. Speeds in m/s.
   "spare": { "cushion": 0.45, "give": 0.12, "glass": 0.5 },
   "wheel": {
     "radius": 0.75,
-    "bendPerDv": 0.018,
+    "bendFromDv": 7,
+    "bendPerDv": 0.006,
     "maxCamber": 0.21,
     "toePerCamber": 0.35,
     "gripLoss": 0.45,
     "bendDrag": 0.03,
-    "jam": 0.15,
+    "jam": 0.24,
     "jamDrag": 0.05,
     "hubDrag": 0.12,
-    "tearOff": 0.2,
-    "tearOffDv": 14,
-    "burstDv": 9,
+    "tearOff": 0.25,
+    "tearOffDv": 20,
+    "burstDv": 15,
     "flat": { "radius": 0.8, "grip": 0.55, "drag": 0.03 },
     "hub": { "radius": 0.4, "grip": 0.35 }
   },
-  "landing": { "bendFrom": 6.2, "bendPerMs": 0.03, "burstFrom": 10 },
+  "landing": { "bendFrom": 11, "bendPerMs": 0.012, "burstFrom": 15 },
   "engine": {
     "health": 1000,
-    "bayDamagePerDv": 30,
-    "elsewherePerDv": 5,
+    "bayDamagePerDv": 12,
+    "elsewherePerDv": 1.5,
     "steamAt": 650,
     "smokeAt": 450,
     "misfireAt": 300,
@@ -178,23 +179,36 @@ Times in the server's 20 Hz ticks. Speeds in m/s.
 }
 ```
 
-What they come to (`node scripts/oth/damage.mjs`), and what was measured against a wall:
+What they come to (`node scripts/oth/damage.mjs`), and what was measured against a wall (`damagetest.mjs`, the
+off-roader):
 
 | into a wall at | the blow | the shell gave | engine left | also |
 |---|---|---|---|---|
-| 5 m/s (18 km/h) | 4.3 m/s | 9 cm | 917 | |
-| 10 m/s (36 km/h) | 9.7 m/s | 28 cm | 754 | both headlamps, the front axle 1.3° |
-| 14 m/s (50 km/h) | 14.1 m/s | 44 cm | 620 — steaming | the windscreen cracked, the front axle 2° |
-| 20 m/s (72 km/h) | 20.1 m/s | 60 cm (the limit) | 440 — smoking | the windscreen out, the front axle 3° |
+| 5 m/s (18 km/h) | 4.4 m/s | 4 cm | 978 | |
+| 10 m/s (36 km/h) | 9.7 m/s | 16 cm | 914 | both headlamps; the front axle 0.1° |
+| 14 m/s (50 km/h) | 14.0 m/s | 25 cm | 862 | the windscreen cracked; the front axle 0.4° |
+| 20 m/s (72 km/h) | 20.1 m/s | 39 cm | 789 | the windscreen out; the front axle 0.7° |
 
 ("gave": the furthest any vertex moved — the crease's deepest fold, not the dent's mean.)
-Sideways into a wall at 6 m/s: found on that side, both its axles 3.4°, three panes out. Your car sent into the
-enemy's at 10 m/s as he came on: a blow of 11.3 m/s to both — your engine 570, his 572, his shell in 32 cm, his
-headlamps out. Five pistol rounds at the car from beside it: the three that left the gun marked it.
-
-Landings (measured): 1.5 m — nothing; 4 m — every axle bent 3–5°, none jammed. By the numbers, not tried: the
-tyres burst from a fall of about 5 m (`landing.burstFrom`).
+Sideways into a wall at 6 m/s (22 km/h): that side dented 10 cm, no axle touched. At 14 m/s (50 km/h): that side's
+axles 2.1°, its wheels 0.7° out of line, none jammed — it drives on, pulling. Landings (measured): 1.5 m and 4 m —
+nothing; 10 m — every axle 1–2°, none jammed, no tyre; 14 m — two tyres burst, the axles 3–4°.
 53 rounds into the bay set the engine alight; it burns 10 s.
+
+**Made gentler, 2026-11-30** (the user: "the car gets damage too fast and the axle broke too fast — some body damage is
+okay, but now the axle and all the tyres get serious damage too fast"). Measured first — two minutes cross-country,
+the throttle held (scratch `dmgdrive.mjs`): every one of 8 knocks bent an axle, landings off bumps bent them too —
+three axles JAMMED, a tyre flat, the engine at 203. Two causes:
+- **every knock over 1.5 m/s bent an axle**: now only what a blow has over `wheel.bendFromDv` (7 m/s, 25 km/h) bends
+  one, at a third of the rate (`bendPerDv` 0.018 → 0.006); jammed at 14° (was 9°); a tyre bursts in a blow of 15 m/s
+  (was 9); a wheel comes off past 14° in a blow of 20 (was 11° and 14). Knocks under `crash.minDv` 2.5 m/s (9 km/h,
+  was 1.5) do nothing at all;
+- **a landing read the suspension's spike, not the car's fall** — a 3 m drop (the car falling at 7.7 m/s) read 19.5
+  m/s on one wheel: its tyre burst. Now no harder than the body itself fell (`Vehicle.crashWatch`), and an axle bends
+  only past 11 m/s of it (a 6 m fall; was 6.2), a tyre bursts past 15 (an 11 m fall; was 10).
+- the engine takes less: 12 a m/s over in its bay (was 30), 1.5 elsewhere (was 5).
+The body dents as before. The same two minutes, twice, crashes up to 63 km/h among them: axles under 1.5°, no flat, no
+jam, the engine at 581 and 727.
 
 ## 5. What it costs (measured 2026-11-21, the Mac, headless Chrome)
 

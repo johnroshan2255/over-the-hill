@@ -117,6 +117,57 @@ pub enum ClientMsg {
     /// another"): player `to`'s car mended by this one's kit — its owner's game mends it (and tells its `dent` repair, as
     /// any repair). The kit is the giver's game's to pay; relayed to the others as `Ev::Fix`.
     Fix { to: u32 },
+    /// KICK (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): player `sid` out of the session. In a session of
+    /// your own (invite-only, friends) THE HOST's word does it; in a PUBLIC one it is a VOTE — each player's `kick`
+    /// counts once, and more than half of the others (two at least) put them out. Out: let go, not let back in.
+    Kick { sid: u32 },
+    /// REPORT player `sid` (their name, what they say, cheating, ruining the game): kept for whoever runs the server
+    /// (`GET /v1/admin/reports`); once a player about another in a session.
+    Report { sid: u32, why: Why },
+    /// A QUICK PHRASE said (the game's list of them — the same on every screen, in each player's own language later):
+    /// told to the others as `said`. The only chat a public session has.
+    Say { phrase: u8 },
+    /// LAND EXPLORED (2026-11-30 — docs/NEXT_coop.md §4: the crew's one survey note): the cells of the survey's grid
+    /// (the box in 64 m cells, row by row from the north-west — the game's Survey.ts) this player has just passed that
+    /// the room hadn't. The room keeps the union; the new ones are told to the others as `seen`.
+    Seen { cells: Vec<u32> },
+    /// "I'M IN" (docs/EVENTS.md): this player stands in event `event`'s start ring while its call is up.
+    Enter { event: u32 },
+    /// THE HOST CALLS AN EVENT (a session of their own — a public one calls its own): which, or `any`.
+    Call { kind: crate::events::Pick },
+    /// WHAT THIS PLAYER WEARS of what they've earned (docs/events/REWARDS.md): a ranger title by their name ("":
+    /// none), the gear on their car — each must be unlocked on their account. Told to everyone as `look`.
+    Wear { title: String, #[serde(default)] gear: Vec<String> },
+}
+
+/// The survey's grid: a cell's side (m) — the game's Survey.ts CELL — and how near its middle a player must pass.
+pub const SURVEY_CELL: f32 = 64.0;
+/// A `seen` cell is taken only this near the sender's own pose (the game sees 120 m; the rest is the pose's age and
+/// the cell's own size).
+pub const SURVEY_REACH: f32 = 400.0;
+
+/// The quick phrases the game has (`Say`): 0 … PHRASES − 1.
+pub const PHRASES: u8 = 12;
+
+/// Why a player is reported.
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Why {
+    Name,
+    Abuse,
+    Cheating,
+    Griefing,
+}
+
+impl Why {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Why::Name => "name",
+            Why::Abuse => "abuse",
+            Why::Cheating => "cheating",
+            Why::Griefing => "griefing",
+        }
+    }
 }
 
 /// The passenger seats a car may have (1–3; the driver's, 0, is its owner's).

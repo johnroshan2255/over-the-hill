@@ -39,6 +39,9 @@ export interface Settings {
   /** THE COMPANION (oth/Companion.ts), solo play: an NPC who walks and rides with you ('friend'), or comes after you —
    *  punches and kicks on foot, rams your car with his ('enemy'). */
   companion: 'off' | 'friend' | 'enemy'
+  /** CO-OP EVENTS (oth/Events.ts — docs/EVENTS.md): the drop-in games a public session runs (a race to a tower, a
+   *  hill climb, king of the hill, hide & seek) shown and joined; off: none of it — no marker, no card, never entered. */
+  events: boolean
   /** CAR DAMAGE (oth/Damage.ts — docs/DAMAGE.md): crashes crumple the shell, bend the axles, wear the engine out; off:
    *  the cars take nothing, as before. */
   damage: boolean
@@ -60,6 +63,7 @@ export const DEFAULTS: Settings = {
   sound: true,
   bot: false,
   companion: 'off',
+  events: true,
   damage: true,
 }
 

@@ -618,6 +618,9 @@ export class Vehicle {
   peakDv = 0
   peakLand = 0
   private readonly landPeak = [0, 0, 0, 0]
+  /** How fast the body itself has been coming DOWN lately (m/s, its worst over the last half second): a landing is
+   *  never harder than the car fell (crashWatch). */
+  private fall = 0
   private watchEnd(): void {
     if (!this.damage) return
     const b = this.sim.body, v = b.linvel(), f = b.userForce(), w = b.angvel(), s = this.w0
@@ -664,11 +667,16 @@ export class Vehicle {
     const dm = this.damage, s = this.w0
     if (!dm || !s.on) return
     s.on = false
-    // (a LANDING: a wheel down on its stops — one blow to its axle, of the hardest it came down in those steps)
-    const hh = this.sim.hardHit, lp = this.landPeak
+    // (a LANDING: a wheel down on its stops — one blow to its axle, of the hardest it came down in those steps —
+    //  NEVER HARDER THAN THE CAR FELL. 2026-11-30, the user: "the axle and all the tyres get serious damage too fast":
+    //  the stops' own speed is a spring's, and spikes — a 3 m drop, the car falling at 7.7 m/s, read 19.5 m/s on one
+    //  wheel: its tyre burst and its axle bent. Capped at the body's own fall, a little over: the wheel's rebound
+    //  against the car's tilt)
+    this.fall = Math.max(this.fall * Math.exp(-dt / 0.5), -s.vy)
+    const hh = this.sim.hardHit, lp = this.landPeak, cap = this.fall * 1.15 + 1
     for (let k = 0; k < 4; k++) {
       if (hh[k] > 0) { if (hh[k] > lp[k]) lp[k] = hh[k]; hh[k] = 0 }
-      else if (lp[k] > 0) { if (lp[k] > this.peakLand) this.peakLand = lp[k]; dm.landing(k, lp[k]); lp[k] = 0 }
+      else if (lp[k] > 0) { const sv = Math.min(lp[k], cap); if (sv > this.peakLand) this.peakLand = sv; dm.landing(k, sv); lp[k] = 0 }
     }
     const b = this.sim.body, v = b.linvel(), m = b.mass()
     // (PUT somewhere else since — brought to the rider, set down at a camp, through the crossing: not where a step

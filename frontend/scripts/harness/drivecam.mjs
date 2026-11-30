@@ -37,6 +37,8 @@ async function open() {
   const tier = DEV === 'pc' ? '&tier=ultra&dpr=fixed' : ''
   await p.goto(`http://localhost:${process.env.PORT || 5200}/?save=0&sound=0&hour=12&time=0&weather=clear&tour=0&tips=0${tier}${BOOK ? '&gpu=weak' : ''}${process.env.QS ? '&' + process.env.QS : ''}`, { waitUntil: 'load' })
   await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 300000, polling: 500 })
+  // (the outland's woods placed after the start — World.outlandJob: driven with them; WAITO=0 drives as they're placed)
+  if (process.env.WAITO !== '0') await p.waitForFunction(() => window.__oth.outlandPlaced !== false, { timeout: 600000, polling: 500 })
   await sleep(3000)
   const cdp = await p.createCDPSession()
   if (CPU > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU })
@@ -112,6 +114,8 @@ for (let round = 0; round < ROUNDS; round++) for (const M of MODES) {
   try {
     let r
     if (M === 'A') {
+      // (START=x,z: the car put there first, a few seconds to settle and stream in)
+      if (process.env.START) { const [sx, sz] = process.env.START.split(',').map(Number); await p.evaluate((sx, sz) => window.__oth.car.placeAt(sx, sz, 0), sx, sz); await sleep(6000) }
       const ok = await p.evaluate((WAY) => {
         const o = window.__oth, l = o.world.places.find((q) => q.name === WAY)
         if (!l) return 'no place ' + WAY

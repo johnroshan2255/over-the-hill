@@ -1,5 +1,5 @@
 import * as GFX from './gfx'
-import { ATMOS_GLSL, FRAG_OUT, type Atmosphere, LOOK } from './Atmosphere'
+import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
 import type { MapData } from './MapData'
 import { LAKE_DISC, RIVER_WIDEN, STREAM_WIDEN } from './mapPrep'
 import { fallLip } from './Falls'
@@ -449,39 +449,50 @@ void main() {
   float alpha = clamp(smoothstep(0.0, 0.05, depth) * mix(0.45, 0.98, min(kd * 1.15, 1.0)) + 0.3 * fr + line * 0.9, 0.0, 1.0);   // (opaque by ~2 m: the mask's depth ends there — no bed's mottling through the deep)
 #else
 #ifdef RAPIDS
-  // RAPIDS: streaks stretched along the current (u = metres downstream, v = metres across), racing downstream
+  // THE FLOWING WATER AS PLAYCANVAS'S WATER (2026-11-30 — the user: "the waterfall and the water moving animation look
+  // bad, the ponds where no water moves look real good": use PlayCanvas's water — node_modules/playcanvas/scripts/esm/
+  // water.mjs —, no extras, no new cost). Its cheap path, and the ponds' own: the movement is in the LIGHT, never the
+  // colour — two layers of detail tilt the normal (the second turned, so the two never line up), the body's colour is
+  // the depth's (shallow → deep), the sky by Fresnel, the sun's highlight; FOAM where the water is shallow, broken up by
+  // the same two layers (no read of its own). Here the layers scroll DOWNSTREAM in the ribbon's own metres (along,
+  // across — they bend with the river), at the water's speed: nothing stretched, nothing painted on. Was: noise
+  // stretched 10 × along the current, slid at full speed and cut into white streaks — a striped sheet on a conveyor —
+  // in three reads; now two (and the boulders' footprint, as before).
   float spd = length(vFlow);
-  float u = vUV.x - uTime * spd, v = vUV.y;
-  float s1 = texture(uNoise, vec2(v / 1.1, u / 11.0) + vec2(0.13, 0.0)).r;
-  float s2 = texture(uNoise, vec2(v / 0.45, (u - uTime * spd * 0.6) / 4.2) + vec2(0.57, 0.31)).g;
-  float churn = texture(uNoise, xz / 5.0 + uTime * vec2(0.06, -0.045)).b;
-  float k = 1.0 - exp(-depth * 0.9);
-  // the foam: the streaks, more of them in the shallows (rocks under the surface) and on fast water; the banks and the
-  // boulders ringed white
-  float rocks = textureLod(uRocks, ((xz - uInGrid.z) / uInGrid.y + 0.5) / uInGrid.x, 1.2).r;
   float calm = 1.0 - smoothstep(1.7, 2.6, spd); // (the river ≈ 1.5 m/s: calm; the streams' runs and steps: rapids)
-  // (whiter in the shallows only where it runs fast: a calm river spreading shallow into a lagoon was a grey-white sheet)
-  float rough = 0.6 * s1 + 0.4 * s2 + (churn - 0.5) * 0.25 + (1.0 - k) * 0.1 * (1.0 - calm) + smoothstep(1.5, 4.0, spd) * 0.1 + rocks * 0.6;
-  // (the look, round 6: the streaks' edge softer and the foam never quite solid — under a low sun the rapids were hard
-  //  white blocks, the noise's own texels showing)
-  float foam = ${LOOK ? 'smoothstep(0.54 + 0.1 * calm, 0.78 + 0.1 * calm, rough) * 0.86' : 'smoothstep(0.57 + 0.1 * calm, 0.68 + 0.1 * calm, rough)'};
-  // (the waterline: a thin broken line — white to 22 cm deep, a ford over a track was one grey-white pane)
-  foam = max(foam, (1.0 - smoothstep(0.02, 0.09, depth)) * (0.45 + 0.55 * s2));
-  // (the streaks blur into an even light blue far away: no shimmer)
-  foam = mix(foam, mix(0.3, 0.08, calm), smoothstep(60.0, 260.0, dcam));
-  // (and build up over the whole way out of a lake — waterOwner B, ~32 m: a rapid out of it began at a crisp line)
-  foam *= 1.0 - smoothstep(0.05, 0.85, ow.b);
-  vec3 still = mix(TEAL, TEAL_DEEP, k * 0.75);
-  vec3 body = mix(mix(RUN, RUN_DEEP, k * 0.6), still, calm) * (0.9 + 0.2 * s1);
-  // a little sky on the blue, none on the foam
-  vec3 N = normalize(vec3((s1 - 0.5) * 0.25, 1.0, (s2 - 0.5) * 0.25));
-  float F = 0.02 + (0.3 + 0.12 * calm) * pow(1.0 - max(dot(N, V), 0.0), 4.0);
+  float k = 1.0 - exp(-depth * 0.9);
+  // the two detail layers (PlayCanvas: two scrolling normal layers, the second turned and 1.73 × finer)
+  float ru = vUV.x - uTime * spd * 0.9;
+  vec2 bu = vec2(vUV.y, ru) / 7.0, tu = vec2(0.79 * bu.x - 0.61 * bu.y, 0.61 * bu.x + 0.79 * bu.y) * 1.73;
+  vec2 n1 = texture(uNoise, bu).rg - 0.5;
+  vec2 n2 = texture(uNoise, tu + vec2(0.37, 0.11)).gr - 0.5;
+  // (rougher where it runs: a rapid's surface is broken, the river's barely; far away calm — no moiré)
+  float bump = mix(0.22, 0.13, calm) * (1.0 - smoothstep(30.0, 200.0, dcam));
+  vec2 sl = (n1 + n2) * bump; // (across, along)
+  // (into the world: along the current and across it)
+  vec2 fd = spd > 0.05 ? vFlow / spd : vec2(0.0, 1.0);
+  vec2 sw = fd * sl.y + vec2(-fd.y, fd.x) * sl.x;
+  vec3 N = normalize(vec3(-sw.x, 1.0, -sw.y));
+  // body: the depth's colour, lit
+  vec3 bodyC = mix(mix(RUN, RUN_DEEP, k * 0.6), mix(TEAL, TEAL_DEEP, k * 0.75), calm) * light;
+  // the sky by Fresnel (PlayCanvas: 0.02 … 1 by (1 − N·V)^5), held under white as the ponds' is
+  float F = 0.02 + 0.42 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   vec3 R = reflect(-V, N);
-  vec3 refl = skyColor(normalize(vec3(R.x, max(R.y, 0.02), R.z))) * mix(vec3(1.0), vec3(0.72, 0.9, 0.95), calm);
-  vec3 c = mix(body * light, refl, F * (1.0 - foam));
-  c = mix(c, FOAM * (light * 1.15), foam);
-  // (clear where shallow: the bed — and a ford's track — shows through the first half metre)
-  float alpha = clamp(smoothstep(0.0, 0.05, depth) * max(mix(0.3, 0.97, max(smoothstep(0.0, 0.9, depth), k)), foam * 0.92), 0.0, 1.0);
+  vec3 refl = skyColor(normalize(vec3(R.x, max(R.y, 0.02), R.z))) * vec3(0.72, 0.9, 0.95);
+  vec3 c = mix(bodyC, refl, F);
+  // the sun's highlight (the ponds' — a glitter, capped, weaker the lower the sun)
+  c += uSunDisc * sun * min(pow(max(dot(N, normalize(uSunDir + V)), 0.0), 220.0) * 2.5, 0.55) * mix(0.3, 1.0, smoothstep(0.08, 0.45, uSunDir.y));
+  // FOAM (PlayCanvas: 1 − smoothstep(0, foamDepth, depth), broken up by the detail layers): along the banks and over
+  // the boulders, deeper the faster it runs; none out of a lake's mouth
+  float rocks = textureLod(uRocks, ((xz - uInGrid.z) / uInGrid.y + 0.5) / uInGrid.x, 1.2).r;
+  float fn = clamp(0.5 + n1.x + n2.y, 0.0, 1.0);
+  // (… and where it RUNS — a rapid breaks white all over in patches that ride the current: its whitewater)
+  float fm = max(max(1.0 - smoothstep(0.0, mix(0.55, 0.1, calm), depth), rocks * (1.0 - 0.6 * calm)), (1.0 - calm) * 0.62);
+  float foam = smoothstep(0.3, 0.7, fm * (0.4 + 0.6 * fn));
+  foam *= (1.0 - smoothstep(0.05, 0.85, ow.b)) * (1.0 - smoothstep(80.0, 240.0, dcam));
+  c = mix(c, FOAM * (light * 1.1), foam);
+  // opacity (PlayCanvas: the Fresnel's, and soft into the shore): clear over the first half metre — the bed shows
+  float alpha = clamp(clamp(depth / 0.3, 0.0, 1.0) * max(mix(0.35, 0.97, k) + F * 0.4, foam * 0.92), 0.0, 1.0);
   // coming to a lake or a pond (waterOwner B: 1 at its shore → 0 32 m off) the river takes the still water's own look —
   // its colour by depth, its ripples, its light — so where they meet (one height: mapPrep.ts reconcileWater) they're one
   float nearS = smoothstep(0.25, 0.8, ow.b); // (all still where they meet — ~5 m off its own ground — none 22 m on)

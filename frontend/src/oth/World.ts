@@ -147,10 +147,15 @@ export class World {
     const grass = await step('grass', () => new Grass(map, atmos, terrain, tier, rocks.footprint, env.renderer))
     const water = await step('water', () => new Water(map, atmos, terrain, tier, rocks.footprint))
     const falls = await step('falls', () => new Falls(map, atmos))
+    // THE OUTLAND'S WOODS AND BUSHES PLACED AFTER THE GAME HAS BEGUN (2026-11-30 — the whole country played: its placing
+    // was 3.3 s of a phone's load, for land a kilometre and more from where a game starts): the valley's now, the
+    // outland's a little a frame once you're driving (World.outlandJob), numbered after the valley's — no valley tree's
+    // number moves (co-op's felled trees are by number). ?olate=0: all of it in the load (the A/B).
+    const late = map.play > map.half + 100 && gameParams().get('olate') !== '0'
     const treeData: number[] = []
-    await sliced('placing trees', placeTrees(map, rocks, treeData))
+    await sliced('placing trees', placeTrees(map, rocks, treeData, late ? 'box' : 'all'))
     const bushData: number[] = []
-    await sliced('placing bushes', placeBushes(map, rocks, bushData))
+    await sliced('placing bushes', placeBushes(map, rocks, bushData, late ? 'box' : 'all'))
     // THE SMALL THINGS (Places.ts picks where, seeded) — from the trees' places alone (the same as ever),
     // then THE NEW PLACES (Sites.ts — 2026-11-06) clear of all of it; the trees, bushes and stones on the new
     // places' ground taken out before the trees and bushes are built
@@ -176,7 +181,21 @@ export class World {
       return true
     }
     // (… and off the NARROW WAYS — paths.ts, the towns' alleys the Wardens' plan just added: no trunk within 1.2 m of an edge)
-    const open = (x: number, z: number) => plan.keep.every(([kx, kz, r]) => (x - kx) ** 2 + (z - kz) ** 2 > r * r) && wardenOpen(x, z) && map.pathEdge(x, z) > 1.2
+    // (the places' own ground, looked up in a 64 m grid — each circle in every cell it reaches — not by every circle for
+    //  every tree and bush: 2026-11-30, the whole country loaded, 1.6 s of a phone's load went to that scan; the same
+    //  answer, a circle's edge itself still "not open")
+    const pk = new Map<number, [number, number, number][]>()
+    for (const k of plan.keep as [number, number, number][]) {
+      for (let i = Math.floor((k[0] - k[2]) / 64); i <= Math.floor((k[0] + k[2]) / 64); i++) for (let j = Math.floor((k[1] - k[2]) / 64); j <= Math.floor((k[1] + k[2]) / 64); j++) {
+        const h = i * 4096 + j, l = pk.get(h)
+        if (l) l.push(k); else pk.set(h, [k])
+      }
+    }
+    const placeOpen = (x: number, z: number) => {
+      for (const [kx, kz, r] of pk.get(Math.floor(x / 64) * 4096 + Math.floor(z / 64)) ?? []) if ((x - kx) ** 2 + (z - kz) ** 2 <= r * r) return false
+      return true
+    }
+    const open = (x: number, z: number) => placeOpen(x, z) && wardenOpen(x, z) && map.pathEdge(x, z) > 1.2
     const keepEvery = (a: ArrayLike<number>, stride: number) => { const o: number[] = []; for (let i = 0; i < a.length; i += stride) if (open(a[i], a[i + 2])) for (let k = 0; k < stride; k++) o.push(a[i + k]); return new Float32Array(o) }
     rocks.removeWithin(plan.keep)
     rocks.removeWithin(wplan.keep)
@@ -274,6 +293,37 @@ export class World {
       }
       w.caveBuilt = cave
     } : null
+    w.outlandJob = late ? async (budget: number, frame: () => Promise<void>) => {
+      const tJob = performance.now()
+      // (a slice of `budget` ms, then the frame; the same generators as the load's, their outland part alone)
+      const run = async (gen: Generator<void, void, void>) => {
+        let s = performance.now()
+        for (const _ of gen) if (performance.now() - s > budget) { await frame(); s = performance.now() }
+      }
+      // (… and what's on the places' ground taken off, as the valley's were — a slice at a time)
+      function* keep(a: number[], stride: number, o: number[]): Generator<void, void, void> {
+        for (let i = 0; i < a.length; i += stride) {
+          if (open(a[i], a[i + 2])) for (let k = 0; k < stride; k++) o.push(a[i + k])
+          if ((i / stride) % 2000 === 0) yield
+        }
+      }
+      const tOut: number[] = [], bOut: number[] = [], tKeep: number[] = [], bKeep: number[] = []
+      await run(placeTrees(map, rocks, tOut, 'out'))
+      await run(placeBushes(map, rocks, bOut, 'out'))
+      await run(keep(tOut, TREE_STRIDE, tKeep))
+      await run(keep(bOut, 7, bKeep))
+      tOut.length = bOut.length = 0
+      // (each joined on a frame of its own: together they were one 50–100 ms frame on a phone's CPU)
+      await frame()
+      const first = trees.append(new Float32Array(tKeep))
+      await frame()
+      bushes.append(new Float32Array(bKeep))
+      await frame()
+      clutter?.addTrees(trees.data, first, trees.count, TREE_STRIDE)
+      await frame()
+      w.timings.outland = performance.now() - tJob
+      w.timings.outlandTrees = trees.count - first
+    } : null
     w.farGrid.copy(farGrid)
     Object.assign(w.timings, timings)
     w.wonders = wonders
@@ -305,6 +355,10 @@ export class World {
     w.timings.total = performance.now() - t0
     return w
   }
+
+  /** THE OUTLAND'S WOODS AND BUSHES (World.build: placed after the game has begun — main.ts runs it, `budget` ms a
+   *  slice, `frame` between): null when there's no outland or once it's run. */
+  outlandJob: ((budget: number, frame: () => Promise<void>) => Promise<void>) | null = null
 
   /** (the cave world's making, kept for after the game has begun; then its showing) */
   caveJob: (() => Promise<void>) | null = null

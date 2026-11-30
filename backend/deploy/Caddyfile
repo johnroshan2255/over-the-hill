@@ -1,0 +1,32 @@
+# THE SERVER BEHIND CADDY (docs/NEXT_coop.md §3 — ready for strangers): TLS for the API and the worlds' WebSockets
+# (wss), the certificate got and renewed by Caddy itself. Put the box's name for play.example.com; the game's build
+# is told the same address (`VITE_SERVER=https://play.example.com npm run build`).
+#
+#   sudo cp Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+play.example.com {
+	encode zstd gzip
+
+	# (the API, the sockets, the health page: the server on its own port, on the loopback only — ridgewild.env)
+	@server path /v1/* /health /status
+	handle @server {
+		reverse_proxy 127.0.0.1:5280 {
+			# (a world's socket stays open for hours: never cut for standing quiet; a draining restart is given its time)
+			stream_timeout 24h
+			stream_close_delay 5m
+		}
+	}
+
+	# (the game itself, when this box serves it too — CrazyGames serves its own copy)
+	handle {
+		root * /srv/ridgewild/game
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output file /var/log/caddy/ridgewild.log {
+			roll_size 20mb
+			roll_keep 5
+		}
+	}
+}

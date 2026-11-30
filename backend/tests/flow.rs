@@ -17,7 +17,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungsten
 type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn server(db: &std::path::Path) -> Server {
-    start(Config { addr: "127.0.0.1:0".parse().unwrap(), db: db.to_path_buf(), maps: PathBuf::from("no-maps-here") }).await.unwrap()
+    start(Config::new("127.0.0.1:0".parse().unwrap(), db.to_path_buf(), PathBuf::from("no-maps-here"))).await.unwrap()
 }
 
 struct Http {
@@ -250,4 +250,286 @@ async fn drop_clients(mut a: Client, mut b: Client) {
     let _ = a.ws.close(None).await;
     let _ = b.ws.close(None).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
+/// A player signed up: (id, token).
+async fn sign_up(http: &Http, name: &str) -> (String, String) {
+    let (s, p) = http.post("/v1/players", None, json!({ "name": name })).await;
+    assert_eq!(s, 200, "{p}");
+    (p["id"].as_str().unwrap().to_string(), p["token"].as_str().unwrap().to_string())
+}
+
+/// TEN A ROOM, ROOMS THAT COME AND GO (docs/NEXT_coop.md §1): the eleventh to look for a public session gets a new
+/// room; a room by its code says it's full; a public room nobody has been in for two minutes is closed — the clock
+/// moved on by hand (`Hub::sweep` takes it).
+#[tokio::test]
+async fn ten_a_room_and_rooms_that_close() {
+    use std::time::Instant;
+    let db = std::env::temp_dir().join(format!("overhill-rooms-{}.db", overhill_server::util::rand_id(8)));
+    let srv = server(&db).await;
+    let addr = srv.addr.to_string();
+    let http = Http { base: format!("http://{addr}"), c: reqwest::Client::new() };
+
+    // ---- eleven look at once (nobody's socket is up yet): ten are sent to one room, the eleventh to a new one
+    let mut tokens = vec![];
+    let mut rooms = vec![];
+    for k in 0..11 {
+        let (_, t) = sign_up(&http, &format!("P{k}")).await;
+        let (s, w) = http.post("/v1/sessions/public", Some(&t), json!({})).await;
+        assert_eq!(s, 200, "{w}");
+        assert_eq!(w["rules"]["max_players"], 10, "a room holds ten");
+        assert_eq!(w["visibility"], "public");
+        rooms.push(w["id"].as_str().unwrap().to_string());
+        tokens.push(t);
+    }
+    assert!(rooms[..10].iter().all(|r| *r == rooms[0]), "the first ten share a room: {rooms:?}");
+    assert_ne!(rooms[10], rooms[0], "the eleventh gets a new one");
+
+    // ---- the ten come in: all there; an eleventh socket is told the session is full
+    let mut clients = vec![];
+    for t in &tokens[..10] {
+        clients.push(Client::connect(&addr, &rooms[0], t).await);
+    }
+    let last = clients.last().unwrap();
+    assert_eq!(last.welcome["state"]["players"].as_array().unwrap().len(), 10);
+    // (the twelfth looks: the first room is full, the eleventh's has a seat held — they meet there)
+    let (_, t12) = sign_up(&http, "P11").await;
+    let (_, w) = http.post("/v1/sessions/public", Some(&t12), json!({})).await;
+    assert_eq!(w["id"], json!(rooms[10]), "the fullest room with a seat left");
+    // (straight at the full room by its id: refused, plainly)
+    let (s, e) = http.post(&format!("/v1/worlds/{}/enter", rooms[0]), Some(&t12), json!({})).await;
+    assert_eq!(s, 409);
+    assert!(e["error"].as_str().unwrap().contains("full (10 / 10)"), "{e}");
+
+    // ---- by its code: a room made for 16 holds ten; one made for two is full at two
+    let (_, big) = http.post("/v1/worlds", Some(&tokens[0]), json!({ "name": "Big", "map": "flat", "rules": { "max_players": 16 } })).await;
+    assert_eq!(big["rules"]["max_players"], 10);
+    let (_, duo) = http.post("/v1/worlds", Some(&tokens[0]), json!({ "name": "Duo", "map": "flat", "rules": { "max_players": 2 } })).await;
+    let (duo_id, code) = (duo["id"].as_str().unwrap().to_string(), duo["code"].as_str().unwrap().to_string());
+    let (_, ta) = sign_up(&http, "Asha").await;
+    let (_, tb) = sign_up(&http, "Ravi").await;
+    assert_eq!(http.post("/v1/worlds/join", Some(&ta), json!({ "code": code })).await.0, 200);
+    let d0 = Client::connect(&addr, &duo_id, &tokens[0]).await;
+    let d1 = Client::connect(&addr, &duo_id, &ta).await;
+    let (s, e) = http.post("/v1/worlds/join", Some(&tb), json!({ "code": code })).await;
+    assert_eq!(s, 409, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("full"), "{e}");
+    // (one of the two, already in, may ask again — a reload)
+    assert_eq!(http.post("/v1/worlds/join", Some(&ta), json!({ "code": code })).await.0, 200);
+    drop_clients(d0, d1).await;
+
+    // ---- everyone leaves the first room: still there a minute on, closed after two
+    for mut c in clients {
+        let _ = c.ws.close(None).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let hub = &srv.app.hub;
+    let now = Instant::now();
+    assert!(hub.sweep(&srv.app.db, now).await.unwrap().is_empty(), "just emptied: kept");
+    assert!(hub.sweep(&srv.app.db, now + Duration::from_secs(60)).await.unwrap().is_empty(), "a minute empty: kept");
+    let closed = hub.sweep(&srv.app.db, now + Duration::from_secs(121)).await.unwrap();
+    assert!(closed.contains(&rooms[0]), "two minutes empty: closed — {closed:?}");
+    assert_eq!(srv.app.db.closed_count().await.unwrap() as usize, closed.len());
+    // (gone for everyone: not entered, no socket, not found again — the next to look gets another room)
+    assert_eq!(http.post(&format!("/v1/worlds/{}/enter", rooms[0]), Some(&tokens[1]), json!({})).await.0, 404);
+    assert!(connect_async(format!("ws://{addr}/v1/worlds/{}/ws?token={}", rooms[0], tokens[1])).await.is_err());
+    let (_, w) = http.post("/v1/sessions/public", Some(&tokens[1]), json!({})).await;
+    assert_ne!(w["id"], json!(rooms[0]));
+    // (a room by its code is never swept: the friends' worlds are kept)
+    assert_eq!(http.post(&format!("/v1/worlds/{duo_id}/enter"), Some(&tokens[0]), json!({})).await.0, 200);
+    // (a room somebody is in is never closed, however long)
+    let stay = Client::connect(&addr, w["id"].as_str().unwrap(), &tokens[1]).await;
+    let closed = hub.sweep(&srv.app.db, Instant::now() + Duration::from_secs(3600)).await.unwrap();
+    assert!(!closed.contains(&w["id"].as_str().unwrap().to_string()));
+    drop(stay);
+    srv.stop().await;
+    let _ = std::fs::remove_file(&db);
+}
+
+/// READY FOR STRANGERS (docs/NEXT_coop.md §3): names read (a bad one replaced), an address's sign-ups and matchmaking
+/// held to a rate, a socket's flood cut off, a vote puts a player out of a public session and matchmaking sends them
+/// elsewhere, a report kept for whoever runs the server, a ban; the database copied; a draining stop tells everyone
+/// and lets them go at its end.
+#[tokio::test]
+async fn ready_for_strangers() {
+    let db = std::env::temp_dir().join(format!("overhill-strangers-{}.db", overhill_server::util::rand_id(8)));
+    let mut cfg = Config::new("127.0.0.1:0".parse().unwrap(), db.clone(), PathBuf::from("no-maps-here"));
+    cfg.limits.signups_per_min = 8;
+    cfg.limits.finds_per_min = 30;
+    cfg.limits.admin = Some("an-admin-token-of-some-length".into());
+    let srv = start(cfg).await.unwrap();
+    let addr = srv.addr.to_string();
+    let http = Http { base: format!("http://{addr}"), c: reqwest::Client::new() };
+
+    // ---- names: a bad one is replaced by one of ours; an innocent one kept
+    let (s, p) = http.post("/v1/players", None, json!({ "name": "xX_fuck_Xx" })).await;
+    assert_eq!(s, 200);
+    assert!(p["name"].as_str().unwrap().starts_with("Ranger "), "{p}");
+    let (ia, ta) = sign_up(&http, "Asha").await;
+    let (ib, tb) = sign_up(&http, "Ravi").await;
+    let (ic, tc) = sign_up(&http, "Meera").await;
+    let (id, td) = sign_up(&http, "Dev").await;
+    let renamed = http.c.patch(format!("{}/v1/me", http.base)).bearer_auth(&ta).json(&json!({ "name": "sh1t head" })).send().await.unwrap().json::<Value>().await.unwrap();
+    assert!(renamed["name"].as_str().unwrap().starts_with("Ranger "), "{renamed}");
+    assert_eq!(http.post("/v1/worlds", Some(&ta), json!({ "name": "b!tch valley", "map": "flat" })).await.0, 400);
+
+    // ---- the rate an address may sign up at: 8 a minute here — five are in, three more pass, the next is refused
+    for k in 0..3 {
+        assert_eq!(http.post("/v1/players", None, json!({ "name": format!("Extra {k}") })).await.0, 200);
+    }
+    let (s, e) = http.post("/v1/players", None, json!({ "name": "One too many" })).await;
+    assert_eq!(s, 429, "{e}");
+
+    // ---- four strangers in a public session
+    let mut room = String::new();
+    for t in [&ta, &tb, &tc, &td] {
+        let (s, w) = http.post("/v1/sessions/public", Some(t), json!({})).await;
+        assert_eq!(s, 200, "{w}");
+        room = w["id"].as_str().unwrap().to_string();
+    }
+    let mut a = Client::connect(&addr, &room, &ta).await;
+    let mut b = Client::connect(&addr, &room, &tb).await;
+    let mut c = Client::connect(&addr, &room, &tc).await;
+    let mut d = Client::connect(&addr, &room, &td).await;
+    assert_eq!(a.welcome["world"]["visibility"], "public");
+
+    // ---- chat: typed chat is off among strangers; a quick phrase reaches the others; said too fast: "slow down"
+    assert!(a.ask(json!({ "t": "chat", "text": "hello" })).await.unwrap_err().contains("quick phrases"));
+    a.ask(json!({ "t": "say", "phrase": 2 })).await.unwrap();
+    let said = b.until("said").await;
+    assert_eq!((said["sid"].as_u64(), said["phrase"].as_u64()), (Some(a.sid as u64), Some(2)));
+    assert!(a.ask(json!({ "t": "say", "phrase": 99 })).await.is_err());
+    a.ask(json!({ "t": "say", "phrase": 1 })).await.unwrap();
+    a.ask(json!({ "t": "say", "phrase": 1 })).await.unwrap();
+    assert!(a.ask(json!({ "t": "say", "phrase": 1 })).await.unwrap_err().contains("slow down"));
+
+    // ---- a report: kept, once
+    b.ask(json!({ "t": "report", "sid": d.sid, "why": "griefing" })).await.unwrap();
+    assert!(b.ask(json!({ "t": "report", "sid": d.sid, "why": "name" })).await.is_err());
+    c.ask(json!({ "t": "report", "sid": d.sid, "why": "cheating" })).await.unwrap();
+
+    // ---- a vote: of the three others two must want D out — one vote is told to all, the second puts D out
+    a.ask(json!({ "t": "kick", "sid": d.sid })).await.unwrap();
+    let v = c.until("vote").await;
+    assert_eq!((v["sid"].as_u64(), v["votes"].as_u64(), v["need"].as_u64()), (Some(d.sid as u64), Some(1), Some(2)));
+    assert!(a.ask(json!({ "t": "kick", "sid": a.sid })).await.is_err(), "not yourself");
+    b.ask(json!({ "t": "kick", "sid": d.sid })).await.unwrap();
+    assert!(c.until("notice").await["text"].as_str().unwrap().contains("Dev was voted out"));
+    // (D's socket is closed with the reason; D can't come back; matchmaking sends D to another room)
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match d.ws.next().await {
+                Some(Ok(Message::Close(f))) => return f.map(|f| f.reason.to_string()).unwrap_or_default(),
+                Some(Ok(_)) => continue,
+                _ => return String::new(),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(closed.contains("kicked"), "{closed:?}");
+    tokio::time::sleep(Duration::from_millis(400)).await; // (the kick's row is written behind)
+    assert_eq!(http.post(&format!("/v1/worlds/{room}/enter"), Some(&td), json!({})).await.0, 403);
+    assert!(connect_async(format!("ws://{addr}/v1/worlds/{room}/ws?token={td}")).await.is_err());
+    let (_, w) = http.post("/v1/sessions/public", Some(&td), json!({})).await;
+    assert_ne!(w["id"], json!(room), "matchmaking sends the kicked elsewhere");
+
+    // ---- whoever runs the server: the reports (not without the token), a ban
+    assert_eq!(http.get("/v1/admin/reports", "nope").await.0, 401);
+    let (s, reports) = http.get("/v1/admin/reports", "an-admin-token-of-some-length").await;
+    assert_eq!(s, 200);
+    let rs = reports.as_array().unwrap();
+    assert_eq!(rs.len(), 2, "{reports}");
+    assert!(rs.iter().all(|r| r["player"] == json!(id) && r["name"] == "Dev" && r["reporters"] == 2));
+    assert!(rs.iter().any(|r| r["by"] == json!(ib) && r["why"] == "griefing") && rs.iter().any(|r| r["by"] == json!(ic) && r["why"] == "cheating"));
+    let (s, _) = http.post("/v1/admin/ban", Some("an-admin-token-of-some-length"), json!({ "player": id })).await;
+    assert_eq!(s, 200);
+    assert_eq!(http.get("/v1/me", &td).await.0, 403, "a banned player's requests are refused");
+    assert_eq!(http.get("/v1/me", &ta).await.0, 200);
+    let _ = ia;
+
+    // ---- what the events have earned (kept with the account): nothing yet — and nothing unearned can be worn
+    let (s, f) = http.get("/v1/me/rewards", &ta).await;
+    assert_eq!(s, 200);
+    assert_eq!((f["played"].as_u64(), f["title"].as_str(), f["unlocked"].as_array().map(|a| a.len())), (Some(0), Some(""), Some(0)), "{f}");
+    assert_eq!(http.put("/v1/me/look", &ta, json!({ "title": "runner" })).await, 400);
+    assert_eq!(http.put("/v1/me/look", &ta, json!({ "title": "" })).await, 200);
+    assert!(a.ask(json!({ "t": "wear", "title": "ranger", "gear": [] })).await.unwrap_err().contains("yours"));
+
+    // ---- a flood: 400 poses in one go — the socket is let go ("too many messages"); the others play on
+    let e = Entity::new(0, 1, 0, [1.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]);
+    for _ in 0..400 {
+        if c.ws.send(Message::Binary(proto::pose_frame(&[e]).into())).await.is_err() {
+            break;
+        }
+    }
+    let why = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match c.ws.next().await {
+                Some(Ok(Message::Close(f))) => return f.map(|f| f.reason.to_string()).unwrap_or_default(),
+                Some(Ok(_)) => continue,
+                _ => return String::new(),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(why.contains("too many messages"), "{why:?}");
+    // (B hears C go — after D's going, heard earlier)
+    loop {
+        if b.until("left").await["sid"].as_u64() == Some(c.sid as u64) {
+            break;
+        }
+    }
+    b.ask(json!({ "t": "ping", "n": 1 })).await.unwrap(); // (the others' lines are alive)
+    let st: Value = http.c.get(format!("{}/v1/status", http.base)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(st["players"], 2, "{st}");
+    assert_eq!(st["totals"]["flooders"], 1);
+    assert!(st["totals"]["frames_dropped"].as_u64().unwrap() > 200);
+    assert_eq!(st["totals"]["requests_refused"], 1);
+
+    // ---- the database copied: today's file, a whole database with the players in it; asked again the same day: none
+    let dir = std::env::temp_dir().join(format!("overhill-backups-{}", overhill_server::util::rand_id(8)));
+    let now = overhill_server::util::now_ms();
+    let f = overhill_server::backup(&srv.app.db, &dir, 2, now).await.unwrap().expect("a copy");
+    assert!(f.file_name().unwrap().to_str().unwrap() == format!("ridgewild-{}.db", overhill_server::day_of(now)));
+    // (opened from a copy of the copy: opening a database writes its -wal and -shm beside it)
+    let probe = std::env::temp_dir().join(format!("overhill-probe-{}.db", overhill_server::util::rand_id(8)));
+    std::fs::copy(&f, &probe).unwrap();
+    let copy = overhill_server::db::Db::open(&probe).unwrap();
+    assert!(copy.player_by_token(overhill_server::http::token_hash(&ta)).await.unwrap().is_some());
+    assert!(overhill_server::backup(&srv.app.db, &dir, 2, now).await.unwrap().is_none());
+    // (two more days: the oldest copy is dropped — two kept)
+    overhill_server::backup(&srv.app.db, &dir, 2, now + 86_400_000).await.unwrap().unwrap();
+    overhill_server::backup(&srv.app.db, &dir, 2, now + 2 * 86_400_000).await.unwrap().unwrap();
+    assert!(!f.exists(), "the oldest copy is dropped");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    assert_eq!(overhill_server::day_of(1_764_460_800_000), "2025-11-30");
+    assert_eq!(overhill_server::day_of(951_782_400_000), "2000-02-29");
+
+    // ---- a draining stop: nobody new is let in, everyone is told, and at its end they are let go
+    let drain = srv.drain(Duration::from_secs(2));
+    let watch = async {
+        // (after the notice of D's going, heard earlier)
+        loop {
+            if a.until("notice").await["text"].as_str().unwrap().contains("restarts") {
+                break;
+            }
+        }
+        let (s, e) = http.post("/v1/sessions/public", Some(&tb), json!({})).await;
+        assert_eq!(s, 503, "{e}");
+        loop {
+            match a.ws.next().await {
+                Some(Ok(Message::Close(f))) => return f.map(|f| f.reason.to_string()).unwrap_or_default(),
+                Some(Ok(_)) => continue,
+                _ => return String::new(),
+            }
+        }
+    };
+    let (_, why) = tokio::join!(drain, watch);
+    assert!(why.contains("restarting"), "{why:?}");
+    drop(b);
+    srv.stop().await;
+    let _ = std::fs::remove_file(&db);
+    let _ = std::fs::remove_dir_all(&dir);
 }

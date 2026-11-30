@@ -226,6 +226,16 @@ export class Clutter {
     })
   }
 
+  /** MORE TREES (the outland's, appended after the game has begun — World.outlandJob): counted into the woods; the cells
+   *  made so far made again when next needed. */
+  addTrees(data: Float32Array, from: number, count: number, stride: number): void {
+    for (let i = from; i < count; i++) {
+      const o = i * stride, gi = Math.floor((data[o] - this.fo) / FGRID), gj = Math.floor((data[o + 2] - this.fo) / FGRID)
+      if (gi >= 0 && gj >= 0 && gi < this.fn && gj < this.fn) this.forest[gj * this.fn + gi] += 1
+    }
+    this.cells.clear()
+  }
+
   /** Trees in the 32 m cell round (x, z) and its neighbours' share: 0 open … 1 woods. */
   private woods(x: number, z: number): number {
     const gi = Math.floor((x - this.fo) / FGRID), gj = Math.floor((z - this.fo) / FGRID)

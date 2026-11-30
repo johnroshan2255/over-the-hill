@@ -6,19 +6,28 @@ Accounts, saves, and the shared worlds: friends in one valley, claiming land, ga
 ```sh
 cd backend
 cargo run                    # http://0.0.0.0:5280 — overhill.db here, the maps from ../frontend/public/oth
-cargo test                   # unit tests (+ the weapons: a_shoots_b_down_and_b_gets_up) + tests/flow.rs (two players over real
+cargo test                   # unit tests (+ the weapons: a_shoots_b_down_and_b_gets_up) + tests/flow.rs (players over real
                              # HTTP / WebSockets, a restart) + tests/golden.rs (the wire, pinned)
 cargo build --release
 ```
 
 | env | default | |
 |---|---|---|
-| `OVERHILL_ADDR` | `0.0.0.0:5280` | where it listens |
+| `OVERHILL_ADDR` | `0.0.0.0:5280` | where it listens (behind Caddy: `127.0.0.1:5280`) |
 | `OVERHILL_DB` | `overhill.db` | the SQLite file (WAL) |
 | `OVERHILL_MAPS` | `../frontend/public/oth` | `<map>/height.bin` + `meta.json`: the ground the server builds on |
+| `OVERHILL_BACKUPS` | — | a folder: the database copied there once a day (`ridgewild-2026-11-30.db`); unset: no copies |
+| `OVERHILL_BACKUP_KEEP` | `7` | how many days' copies are kept |
+| `OVERHILL_ORIGINS` | — | the pages allowed to call the API, comma-separated (`https://*.crazygames.com`: a `*` is one label or more); unset: any |
+| `OVERHILL_ADMIN` | — | the token `/v1/admin/*` answers to (16 characters at least); unset: those pages don't exist |
+| `OVERHILL_DRAIN_SECS` | `300` | a restart (SIGTERM): how long the rooms are given to empty |
+| `OVERHILL_SIGNUPS_PER_MIN` | `60` | new accounts one address may make a minute |
+| `OVERHILL_FINDS_PER_MIN` | `120` | matchmaking asks one address may make a minute |
 | `RUST_LOG` | `info` | |
 
-CORS is open (the Vite dev server on :5200 calls it); tighten it when it's deployed.
+**Putting it on a box** (wss behind Caddy, a systemd service that restarts it, the nightly copies, a draining
+restart): `deploy/` — `Caddyfile`, `ridgewild.service`, `ridgewild.env.example`, `deploy.sh`; the game's build is told
+the server's address with `VITE_SERVER=https://… npm run build` (`frontend/src/net/api.ts` `SERVER`).
 
 ## HTTP
 
@@ -26,7 +35,9 @@ CORS is open (the Vite dev server on :5200 calls it); tighten it when it's deplo
 
 | | | |
 |---|---|---|
-| `POST /v1/players` | `{ name }` | → `{ id, name, token }` — keep the token (localStorage); there are no passwords yet |
+| `GET /health` | | `ok` |
+| `GET /status`, `GET /v1/status` | | THE HEALTH PAGE and its JSON: players, rooms, sockets, the last whole minute's waits (a message for its room, a room's tick behind its 50 ms, the tick's work — p50 / p99 / max) and traffic, the totals (joins, rooms closed, frames dropped, flooders, requests refused), `draining`, the `pid` |
+| `POST /v1/players` | `{ name }` | → `{ id, name, token }` — keep the token (localStorage); there are no passwords yet. A name with a word a public game can't show (`filter.rs`) comes back as one of ours ("Ranger 4821"). `429` over `OVERHILL_SIGNUPS_PER_MIN` |
 | `GET /v1/me`, `PATCH /v1/me` | `{ name }` | |
 | `GET / PUT /v1/saves/:player` | `save.ts`' `Progress` | your own only; ≤ 64 KB, an object with `v` |
 | `GET /v1/catalog` | | materials, carry / trailer capacity, every piece and its cost, paving |
@@ -34,8 +45,17 @@ CORS is open (the Vite dev server on :5200 calls it); tighten it when it's deplo
 | `POST /v1/worlds` | `{ name, map: "valley" \| "desert", rules? }` | → the world, with its 6-letter `code` |
 | `POST /v1/worlds/join` | `{ code }` | joins (any case); a solo session's code only lets its owner in |
 | `POST /v1/worlds/:id/enter` | | into a session by its id: a public one — anyone; a closed friend session — the host's friends; invite-only / solo — who's in it already |
-| `POST /v1/sessions/public` | | FIND A PUBLIC SESSION (GTA Online's matchmaking): the public world with the most players that still has room; none with anyone in — the newest empty one; all full, or none — a new one. Joined; → the world |
+| `POST /v1/sessions/public` | | FIND A PUBLIC SESSION (GTA Online's matchmaking): the public room with the most players — in it or on their way — that still has room; none with anyone in — the newest empty one; all full, or none — a new one. Joined, a seat HELD for you 20 s; → the world. Never a room you were kicked from. `429` over `OVERHILL_FINDS_PER_MIN` |
+| `GET /v1/admin/reports` | `Authorization: Bearer <OVERHILL_ADMIN>` | the newest 200 reports (who, by whom, why, how many different players have reported them, banned?) |
+| `POST /v1/admin/ban` | `{ player, on? }` | a player banned (their every request refused: 403) or let back |
 | `GET /v1/sessions/friends` | | the closed friend sessions you may drop into (hosted by a friend: a player you've shared a world with that wasn't public) |
+
+**Ten a room, rooms that come and go** (2026-11-30): every session holds at most 10 (`world.rs MAX_ROOM`; a world made
+when it was 16 holds 10 now); a room that's full says so — `409 That session is full (10 / 10)` to whoever isn't in it
+already, `the session is full` on its socket. A PUBLIC room nobody has been in — or on their way to — for 2 minutes is
+CLOSED (`Hub::sweep`, every 15 s): its row marked `closed` (kept 30 days: the stats), its things and members dropped,
+never listed or entered again (`404`). **Draining** (a restart on its way): every way in answers `503`; who's in
+plays on and may reconnect.
 
 **Session kinds** (2026-11-28, GTA Online's — the `visibility` column; `POST /v1/worlds` takes `visibility`): `public`
 (found by matchmaking, anyone may be put in), `friends` (a closed friend session), `invite` (by its code — the default,
@@ -85,7 +105,7 @@ within 10 minutes is as they were (and told so) — a reload healed you, and got
 
 | intent | fields | rule |
 |---|---|---|
-| `chat` | `text` | ≤ 200 |
+| `chat` | `text` | ≤ 200; a session of your own only (a public one: `typed chat is off` — quick phrases, `say`); its words read, a bad one starred out (`filter.rs`); one every 2 s |
 | `cut_tree` | `tree` (index in the map's tree list), `x`, `z`, `h` | within 8 m; a pile of 2–6 wood falls there; regrows in 2 h unless it stood in a claim |
 | `mine` | `node` (`"rock:<i>"`, `"scrap:<place>"`), `x`, `z`, `size` (1–12) | one stone (metal for scrap) into your hands; worked out → back in 1 h |
 | `pick` | `drop`, `to`: `carry` \| `trailer` | as much as fits (hands 4, trailer 40) |
@@ -101,9 +121,16 @@ within 10 minutes is as they were (and told so) — a reload healed you, and got
 | `ride` | `car`: the garage's id of the car the player drives (≤ 24 letters / digits / `_` `-`), `paint`: its colour as their garage has it (`#rrggbb`; `""` the car's own) — relayed to everyone as the `ride` event (`sid`, `car`, `paint`): every screen paints it alike; kept and told to newcomers | `bad paint` |
 | `pond` | `x`, `z`, `r` (3–15), `depth` (0.5–3) | inside your claim; 4 each |
 | `ping` | `n` | answered at once with `pong {n}` (the round trip) |
+| `say` | `phrase` (0–11: the game's quick phrases, `frontend/src/net/phrases.ts`) | told to the others as `said` (`sid`, `phrase`): the only chat a PUBLIC session has — one every 2 s, three at once (`slow down`) |
+| `kick` | `sid` | that player OUT: in a session of your own the HOST's word; in a public one your VOTE — more than half of the others, two at least, within 90 s (`vote` `{sid, by, votes, need}` told to all). Out: their socket closed `kicked from the session`, a `notice` to the rest, never let back into that room |
+| `report` | `sid`, `why`: `name` \| `abuse` \| `cheating` \| `griefing` | kept for whoever runs the server (`/v1/admin/reports`); once a player about another in a session |
+| `enter` | `event` | "I'M IN" (the events, below): your player stands in that event's start ring while its call is up — checked (within the ring + 6 m) | `drive into the ring` |
+| `call` | `kind`: `race` \| `climb` \| `king` \| `hide` \| `any` | THE HOST starts an event in a session of their own, two or more in (a public session calls its own) | `only the host can start an event` |
+| `wear` | `title` (a reward's id; `""`: none), `gear` | what you wear of what the events have earned you — each must be unlocked on your account; told to everyone as `look` | `that title isn't yours yet` |
+| `seen` | `cells` (the survey's 64 m grid, row by row from the north-west: the cells just passed that the room hadn't) | THE CREW'S ONE SURVEY NOTE (below): taken within 400 m of your pose, kept, told to the others as `seen` (`sid`, `cells`) |
 | `dent` | `px py pz` (in the car's own space), `dx dy dz` (the way it pushed), `dv` (m/s), `kind`: `crash` \| `shot` \| `repair` \| `land` (a hard landing: `px` the wheel 0–3, `dv` how fast it came down) \| `blast` (it went up) | a blow to the sender's car (the game's `CarDamage.hit` / `landing` / `explode`) or its repair, relayed as `dent` (`sid`, …): the others dent the car they draw of theirs the same way; kept for newcomers |
 | `seat` | `to` (the player whose car; 0: out), `seat` (1 the front passenger's, 2 the back left, 3 the back right) | into another player's car as a PASSENGER (2026-11-28) — relayed as `seat` (`sid`, …): everyone draws them sat in it; a seat holds one (`that seat is taken`), not your own car, within 20 m of it; the car's player leaving or changing car puts everyone out of it (`seat` with `to` 0); told to newcomers. While sat their pose's kind is 5 (on a tower's ladder: 6 — the others play the ladder's clips) |
-| `unlock` | `what` (0 a region unlocked — its tower climbed; 1 a place found), `id` (the region's or the place's) | FOUND TOGETHER (2026-11-28 — docs/PLAN_explore.md): relayed to the others as `unlock` (`sid`, `what`, `id`) — each game gives its own player the region or the place and pays them; the server keeps none of it | `bad unlock` |
+| `unlock` | `what` (0 a region unlocked — its tower climbed; 1 a place found), `id` (the region's or the place's) | FOUND TOGETHER (2026-11-28 — docs/PLAN_explore.md): relayed to the others as `unlock` (`sid`, `what`, `id`) — each game gives its own player the region or the place and pays them. Since 2026-11-30 the room KEEPS them (the crew's survey, below): news to the others only the first time, told to whoever joins after | `bad unlock` |
 | `rope` | `state`: `none` \| `hand` \| `hooked`, `to` (the player whose car; 0: a fixed thing at `x y z`), `point` (0 front left, 1 front right, 2 the rear), `len` (m, ≤ 30: the line is 25), `reel` | your tow rope (the game's Winch.ts): relayed as `rope` (`sid`, …) — the others draw it and pull their car when it's on the end; one hook a point (`That hook point is taken`), not your own car, within the line's reach; a car's player leaving or changing car takes every hook off it; told to newcomers |
 | `sky` | `hour` (0–24, or null: as it is), `weather`: `keep` \| `auto` \| `clear` \| `cloudy` \| `rain`, `wait` (a rest at camp: waited out — a clear spell, settled at once) | **the sky** below: the world's, changed for everyone, told to all as `sky`; `only the host can change the time and the weather` (a guest) |
 | `arm` | `weapon` (`fists` `pistol` `ak47` `sniper`) | what's in your hands — kept here (your hits are checked against it), told to the others as `armed` (and to whoever joins later) |
@@ -118,7 +145,30 @@ Building, shaping and paving: the player within 40 m of their claim's edge. Taki
 `claim_gone`, `stock`, `guard` `{claim, on}`, `raid` `{claim, owner, by, by_name, bag}`, `piece`, `piece_gone`,
 `cells` `{claim, cells: [[i, j, cm]]}` (the 2 m grid's cell, its height change from the map's), `pave`, `pond`,
 `pond_gone`, `ok`, `err`, `pong`, `ride`, `armed` `{sid, weapon}`, `shot` `{sid, weapon, x…dz}`,
-`health` `{sid, hp, by, weapon, zone}`, `down` `{sid, by, by_name, weapon}`, `up` `{sid}`, `dent` `{sid, px…dv, kind}`, `sky` `{hour, weather, spell, left, cloud, rain, wet}`, `rope` `{sid, state, to, point, len, reel, x, y, z}`, `seat` `{sid, to, seat}`, `host` `{sid}` (THE HOST, GTA Online's: the world's owner while they're in it, else whoever has been in longest — told on joining and when it changes; only they may send `sky`).
+`health` `{sid, hp, by, weapon, zone}`, `down` `{sid, by, by_name, weapon}`, `up` `{sid}`, `dent` `{sid, px…dv, kind}`, `sky` `{hour, weather, spell, left, cloud, rain, wet}`, `rope` `{sid, state, to, point, len, reel, x, y, z}`, `seat` `{sid, to, seat}`, `host` `{sid}` (THE HOST, GTA Online's: the world's owner while they're in it, else whoever has been in longest — told on joining and when it changes; only they may send `sky`), `notice` `{text}` (the server's word to the room: a restart on its way, a player put out), `vote`, `said`, `survey` `{side, runs, found, regions}`, `seen` `{sid, cells}`, `event` `{id, kind, phase, course, left, head, entrants, hider, why}`, `standing` `{id, left, rows: [{sid, score, state}]}`, `result` `{id, kind, rows: [{sid, name, place, score, pay}]}`, `look` `{sid, title, gear}`, `earned` `{items, played, wins}` (to the one player). The welcome's `world` carries its `visibility` (the session's kind).
+
+**The events** (`events.rs` — docs/EVENTS.md, each event's spec in docs/events/*.md; the numbers and the courses are
+`proto/events.json`, made by `node scripts/oth/events.mjs` in `frontend/` from the specs and the map, read by the game
+too): a room runs one at a time — RACE TO THE TOWER, HILL CLIMB, KING OF THE HILL, HIDE & SEEK — through `call` (60 s:
+the start ring is up; `enter` from inside it) → `count` (5 s) → `run` (the event's own judging, from everyone's poses;
+`standing` once a second) → `done` (10 s: `result`) → `off`. A PUBLIC room calls its own: the first 2 minutes after it
+first holds two players, then one every 8 minutes (± 1), never the kind that ran last; elsewhere the host's `call`.
+Fewer than two in the ring when the call ends: `off`, `few`. The pay (◆, added by each player's own game): 40 to every
+entrant who stays, 120 / 60 / 30 more to the places. **What they earn** (docs/events/REWARDS.md): every event played to
+its end is counted on the player's ACCOUNT (`feats`: played, won, won of each kind, the titles and paints unlocked, the
+title worn) — `GET /v1/me/rewards`, `PUT /v1/me/look` `{title, gear}` outside a session, `wear` in one.
+`POST /v1/admin/event` `{world, in}` (the admin's): that room's next event due in `in` seconds.
+
+**The crew's one survey note** (2026-11-30 — docs/MULTIPLAYER.md §12): what a room has explored TOGETHER is the room's
+— the land (a bit a cell of the survey's grid: the 4 km box in 64 m cells, 64 × 64), the places found, the regions
+surveyed (`world.rs Crew`; kept as the room's `crew` rows). A newcomer is told all of it right after the welcome
+(`survey`: the cells as runs — so many unexplored, so many explored, … —, the places, the regions); after that `seen`
+and `unlock` carry the news.
+
+**A socket's sends are rate-limited** (`http.rs Limits`): poses 30 a second (a burst of 45), everything else 40 (a
+burst of 80; the room itself answers `slow down` past 30) — what comes over is dropped at the socket, before the room's
+queue; 200 dropped (the count drains at 20 a second) and the connection is let go: `too many messages`. A frame is
+32 KB at most, read into 8 KB.
 
 **The sky** (`sky.rs`, 2026-11-25): the hour and the weather are the world's. The server runs the very clock and
 weather the game's `Atmosphere` runs — a daytime of 24 real minutes, the night 3× faster; spells of clear / cloudy /
@@ -141,15 +191,38 @@ A player who leaves hurt or down and comes back within 10 minutes (a reload, a d
 `offline_guard`, also while they're offline (off by default: the user's rule — "if we are out they can steal").
 Buildings are never taken or destroyed.
 
-## Fast (2026-11-08, measured: `cargo run --release --example load -- <addr> 16 16 30`)
+## Fast — the load test (2026-11-30: `cargo run --release --example load -- <addr> <rooms> <seconds> <hop %> <ramp s>`)
 
-256 players in 16 worlds, each driving (poses 20 Hz) and pinging once a second, server and bots on one Windows
-laptop: **round trip p50 1.2 ms, p99 2.4 ms**; every player gets all 20 frames a second; **4.7 KB/s down a
-player**; the server **0.5–0.6 of one core** in steady play (mostly the sockets' reads and writes — ~82 k frames a
-second each way), **66 MB**. What makes it so: binary frames (a pose 17 B, the rotation in 4), the server relaying
-the clients' bytes untouched, a frame per player of only what changed and nothing when nothing did, far players at
-5 Hz, TCP_NODELAY (no Nagle delay on small frames), a socket's queued frames written then flushed once, mimalloc,
-LTO + one codegen unit, one task per world (no locks in play), SQLite written behind in batched transactions.
+Rooms of TEN bots, put there as players are — each signs up, asks matchmaking for a public session and comes in by its
+socket; each drives (poses 20 a second, all ten within 300 m of each other: everyone hears everyone at the full rate)
+and pings once a second; 6 % of them a minute leave and come back through matchmaking. A minute measured, server and
+bots on ONE laptop (a 10-core Apple-silicon MacBook, 16 GB — the bots take their share of it); `ulimit -n 20000` both
+ends, the server with `OVERHILL_SIGNUPS_PER_MIN=1000000 OVERHILL_FINDS_PER_MIN=1000000` (the bots are one address):
+
+| rooms | players | round trip p50 / p99 / max | a pose's way p50 / p99 / max | the server | on the wire, all players (≤) |
+|---|---|---|---|---|---|
+| 100 | 1 000 | 1 / 2 / 23 ms | 30 / 52 / 79 ms | 0.77 cores · 50 MB | 38 Mbit/s down, 11 up |
+| 200 | 2 000 | 1 / 4 / 65 ms | 30 / 52 / 96 ms | 1.21 cores · 68 MB | 75 Mbit/s down, 21 up |
+| 300 | 3 000 | 1 / 4 / 14 ms | 30 / 51 / 63 ms | 1.54 cores · 84 MB | 112 Mbit/s down, 32 up |
+
+(The first runs that day read 1.25 / 2.17 / 2.49 cores and 174 / 316 / 462 MB: each socket kept the WebSocket library's
+default 128 KB read buffer — 2 000 players' worth is 256 MB the server kept walking over. Read into 8 KB
+(`http.rs`), the same runs take a third of the memory and half the CPU.)
+
+A player gets all 20 poses frames a second: **3.94 KB/s down, 0.41 up** of payload — at most 4.8 / 1.36 KB/s on the
+wire with each frame's WebSocket header and 40 B of TCP/IP (inside the 5 KB/s budget at 10 a room). A pose's way
+through is the wait for its room's 50 ms tick (25 ms on average, 50 at worst) and almost nothing else: the server's own
+measures (`/v1/status`) read a message's wait for its room p99 0.03–0.09 ms, a tick behind its 50 ms p99 2–3 ms, a
+tick's work p99 0.09–0.26 ms. Matchmaking made exactly the rooms needed (100 / 200 / 300) with nobody told "full";
+3 283 joins and 292 room hops in the 300-room run, none failed. **One process holds it** — a task a room, spread over
+the cores by tokio: there is nothing to split over workers at this size. What it leaves to do: the same on the rented
+4-core box for an hour (its cores are slower than the laptop's — the estimate stands at 1 000–2 000 players a box).
+
+(2026-11-08, sixteen to a room: 256 players in 16 worlds — p50 1.2 ms, p99 2.4 ms, 0.5–0.6 of a core, 66 MB.) What
+makes it so: binary frames (a pose 17 B, the rotation in 4), the server relaying the clients' bytes untouched, a frame
+per player of only what changed and nothing when nothing did, far players at 5 Hz, TCP_NODELAY (no Nagle delay on
+small frames), a socket's queued frames written then flushed once, mimalloc, LTO + one codegen unit, one task per
+world (no locks in play), SQLite written behind in batched transactions.
 
 **Storage — SQLite (WAL)**: one file, no server to run, transactions; its weak spot (slow single writes, each an fsync)
 never shows — a world's changes are coalesced (the last write of a row in 250 ms wins) and committed together.
@@ -159,10 +232,17 @@ keep only when worlds spread over several machines.
 ## Inside
 
 - `world.rs` — a live world: its members, poses, things and rules (every intent's checks are here).
-- `http.rs` — the HTTP routes and the WebSocket connection.
+- `http.rs` — the HTTP routes and the WebSocket connection (its rate limits; an address's; the admin's pages).
 - `db.rs` — SQLite: players, saves, worlds, members; a world's things as rows `(world, kind, id) → JSON`, written
   behind by a thread (the last write of a row in 250 ms wins).
 - `weapons.rs` — the weapons' numbers (`proto/weapons.json`), a hit's damage, each player's health and fire interval.
 - `map.rs` — the ground (`height.bin`); `catalog.rs` — materials and costs; `proto.rs` — the poses (by hand);
   `wire.rs` — everything else, by `proto/wire.json`.
-- `examples/load.rs` — the load test; `tests/flow.rs` — two players over real sockets; `tests/golden.rs` — the wire.
+- `events.rs` — the events a room runs and what they earn (pure: `step` each tick with where everyone is → what to
+  tell; its tests play whole events by moving players about).
+- `stats.rs` — the server's own measures (the health page, the load test); `filter.rs` — names and chat read for the
+  words a public game can't show; `status.html` — the health page.
+- `examples/load.rs` — the load test; `tests/flow.rs` — players over real sockets (two build and raid; ten a room and
+  rooms that close; ready for strangers: names, limits, a vote, a report, a ban, a flood, the backup, a draining
+  stop); `tests/golden.rs` — the wire.
+- `deploy/` — Caddy (wss), the systemd service, the settings, the deploy script.

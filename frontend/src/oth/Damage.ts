@@ -324,7 +324,11 @@ export class CarDamage {
       if (near <= 0) continue
       const got = eff * near
       const was = w.bend
-      w.bend = Math.min(W.maxCamber * 1.25, w.bend + W.bendPerDv * over * near * (0.5 + 0.5 * Math.abs(dx)))
+      // (2026-11-30 — the user: "the axle and all the tyres get serious damage too fast": every knock over 1.5 m/s bent
+      //  an axle — 8 of 8 in two minutes off-road, three jammed. A real axle takes knocks: only what is over
+      //  `bendFromDv` — a 25 km/h blow — bends it; the shell still dents from the first)
+      const bendOver = Math.max(0, eff - W.bendFromDv)
+      w.bend = Math.min(W.maxCamber * 1.25, w.bend + W.bendPerDv * bendOver * near * (0.5 + 0.5 * Math.abs(dx)))
       if (!w.flat && got >= W.burstDv) { w.flat = true; this.ev('tyre', h[0], h[1], h[2], k) }
       if (w.bend >= W.tearOff && got >= W.tearOffDv) { w.off = true; this.ev('wheel', h[0], h[1], h[2], k, dx, dy, dz) }
       else if (!w.jam && w.bend >= W.jam) { w.jam = true; this.ev('axle', h[0], h[1], h[2], k) }

@@ -1,4 +1,5 @@
 import { TRAILER, TrailerModel } from './Trailer'
+import EVENTS from '../../../proto/events.json'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
 import { Character, type RopeClip } from './Character'
@@ -95,12 +96,17 @@ interface Avatar {
   /** ON A LADDER (pose kind Climb): its clips loaded, the height they were at last (up or down) */
   climbClips: boolean
   climbY: number
+  /** Their car's speed as drawn (m/s, eased) and where it last stood. */
+  carV: { x: number; z: number; px: number; pz: number }
 }
 
 /** A car someone can sit in, as drawn here: where it is, its doors, its seats. */
 export interface SeatHost { car: SeatCar; seats: SeatSpot[]; speed: number; id: string; half: { x: number; z: number }; roof?: number }
 
+/** The ranger titles' names by their ids (docs/events/REWARDS.md → proto/events.json). */
+export const TITLE_NAMES: Record<string, string> = Object.fromEntries(EVENTS.rewards.titles.map((t) => [t.id, t.name]))
 const TAG_FAR = 900 // m: no tag beyond
+const HIDE_NAME = 30 // m: the hider's name, to a seeker (docs/events/HIDE.md `nameWithin`)
 /** Another's solids made within SOLID_NEAR m of us, let go past SOLID_FAR (Remotes.ourDist). */
 const SOLID_NEAR = 120, SOLID_FAR = 160
 
@@ -188,10 +194,14 @@ export class Remotes {
     })
   }
 
+  /** HIDE & SEEK (Events.ts — docs/events/HIDE.md): the player who hides from us — their arrow off the map and the
+   *  minimap, their name tag shown only within HIDE_NAME m. 0: nobody. */
+  hide = 0
+
   /** Everyone else, for the map and the radar. */
   get list(): { x: number; z: number; heading: number; colour: string; name: string }[] {
     const out = []
-    for (const a of this.avatars.values()) if (a.shown) out.push({ x: a.pos.x, z: a.pos.z, heading: a.heading, colour: a.r.colour, name: a.r.name })
+    for (const a of this.avatars.values()) if (a.shown && a.r.sid !== this.hide) out.push({ x: a.pos.x, z: a.pos.z, heading: a.heading, colour: a.r.colour, name: a.r.name })
     return out
   }
 
@@ -202,6 +212,9 @@ export class Remotes {
     this.scene.add(car.root, car.shadow)
     const tag = document.createElement('div')
     tag.className = 'oth-tag'
+    // (their RANGER TITLE over their name — what the events have earned them, docs/events/REWARDS.md)
+    const title = document.createElement('u')
+    tag.appendChild(title)
     tag.style.setProperty('--c', r.colour)
     const name = document.createElement('span'), dist = document.createElement('small')
     name.textContent = r.name
@@ -224,7 +237,7 @@ export class Remotes {
     const arms: Avatar['arms'] = { models: new Map(), w: null, recoil: 0, pitch: 0, shotAt: -1e9, k: 0, clips: false, posed: false, gunL: new GFX.Matrix4(), ik: () => {} }
     // (asked as their walker is posed: the gun's place in his space, his hands on it)
     arms.ik = () => { const h = this.avatars.get(r.sid)?.hero; if (h && arms.w) { holdOther(h, arms.w, arms.pitch, arms.k, arms.recoil, arms.gunL); arms.posed = true } }
-    return { hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN }
+    return { hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN } }
   }
 
   /** Dents told before their car was in (a newcomer hears them all at once). */
@@ -241,6 +254,15 @@ export class Remotes {
     for (const a of this.avatars.values()) {
       const dm = a.car.damage
       if (dm && !dm.whole && a.car.root.userData.on && a.shown) yield { sid: a.r.sid, name: a.r.name, pos: a.car.root.position, wrecked: dm.wrecked }
+    }
+  }
+  /** THEIR CARS AS DRAWN, for what a moving car does to someone on foot (main.ts `carShove`): where each stands, turned
+   *  how, its body's box (car space), how fast it goes (m/s, over the last frames). */
+  *carBoxes(): Generator<{ x: number; y: number; z: number; heading: number; cx: number; cz: number; hx: number; hz: number; vx: number; vz: number }> {
+    for (const a of this.avatars.values()) {
+      if (!a.car.root.userData.on || !a.shown) continue
+      const p = a.car.root.position, b = a.car.box, fw = this.v2.set(0, 0, -1).applyQuaternion(a.car.root.quaternion)
+      yield { x: p.x, y: p.y, z: p.z, heading: Math.atan2(-fw.x, -fw.z), cx: b?.c.x ?? 0, cz: b?.c.z ?? 0, hx: b?.h.x ?? 1, hz: b?.h.z ?? 2.3, vx: a.carV.x, vz: a.carV.z }
     }
   }
   /** Their cars with damage on them, as drawn (main.ts: the smoke, the fire, the pieces — DamageFx). */
@@ -514,6 +536,10 @@ export class Remotes {
         if (q && dm) { for (const d of q) blow(dm, ...d); this.pendingDents.delete(r.sid) } }
       // (their car's own shape — its panels, not the box round its mirrors and bars: Vehicle.carSolid, as the enemy's)
       const shape = a.car.shape, box = a.car.box, R = this.physics.pw.R
+      // (how fast their car goes, as drawn: eased over a few frames — carBoxes)
+      { const cp = a.car.root.position, v = a.carV
+        if (dt > 1e-4 && Number.isFinite(v.px)) { const jx = cp.x - v.px, jz = cp.z - v.pz; if (jx * jx + jz * jz < 25) { v.x += (jx / dt - v.x) * 0.35; v.z += (jz / dt - v.z) * 0.35 } else v.x = v.z = 0 }
+        v.px = cp.x; v.pz = cp.z }
       const cd = this.ourDist(a.car.root.position.x, a.car.root.position.z)
       if (a.car.root.userData.on && (shape || box) && cd < (a.solidCar ? SOLID_FAR : SOLID_NEAR)) {
         const cp = a.car.root.position, cq = a.car.root.quaternion
@@ -628,12 +654,15 @@ export class Remotes {
       // (its steering wheel: drawn near — its driver's hands on it)
       a.car.near = a.car.root.visible && camera.position.distanceTo(a.car.root.position) < 25
       a.inView = !!(a.hero?.root.visible || a.moto?.root.visible)
-      if (d > TAG_FAR) { if (a.tag.style.display !== 'none') a.tag.style.display = 'none'; continue }
+      if (d > (a.r.sid === this.hide ? HIDE_NAME : TAG_FAR)) { if (a.tag.style.display !== 'none') a.tag.style.display = 'none'; continue }
       this.v.copy(a.pos)
       this.v.y += a.kind === Kind.Foot ? 2.3 : a.kind === Kind.Moto ? 2.2 : 2.9
       this.v.project(camera)
       if (this.v.z > 1 || Math.abs(this.v.x) > 1.2 || Math.abs(this.v.y) > 1.2) { if (a.tag.style.display !== 'none') a.tag.style.display = 'none'; continue }
       if (a.tag.style.display === 'none') a.tag.style.display = ''
+      // (their ranger title, as last told — `look`)
+      const tt = TITLE_NAMES[a.r.title] ?? '', te = a.tag.firstElementChild as HTMLElement
+      if (te.textContent !== tt) te.textContent = tt
       const x = (this.v.x * 0.5 + 0.5) * w, y = (-this.v.y * 0.5 + 0.5) * h
       const k = Math.max(0.55, Math.min(1, 60 / Math.max(d, 1)))
       a.tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${k.toFixed(3)})`

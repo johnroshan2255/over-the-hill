@@ -32,6 +32,8 @@ for (const s of shots) {
     await page.goto(url, { waitUntil: 'load' })
     loaded = url
     await page.waitForFunction(() => window.__oth && window.__oth.ready, { timeout: 90_000, polling: 200 })
+    // (the outland's woods placed after the start — World.outlandJob)
+    await page.waitForFunction(() => window.__oth.outlandPlaced !== false, { timeout: 300_000, polling: 200 })
   }
   await page.evaluate((s) => {
     const o = window.__oth, sp = o.map.meta.spawn
