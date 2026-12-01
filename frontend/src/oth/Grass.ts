@@ -114,7 +114,7 @@ export class Grass {
 
   constructor(private readonly map: MapData, atmos: Atmosphere, terrain: Terrain, tier: Tier, rockFootprint: GFX.Texture, renderer: GFX.WebGLRenderer, cave = false) {
     const caveDef: Record<string, string> = cave ? { CAVE_GRASS: '' } : {}
-    const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT
+    const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT * (GLADE ? Number(new URLSearchParams(location.search).get('gladeamt') ?? 0.8) || 0.8 : 1)
     const mg = map.meta.mask
     const t = terrain.uniforms
     const uniforms: Record<string, GFX.IUniform> = {
@@ -145,14 +145,31 @@ export class Grass {
     const paved = (terrain.mesh.material as GFX.ShaderMaterial).defines?.OTH_PAVE !== undefined && !cave
     this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...caveDef, ...(paved ? { OTH_PAVE: '' } : {}) })
     Object.assign(uniforms, this.field.uniforms)
+    // (?grass=glade: the cotton the tufts grow out of — the near ring's reach)
+    if (GLADE && !cave && !/cotton/.test(new URLSearchParams(location.search).get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
     // (2026-10-27, 400 fps at 1080p: each ring is built at its INNER edge's density and the rank cull thins it outward —
     //  the culled tufts still cost a vertex each; the near ring (to 0.25 R) split in two halves those: its outer half
     //  built at half the density, straight blades)
-    const bounds = [0, 0.12 * R, 0.25 * R, 0.55 * R, R]
-    const tiles = [4, 4, 8, 16]
-    const blades = [tier.grassFan, tier.grassFan, Math.max(4, Math.round(tier.grassFan * 0.7)), Math.max(3, Math.round(tier.grassFan * 0.45))]
-    const segs = [tier.grassSegments, 1, 1, 1]
-    for (let r = 0; r < 4; r++) {
+    // THE GLADE'S RINGS (2026-12-01, its cost — grasscost.mjs): its cost is the vertices SENT, not their work (every
+    //  tuft cut at the shader's first line still cost 0.25 of its 0.39 ms at ULTRA), and a ring sends the tufts its
+    //  INNER edge wants — the rank cull drops 33–43 % of them further out, vertices and all. Eight narrower rings, each
+    //  built near the density it keeps (the waste 15–24 %); the blades' ARC where it shows — three segments to ~9 m,
+    //  two to ~18 m, straight past (a blade a few pixels tall); fewer blades a tuft as they go (the density's widening
+    //  keeps the coverage)
+    // (?gladeseg= the near rings' segments, ?gladefan= the blades a tuft × the tier's fan, ?gladeamt= the tufts × the
+    //  carpet's — the glade's budget's knobs, the A/B's)
+    const gq = (k: string, d: number) => { const v = Number(new URLSearchParams(location.search).get(k)); return Number.isFinite(v) && v > 0 ? v : d }
+    // (the defaults the budget chose, 2026-12-01 — grasscost.mjs: two segments near, 0.6 of the fan, 0.8 of the tufts,
+    //  the cotton out to the grass's edge: cheaper than the carpet at LOW and ULTRA; the first glade: gladeseg=3,
+    //  gladefan=1, gladeamt=1)
+    const F = tier.grassFan * gq('gladefan', 0.6), nearSeg = gq('gladeseg', 2)
+    const bounds = GLADE ? [0, 0.06, 0.12, 0.18, 0.25, 0.36, 0.5, 0.7, 1].map((k) => k * R) : [0, 0.12 * R, 0.25 * R, 0.55 * R, R]
+    const tiles = GLADE ? [4, 4, 4, 4, 8, 8, 16, 16] : [4, 4, 8, 16]
+    const blades = GLADE
+      ? [1.35, 1.35, 1.1, 1.0, 0.8, 0.7, 0.55, 0.45].map((k) => Math.max(3, Math.round(F * k)))
+      : [F, F, Math.max(4, Math.round(F * 0.7)), Math.max(3, Math.round(F * 0.45))]
+    const segs = GLADE ? [nearSeg, nearSeg, Math.min(2, nearSeg), Math.min(2, nearSeg), 1, 1, 1, 1] : [tier.grassSegments, 1, 1, 1]
+    for (let r = 0; r < bounds.length - 1; r++) {
       const density = densityAt(D0, bounds[r])
       const geo = tuftTile(tiles[r], density, blades[r], segs[r], 0x9e37 + r * 101)
       const max = Math.ceil(((2 * bounds[r + 1]) / tiles[r] + 2) ** 2)
@@ -163,7 +180,7 @@ export class Grass {
       const mat = new GFX.ShaderMaterial({
         glslVersion: GFX.GLSL3,
         uniforms: { ...uniforms, uBuild: { value: density }, uRin: { value: bounds[r] }, uRout: { value: bounds[r + 1] }, uFan: { value: blades[r] } },
-        defines: { ...shapeDefines(), ...rimDefines(), ...caveDef, ...(CARFLAT_OFF ? { NO_CARFLAT: '' } : {}), ...gcut() }, // (no specular: on blades of roughness 0.85 it never showed)
+        defines: { ...shapeDefines(), ...rimDefines(), ...caveDef, ...(CARFLAT_OFF ? { NO_CARFLAT: '' } : {}), ...gcut(), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}) }, // (no specular: on blades of roughness 0.85 it never showed)
         vertexShader: VERT,
         fragmentShader: FRAG,
         side: GFX.DoubleSide,
@@ -178,6 +195,8 @@ export class Grass {
     }
   }
 
+  /** (?grass=glade) the lumpy undercoat round the camera */
+  private readonly cotton: Cotton | null = null
   /** (the world goes: its field's target with it) */
   dispose(): void { this.field.dispose() }
 
@@ -203,6 +222,7 @@ export class Grass {
   update(camera: GFX.PerspectiveCamera): void {
     // (the grass grows round the DETAIL'S EYE — the camera, or in the scope a point out along the sight line, LodEye.ts)
     this.field.update(lodEye.bx, lodEye.bz)
+    this.cotton?.update(lodEye.bx, lodEye.bz)
     this.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     this.frustum.setFromProjectionMatrix(this.pv, GFX.WebGLCoordinateSystem, camera.reversedDepth)
     const cx = lodEye.bx, cz = lodEye.bz
@@ -302,6 +322,20 @@ uniform sampler2D uFieldB;
 uniform vec4 uField;
 `
 
+/** ?grass=glade (2026-12-01, the user — tiny-world's meadow, "only the grass is good in it"): its TUFTS — long thin
+ *  blades that arc over and droop, splaying out and lying across each other, slim soft tips, more of them a tuft —, lit
+ *  as one soft mound (dome normals), the ground's colour deeper at the root and warmer at the tip, a velvet sheen and
+ *  back-lit tips, taller in soft rounded MOUNDS, growing out of a lumpy COTTON undercoat in the ground's colour round the
+ *  camera (`Cotton`). The colour is the ground's own here, as the carpet's is (the field). Without it: the carpet as ever. */
+export const GLADE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('grass') === 'glade'
+
+/** (the glade's A/B, a measurement: ?gladeoff=mound,sheen,droop,dome — that part of its blade left out) */
+function gladeOff(): Record<string, string> {
+  const o: Record<string, string> = {}
+  for (const k of (new URLSearchParams(location.search).get('gladeoff') ?? '').split(',')) if (k) o[`GLADE_NO_${k.toUpperCase()}`] = ''
+  return o
+}
+
 /** ?carflat=0 (the cost A/B): the grass not pressed flat under the car. */
 const CARFLAT_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).get('carflat') === '0'
 
@@ -394,6 +428,10 @@ void main() {
   float tall = mix(0.95, 1.45, smoothstep(0.2, 0.8, FB.g)) * aBlade.z;
   float edge = 1.0 - smoothstep(uRadius * 0.8, uRadius, d);
   float height = tall * grow * edge * keep * mix(0.1, 1.0, approach) * (1.0 + 0.12 * flower);
+#if defined(GLADE) && !defined(GLADE_NO_MOUND)
+  // (the glade's MOUNDS: taller in soft rounded patches ~5 m across — the paint's noise, slow)
+  height *= 0.72 + 0.4 * smoothstep(0.32, 0.68, textureLod(uNoise, root * (1.0 / 23.0) + 0.37, 0.0).g);
+#endif
 #ifdef OTH_SHAPE
   // (the carpet follows the shapes: a little taller in the hollows, shorter on the crests — the field's B.a: its relief)
   float rel = (FB.a - 0.5) * 4.0;
@@ -459,7 +497,12 @@ void main() {
   vec2 dir = vec2(cos(ang), sin(ang));
   vec2 side = vec2(-dir.y, dir.x);
   float t = aV.x;
+#ifdef GLADE
+  // (thin blades narrowing to a soft point — tiny-world's 1 − 0.85 t^1.2 — and more of them a tuft)
+  float width = 0.052 * aBlade.w * uWidthK * widen * mix(0.55, 1.0, approach) * (1.0 - 0.85 * pow(t, 1.2)) * step(0.001, height);
+#else
   float width = 0.1 * aBlade.w * uWidthK * widen * mix(0.55, 1.0, approach) * (1.0 - t * t) * step(0.001, height);
+#endif
   // A FLOWER is a grass blade like its neighbours, only its TOP in bloom (2026-11-02, the user: "they're grass blades —
   // change only the top part, don't colour the grass"; it was the blade turned over, all of it the flower's colour):
   // the fragment shader paints its top third the flower's colour (vFlower, below), the rest stays the field's
@@ -470,11 +513,27 @@ void main() {
   float gust = smoothstep(0.45, 0.75, textureLod(uNoise, root * (1.0 / 140.0) - uTime * vec2(0.022, 0.009), 0.0).r);
 #endif
   vec2 wind = vec2(0.8, 0.35) * ((0.35 + 0.65 * sin(uTime * 1.5 + dot(root, vec2(0.21, 0.13)))) * 0.12 + gust * 0.32) + gn * 0.3;
+#ifdef GLADE
+  // THE GLADE'S BLADE: out along its fan, leaning out as t^1.5 (0.2–0.6 of its height sideways), its tip ARCING BACK
+  // DOWN (droop 0.12–0.42: y = h (t − droop t²)), the wind bending the tip most
+#ifdef GLADE_NO_DROOP
+  float droop = 0.0;
+  float out_ = (0.05 + 0.22 * aBlade.y) * t * t;
+#else
+  float droop = 0.12 + 0.3 * fract(aTuft.w * 17.31 + aBlade.x * 2.17);
+  float out_ = (0.2 + 0.4 * aBlade.y) * pow(t, 1.5);
+#endif
+  vec2 base = root + dir * (0.02 + 0.1 * aBlade.y);
+  vec3 p = vec3(base.x, h - 0.03, base.y);
+  p.xz += side * aV.y * width * 0.5 + dir * out_ * height + wind * t * t * height;
+  p.y += height * (t - droop * t * t) * (1.0 - 0.25 * t * dot(wind, wind));
+#else
   vec2 lean = dir * (0.05 + 0.22 * aBlade.y) + wind;
   vec2 base = root + dir * (0.03 + 0.12 * aBlade.y); // (roots spread: the tufts merge into one carpet)
   vec3 p = vec3(base.x, h - 0.04, base.y);
   p.xz += side * aV.y * width * 0.5 + lean * t * t * height;
   p.y += height * t * (1.0 - 0.3 * t * dot(lean, lean));
+#endif
   vWorld = p;
   vT = t;
   // the ground's colour; each blade a touch lighter facing the sun, darker away (low-poly tone), gusts lift it
@@ -483,9 +542,25 @@ void main() {
   float br = fract(aTuft.w * 31.7 + aBlade.x * 3.1);
   // (the look, round 6 — the frames' grass is blade by blade: light straws over dark, the roots in shade. Ours measured
   //  half their local contrast: the blades' tones twice as far apart, one in five in shade, the root-to-tip ramp deeper)
+#ifdef GLADE
+  // (the glade's colour: the ground's under the blade — a touch deeper at the root, the ground's own mid-blade, lighter
+  //  and warmer at the sunlit tip; a tuft a little lighter or darker than the next — one soft carpet, not straws)
+  {
+    float gh = smoothstep(0.0, 1.0, t);
+    vec3 cg = gh < 0.5 ? mix(col0 * vec3(0.84, 0.87, 0.87), col0 * 0.92, gh * 2.0) : mix(col0 * 0.92, col0 * vec3(1.08, 1.06, 0.88), (gh - 0.5) * 2.0);
+    vColor = cg * (0.92 + 0.16 * fract(aTuft.w * 9.73)) * (1.0 + gust * 0.06);
+  }
+  // (a tuft lit as ONE SOFT MOUND: its blades' normals tilt outward up the blade, half-way back to the ground's)
+#ifdef GLADE_NO_DOME
+  vN = normalize(N + vec3(dir.x, 0.0, dir.y) * 0.18);
+#else
+  vN = normalize(mix(N, normalize(N + vec3(dir.x, 0.0, dir.y) * 0.5 * t), 0.5));
+#endif
+#else
   vColor = col0 * ${LOOK ? '(1.0 + face * 0.07 + (br - 0.5) * 0.24) * (br < 0.2 ? 0.66 : 1.0)' : '(1.0 + face * 0.04 + (br - 0.5) * 0.1) * (br < 0.12 ? 0.8 : 1.0)'} * (1.0 + gust * 0.08);
   // the ground's light: its soft normal, leaning a little with the blade
   vN = normalize(N + vec3(dir.x, 0.0, dir.y) * 0.18);
+#endif
 #ifdef GCUT_NOSUN
   vSun = 1.0;
 #else
@@ -500,8 +575,14 @@ void main() {
   // ~5 vertices (the sun, the sky, the headlights' paint, the back-lit tips, the haze) and interpolated; the pixel
   // only tone-maps it
   vec3 Vv = normalize(uCamPos - p);
+#ifdef GLADE
+  // (its own root-to-tip ramp is in the colour: only a little shade at the root)
+  float ao = mix(0.86, 1.0, smoothstep(0.0, 0.7, t));
+  vec3 albedo = vColor;
+#else
   float ao = mix(${LOOK ? '0.58' : '0.8'}, 1.0, smoothstep(0.0, 0.85, t));
   vec3 albedo = vColor * mix(${LOOK ? '0.74, 1.17' : '0.9, 1.08'}, t);
+#endif
 #ifdef OTH_SHAPE
   albedo *= shapeLight(rel, N, Nb, vSun);
 #endif
@@ -512,7 +593,17 @@ void main() {
   c += headlight(albedo, vN, p);
 #endif
   float back = pow(max(dot(-Vv, uSunDir), 0.0), 3.0);
+#ifdef GLADE
+  // (the glade's VELVET: the tips glow at grazing angles — a soft, furry carpet; and translucent tips lit through
+  //  against the sun, warm)
+  float gh2 = t * t;
+#ifndef GLADE_NO_SHEEN
+  c += albedo * pow(1.0 - abs(dot(Vv, N)), 2.0) * 0.1 * gh2;
+  c += vec3(0.3, 0.27, 0.1) * uSunColor * back * gh2 * 0.9 * vSun;
+#endif
+#else
   c += albedo * uSunColor * back * t * 0.16 * vSun; // (back-lit by a low sun, the tips glow: a soft rim)
+#endif
 #ifdef CAVE_GRASS
   // (in the cave: its dark and its own light from the openings — as on the floor under them, Bridges.ts)
   if (ckG > 0.001) {
@@ -556,6 +647,126 @@ void main() {
 }
 `
 
+
+/**
+ * THE GLADE'S COTTON (?grass=glade — tiny-world's undercoat): a soft, lumpy sheet ~10 cm over the ground, the tufts
+ * growing out of it — the carpet has no gaps to the ground between its tufts. A grid round the camera, its origin
+ * snapped to two of its steps (every vertex lands on an old vertex's place as it moves: the lumps never crawl); each
+ * vertex on the ground there, lifted by the lumps where the grass grows (the field's growth, its approach to a track,
+ * pressed flat under the car) and sunk a little under the ground where it doesn't — a road, a rock, water: unseen; its
+ * colour the field's (the ground's), a little darker in the lumps' hollows, lit as the ground is. One draw.
+ */
+class Cotton {
+  /** the near sheet (lumpy, fine) and the far one (flat, coarse — out to the grass's edge) */
+  readonly mesh = new GFX.Group()
+  private readonly sheets: { step: number; u: GFX.Vector4 }[] = []
+  /** `near`: the lumps' reach (m); `far`: the grass's (the whole sheet's). */
+  constructor(uniforms: Record<string, GFX.IUniform>, readonly near: number, readonly far: number) {
+    // (THE FAR SHEET — 2026-12-01, the glade's cost: the carpet's wide blades hid the GROUND out to the grass's edge —
+    //  its paint, the frame's dearest pixels, never shaded there; the glade's thin ones let it through: 0.15 ms at LOW.
+    //  The cotton out there too, flat and coarse — its lumps can't be seen past the near sheet — hides it as cheaply:
+    //  lit once a vertex, in the field's colour, the ground's own paint)
+    this.sheet(uniforms, 0.25, near, 0, 1)
+    if (far > near) this.sheet(uniforms, 1.0, far, near - 1.5, 0)
+  }
+  private sheet(uniforms: Record<string, GFX.IUniform>, step: number, radius: number, hole: number, lumpy: number): void {
+    const m = Math.ceil((radius * 2) / step) + 1, h0 = ((m - 1) * step) / 2
+    const pos = new Float32Array(m * m * 3)
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+      let x = -h0 + i * step, z = -h0 + j * step
+      const r = Math.hypot(x, z)
+      if (r > radius) { x *= radius / r; z *= radius / r }
+      const k = (j * m + i) * 3
+      pos[k] = x; pos[k + 2] = z
+    }
+    const idx: number[] = []
+    for (let j = 0; j < m - 1; j++) for (let i = 0; i < m - 1; i++) {
+      // (the far sheet: no cell the near one covers whole)
+      if (hole > 0) { const x = -h0 + i * step, z = -h0 + j * step; if (Math.max(Math.hypot(x, z), Math.hypot(x + step, z), Math.hypot(x, z + step), Math.hypot(x + step, z + step)) < hole) continue }
+      const a = j * m + i
+      idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1)
+    }
+    const geo = new GFX.BufferGeometry()
+    geo.setAttribute('position', new GFX.BufferAttribute(pos, 3))
+    geo.setIndex(new GFX.BufferAttribute(new Uint32Array(idx), 1))
+    const u = new GFX.Vector4(0, 0, this.near, this.far)
+    const mat = new GFX.ShaderMaterial({
+      glslVersion: GFX.GLSL3,
+      uniforms: { ...uniforms, uCotton: { value: u }, uLumpy: { value: lumpy } },
+      defines: { ...rimDefines() },
+      vertexShader: COTTON_VERT,
+      fragmentShader: COTTON_FRAG,
+    })
+    const mesh = new GFX.Mesh(geo, mat)
+    mesh.frustumCulled = false
+    mesh.renderOrder = -32 + lumpy // (before the blades and the ground: it hides the most of the ground; the far first)
+    this.mesh.add(mesh)
+    this.sheets.push({ step, u })
+  }
+  /** The sheets round (cx, cz): each origin snapped to two of its steps (no vertex ever moves in the world). */
+  update(cx: number, cz: number): void {
+    for (const sh of this.sheets) { const s = sh.step * 2; sh.u.x = Math.round(cx / s) * s; sh.u.y = Math.round(cz / s) * s }
+  }
+}
+
+const COTTON_VERT = /* glsl */ `
+${ATMOS_GLSL}
+${HEIGHT_GLSL}
+${SHADOW_GLSL}
+uniform sampler2D uNIn;
+uniform sampler2D uNFar;
+uniform vec4 uCarBox;
+uniform vec2 uCarHalf;
+uniform vec4 uCotton; // the snapped origin (x, z), the lumps' reach, the sheet's (the grass's)
+uniform float uLumpy; // 1: the near sheet (lumpy), 0: the far (flat — 1 cm under the near's flat edge)
+${FIELD_GLSL}
+out vec3 vColor;
+vec3 unpackN(vec2 e) { vec2 n = e * 2.0 - 1.0; return vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y); }
+// the lumps' height over the ground (m): soft, ~0.6 m and ~0.25 m across
+float lumps(vec2 p) {
+  return 0.1 + (textureLod(uNoise, p * (1.0 / 4.1) + 0.13, 0.0).g - 0.5) * 0.1 + (textureLod(uNoise, p * (1.0 / 1.7) + 0.61, 0.0).b - 0.5) * 0.045;
+}
+void main() {
+  vec2 p = position.xz + uCotton.xy;
+  vec4 FA = textureLod(uFieldA, p * uField.z, 0.0), FB = textureLod(uFieldB, p * uField.z, 0.0);
+  float dE = length(p - uLodPos.xz);
+  // (the lumps settle flat toward the near sheet's edge; the whole sheet sinks into the ground at the grass's)
+  float lk = uLumpy * (1.0 - smoothstep(uCotton.z * 0.55, uCotton.z * 0.92, dE));
+  float k = (1.0 - smoothstep(uCotton.w * 0.85, uCotton.w, dE)) * FA.a * mix(0.1, 1.0, min(1.0, FB.r * 1.15));
+  // (pressed flat under the car, as the blades are)
+  vec2 rc = p - uCarBox.xy;
+  vec2 rl = vec2(rc.x * uCarBox.z - rc.y * uCarBox.w, rc.x * uCarBox.w + rc.y * uCarBox.z);
+  k *= 1.0 - 0.9 * step(abs(rl.x), uCarHalf.x + 0.2) * step(abs(rl.y), uCarHalf.y + 0.2);
+  float g = terrainHeight(p), L = lk > 0.0 ? lumps(p) : 0.11;
+  vec3 wp = vec3(p.x, g + k * mix(0.11 - 0.01 * (1.0 - uLumpy), L, lk) - 0.05 * (1.0 - k), p.y);
+  // the ground's normal (the box's, the world's past it), bent by the lumps' slope
+  vec3 N;
+  float eb = uBoxHalf - uInGrid.y;
+  if (abs(p.x) < eb && abs(p.y) < eb) N = unpackN(textureLod(uNIn, ((p - uInGrid.z) / uInGrid.y + 0.5) / uInGrid.x, 1.0).rg);
+  else N = unpackN(textureLod(uNFar, ((p - uFarGrid.z) / uFarGrid.y + 0.5) / uFarGrid.x, 0.0).rg);
+  if (lk > 0.0) {
+    const float e = 0.12;
+    vec2 dL = vec2(lumps(p + vec2(e, 0.0)) - lumps(p - vec2(e, 0.0)), lumps(p + vec2(0.0, e)) - lumps(p - vec2(0.0, e))) * k * lk / (2.0 * e);
+    N = normalize(N - vec3(dL.x, 0.0, dL.y));
+  }
+  // the ground's colour (the field's — the blades' too), a little darker in the hollows, the blades' root-to-mid tone
+  vec3 col = FA.rgb * FA.rgb * mix(0.84, 0.95, smoothstep(0.05, 0.15, mix(0.11, L, lk)));
+  vec3 V = normalize(uCamPos - wp);
+  vec3 c = shade(col, N, V, 0.9, 0.03, 1.0, sunVisibility(p), 0.62) + headlight(col, N, wp);
+  vColor = applyAtmos(c, wp);
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`
+const COTTON_FRAG = /* glsl */ `
+${FRAG_OUT}
+${ATMOS_GLSL}
+in vec3 vColor;
+void main() {
+  gl_FragColor = vec4(vColor, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
 
 /**
  * THE GRASS FIELD (2026-11-03, docs/MIGRATION.md — every blade vertex read the map and ran groundPaint at its root:
