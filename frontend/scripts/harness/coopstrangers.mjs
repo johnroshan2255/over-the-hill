@@ -245,7 +245,9 @@ https://localhost:8443 {
 	}
 }
 `)
-  const caddy = spawn(process.env.CADDY, ['run', '--config', cf, '--adapter', 'caddyfile'], { stdio: ['ignore', 'ignore', 'ignore'] })
+  // (its log kept beside the frames: why it didn't come up, if it didn't)
+  const clog = fs.openSync(path.join(out, 'caddy.log'), 'w')
+  const caddy = spawn(process.env.CADDY, ['run', '--config', cf, '--adapter', 'caddyfile'], { stdio: ['ignore', clog, clog] })
   try {
     await sleep(2500)
     const bw = await launch(800, 450, ['--ignore-certificate-errors'])
@@ -255,7 +257,7 @@ https://localhost:8443 {
     const up = await inGame(W).then(() => true, () => false)
     const s = await W.evaluate(() => ({ secure: location.protocol === 'https:' && isSecureContext, url: window.__oth?.coop?.session?.ws?.url ?? '', closed: window.__oth?.coop?.session?.closed ?? true }))
     check(up && s.secure && s.url.startsWith('wss://localhost:8443/v1/worlds/') && !s.closed, `a player on https, the world's socket ${s.url.split('?')[0]}`)
-    if (!up) throw new Error('the page behind Caddy did not come up')
+    if (!up) throw new Error(`the page behind Caddy did not come up (${JSON.stringify(await W.evaluate(() => ({ href: location.href, ready: !!window.__oth?.ready, coop: !!window.__oth?.coop, closed: window.__oth?.coop?.session?.closed, toast: document.querySelector('.oth-toast')?.textContent ?? '' })).catch((e) => e.message))})`)
     await sleep(3500)
     const sees = await W.evaluate(() => [...window.__oth.coop.session.remotes.values()].map((r) => r.name))
     check(sees.includes('Asha') && sees.includes('Ravi'), `Wren sees ${sees.join(', ')} over wss`)

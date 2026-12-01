@@ -5,9 +5,9 @@ name (on your name tag and in the pause menu's ONLINE), and PAINTS the garage do
 with the ACCOUNT, on the server (`feats`: how many events played, how many won and of which kind, what's unlocked,
 what's worn) — not in the browser: a title is a claim other players see, and the server is who saw it earned.
 
-(The plan's ROOF RACKS and LIGHTS are not here yet: they are models — a part made for each car in Blender, as the
-cars' own parts are, and looked at car by car — where a title and a paint are a line of text and a colour. Their place
-in the list is kept: `gear`, empty.)
+And GEAR for the car (2026-12-01): a ROOF RACK and a LIGHT BAR — models made in Blender as the cars' own parts are
+(`scripts/oth/gear.py` → `gear.glb`) and fitted to each car's roof by the game (`src/oth/Gear.ts`: the roof measured
+off the car's own body), seen by everyone on the car you drive.
 
 ## How a thing is earned
 
@@ -31,10 +31,20 @@ more WON, and one more won of that KIND. A reward's `need` is one of:
 | Hill King | a king of the hill won | |
 | Ghost | a hide & seek won | hidden to the end — or the one who found them |
 | Courier | a drop race won | first to the place (`events/DROP.md`) |
-| Valley Ranger | one of each won | the four kinds the room calls in turn — race, climb, king, hide (a drop race, on its own clock, is not one of them) |
+| Trail Boss | a convoy won | the most time in company, there with the rest (`events/CONVOY.md`, 2026-12-01) |
+| Valley Ranger | one of each won | the kinds the room calls in turn — race, climb, king, hide, convoy (a drop race, on its own clock, is not one of them; who had it before the convoy came keeps it) |
 | Old Hand | 25 played | |
 
 One is worn at a time (or none): chosen in the GARAGE › RANGER.
+
+## The gear
+
+| gear | need | |
+|---|---|---|
+| Roof Rack | 5 played | a ranger's basket on two load bars, a shovel and a high-lift jack strapped in it |
+| Light Bar | 5 won | eight lenses across the roof's front edge (the rack's, with both) — lit with the car's lamps |
+
+Both may be worn at once (GARAGE › RANGER: each on or off); on whatever car you drive, and the others see it.
 
 ## The paints
 
@@ -57,6 +67,7 @@ showroom's.
     { "id": "king", "name": "Hill King", "need": { "won": "king" } },
     { "id": "ghost", "name": "Ghost", "need": { "won": "hide" } },
     { "id": "courier", "name": "Courier", "need": { "won": "drop" } },
+    { "id": "trailboss", "name": "Trail Boss", "need": { "won": "convoy" } },
     { "id": "valley", "name": "Valley Ranger", "need": { "each": true } },
     { "id": "oldhand", "name": "Old Hand", "need": { "played": 25 } }
   ],
@@ -66,6 +77,9 @@ showroom's.
     { "id": "p_gold", "name": "Summit Gold", "hex": "#c99a1d", "need": { "wins": 3 } },
     { "id": "p_ember", "name": "Ember", "hex": "#8f2a1c", "need": { "wins": 10 } }
   ],
-  "gear": []
+  "gear": [
+    { "id": "rack", "name": "Roof Rack", "need": { "played": 5 } },
+    { "id": "lightbar", "name": "Light Bar", "need": { "wins": 5 } }
+  ]
 }
 ```

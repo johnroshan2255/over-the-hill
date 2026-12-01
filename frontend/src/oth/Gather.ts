@@ -463,9 +463,9 @@ export class Gather {
     }
     // a tree, a boulder
     const ti = w.trees.nearestIndex(p.x, p.z, REACH_TREE + 0.5)
-    // (the valley's trees alone: the server's ground is the 4 km box — backend map.rs; out in the outland a felled
-    //  tree's wood would land at the box's edge height)
-    if (ti >= 0) { const t = w.trees.treeAt(ti); if (Math.hypot(t.x - p.x, t.z - p.z) < REACH_TREE + 0.4 && Math.abs(t.x) < w.map.half && Math.abs(t.z) < w.map.half) return { kind: 'tree', i: ti, x: t.x, z: t.z, h: t.h } }
+    // (the outland's trees too, since 2026-12-01: the server's ground reaches out there — backend map.rs, the world's 8 m
+    //  grid — and they're numbered the same on every screen, after the valley's: World.outlandJob)
+    if (ti >= 0) { const t = w.trees.treeAt(ti); if (Math.hypot(t.x - p.x, t.z - p.z) < REACH_TREE + 0.4) return { kind: 'tree', i: ti, x: t.x, z: t.z, h: t.h } }
     const r = w.rocks.nearestBoulder(p.x, p.z, REACH_ROCK)
     if (r) {
       const key = `rock:${r.i}`, size = Math.max(2, Math.min(12, Math.round(r.rock.s * 4)))

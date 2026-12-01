@@ -146,15 +146,29 @@ export const ROUTE = '#a24dff'
 /** A projection: world (x, z) → canvas px. */
 export type Project = (x: number, z: number) => [number, number]
 
-/** THE OUTLAND'S ROADS (meta.outland.trails): gravel roads — drawn as the tracks are, a little wider. */
-export function drawRoads(g: CanvasRenderingContext2D, meta: MapMeta, P: Project, w: number): void {
+/** Each line's box [x0, z0, x1, z1] (made once a set of lines). */
+const lineBoxes = new WeakMap<object, number[][]>()
+function boxesOf(lines: number[][][]): number[][] {
+  let b = lineBoxes.get(lines)
+  if (!b) { b = lines.map((L) => { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const [x, z] of L) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z) } return [x0, z0, x1, z1] }); lineBoxes.set(lines, b) }
+  return b
+}
+/** THE OUTLAND'S ROADS (meta.outland.trails): gravel roads — drawn as the tracks are, a little wider. `view` (world m):
+ *  only the roads whose box meets it, 50 m round — the minimap's few hundred metres were stroking all 17 000 points of
+ *  the outland's 16 km every redraw (2026-12-01, the drive's profile: 3 % of a slow phone's frame); what's drawn in
+ *  the view is the same to the pixel (the canvas clips the rest; a road's stroke is far less than 50 m wide). */
+export function drawRoads(g: CanvasRenderingContext2D, meta: MapMeta, P: Project, w: number, view?: { x0: number; z0: number; x1: number; z1: number }): void {
   const lines = meta.outland?.trails?.lines
   if (!lines) return
+  const boxes = view ? boxesOf(lines) : null
   g.lineJoin = g.lineCap = 'round'; g.setLineDash([])
   for (const pass of [0, 1]) {
     g.strokeStyle = pass ? 'rgba(150, 100, 58, 0.95)' : 'rgba(250, 236, 205, 0.9)'; g.lineWidth = pass ? w : w * 2
     g.beginPath()
-    for (const L of lines) L.forEach(([x, z], k) => { const [px, py] = P(x, z); if (k) g.lineTo(px, py); else g.moveTo(px, py) })
+    lines.forEach((L, i) => {
+      if (view && boxes) { const q = boxes[i]; if (q[2] < view.x0 - 50 || q[0] > view.x1 + 50 || q[3] < view.z0 - 50 || q[1] > view.z1 + 50) return }
+      L.forEach(([x, z], k) => { const [px, py] = P(x, z); if (k) g.lineTo(px, py); else g.moveTo(px, py) })
+    })
     g.stroke()
   }
 }

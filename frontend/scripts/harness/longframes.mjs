@@ -5,8 +5,8 @@
 import puppeteer from 'puppeteer-core'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const CPU = Number(process.env.CPU || 4), LONG = Number(process.env.LONG || 40), TAIL = Number(process.env.TAIL || 8), SPEED = Number(process.env.SPEED || 15)
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 900000,
-  args: ['--use-angle=d3d11', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--window-size=800,450', '--ignore-gpu-blocklist'] })
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 900000,
+  args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--window-size=800,450', '--ignore-gpu-blocklist'] })
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { try { await b.close() } catch {} process.exit(130) })
 const p = await b.newPage()
 await p.setUserAgent('Mozilla/5.0 (Linux; Android 13; SM-A346E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36')

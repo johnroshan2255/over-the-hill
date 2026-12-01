@@ -562,9 +562,13 @@
       .oth-say kbd { flex: 0 0 20px; height: 20px; display: grid; place-items: center; background: rgba(244, 239, 230, .14); font: 700 13px 'Barlow Condensed', system-ui; }
       .oth-say kbd:empty { visibility: hidden; }
       .oth-say button:hover kbd, .oth-say button:active kbd { background: rgba(18, 12, 4, .2); }
-      body.touch .oth-say { width: 220px; font-size: 15px; }
+      /* (a phone held landscape is ~390 px tall: twelve rows in one column ran off it and over the steering pads — two
+         columns of thumb-sized rows at the top middle, clear of the pads; cooptouch.mjs, 2026-12-01) */
+      body.touch .oth-say { left: 50%; top: calc(54px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 64px); font-size: 15px; display: none; grid-template-columns: 1fr 1fr; overflow-y: auto; }
+      body.touch .oth-say.on { display: grid; }
+      body.touch .oth-say header { grid-column: 1 / -1; }
       body.touch .oth-say kbd { display: none; }
-      body.touch .oth-say button { padding: 8px 12px; }
+      body.touch .oth-say button { min-height: 44px; padding: 6px 12px; }
       body.oth-cine-on .oth-say, body.oth-map-open .oth-say { display: none; }
       /* THE EVENTS (oth/Events.ts — docs/EVENTS.md): the card (top middle), the count, the standings, the result, the
          mark that points to the ring */
@@ -618,7 +622,7 @@
       .oth-event-acts button.yes { background: #f2a93b; color: #120c04; }
       .oth-event-acts kbd { padding: 0 5px; border: 1px solid currentColor; font: inherit; font-size: 12px; opacity: .8; }
       body.touch .oth-event-acts kbd { display: none; }
-      body.touch .oth-event-acts button { padding: 8px 6px 7px; font-size: 13px; }
+      body.touch .oth-event-acts button { min-height: 44px; padding: 8px 6px 7px; font-size: 14px; }
       /* (an event on: what's in his hands and the bot's line step down under it) */
       body.oth-event-on .oth-hands, body.oth-event-on .oth-bot { transform: translateY(190px); }
       body.oth-cine-on .oth-event, body.oth-cine-on .oth-event-stand, body.oth-cine-on .oth-event-mark, body.oth-cine-on .oth-event-count, body.oth-map-open .oth-event-stand, body.oth-map-open .oth-event-mark, body.oth-map-open .oth-event-count { display: none; }

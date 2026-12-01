@@ -1,97 +1,88 @@
-# NEXT — what's left, all of it (hand-off, 2026-12-01)
+# NEXT — what's left, all of it (hand-off, 2026-12-01 — round 2, on the Mac)
 
-Everything still open across the hand-offs, in one place and in order, as of commit b960282 (`companion`, pushed).
-Each item points to where its detail lives. Done today and not repeated here: drop races, the whole map's frame
-rate, continuous water, the dead ends joined, the far ranges, rock clutter, the road gates — `docs/NEXT_races.md`.
+Everything still open across the hand-offs, in one place and in order. Round 1 of this file (the morning, commit
+b0ecac7) listed it; round 2 (the same day, on the Mac — not committed) worked down it. **What was done is first; what
+is left after it.** Each item points to where its detail lives.
 
-## State at hand-off
+## Done in round 2 (2026-12-01)
 
-- **Frame rate:** the whole map toured at a phone's CPU ×4 on a production build — 185 km, 99 frames over 70 ms
-  (0.03 %), nothing that repeats in one place (`NEXT_races.md` Part 3, "The final tour"). Driving's middle frame:
-  ~16 ms on the outland's roads, ~21 ms in the valley.
-- **Checks, last run:** `npm test` all passed, wire 153/153, `cargo test` all passed, `events.mjs --check` up to
-  date; coopevent 69/69, coopdrop 46/46, coopsession 32/32, coopsurvey 31/31; watercheck 0 hidden, all 29 falls
-  fed; roadcheck 8 of 28 dead ends joined, 20 lookouts.
-- **Running for the user:** vite on :5200, the co-op server on :5280 (`backend/target/debug/overhill-server`,
-  `OVERHILL_ADDR=127.0.0.1:5280 OVERHILL_DB=../.play/game.db OVERHILL_MAPS=../frontend/public/oth`).
+| item | what | checked by |
+|---|---|---|
+| §8 the harnesses on Unix | `coopstrangers` 40 / 40 on the Mac — the **draining restart** and **wss through Caddy** (Homebrew's) at last checked (Windows' socket close was the trouble: `tests/flow.rs ready_for_strangers` passes here too); **coopsurvey** 31 / 31 three runs running; **skysync** fixed — it had guests change the sky, which only the host may since the sessions became GTA Online's (ac37a7e), and set the engine's health by hand, which isn't on the wire — now 47 checks | the harnesses |
+| harnesses on a Mac | 9 that named Windows' Chrome / `d3d11` pick by platform (`CHROME` overrides) | — |
+| §5 CONVOY | the fifth event in the turn: one road to a place, driven together — seconds within 40 m of another car, places among who arrives, 60 ◆ more each when the convoy arrives whole (`docs/events/CONVOY.md`; `events.rs` `Kind::Convoy`; the wire's `event_kind` / `event_pick` grew `convoy`; the card says "with the convoy" / "alone — close up" from the server's own standings); **Trail Boss** for a win; Valley Ranger now one of each of the five | `cargo test` (`a_convoy_kept_together`, `a_convoy_strung_out`); `coopevent.mjs` part 9 (`ONLY=9` alone): the cards, the result, the convoy whole — a convoy to the Giant's Gate, in the outland, played whole (its harness's two faults found and fixed: three cars set down on one spot threw a driver out on foot, and 25 m jumps the server holds as no car's) |
+| §5 a door torn off | a door standing open, struck by a crash ≥ 4 m/s near it: torn off, thrown, tumbling, lying flat; its window gone with it; mended with the car; on the wire as a `dent` of kind `door` (the others' copy may have it shut) | `doortear.mjs` 18 / 18 (and the picture); `skysync.mjs` minute 3–5 (the door off on every page, a late joiner's too) |
+| §5 roof racks and light bars | `gear.py` (Blender) → `gear.glb` (65 kB); `Gear.ts` measures each car's roof off its own body and fits a basket on two load bars, a shovel and a high-lift jack, the light bar on the front edge — its eight lenses lit with the lamps; a roof already loaded (the off-roader's) gets the tools along its own rack; GARAGE › RANGER turns each on / off; everyone sees it (`look`'s gear). Roof Rack: 5 played; Light Bar: 5 won | `gearshot.mjs` — all 19 cars, day and night (contact sheets looked at) |
+| §3 the outland on the server | the server reads the world's 8 m grid (`far.bin`, kept as its u16s: 8 MB) — its ground right out there (a log felled, a climb judged); trees **felled in the outland** (the game's box check gone — the server never had one); DROP RACES and CONVOYS to the outland's places, from starts anywhere in its play area — a room out there is offered one out there; Ridge Lookout's race | `cargo test` (`the_valley_loads`: the outland's ground, the rim agrees); `AT=4800,1500 coopdrop.mjs` 47 / 47 (a drop race to The Shallows, played whole) |
+| §1 co-op's screens by touch | `cooptouch.mjs` (Pixel 5 landscape, emulated): FOUND — SAY's 12 rows ran off a 393 px screen and over the steering pads, the offer's buttons were 31 px, ONLINE's kick / report 33 px, the players' rows 36: SAY now two columns at the top middle, everything 44 px on `body.touch`, the actions two to a row; every tap works | `cooptouch.mjs` all passed |
+| §7 Skyfall's sheet | the rock teeth through it gone: the sheet's clearance read off the ground AS DRAWN (the 8 m cell's highest corner, not the smooth reading), across its whole width, down to the next row, a row every ~5 m of drop | frames from the canyon (before / after); `watercheck.mjs`: 0 water hidden, 0 ribbons under the ground, all 29 falls with water at top and foot |
+| §7 the tarn's cost | `?lake9=0` (the A/B switch): 0.43 ms of 35.4 at 4K-equivalent over the canyon, the runs varying by ± 1.3 — under the noise (`docs/PERF.md`) | `abgpu.mjs canyon` |
+| outland: wet mires | in the rain a mire grows — the paint and the tyres' mud alike (55 → 64 % of a mire's ground muddy) | frames dry / rain |
+| the regression pass | on a preview build: coopevent (77 + the convoy's), coopsurvey ×3, coopstrangers, coopsession (`N=6` — ten headless Chromes are too many for the Mac: the protocol times out), skysync 48 / 48, watercheck; `npm test`, wire 153 / 153, `cargo test`, `events.mjs --check` | — |
+| the gear's cost | under the noise at ULTRA and LOW (`docs/PERF.md`) | `abgpu.mjs spawn` |
 
-## 1 · Phones (nothing of the last two weeks has been on one)
+## Left, in order
 
-The rule is 60 fps on a ₹15k phone; everything below is measured on the PC with the CPU slowed, not on a device.
-- **Play it on a real phone**: the drive, the outland woods' wait as they're placed after you start
-  (`World.outlandJob`; if it shows: a bigger budget while in the box, or the job in a worker — `NEXT_races.md`
-  Part 1, Left 2).
-- **Co-op's screens by touch**: the SAY panel, the event and drop-race cards (Accept / Decline), ONLINE's kick and
-  report — sized for `body.touch`, never looked at on a device (`NEXT_coop.md` §2).
-- **Nine other cars in view**: `coopcost.mjs` at CPU ×4 against the drive's 44 ms frame; the draws first
-  (`PLAN_perf_drive.md` §7).
-- **Car damage on a phone**: a blow's pass over the shell, his car's body made, a chase on your bumper
-  (`NEXT_damage.md` §2.1).
+### 1 · Phones (nothing of the last two weeks has been on one)
+The rule is 60 fps on a ₹15k phone; what's measured is the PC / Mac with the CPU slowed, not a device.
+- **Play it on a real phone**: the drive, the outland woods' wait (`World.outlandJob`), the touch screens (now sized —
+  `cooptouch.mjs` — never thumbed).
+- **Nine other cars in view** at CPU ×4 against the drive's 44 ms frame: not measured — `coopcost.mjs` draws one
+  friend; nine wants ten browsers, more than the Mac's headless Chrome holds (coopsession at ten times out). On the PC,
+  or a harness that fakes nine remotes in one page.
+- **Car damage on a phone**: a blow's pass over the shell, his car's body made, a chase on your bumper (`NEXT_damage.md`).
 
-## 2 · The server's box (the user has to rent it — region not chosen)
+### 2 · The server's box (the user has to rent it — region not chosen)
+`NEXT_coop.md` §1: rent the 4-core / 8 GB box, `backend/deploy/` (written, never run on a box — the draining restart and
+the wss path now checked on Unix here), the hour's load test from another machine, `OVERHILL_ORIGINS` from CrazyGames'
+preview, one real stranger over wss. The server's memory grew by the outland's grid: 8 MB a map loaded.
 
-`NEXT_coop.md` §1, step by step: rent the 4-core / 8 GB box, `backend/deploy/` (written, never run on a box), the
-hour's load test from another machine, `OVERHILL_ORIGINS` from CrazyGames' preview, one real stranger over wss.
+### 3 · CrazyGames
+Their QA against the real SDK (only its documented shape is used — `platform.ts`); the lobby size (10) said on upload.
 
-## 3 · The outland on the server
+### 4 · Not built
+- **Claims in the outland**: refused still — a claim's ground edits (flatten, raise, a pond) live on the box's 2 m grid
+  (`GroundEdits.ts`, the server's cells); out there they'd want edits on the world's 8 m one, in the ground's shader.
+- **The crew's survey out there**: the survey is the valley's (its regions, its towers, the "land %"); left so.
+- **Event courses in the outland for the four in the turn** (race, climb, king, hide): their starts are kept in the
+  box; the drop race and the convoy go out there.
+- **The Wardens' secrets' rewards** to carry away (a chest of ◆, a part, a paint): they pay ◆ as a place does (a vault
+  four) — a design choice (`NEXT_outland.md` §2).
+- **The mires' depth and spray** (ruts to drop a wheel in; a brown splash in their pools) — `NEXT_outland.md` §4.
+- **Another player's car draws no dials** — seen now that passengers sit in others' cars (`NEXT_garage.md` §3.6).
+- **The garage's pictures** show the factory colour whatever the paint; **low range has no key** (`NEXT_garage.md`).
+- Later: a second region's server and a lobby, friend requests, spectating, an event's reward shown before it starts.
 
-The server's ground is the 4 km box (`backend/src/map.rs`). Out in the outland: felling is off, claims are refused,
-the crew's survey cells don't reach, event and drop-race courses are the valley's only — and the outland is where
-the long open roads are. Needs the far grid on the server (`NEXT_races.md` Part 1, Left 1; decision 4 there).
+### 5 · The events played by people
+Nobody has driven the numbers (the race's 170 m and 22 m, the convoy's 40 m and 20 s, the drop race's boxes …): a
+play-test of each, the specs changed, `node scripts/oth/events.mjs`.
 
-## 4 · CrazyGames
+### 6 · Small things seen and left
+- **20 dead ends are lookouts**, not joins (`roadjoin.ts MAX_CUT`).
+- **Car damage:** your car's CCD off while his is within 10 m; a ram on a moving, turning car (`NEXT_damage.md`).
+- **The outland's real window** by hand (every check is headless) — `NEXT_outland.md` §1.
+- The confirmations of the cars' interiors against photographs (`NEXT_garage.md` §3.5).
 
-Their QA against the real SDK (only its documented shape is used — `platform.ts`); the lobby size (10) said on
-upload (`NEXT_coop.md` §3).
+## The user's decisions
 
-## 5 · Not built yet
+- **The first server's region:** India, Europe or the US (nothing depends on it till the box is rented).
+- **Taken in round 2, each a line to change:** CONVOY in the turn (`order` in EVENTS.md's block — out, and HIDE & SEEK
+  alone stands for FOG HUNT); its numbers (40 m together, 60 ◆ for a whole convoy); Valley Ranger now wants a convoy
+  won too (who had it keeps it); the gear's needs (rack: 5 played, light bar: 5 won — REWARDS.md); a torn door's 4 m/s
+  and its 6 ◆ to mend (DAMAGE.md); the drop race and convoy out in the outland (EVENTS.md).
+- From before: the event money, the drop race's pay and clock, quick phrases among strangers, events on by default,
+  cars brought to the start GTA's way (`NEXT_coop.md`, `NEXT_races.md` Part 2).
 
-- **Roof racks and light bars** (event rewards): models in Blender (`scripts/oth/carkit.py`), fitted car by car,
-  the bar lit as `Lamps.ts` lights lamps; the account side is ready (`NEXT_coop.md` §4).
-- **CONVOY** as a fifth event (`NEXT_coop.md`, decision 3).
-- **A door torn off** when open in a blow (`NEXT_damage.md` §2.5).
-- Later: a second region's server and a lobby, friend requests, spectating, an event's reward shown before it starts
-  (`NEXT_coop.md` §6).
+## What bites
 
-## 6 · The events played by people
-
-Nobody has driven the numbers: 170 m between checkpoints, four minutes, a 22 m ring, king of the hill's knoll, 450 m
-to hide in, the drop race's boxes every ~150 m. Play-test each, change the specs, `node scripts/oth/events.mjs`
-(`NEXT_coop.md` §5). Ridge Lookout has no race (its roads come from outside the box).
-
-## 7 · Small things seen and left
-
-- **Skyfall's sheet** has the outland's coarse cliff (8 m grid) poking through it in two teeth, seen from the canyon
-  floor — there before today's tarn (`?beds=0`). `Falls.ts`' clearance reads the face too coarsely out there.
-- **The tarn's shader cost** (a ninth `lakeOne` in the ground's and grass's shaders) — not measured on its own.
-- **20 dead ends are lookouts**, not joins: cliffs, or more than 10 m of cut. A bigger cut: `roadjoin.ts MAX_CUT`.
-- **Car damage:** your car's CCD off while his is within 10 m — wants a fast drive over rough ground with him on
-  your tail; a ram on a moving, turning car can land a hand's breadth inside a corner (`NEXT_damage.md` §2.2–2.3).
-- **The outland's rewards, the mires' depth and spray, a real window on the phone** (`NEXT_outland.md`).
-- **The garage** stopped mid-way: per-car paint, working cockpits, the cars' pictures (`NEXT_garage.md`).
-
-## 8 · Harnesses that fail now and then (the checks, not the game)
-
-- **coopsurvey** failed once in five: Ravi's note 17.5 % against Asha's 17.7 %. Not reproduced; it now prints the
-  cells she has and he lacks — read that line if it fails again.
-- **coopsession**'s "B stands by the car" (the driver's car rolls on as the passenger gets out).
-- **coopstrangers**' draining restart and `tests/flow.rs ready_for_strangers`' close reason: Windows' socket close,
-  can't be checked here — check on the Linux box (§2).
-
-## 9 · The user's open decisions
-
-- **The first server's region:** India, Europe or the US (`NEXT_coop.md`, decision 2).
-- **Taken meanwhile, each one line to change:** the event money (40 ◆ each + 120/60/30), drop-race pay (300/100/50
-  + 25 a finisher), the drop clock (6–10 min beside RACE TO THE TOWER), quick phrases only among strangers, events
-  on by default, cars brought to the start GTA's way (`NEXT_coop.md` and `NEXT_races.md` Part 2).
-
-## What bites (the ones that catch people)
-
-- **Measure with the machine free**: the user's open game doubles every frame; long tours on a prod preview
-  (`npx vite build && npx vite preview --port 4174`), not the dev server — its hot reload kills them.
-- **`proto/events.json` is baked**: a trail, shop or tower moved → `node scripts/oth/events.mjs` (`--check`), then
-  `cargo test`.
-- **A harness that moves cars must move them as a car could** (≤ 90 m/s, or > 40 m: a teleport) — the server
-  ignores the rest.
-- **The falls' tarns are made at load** (`mapPrep.tarnsOf`, `?beds=0` off): an outland fall added to `wilds.py` gets
-  one; there are nine lake slots in the ground's shader and all are used.
+- **Run harnesses against a preview build, not the dev server, while editing**: `npx vite build --outDir <dir>` (2 s)
+  and `npx vite preview --port 4175 --outDir <dir>`, `PORT=4175` — the dev server's hot reload kills a harness the
+  moment a file in the game's graph is saved.
+- **A harness that starts its own server wants :5280 free** (coopstrangers, coopevent, coopsurvey): a server you left
+  running answers instead — and one stopped with SIGTERM drains for its seconds first ("the server is restarting").
+- **`proto/events.json` is baked** (and now from the outland's roads too): a trail, shop or tower moved →
+  `node scripts/oth/events.mjs` (`--check`), then `cargo test`.
+- **The convoy's waypoints and the race's checkpoints are taken in order** — a harness that sets cars down must set
+  them within the ring of each (25 m / 22 m).
+- **The falls' sheets are made at load** from the ground as drawn: a fall added to `wilds.py` is cleared of its cliff the
+  same way (`Falls.ts fallLip`).

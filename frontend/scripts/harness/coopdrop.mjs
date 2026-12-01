@@ -14,7 +14,7 @@
 //   6 A PUBLIC ROOM OFFERS ITS OWN (brought forward by the server's admin): two strangers get the card; one with
 //     SETTINGS › CO-OP › EVENTS off is shown none of it
 // It runs the server itself (a scratch database): SERVER=<the binary> (../backend/target/debug/overhill-server), on
-// :5281. Needs the dev server.   env: PORT (5200)
+// :5281. Needs the dev server.   env: PORT (5200), AT=x,z (everyone there first: AT=4800,1500 — an outland race)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -100,6 +100,12 @@ const all = [A, B, C], NAMES = ['Asha', 'Ravi', 'Meera']
 for (const p of all) await up(p)
 await sleep(5000)
 const sids = await Promise.all(all.map(sidOf))
+// (AT=x,z: everyone there first — the race is offered from the courses nearest the room: AT in the outland, one of its)
+if (process.env.AT) {
+  const [ax, az] = process.env.AT.split(',').map(Number)
+  for (const [i, p] of all.entries()) await put(p, ax + i * 8, az, 400)
+  await sleep(2500)
+}
 const meeraAt = await C.evaluate(() => ({ x: window.__oth.car.pos.x, z: window.__oth.car.pos.z }))
 check((await call(B, 'drop')).includes('host'), 'a guest can\'t offer one ("only the host…")')
 check((await call(A, 'drop')) === 'called', 'Asha, the host, offers a drop race')
@@ -107,6 +113,7 @@ await sleep(1200)
 const e0 = await ev(A)
 const course = EV.courses.drop[e0?.course ?? 0]
 check(e0?.kind === 'drop' && e0.phase === 'call', `offered: to ${course.to} — ${course.len} m of road, ${course.boxes.length} boxes, ${course.limitTicks / 20} s to do it in`)
+if (process.env.AT) check(Math.max(Math.abs(course.start[0]), Math.abs(course.start[1])) > 2048, `out in the outland, near where they are (its start at ${course.start.map(Math.round).join(', ')})`)
 check(e0.left > 15000 && e0.left <= D.offerTicks * 50, `the offer is up ${Math.round(e0.left / 1000)} s (20)`)
 for (const [i, p] of all.entries()) {
   const c = await card(p)

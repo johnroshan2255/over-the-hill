@@ -666,7 +666,7 @@ layout(location = 0) out highp vec4 oA;
 layout(location = 1) out highp vec4 oB;
 
 // (the outland's mud at a root: its bog, and the mires on its roads — Terrain.ts mireMud; the terrain paints the same)
-float mudOut(vec2 root, float nb, float n, float n2) { float b = bogMud(root, nb), mk = mireK(root); return mk > 0.0 ? max(b, mireMud(mk, roadCentre(root), n, n2)) : b; }
+float mudOut(vec2 root, float nb, float n, float n2) { float b = bogMud(root, nb), mk = mireK(root); return mk > 0.0 ? max(b, mireMud(mk, roadCentre(root), n, n2, 0.0)) : b; }
 // (a stone floor of the outland here? — Grass.setFloors: the 3 × 3 cells round the root, a turned rectangle each)
 float onFloor(vec2 root) {
   int n = int(uFloorGrid.x);

@@ -49,7 +49,7 @@ function loadCrack(): void {
   })()
 }
 
-export type DamageKind = 'dent' | 'glass' | 'lamp' | 'tyre' | 'axle' | 'wheel' | 'engine' | 'dead' | 'fire' | 'explode'
+export type DamageKind = 'dent' | 'glass' | 'lamp' | 'tyre' | 'axle' | 'wheel' | 'engine' | 'dead' | 'fire' | 'explode' | 'door'
 /** Something that just happened to a car: where (car space), how big (k: a dent's ΔV, a pane's size, a wheel's
  *  number, the engine's stage), the blow's direction (car space). */
 export interface DamageEvent { kind: DamageKind; x: number; y: number; z: number; k: number; dx: number; dy: number; dz: number }
@@ -100,6 +100,11 @@ export class CarDamage {
   readonly events: DamageEvent[] = []
   /** The driver's door is shut (its mesh is where the car's space says it is). */
   doorShut = true
+  /** DOORS TORN OFF (2026-12-01 — GTA IV's: a door that stands open in a blow goes; docs/DAMAGE.md) — by the model's
+   *  door index; the hole stays till it's mended. */
+  readonly doorsOff: boolean[]
+  /** How far door k stands open (0 shut … 1) — the car's (Vehicle / RemoteCar); none: every door shut. */
+  doorOpen: ((k: number) => number) | null = null
   /** How much has been crushed in all (the repair's price). */
   private crush = 0
   private readonly meshes: DMesh[] = []
@@ -125,6 +130,7 @@ export class CarDamage {
     const head = m.lamps.head, tail = m.lamps.tail
     this.lampAt = [head ? [...head[0].c] : [-hx * 0.7, 0.9, m.front], head ? [...head[1].c] : [hx * 0.7, 0.9, m.front], tail ? [...tail[0].c] : [-hx * 0.75, 0.9, m.rear], tail ? [...tail[1].c] : [hx * 0.75, 0.9, m.rear]]
     this.hub = m.wheelPos.map((p) => [p[0], p[1], p[2]])
+    this.doorsOff = m.doors.map(() => false)
     // THE ENGINE BAY: the front three tenths of the body, under the bonnet
     this.bay = { x0: -hx * 0.75, x1: hx * 0.75, y0: m.bottom, y1: m.bottom + H * 0.7, z0: m.front, z1: m.front + len * 0.3 }
     this.vent.set(0, m.bottom + H * 0.56, m.front + len * 0.17)
@@ -225,7 +231,7 @@ export class CarDamage {
   /** The engine misfires (it cuts out for a moment, now and again). */
   get misfires(): boolean { return this.engine < C.engine.misfireAt && this.engine > 0 }
   /** Nothing wrong with it. */
-  get whole(): boolean { return this.engine >= C.engine.health && this.crush === 0 && !this.wrecked && !this.lamps.some(Boolean) && !this.panes.some((p) => p.state) && !this.wheels.some((w) => w.bend > 0 || w.flat || w.off) }
+  get whole(): boolean { return this.engine >= C.engine.health && this.crush === 0 && !this.wrecked && !this.lamps.some(Boolean) && !this.panes.some((p) => p.state) && !this.wheels.some((w) => w.bend > 0 || w.flat || w.off) && !this.doorsOff.some(Boolean) }
   /** How well it still drives (0 … 1) — for a driver who isn't simulated (Companion.ts): the engine's power, less for
    *  every wheel that is bent, flat, jammed or gone. */
   get drive(): number {
@@ -241,6 +247,7 @@ export class CarDamage {
     for (const w of this.wheels) pts += (w.bend / C.wheel.maxCamber) * 150 + (w.flat ? 80 : 0) + (w.off ? 250 : 0)
     for (const p of this.panes) pts += p.state === 2 ? 60 : p.state === 1 ? 30 : 0
     for (const l of this.lamps) if (l) pts += 40
+    for (const d of this.doorsOff) if (d) pts += 120
     return Math.max(C.repair.minCoins, Math.round(pts * C.repair.coinsPerPoint))
   }
 
@@ -275,6 +282,18 @@ export class CarDamage {
         let worst = 0
         for (const i of p.verts) { const j = i * 3; worst = Math.max(worst, Math.abs(P[j] - Rs[j]) + Math.abs(P[j + 1] - Rs[j + 1]) + Math.abs(P[j + 2] - Rs[j + 2])) }
         if (worst > C.deform.glassBends) this.shatter(p)
+      }
+    }
+    // 1b. A DOOR STANDING OPEN, struck: torn from its hinges (a crash, hard enough, near the open door — its middle as it
+    //     swings, or its hinge)
+    if (!shot && eff >= C.door.tearDv && this.doorOpen) {
+      for (let k = 0; k < this.doorsOff.length; k++) {
+        const v = this.doorOpen(k)
+        if (this.doorsOff[k] || v <= C.door.openFrom) continue
+        const d = this.model.doors[k], e = v * v * (3 - 2 * v), a = d.side * 1.15 * e, L = d.length, h = d.hinge
+        const mx = h[0] + Math.sin(a) * L * 0.5, my = h[1] + (d.bottom + d.top) * 0.5, mz = h[2] + Math.cos(a) * L * 0.5
+        const near = Math.min(Math.hypot(px - mx, py - my, pz - mz), Math.hypot(px - h[0], py - my, pz - h[2]))
+        if (near < L * 0.5 + C.door.reach) this.tearDoor(k, dx, dy, dz)
       }
     }
     // 2. the glass: a pane takes what reaches it; cracked, then out
@@ -635,6 +654,29 @@ export class CarDamage {
    *  others' copy lands the same blow, and a newcomer sees the shell, not the fire that led to it. */
   onLand: ((k: number, sv: number) => void) | null = null
   onBlast: (() => void) | null = null
+  /** A door of ours torn off (main.ts: on the wire — the others' copy of the car may not have it open). */
+  onDoor: ((k: number, dx: number, dy: number, dz: number) => void) | null = null
+  /** DOOR k TORN OFF, thrown the way (dx, dy, dz) — once: the car's own blow, or the word of another's game. */
+  tearDoor(k: number, dx = 0, dy = 0, dz = 0): void {
+    if (k < 0 || k >= this.doorsOff.length || this.doorsOff[k]) return
+    this.doorsOff[k] = true
+    const d = this.model.doors[k]
+    // (thrown with the blow — but out from the car's side it hung from, never through the car: a blow from outside
+    //  pushes inward, and the door stood outside the body)
+    const ox = dx + d.side * 1.3, l = Math.hypot(ox, dy, dz) || 1
+    this.ev('door', d.hinge[0], d.hinge[1] + (d.bottom + d.top) * 0.5, d.hinge[2] + d.length * 0.5, k, ox / l, dy / l, dz / l)
+    // (its window goes with it — counted gone, the same on every screen whether this copy had the door open or shut; its
+    //  triangles left be: the door is hidden on the car, and the copy thrown keeps its glass)
+    if (d.glass) {
+      d.glass.computeBoundingBox()
+      const g = d.glass.boundingBox!, h = d.hinge, e = 0.12
+      for (const p of this.panes) {
+        if (p.state === 2) continue
+        if (p.x > h[0] + g.min.x - e && p.x < h[0] + g.max.x + e && p.y > h[1] + g.min.y - e && p.y < h[1] + g.max.y + e && p.z > h[2] + g.min.z - e && p.z < h[2] + g.max.z + e) p.state = 2
+      }
+    }
+    this.onDoor?.(k, dx, dy, dz)
+  }
   /** MENDED: as it left the works. */
   repair(): void {
     this.onRepair?.()
@@ -646,6 +688,7 @@ export class CarDamage {
     for (const p of this.panes) { p.state = 0; p.dmg = 0; p.shots = 0 }
     for (const w of this.wheels) { w.bend = 0; w.flat = w.off = w.jam = false }
     this.lamps.fill(false)
+    this.doorsOff.fill(false)
     this.engine = C.engine.health
     this.burn = this.smoulder = this.crush = 0
     this.wrecked = false
@@ -669,6 +712,8 @@ const ROOM: Record<Shape, number> = { shard_a: 14, shard_b: 14, scrap_a: 8, scra
 const FLAMES = 64
 
 interface Pile { shape: Shape; mesh: GFX.Mesh; aP: GFX.InstancedBufferAttribute; aQ: GFX.InstancedBufferAttribute; aC: GFX.InstancedBufferAttribute; st: Float32Array; n: number; next: number; live: number; half: number; fresh: boolean }
+/** A DOOR torn off (DamageFx.door): its copy (`obj` — its origin the door's middle), tumbling, then lying flat. */
+interface LooseDoor { obj: GFX.Object3D; p: GFX.Vector3; v: GFX.Vector3; q: GFX.Quaternion; w: GFX.Vector3; half: GFX.Vector3; age: number; rest: boolean }
 interface LooseWheel { mesh: GFX.InstancedMesh; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; spin: number; tilt: number; r: number; age: number; side: number }
 
 export class DamageFx {
@@ -680,6 +725,10 @@ export class DamageFx {
   private fNext = 0
   private fLive = 0
   private readonly wheelsLoose: LooseWheel[] = []
+  private readonly doorsLoose: LooseDoor[] = []
+  private readonly qa = new GFX.Quaternion()
+  private readonly u = new GFX.Vector3()
+  private readonly qb = new GFX.Quaternion()
   private readonly box = new GFX.Box3()
   private readonly v = new GFX.Vector3()
   private readonly w = new GFX.Vector3()
@@ -792,6 +841,15 @@ export class DamageFx {
     this.wheelsLoose.push({ mesh, x, y, z, vx, vy, vz, yaw: Math.atan2(-vx, -vz), spin: 0, tilt: 0, r, age: 0, side })
   }
 
+  /** A DOOR torn off: `obj` (its own copy, in the world — its origin the door's middle, `half` its half-size in its own
+   *  space: x through its skin), going (vx, vy, vz), spun; it tumbles, slides and lies flat. */
+  door(obj: GFX.Object3D, half: GFX.Vector3, vx: number, vy: number, vz: number): void {
+    if (this.doorsLoose.length >= 4) this.doorsLoose.shift()!.obj.removeFromParent()
+    this.scene.add(obj)
+    const w = new GFX.Vector3((this.rnd() - 0.5) * 6, (this.rnd() - 0.5) * 4, (this.rnd() - 0.5) * 6)
+    this.doorsLoose.push({ obj, p: obj.position.clone(), v: new GFX.Vector3(vx, vy, vz), q: obj.quaternion.clone(), w, half, age: 0, rest: false })
+  }
+
   private flame(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
     const o = this.fNext * FK, st = this.fst
     this.fNext = (this.fNext + 1) % FLAMES
@@ -819,7 +877,7 @@ export class DamageFx {
    * shards, a wheel away), and what its engine gives off now — steam, smoke, flames. `root`: the car in the world;
    * (vx, vy, vz): how it moves; `tint`: its paint; `wheelPart`: its wheel's mesh, for one torn off.
    */
-  car(dt: number, dm: CarDamage, root: GFX.Object3D, vx: number, vy: number, vz: number, tint: GFX.Color | null, wheelPart: (() => { geo: GFX.BufferGeometry; mat: GFX.Material; r: number } | null) | null): void {
+  car(dt: number, dm: CarDamage, root: GFX.Object3D, vx: number, vy: number, vz: number, tint: GFX.Color | null, wheelPart: (() => { geo: GFX.BufferGeometry; mat: GFX.Material; r: number } | null) | null, doorPart: ((k: number) => { obj: GFX.Object3D; half: GFX.Vector3 } | null) | null = null): void {
     const q = root.quaternion, P = root.position, v = this.v, w = this.w
     for (const e of dm.events) {
       v.set(e.x, e.y, e.z).applyQuaternion(q).add(P)
@@ -838,6 +896,11 @@ export class DamageFx {
       else if (e.kind === 'wheel') {
         const part = wheelPart?.()
         if (part) this.wheel(part.geo, part.mat, v.x, v.y, v.z, vx * 0.85 - w.x * 3 + (this.rnd() - 0.5) * 2, Math.max(1.5, vy + 2.5), vz * 0.85 - w.z * 3 + (this.rnd() - 0.5) * 2, part.r, e.k & 1 ? 1 : -1)
+      } else if (e.kind === 'door') {
+        // (off its hinges: away from the blow, up a little, the car's own way on it)
+        const part = doorPart?.(e.k)
+        if (part) this.door(part.obj, part.half, vx * 0.8 + w.x * 3.5 + (this.rnd() - 0.5), Math.max(1.2, vy + 1.8 + this.rnd()), vz * 0.8 + w.z * 3.5 + (this.rnd() - 0.5))
+        this.burst('metal', v.x, v.y, v.z, vx * 0.6 + w.x * 2, vy * 0.6 + 1.5, vz * 0.6 + w.z * 2, 3, 2.5, tint)
       } else if (e.kind === 'explode') this.explode(v.x, v.y, v.z, tint)
       this.onEvent?.(dm, e, v.x, v.y, v.z)
     }
@@ -936,6 +999,7 @@ export class DamageFx {
       box.expandByPoint(this.v.set(fst[o] - size, fst[o + 1] - size, fst[o + 2] - size)); box.expandByPoint(this.v.set(fst[o] + size, fst[o + 1] + size * 1.6, fst[o + 2] + size))
     }
     this.fLive = fl
+    this.doors(dt, box)
     // the loose wheels: rolling the way they go, slowing; then over onto their side
     for (let i = this.wheelsLoose.length - 1; i >= 0; i--) {
       const lw = this.wheelsLoose[i]
@@ -962,11 +1026,49 @@ export class DamageFx {
     }
   }
 
+  /** The loose doors: falling, spinning, bouncing; on the ground they slide to a stop and settle flat on a face. */
+  private doors(dt: number, box: GFX.Box3): void {
+    for (let i = this.doorsLoose.length - 1; i >= 0; i--) {
+      const d = this.doorsLoose[i]
+      d.age += dt
+      if (d.age > this.life) { d.obj.removeFromParent(); this.doorsLoose.splice(i, 1); continue }
+      const ax = this.v.set(1, 0, 0).applyQuaternion(d.q), ay = this.w.set(0, 1, 0).applyQuaternion(d.q)
+      // (how far it reaches down from its middle, turned as it is)
+      const az = this.u.set(0, 0, 1).applyQuaternion(d.q)
+      const reach = d.half.x * Math.abs(ax.y) + d.half.y * Math.abs(ay.y) + d.half.z * Math.abs(az.y)
+      if (!d.rest) {
+        d.v.y -= 9.81 * dt
+        d.p.addScaledVector(d.v, dt)
+        const wl = d.w.length()
+        if (wl > 1e-4) d.q.premultiply(this.qa.setFromAxisAngle(this.v.copy(d.w).divideScalar(wl), wl * dt)).normalize()
+      }
+      const floor = this.map.height(d.p.x, d.p.z) + reach
+      if (d.p.y <= floor) {
+        d.p.y = floor
+        d.v.y = d.v.y < -2.5 ? -d.v.y * 0.25 : 0
+        // (scraping on the ground: slowed hard, its spin taken)
+        const sp = Math.hypot(d.v.x, d.v.z), slow = Math.max(0, sp - 7 * dt) / Math.max(sp, 1e-6)
+        d.v.x *= slow; d.v.z *= slow
+        d.w.multiplyScalar(Math.max(0, 1 - 6 * dt))
+        // (over onto a face: its skin's normal turned to the sky or the ground, whichever is nearer)
+        const n = this.v.set(1, 0, 0).applyQuaternion(d.q)
+        this.qb.setFromUnitVectors(n, this.w.set(0, Math.sign(n.y) || 1, 0)).multiply(d.q)
+        d.q.slerp(this.qb, Math.min(1, dt * 3.5))
+        if (sp < 0.05 && d.w.lengthSq() < 0.01 && Math.abs(n.y) > 0.995) d.rest = true
+      }
+      d.obj.position.copy(d.p)
+      d.obj.quaternion.copy(d.q)
+      const r = Math.hypot(d.half.x, d.half.y, d.half.z)
+      box.expandByPoint(this.v.set(d.p.x - r, d.p.y - r, d.p.z - r)); box.expandByPoint(this.v.set(d.p.x + r, d.p.y + r, d.p.z + r))
+    }
+  }
+
   /** Every piece moved by (dx, dy, dz) — the crossing moves the car into another world. */
   shift(dx: number, dy: number, dz: number): void {
     for (const p of this.piles) for (let i = 0; i < p.n; i++) { p.st[i * DK] += dx; p.st[i * DK + 1] += dy; p.st[i * DK + 2] += dz }
     for (let i = 0; i < FLAMES; i++) { this.fst[i * FK] += dx; this.fst[i * FK + 1] += dy; this.fst[i * FK + 2] += dz }
     for (const lw of this.wheelsLoose) { lw.x += dx; lw.y += dy; lw.z += dz }
+    for (const d of this.doorsLoose) { d.p.x += dx; d.p.y += dy; d.p.z += dz; d.obj.position.copy(d.p) }
   }
 
   /** Drawn (and sent) only while something of it is alive, in view and not behind the hills. */
@@ -979,10 +1081,13 @@ export class DamageFx {
     this.flames.visible = seen && this.fLive > 0
     if (this.flames.visible) { this.fP.needsUpdate = true; this.fS.needsUpdate = true }
     for (const lw of this.wheelsLoose) lw.mesh.visible = seen
+    for (const d of this.doorsLoose) d.obj.visible = seen
   }
 
   /** (the harness) what is about: pieces, flames, loose wheels. */
-  get counts(): { debris: number; flames: number; wheels: number } { return { debris: this.piles.reduce((s, p) => s + p.live, 0), flames: this.fLive, wheels: this.wheelsLoose.length } }
+  get counts(): { debris: number; flames: number; wheels: number; doors: number } { return { debris: this.piles.reduce((s, p) => s + p.live, 0), flames: this.fLive, wheels: this.wheelsLoose.length, doors: this.doorsLoose.length } }
+  /** (the harness) the loose doors: where each is, lying flat yet */
+  get looseDoors(): { x: number; y: number; z: number; rest: boolean; ground: number }[] { return this.doorsLoose.map((d) => ({ x: d.p.x, y: d.p.y, z: d.p.z, rest: d.rest, ground: this.map.height(d.p.x, d.p.z) })) }
 }
 
 const DEBRIS_VERT = /* glsl */ `

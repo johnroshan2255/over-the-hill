@@ -27,6 +27,8 @@ pub enum Kind {
     Hide,
     /// A DROP RACE (docs/events/DROP.md): offered, accepted, to a place through the boxes — on its own clock.
     Drop,
+    /// A CONVOY (docs/events/CONVOY.md): one road to a place, driven together — the seconds in company count.
+    Convoy,
 }
 
 /// What a host asks for (`call`): one of them, or whichever comes next.
@@ -39,6 +41,7 @@ pub enum Pick {
     Hide,
     Any,
     Drop,
+    Convoy,
 }
 
 impl Pick {
@@ -49,6 +52,7 @@ impl Pick {
             Pick::King => Some(Kind::King),
             Pick::Hide => Some(Kind::Hide),
             Pick::Drop => Some(Kind::Drop),
+            Pick::Convoy => Some(Kind::Convoy),
             Pick::Any => None,
         }
     }
@@ -161,12 +165,26 @@ pub struct DropSpec {
 }
 
 #[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvoySpec {
+    pub waypoint_radius: f32,
+    /// Together: within this (m) of another entrant in a vehicle.
+    pub gap: f32,
+    pub end_after_first_ticks: u32,
+    /// The convoy whole: everyone still in it arrived within this of the first …
+    pub whole_ticks: u32,
+    /// … and each of them this more.
+    pub whole_pay: u32,
+}
+
+#[derive(Deserialize, Debug)]
 pub struct Kinds {
     pub race: RaceSpec,
     pub climb: ClimbSpec,
     pub king: KingSpec,
     pub hide: HideSpec,
     pub drop: DropSpec,
+    pub convoy: ConvoySpec,
 }
 
 #[derive(Deserialize, Debug)]
@@ -221,6 +239,16 @@ pub struct DropCourse {
     pub limit_ticks: u32,
 }
 
+/// A convoy's course: the start, the waypoints in order (the last at the place), its time limit.
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvoyCourse {
+    pub name: String,
+    pub start: [f32; 2],
+    pub points: Vec<[f32; 2]>,
+    pub limit_ticks: u32,
+}
+
 #[derive(Deserialize, Debug)]
 pub struct Courses {
     pub race: Vec<RaceCourse>,
@@ -228,6 +256,7 @@ pub struct Courses {
     pub king: Vec<KingCourse>,
     pub hide: Vec<HideCourse>,
     pub drop: Vec<DropCourse>,
+    pub convoy: Vec<ConvoyCourse>,
 }
 
 /// What earns a reward (docs/events/REWARDS.md): one of — so many events played, so many won, one of a kind won, one
@@ -274,18 +303,18 @@ pub struct Specs {
 pub struct Feats {
     pub played: u32,
     pub wins: u32,
-    /// Won of each kind (by `Kind`'s order). (Four long in an account kept before the drop race: read padded.)
+    /// Won of each kind (by `Kind`'s order). (Shorter in an account kept before the drop race or the convoy: read padded.)
     #[serde(deserialize_with = "padded")]
-    pub won: [u32; 5],
+    pub won: [u32; 6],
     pub unlocked: Vec<String>,
     pub title: String,
     pub gear: Vec<String>,
 }
 
 /// (an account's `won` as it was kept: as long as the kinds were then — the rest 0)
-fn padded<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u32; 5], D::Error> {
+fn padded<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[u32; 6], D::Error> {
     let v: Vec<u32> = Vec::deserialize(d)?;
-    let mut out = [0; 5];
+    let mut out = [0; 6];
     for (o, w) in out.iter_mut().zip(v) {
         *o = w;
     }
@@ -349,6 +378,7 @@ impl Specs {
             Kind::King => self.courses.king.len(),
             Kind::Hide => self.courses.hide.len(),
             Kind::Drop => self.courses.drop.len(),
+            Kind::Convoy => self.courses.convoy.len(),
         }
     }
 
@@ -360,6 +390,7 @@ impl Specs {
             Kind::King => self.courses.king[c].start,
             Kind::Hide => self.courses.hide[c].start,
             Kind::Drop => self.courses.drop[c].start,
+            Kind::Convoy => self.courses.convoy[c].start,
         }
     }
 
@@ -370,6 +401,7 @@ impl Specs {
             Kind::King => self.kinds.king.run_ticks,
             Kind::Hide => self.kinds.hide.head_ticks + self.kinds.hide.run_ticks,
             Kind::Drop => self.courses.drop[c].limit_ticks,
+            Kind::Convoy => self.courses.convoy[c].limit_ticks,
         }
     }
 }
@@ -778,6 +810,36 @@ impl Events {
                         }
                         over = !r.entrants.iter().any(|e| e.state == IN);
                     }
+                    Kind::Convoy => {
+                        let (k, c) = (&s.kinds.convoy, &s.courses.convoy[r.course]);
+                        // (in a vehicle — driving, or a passenger: on foot or on a ladder, nobody's company)
+                        let rolling = |p: &Player| p.kind != proto::KIND_FOOT && p.kind != proto::KIND_CLIMB;
+                        let cars: Vec<(u32, [f32; 3])> = r.entrants.iter().filter(|e| e.state != OUT).filter_map(|e| at(e.sid).filter(|p| rolling(p)).map(|p| (e.sid, p.p))).collect();
+                        let mut first = false;
+                        for e in r.entrants.iter_mut().filter(|e| e.state != OUT) {
+                            let Some(p) = at(e.sid) else { continue };
+                            // TOGETHER: within the gap of another entrant in a vehicle (an arrived one's company too)
+                            if rolling(p) && cars.iter().any(|(sid, q)| *sid != e.sid && flat(*q, p.p[0], p.p[2]) <= k.gap) {
+                                e.score += 0.05;
+                            }
+                            if e.state != IN {
+                                continue;
+                            }
+                            // the waypoints in order; through the last, arrived
+                            while e.cp < c.points.len() && flat(p.p, c.points[e.cp][0], c.points[e.cp][1]) <= k.waypoint_radius {
+                                e.cp += 1;
+                            }
+                            if e.cp == c.points.len() {
+                                e.state = FINISHED;
+                                e.at = tick;
+                                first = true;
+                            }
+                        }
+                        if first {
+                            r.until = r.until.min(tick + k.end_after_first_ticks);
+                        }
+                        over = !r.entrants.iter().any(|e| e.state == IN);
+                    }
                     Kind::Climb => {
                         let (k, c) = (&s.kinds.climb, &s.courses.climb[r.course]);
                         for e in r.entrants.iter_mut().filter(|e| e.state == IN) {
@@ -891,6 +953,11 @@ fn result(r: &Running) -> Vec<Row> {
             order.sort_by(|a, b| (b.state == FINISHED).cmp(&(a.state == FINISHED)).then(if a.state == FINISHED && b.state == FINISHED { a.at.cmp(&b.at) } else { b.score.total_cmp(&a.score).then(a.at.cmp(&b.at)) }));
             order.iter().filter(|e| e.state == FINISHED).map(|e| e.sid).collect()
         }
+        Kind::Convoy => {
+            // who arrived, by seconds together (a tie: who arrived first); the rest after, unplaced
+            order.sort_by(|a, b| (b.state == FINISHED).cmp(&(a.state == FINISHED)).then(b.score.total_cmp(&a.score)).then(a.at.cmp(&b.at)));
+            order.iter().filter(|e| e.state == FINISHED).map(|e| e.sid).collect()
+        }
         Kind::Climb => {
             order.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.at.cmp(&b.at)));
             order.iter().filter(|e| e.state != OUT && e.score >= s.kinds.climb.min_gain).map(|e| e.sid).collect()
@@ -917,6 +984,12 @@ fn result(r: &Running) -> Vec<Row> {
         }
     };
     let n = r.entrants.len();
+    // (a convoy WHOLE: everyone still in it arrived, within `wholeTicks` of the first)
+    let whole = r.kind == Kind::Convoy && {
+        let still: Vec<&Entrant> = r.entrants.iter().filter(|e| e.state != OUT).collect();
+        let first = still.iter().map(|e| e.at).min().unwrap_or(0);
+        still.len() >= 2 && still.iter().all(|e| e.state == FINISHED && e.at <= first + s.kinds.convoy.whole_ticks)
+    };
     order
         .iter()
         .map(|e| {
@@ -931,7 +1004,7 @@ fn result(r: &Running) -> Vec<Row> {
             } else if e.state == OUT {
                 0
             } else {
-                s.rules.pay.part + bonus
+                s.rules.pay.part + bonus + if whole { s.kinds.convoy.whole_pay } else { 0 }
             };
             Row { sid: e.sid, pid: e.pid.clone(), name: e.name.clone(), place, score: e.score, pay }
         })
@@ -990,9 +1063,12 @@ mod tests {
         assert_eq!(f.played_one(Kind::Climb, 1), ["summit"]);
         let k = f.played_one(Kind::King, 1);
         assert!(k.contains(&"king".to_string()) && k.contains(&"p_gold".to_string()), "{k:?}");
+        // (hide & seek won: Ghost — but Valley Ranger wants the convoy too, since it came into the turn)
         let h = f.played_one(Kind::Hide, 1);
-        assert!(h.contains(&"ghost".to_string()) && h.contains(&"valley".to_string()), "{h:?}");
-        assert_eq!((f.played, f.wins, f.won), (6, 4, [1, 1, 1, 1, 0]));
+        assert!(h.contains(&"ghost".to_string()) && !h.contains(&"valley".to_string()), "{h:?}");
+        let v = f.played_one(Kind::Convoy, 1);
+        assert!(v.contains(&"trailboss".to_string()) && v.contains(&"valley".to_string()), "{v:?}");
+        assert_eq!((f.played, f.wins, f.won), (7, 5, [1, 1, 1, 1, 0, 1]));
         f.wear("valley", &[]).unwrap();
         // nothing is earned twice; it goes to JSON and back as it is
         assert!(f.played_one(Kind::Race, 1).is_empty());
@@ -1012,7 +1088,7 @@ mod tests {
         let s = specs();
         assert_eq!(s.rules.call_ticks, 1200);
         assert_eq!(s.rules.pay.places, [120, 60, 30]);
-        assert_eq!(s.rules.order, [Kind::Race, Kind::Climb, Kind::King, Kind::Hide]);
+        assert_eq!(s.rules.order, [Kind::Race, Kind::Climb, Kind::King, Kind::Hide, Kind::Convoy]);
         for k in &s.rules.order {
             assert!(s.courses_of(*k) > 0, "{k:?} has a course");
         }
@@ -1106,6 +1182,89 @@ mod tests {
         };
         assert_eq!((t, told), (100 + s.rules.call_ticks, vec![Tell::State]));
         assert!(ev.now.is_none() && ev.why == Why::Few);
+    }
+
+    /// (a convoy's way: the start, then its waypoints — where `d` m along it is)
+    fn along_convoy(c: &ConvoyCourse, d: f32) -> [f32; 2] {
+        let mut pts = vec![c.start];
+        pts.extend(c.points.iter().copied());
+        let mut left = d.max(0.0);
+        for w in pts.windows(2) {
+            let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            if left <= l {
+                let t = if l > 0.0 { left / l } else { 0.0 };
+                return [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t];
+            }
+            left -= l;
+        }
+        *pts.last().unwrap()
+    }
+    fn convoy_len(c: &ConvoyCourse) -> f32 {
+        let mut pts = vec![c.start];
+        pts.extend(c.points.iter().copied());
+        pts.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum()
+    }
+    /// A convoy driven to its end: each player `speed` m a tick, `behind` m back from the front → the result, the tick
+    /// it ended (from the run's start).
+    fn drive_convoy(cars: &[(u32, f32, f32)]) -> (Vec<Row>, u32, f32) {
+        let s = specs();
+        let sids: Vec<u32> = cars.iter().map(|c| c.0).collect();
+        let (mut ev, mut tick) = started(Kind::Convoy, &sids);
+        let c = &s.courses.convoy[ev.now.as_ref().unwrap().course];
+        let len = convoy_len(c);
+        let t0 = tick;
+        loop {
+            tick += 1;
+            let players: Vec<Player> = cars.iter().map(|&(sid, v, behind)| { let p = along_convoy(c, (tick - t0) as f32 * v - behind); car(sid, p[0], p[1]) }).collect();
+            for tell in ev.step(tick, &players, players.len(), FLAT) {
+                if let Tell::Result(k, rows) = tell {
+                    assert_eq!(k, Kind::Convoy);
+                    return (rows, tick - t0, len);
+                }
+            }
+            assert!(tick < t0 + 20_000, "it never ended");
+        }
+    }
+
+    #[test]
+    fn a_convoy_kept_together() {
+        let s = specs();
+        assert!(!s.courses.convoy.is_empty(), "convoy courses laid");
+        // three at 10 m/s, 15 m apart: together all the way, in within 3 s of each other — the convoy WHOLE
+        let (rows, took, len) = drive_convoy(&[(1, 0.5, 0.0), (2, 0.5, 15.0), (3, 0.5, 30.0)]);
+        let of = |sid: u32| rows.iter().find(|r| r.sid == sid).unwrap();
+        // it ended as the last came in (not 45 s after the first)
+        // (in: within the last waypoint's ring — 25 m short of its middle)
+        let ring = s.kinds.convoy.waypoint_radius;
+        assert!((took as f32 - (len + 30.0 - ring) / 0.5).abs() <= 2.0, "ended at {took}, the last in at {}", (len + 30.0 - ring) / 0.5);
+        // all together the whole way: the same seconds; a tie goes to who arrived first
+        assert!((of(1).score - of(3).score).abs() < 0.11 && of(1).score > took as f32 * 0.05 - 1.0, "{rows:?}");
+        assert_eq!((of(1).place, of(2).place, of(3).place), (1, 2, 3));
+        let w = s.kinds.convoy.whole_pay;
+        assert_eq!((of(1).pay, of(2).pay, of(3).pay), (40 + 120 + w, 40 + 60 + w, 40 + w), "the share, the places (third pays from four), and the convoy whole");
+    }
+
+    #[test]
+    fn a_convoy_strung_out() {
+        let s = specs();
+        // 1 pulls away at 16 m/s; 2 and 3 keep together at 12 m/s, 10 m apart — in 25–42 s after 1 (not whole, in time)
+        let (rows, _, _) = drive_convoy(&[(1, 0.8, 0.0), (2, 0.6, 0.0), (3, 0.6, 10.0)]);
+        let of = |sid: u32| rows.iter().find(|r| r.sid == sid).unwrap();
+        // 1 was in company only till the gap opened (40 m at 0.2 m a tick: 200 ticks, 10 s)
+        // (… and again for the last seconds, as the others come in to where 1 waits)
+        assert!(of(1).score < 15.0 && of(2).score > 60.0, "{rows:?}");
+        // places by seconds together, all arrived: 2, 3, then 1
+        assert_eq!((of(2).place, of(3).place, of(1).place), (1, 2, 3));
+        // no convoy whole: the share and the places only
+        assert_eq!((of(2).pay, of(3).pay, of(1).pay), (40 + 120, 40 + 60, 40));
+        // a fourth who never gets there: no place, no whole convoy — and still the share for staying
+        let (rows, took, len) = drive_convoy(&[(1, 0.5, 0.0), (2, 0.5, 15.0), (4, 0.1, 0.0)]);
+        let of = |sid: u32| rows.iter().find(|r| r.sid == sid).unwrap();
+        assert_eq!(of(4).place, 0);
+        assert_eq!((of(1).pay, of(2).pay, of(4).pay), (40 + 120, 40 + 60, 40));
+        // it ended 45 s after the first came in
+        let first_in = (len - s.kinds.convoy.waypoint_radius) / 0.5;
+        assert!((took as f32 - first_in - s.kinds.convoy.end_after_first_ticks as f32).abs() <= 2.0, "45 s after the first: ended {took}, the first in at {first_in}");
     }
 
     #[test]
@@ -1508,7 +1667,7 @@ mod tests {
     fn an_account_kept_before_the_drop_race() {
         // (an account's feats as the server kept them before: won four long) — read, the fifth 0
         let f: Feats = serde_json::from_str(r#"{"played":5,"wins":4,"won":[1,1,1,1],"unlocked":["ranger"],"title":"ranger","gear":[]}"#).unwrap();
-        assert_eq!(f.won, [1, 1, 1, 1, 0]);
+        assert_eq!(f.won, [1, 1, 1, 1, 0, 0]);
         // a drop race won: Courier — Valley Ranger is the four kinds' (it was theirs already, a fifth isn't needed)
         let mut g = Feats::default();
         for k in [Kind::Race, Kind::Climb, Kind::King] {
@@ -1516,6 +1675,8 @@ mod tests {
         }
         assert!(g.played_one(Kind::Drop, 1).contains(&"courier".to_string()));
         assert!(!g.unlocked.contains(&"valley".to_string()), "a drop win isn't the fourth kind");
-        assert!(g.played_one(Kind::Hide, 1).contains(&"valley".to_string()));
+        // (and, since 2026-12-01, the convoy's: one of each of the five called in turn)
+        assert!(!g.played_one(Kind::Hide, 1).contains(&"valley".to_string()));
+        assert!(g.played_one(Kind::Convoy, 1).contains(&"valley".to_string()));
     }
 }

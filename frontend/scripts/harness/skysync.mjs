@@ -2,8 +2,8 @@
 // whether weather change and daylight are properly synced with all multiplayers, and car damage also synced properly
 // … check every minute this is synced in all multiplayer users with no lags or jittering"). Three players, each in
 // their own browser, for MINUTES minutes; each minute one thing changes, then everything is checked on every page:
-//   minute 1  B moves the clock on (G)                       — every page's hour follows within 2 s
-//   minute 2  C pins the weather to rain (Shift + G ×3)      — every page's sky clouds over and rains alike
+//   minute 1  B (a guest) can't move the clock; A (the host) does (G) — every page's hour follows within 2 s
+//   minute 2  A pins the weather to rain (Shift + G ×3)      — every page's sky clouds over and rains alike
 //   minute 3  A's car takes blows: crashes, a round, a hard landing that bursts a tyre — B's and C's copy of A's car
 //             matches A's own: the crush, every pane, lamp, wheel, the engine
 //   minute 4  D joins late                                   — told the hour, the weather and A's broken car
@@ -72,7 +72,9 @@ const dmgOf = (p, sid) => p.evaluate((sid) => {
     // (the panes by where they are — your own car's driver's door is its own piece, so its pane comes last in the list;
     //  the copy the others draw has every door in the body: the same panes, in another order)
     panes: dm.panes.map((q) => [q.x.toFixed(2), q.y.toFixed(2), q.z.toFixed(2), q.state]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((q) => q[3]).join(''), lamps: dm.lamps.map(Number).join(''),
-    wheels: dm.wheels.map((w) => `${w.bend.toFixed(3)}${w.flat ? 'F' : ''}${w.jam ? 'J' : ''}${w.off ? 'O' : ''}`).join(' ') }
+    wheels: dm.wheels.map((w) => `${w.bend.toFixed(3)}${w.flat ? 'F' : ''}${w.jam ? 'J' : ''}${w.off ? 'O' : ''}`).join(' '),
+    // (the doors torn off — 2026-12-01: told as their own `dent`, the others' copy may not have had it open)
+    doors: dm.doorsOff.map(Number).join('') }
 }, sid)
 const promptOf = (p) => p.evaluate(() => ({ text: document.querySelector('.oth-prompt')?.textContent ?? '', camp: !!document.querySelector('.oth-campbtn.on') }))
 const sidA = await P.A.evaluate(() => window.__oth.coop.session.me.sid)
@@ -189,17 +191,21 @@ for (let m = 1; m <= MINUTES; m++) {
   console.log(`\nminute ${m}`)
   const row = { minute: m }
   if (m === 1) {
-    // B moves the clock on (G): to the next of morning / noon / evening / night
+    // (since the sessions became GTA Online's — ac37a7e — only the HOST changes the sky: B, a guest, is told so and
+    //  nothing moves; A, the host, moves the clock on (G): to the next of morning / noon / evening / night)
     const before = (await skyOf(P.B)).hour
     await P.B.keyboard.press('KeyG')
+    await sleep(1500)
+    check(wrap((await skyOf(P.B)).hour - before) < 0.1, 'B, a guest, presses G: the hour stays (only the host changes it)')
+    await P.A.keyboard.press('KeyG')
     await sleep(2000)
-    const s = await skyAgree('B pressed G')
+    const s = await skyAgree('A (the host) pressed G')
     check(wrap(s[0].hour - before) > 0.5, `the hour moved for everyone (${before.toFixed(2)} → ${s[0].hour.toFixed(2)})`)
   } else if (m === 2) {
-    // C pins rain (Shift + G: auto → clear → cloudy → rain)
-    for (let i = 0; i < 3; i++) { await P.C.keyboard.down('ShiftLeft'); await P.C.keyboard.press('KeyG'); await P.C.keyboard.up('ShiftLeft'); await sleep(300) }
+    // A, the host, pins rain (Shift + G: auto → clear → cloudy → rain)
+    for (let i = 0; i < 3; i++) { await P.A.keyboard.down('ShiftLeft'); await P.A.keyboard.press('KeyG'); await P.A.keyboard.up('ShiftLeft'); await sleep(300) }
     await sleep(1500)
-    const s = await skyAgree('C pinned rain')
+    const s = await skyAgree('A (the host) pinned rain')
     check(s.every((x) => x.weather === 'rain'), `rain pinned on every page (${s.map((x) => x.weather).join(', ')})`)
   } else if (m === 3) {
     // A's car takes blows (in its own space): the nose, the side, the windscreen; a round; a hard landing
@@ -210,10 +216,16 @@ for (let m = 1; m <= MINUTES; m++) {
       dm.hit(0, M.half.y * 1.1, M.front * 0.35, 0, -0.4, 0.9, 9)
       dm.hit(-M.half.x, M.half.y * 0.5, -0.8, 1, 0, 0, 0, 'shot')
       dm.landing(2, 30)
+      // (and A's door standing open, struck: torn off — the others' copy has it shut)
+      const c = window.__oth.car, k = M.doors.indexOf(M.doors.filter((q) => q.side === -1).sort((a, z) => a.hinge[2] - z.hinge[2])[0]), dd = M.doors[k]
+      c.doorOpen = 1
+      dm.hit(dd.hinge[0] + Math.sin(-1.15) * dd.length * 0.5 - 0.3, dd.hinge[1] + (dd.bottom + dd.top) * 0.5, dd.hinge[2] + Math.cos(-1.15) * dd.length * 0.5, 1, 0, 0, 9)
+      c.doorOpen = 0
     })
     await sleep(1500)
     const d = await dmgAgree('after the blows')
     check(d && !d.whole && d.wheels.includes('F'), `A's car is broken: a burst tyre from the landing (${d?.wheels})`)
+    check(d && d.doors.includes('1'), `A's driver's door torn off, on every page (${d?.doors})`)
   } else if (m === 4) {
     // D joins late
     P.D = await open(accts[3])
@@ -222,7 +234,9 @@ for (let m = 1; m <= MINUTES; m++) {
     await dmgAgree('D joined late')
   } else if (m === 5) {
     // A's car alight (a blow in the engine's bay, hard enough), then it goes up (the fire's own clock — hurried)
-    await P.A.evaluate(() => { const dm = window.__oth.car.damage; dm.engine = 1; dm.hit(0, dm.model.half.y * 0.6, dm.model.front + 0.1, 0, 0, 1, 40) })
+    // (real blows, till it burns — every one on the wire: the others' copy takes the same and catches as it does. Setting
+    //  the engine's health by hand isn't told, and left their copy whole enough not to catch)
+    await P.A.evaluate(() => { const dm = window.__oth.car.damage; for (let i = 0; i < 30 && !dm.burning && !dm.wrecked; i++) dm.hit(0, dm.model.half.y * 0.6, dm.model.front + 0.1, 0, 0, 1, 40) })
     await sleep(1500)
     const lit = await Promise.all(Object.keys(P).map((k) => dmgOf(P[k], k === 'A' ? null : sidA)))
     check(lit.every((d) => d?.burning || d?.wrecked), `A's car on fire on every page (${lit.map((d) => (d?.wrecked ? 'shell' : d?.burning ? 'fire' : 'no')).join(', ')})`)

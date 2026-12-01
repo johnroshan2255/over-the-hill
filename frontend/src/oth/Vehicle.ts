@@ -1,6 +1,6 @@
 import * as GFX from './gfx'
 const { mergeGeometries } = GFX
-import { carDetailFor, driverDoor, loadVehicle, type CockpitPart, type TruckModel } from '../assets/loadModels'
+import { carDetailFor, driverDoor, loadVehicle, type CarDoor, type CockpitPart, type TruckModel } from '../assets/loadModels'
 import { VEHICLES, vehicleDef } from '../gameplay/vehicle/catalogue'
 import { resolveSpec } from '../gameplay/vehicle/drivetrain/spec'
 import { blendRoughness, Surf, type SurfaceMix } from '../gameplay/vehicle/drivetrain/tyre'
@@ -16,6 +16,7 @@ import type { MapData } from './MapData'
 import type { OthPhysics } from './Physics'
 import type { Tier } from './quality'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
+import { CarGear } from './Gear'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import { group, Groups, STATIC_MESH_FILTER } from '../physics/PhysicsWorld'
 
@@ -112,6 +113,19 @@ export class Vehicle {
   parked = false
   /** The driver's door: 0 shut … 1 open (main.ts eases it as the character gets in or out). */
   doorOpen = 0
+  /** THE EVENTS' GEAR worn (Gear.ts — docs/events/REWARDS.md): a roof rack, a light bar, fitted to this car's roof. */
+  readonly worn = new CarGear(this.root, () => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: this.uniforms, defines: { OTH_SPEC: '', MIST_K: '0.45' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: true }))
+  /** What is worn of the gear (ids — idempotent: main.ts says it every frame). */
+  setGear(ids: readonly string[]): void { this.worn.set(this.model, ids) }
+  /** (its index in the model's doors; −1: none) */
+  private driverIdx = -1
+  /** (a door torn off — DamageFx.door) a copy of door k as it stands now, to throw. */
+  doorPart(k: number): { obj: GFX.Object3D; half: GFX.Vector3 } | null {
+    const d = this.model?.doors[k]
+    if (!d) return null
+    if (k === this.driverIdx && this.doorPivot) return throwCopy(this.doorPivot, d)
+    return this.doorSet?.part(k) ?? null
+  }
   private doorPivot: GFX.Group | null = null
   /** The other doors (a passenger getting in or out — Seats.ts): DoorSet. */
   private doorSet: DoorSet | null = null
@@ -430,7 +444,10 @@ export class Vehicle {
     if (this.beams) { this.beams.frustumCulled = false; this.beams.renderOrder = 3; this.beams.visible = false; this.root.add(this.beams) }
     this.doorPivot?.removeFromParent()
     this.doorPivot = null
-    this.doorSet = doorsOn ? new DoorSet(truck, this.root, u.uDoorHide.value as GFX.Vector4, shellLook, { body: bodies, glass: glasses }, bodyGeo, glassGeo, where) : null
+    this.doorSet = doorsOn ? new DoorSet(truck, this.root, u.uDoorHide.value as GFX.Vector4, shellLook, { body: bodies, glass: glasses }, bodyGeo, glassGeo, where, dm?.doorsOff ?? null) : null
+    // (how far each door stands open — a blow on an open one tears it off: Damage.ts)
+    this.driverIdx = driver ? truck.doors.indexOf(driver) : -1
+    if (dm) dm.doorOpen = (k) => (k === this.driverIdx ? this.doorOpen : this.doorSet?.open[k] ?? 0)
     if (driver) {
       const pv = (this.doorPivot = new GFX.Group())
       pv.position.set(...driver.hinge)
@@ -793,7 +810,7 @@ export class Vehicle {
     this.root.position.copy(this.pos)
     this.root.quaternion.slerpQuaternions(this.prevQ, this.curQ, alpha)
     // the driver's door: swung out about its hinge (its rear edge to −x — the driver's side); the others (a passenger's)
-    if (this.doorPivot) { const k = Math.min(1, Math.max(0, this.doorOpen)); this.doorPivot.rotation.set(0, -1.15 * k * k * (3 - 2 * k), 0) }
+    if (this.doorPivot) { const k = Math.min(1, Math.max(0, this.doorOpen)); this.doorPivot.rotation.set(0, -1.15 * k * k * (3 - 2 * k), 0); this.doorPivot.visible = !this.damage?.doorsOff[this.driverIdx] }
     this.doorSet?.update()
     const w = this.sim.wheels, tr = this.model
     // the cockpit: the steering wheel at 14 : 1 to the front wheels, the pedals pressed, the wipers sweeping (P)
@@ -957,6 +974,7 @@ export class Vehicle {
     if (!L) return
     const tailK = 5.0 * Math.max(on ? 0.3 : 0, this.brakeK)
     L.set(on && !out[0] ? 5.5 : 0, on && !out[1] ? 5.5 : 0, out[2] ? 0 : tailK, out[3] ? 0 : tailK)
+    this.worn.lit(on ? 4.5 : 0)
     if (this.beams) {
       this.beams.visible = on && !out[0] && !out[1] && (u.uNight.value > 0.05 || dusk)
       this.beamMat.uniforms.uK.value = Math.max(u.uNight.value, dusk ? 0.35 : 0)
@@ -1143,6 +1161,29 @@ function slicePart(m: GFX.BufferGeometry, r: PartRange, at: readonly number[], i
   return g
 }
 
+/** A DOOR TORN OFF, to throw (DamageFx.door): a copy of what its pivot `pv` draws — the same geometry as it stands now
+ *  (its dents), the car's own materials —, in the world where the door is, its origin moved to the door's middle;
+ *  and its half-size (x through its skin). */
+function throwCopy(pv: GFX.Object3D, d: CarDoor): { obj: GFX.Object3D; half: GFX.Vector3 } {
+  pv.updateWorldMatrix(true, false)
+  const mid = new GFX.Vector3(0, (d.bottom + d.top) / 2, d.length / 2)
+  const obj = new GFX.Group(), inner = new GFX.Group()
+  inner.position.copy(mid).negate()
+  pv.traverse((o) => {
+    const m = o as GFX.Mesh
+    if (!m.isMesh || o === pv) return
+    const c = new GFX.Mesh(m.geometry.clone(), m.material)
+    c.position.copy(m.position); c.quaternion.copy(m.quaternion); c.scale.copy(m.scale); c.renderOrder = m.renderOrder
+    c.frustumCulled = false
+    inner.add(c)
+  })
+  obj.add(inner)
+  const s = new GFX.Vector3()
+  pv.matrixWorld.decompose(obj.position, obj.quaternion, s)
+  obj.position.copy(mid.clone().applyMatrix4(pv.matrixWorld))
+  return { obj, half: new GFX.Vector3(0.07, Math.max(0.2, (d.top - d.bottom) / 2), Math.max(0.3, d.length / 2)) }
+}
+
 /**
  * THE DOORS THAT OPEN (2026-11-28 — a passenger getting in or out, GTA's: the front passenger's door, the back ones):
  * each door stands in the body's one mesh, its vertices marked (`doorId` — VERT hides them while uDoorHide says that
@@ -1165,6 +1206,8 @@ class DoorSet {
     private readonly glass: GFX.BufferGeometry,
     /** door index → its part in the body (and the glass: -1 none) */
     private readonly where: Map<number, { b: number; g: number }>,
+    /** the doors torn off (CarDamage.doorsOff): hidden in the body and on their pivots till it's mended */
+    private readonly off: readonly boolean[] | null = null,
   ) {
     this.open = truck.doors.map(() => 0)
     this.piv = truck.doors.map(() => null)
@@ -1174,25 +1217,39 @@ class DoorSet {
   }
   /** Door `k` (the model's index) opens here (not the driver's, on our own car: its own pivot). */
   has(k: number): boolean { return this.where.has(k) }
+  /** Door k's copy taken from the shell as it is now — made the first time, refreshed after. */
+  private copy(k: number): GFX.Group | null {
+    const w = this.where.get(k)
+    if (!w) return null
+    const d = this.truck.doors[k]
+    const bp = (this.body.userData.parts as PartRange[])[w.b], gp = w.g >= 0 ? (this.glass.userData.parts as PartRange[])[w.g] : null
+    let c = this.copies[k]
+    if (!c) {
+      c = this.copies[k] = { body: slicePart(this.body, bp, d.hinge), glass: gp ? slicePart(this.glass, gp, d.hinge) : null }
+      const pv = (this.piv[k] = new GFX.Group())
+      pv.position.set(...d.hinge)
+      pv.visible = false
+      this.shell.add(pv, c.body, this.mats.body, 0)
+      if (c.glass) this.shell.add(pv, c.glass, this.mats.glass, 3)
+      this.root.add(pv)
+    } else {
+      slicePart(this.body, bp, d.hinge, c.body)
+      if (c.glass && gp) slicePart(this.glass, gp, d.hinge, c.glass)
+    }
+    return this.piv[k]
+  }
+  /** (a door torn off — DamageFx.door) a copy of door k as it stands now, to throw. */
+  part(k: number): { obj: GFX.Object3D; half: GFX.Vector3 } | null {
+    const pv = this.copy(k)
+    if (!pv) return null
+    const v = Math.min(1, Math.max(0, this.open[k])), e = v * v * (3 - 2 * v), d = this.truck.doors[k]
+    pv.rotation.set(0, d.side * 1.15 * e, 0)
+    return throwCopy(pv, d)
+  }
   update(): void {
-    for (const [k, w] of this.where) {
-      const v = Math.min(1, Math.max(0, this.open[k])), on = v > 0.002, d = this.truck.doors[k]
-      if (on && !this.was[k]) {
-        // (opening: its copy taken from the shell as it is now — made the first time, refreshed after)
-        const bp = (this.body.userData.parts as PartRange[])[w.b], gp = w.g >= 0 ? (this.glass.userData.parts as PartRange[])[w.g] : null
-        let c = this.copies[k]
-        if (!c) {
-          c = this.copies[k] = { body: slicePart(this.body, bp, d.hinge), glass: gp ? slicePart(this.glass, gp, d.hinge) : null }
-          const pv = (this.piv[k] = new GFX.Group())
-          pv.position.set(...d.hinge)
-          this.shell.add(pv, c.body, this.mats.body, 0)
-          if (c.glass) this.shell.add(pv, c.glass, this.mats.glass, 3)
-          this.root.add(pv)
-        } else {
-          slicePart(this.body, bp, d.hinge, c.body)
-          if (c.glass && gp) slicePart(this.glass, gp, d.hinge, c.glass)
-        }
-      }
+    for (const [k] of this.where) {
+      const v = Math.min(1, Math.max(0, this.open[k])), gone = !!this.off?.[k], on = v > 0.002 && !gone, d = this.truck.doors[k]
+      if (on && !this.was[k]) this.copy(k)
       this.was[k] = on
       const pv = this.piv[k]
       if (pv) {
@@ -1200,7 +1257,7 @@ class DoorSet {
         const e = v * v * (3 - 2 * v)
         pv.rotation.set(0, d.side * 1.15 * e, 0)
       }
-      const hv = on ? 1 : 0
+      const hv = on || gone ? 1 : 0
       if (k === 0) this.hide.x = hv; else if (k === 1) this.hide.y = hv; else if (k === 2) this.hide.z = hv; else if (k === 3) this.hide.w = hv
     }
   }
@@ -1644,6 +1701,11 @@ export class RemoteCar {
   private doorSet: DoorSet | null = null
   /** Door `k` (the model's index) open by `v` (0 shut … 1). */
   setDoor(k: number, v: number): void { if (this.doorSet?.has(k)) this.doorSet.open[k] = v }
+  /** (a door torn off — DamageFx.door) a copy of door k as it stands now, to throw. */
+  doorPart(k: number): { obj: GFX.Object3D; half: GFX.Vector3 } | null { return this.doorSet?.part(k) ?? null }
+  /** THE EVENTS' GEAR they wear (Gear.ts): on their car, as on ours. */
+  readonly worn = new CarGear(this.root, () => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: this.uniforms, defines: { OTH_SPEC: '', MIST_K: '0.45' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: true }))
+  setGear(ids: readonly string[]): void { this.worn.set(this.model, ids) }
   private readonly wheel = new GFX.Object3D()
   private readonly e = new GFX.Euler()
   private readonly shadowBase: Float32Array
@@ -1778,7 +1840,8 @@ export class RemoteCar {
     const glasses = rainMats((d) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false }), false, false)
     shellLook.add(this.root, bodyGeo, bodies, 0)
     shellLook.add(this.root, glassGeo, glasses, 3)
-    this.doorSet = doorsOn ? new DoorSet(truck, this.root, u.uDoorHide.value as GFX.Vector4, shellLook, { body: bodies, glass: glasses }, bodyGeo, glassGeo, where) : null
+    this.doorSet = doorsOn ? new DoorSet(truck, this.root, u.uDoorHide.value as GFX.Vector4, shellLook, { body: bodies, glass: glasses }, bodyGeo, glassGeo, where, dm?.doorsOff ?? null) : null
+    if (dm) dm.doorOpen = (k) => this.doorSet?.open[k] ?? 0
     this.wheelMesh = new GFX.InstancedMesh(truck.wheel, new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, WHEEL: '' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.wheel) }), 4)
     this.wheelMesh.frustumCulled = false
     this.wheelMesh.instanceMatrix.setUsage(GFX.DynamicDrawUsage)
@@ -1856,6 +1919,7 @@ export class RemoteCar {
       // (the head lamps on at night, the tail lamps dim with them — as ours; a broken one dark)
       const lit = night > 0.25, out = dm ? dm.lamps : NO_LAMPS
       this.lamps.set(lit && !out[0] ? 5.5 : 0, lit && !out[1] ? 5.5 : 0, lit && !out[2] ? 1.5 : 0, lit && !out[3] ? 1.5 : 0)
+      this.worn.lit(lit ? 4.5 : 0)
     }
     // the contact shadow, laid on the ground under it (only while it's seen — last frame's cull)
     if (!this.root.visible) return

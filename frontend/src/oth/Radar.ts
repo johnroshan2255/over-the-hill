@@ -228,7 +228,7 @@ export class Radar {
         g.drawImage(chart.canvas, (x0 + half) * cs, (z0 + half) * cs, (x1 - x0) * cs, (z1 - z0) * cs, ax, ay, (x1 - x0) / mpp, (z1 - z0) / mpp)
       }
     }
-    drawRoads(g, meta, P, 2.6)
+    drawRoads(g, meta, P, 2.6, view)
     drawPaths(g, meta, P, 1.5, view)
     drawTracks(g, meta, P, 2.2, view)
     // (the fog over the regions still locked — Regions.ts)

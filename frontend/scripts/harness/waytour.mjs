@@ -4,7 +4,7 @@
 // (the nearest on the stack in src/) and by what ran (self) — per way and over the whole map. The worst ways and the
 // worst functions printed; everything to out.json.
 //   node scripts/harness/waytour.mjs drops.json   env: SET (all | tracks | roads) SPEED (30) CPU (4) LONG (70)
-//        WAYS (all | 0,5,9 — indices into the set) DEV (phone | pc) QS PORT (5200) INTERVAL (1000 µs)
+//        WAYS (all | 0,5,9 — indices into the set) DEV (phone | pc) QS PORT (5200) INTERVAL (1000 µs) REPEAT (1)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 const file = process.argv[2] || 'waytour.json'
@@ -12,8 +12,8 @@ const SET = process.env.SET || 'all', SPEED = Number(process.env.SPEED || 30), C
 const DEV = process.env.DEV || 'phone', PHONE = DEV === 'phone'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 async function open() {
-  const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 3600000,
-    args: ['--use-angle=d3d11', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', `--window-size=${PHONE ? '800,450' : '1600,900'}`, '--ignore-gpu-blocklist', ...(PHONE ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit'])] })
+  const b = await puppeteer.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 3600000,
+    args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', `--window-size=${PHONE ? '800,450' : '1600,900'}`, '--ignore-gpu-blocklist', ...(PHONE ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit'])] })
   const p = await b.newPage()
   if (PHONE) {
     await p.setUserAgent('Mozilla/5.0 (Linux; Android 13; SM-A346E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36')
@@ -41,7 +41,9 @@ const name = (n) => `${n.callFrame.functionName || '(anon)'} ${(n.callFrame.url.
 const total = { byGame: {}, bySelf: {}, frames: 0, drops: 0, km: 0 }, per = []
 const add = (m, k, v) => { m[k] = (m[k] ?? 0) + v }
 const t0 = Date.now()
-for (const [wi, w] of ways.entries()) {
+// (REPEAT=n: each way driven n times running — a drop only the first time is something made once: a shader, an upload)
+const REPEAT = Number(process.env.REPEAT || 1)
+for (const [wi, w] of ways.flatMap((w, i) => Array.from({ length: REPEAT }, () => [i, w]))) {
   if (want && !want.has(wi)) continue
   let r, profile
   try {

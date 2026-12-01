@@ -14,6 +14,8 @@
 //     as king running
 //   8 A PUBLIC ROOM CALLS ITS OWN (brought forward by the server's admin): two strangers get the call; a player with
 //     SETTINGS › CO-OP › EVENTS off is shown none of it and is never entered
+//   9 A CONVOY (2026-12-01): two drive the road together, a third sets off 12 s behind — "with the convoy" on the
+//     two's cards, "alone — close up" on the third's; all in within 20 s: the convoy WHOLE, each paid for it
 // It runs the server itself (a scratch database): SERVER=<the binary> (../backend/target/debug/overhill-server), on
 // :5280. Needs the dev server.   env: PORT (5200)
 import puppeteer from 'puppeteer-core'
@@ -85,9 +87,11 @@ const phase = (p, want, ms = 30000) => p.waitForFunction((want) => window.__oth.
 const noEvent = (p, ms = 30000) => p.waitForFunction(() => !window.__oth.events?.state, { timeout: ms, polling: 200 }).then(() => true, () => false)
 const call = (p, kind) => p.evaluate((kind) => window.__oth.coop.session.callEvent(kind).then(() => 'called', (e) => e.message), kind)
 
+const mk = (n) => api('POST', '/v1/players', { name: n })
+// (ONLY=9: the convoy alone)
+if (process.env.ONLY !== '9') {
 // ================================================================================================ 1 the host calls a race
 console.log('\n— 1 · the host calls a race —')
-const mk = (n) => api('POST', '/v1/players', { name: n })
 const [asha, ravi, meera] = [await mk('Asha'), await mk('Ravi'), await mk('Meera')]
 const W = await api('POST', '/v1/worlds', { name: 'Race night', visibility: 'invite' }, asha.token)
 for (const a of [ravi, meera]) await api('POST', '/v1/worlds/join', { code: W.code }, a.token)
@@ -379,6 +383,77 @@ console.log('\n— 8 · a public room calls its own —')
   check(e2.entrants.length === 1 && !e2.entrants.includes(rsid), 'Rey in the ring is not entered; Pia is')
   await Q.bringToFront(); await sleep(300)
   await Q.screenshot({ path: `${out}/8a_public_call.png` })
+}
+
+}
+// ================================================================================================ 9 a convoy
+console.log('\n— 9 · a convoy —')
+{
+  const [kai, lin, mo] = [await mk('Kai'), await mk('Lin'), await mk('Mo')]
+  const W2 = await api('POST', '/v1/worlds', { name: 'Convoy', visibility: 'invite' }, kai.token)
+  for (const a of [lin, mo]) await api('POST', '/v1/worlds/join', { code: W2.code }, a.token)
+  const K = await direct(await launch(), kai, W2.id, 'Kai'), L = await direct(await launch(), lin, W2.id, 'Lin'), M = await direct(await launch(), mo, W2.id, 'Mo')
+  for (const p of [K, L, M]) await up(p)
+  await sleep(4000)
+  // (each at the wheel: a convoy counts cars — one who came in on foot, as Lin's page did, is nobody's company and never
+  //  arrives, the harness moving their parked car the while)
+  for (const p of [K, L, M]) await p.evaluate(() => window.__oth.drive(true))
+  await sleep(2500)
+  const kinds = await K.evaluate(() => [...window.__oth.coop.remotes.avatars.values()].map((a) => [a.r.name, a.kind]))
+  check(kinds.length === 2 && kinds.every((k) => k[1] !== 0), `all three at the wheel (as Kai sees the others: ${JSON.stringify(kinds)})`)
+  const purse0 = await Promise.all([K, L, M].map(coins))
+  check((await call(K, 'convoy')) === 'called', 'Kai, the host, calls a convoy')
+  await sleep(1200)
+  const e = await ev(K), cv = EV.courses.convoy[e?.course ?? 0]
+  check(e?.kind === 'convoy' && e.phase === 'call', `called: to ${cv.name} — ${cv.road} m of road, ${cv.points.length} waypoints`)
+  const c0 = await card(L)
+  check(!!c0 && c0.title === `Convoy · ${cv.name}` && /Drive into the ring to join/.test(c0.line), `Lin's card: "${c0?.title}" / "${c0?.line}"`)
+  const [sx, sz] = cv.start
+  await put(K, sx, sz); await put(L, sx + 5, sz + 2); await put(M, sx - 5, sz - 2)
+  check(await phase(K, 'run', 20000), 'all three in the ring: it runs')
+  // the way: the start, then the waypoints — a point every 12 m along it, a step each 0.4 s (30 m/s: the server takes a
+  //  jump of more than 90 m/s · dt + 5 m as one no car could make, and holds the last pose — at 25 m a step it held
+  //  Lin's past a waypoint's ring now and then, and Lin never 'arrived')
+  const way = [cv.start, ...cv.points], cum = [0]
+  for (let i = 1; i < way.length; i++) cum.push(cum[i - 1] + Math.hypot(way[i][0] - way[i - 1][0], way[i][1] - way[i - 1][1]))
+  const at = (d) => { d = Math.max(0, Math.min(cum[cum.length - 1], d)); let i = 1; while (i < cum.length - 1 && cum[i] < d) i++; const t = (d - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]); return [way[i - 1][0] + (way[i][0] - way[i - 1][0]) * t, way[i - 1][1] + (way[i][1] - way[i - 1][1]) * t] }
+  const len = cum[cum.length - 1], STEP = 12, LAG = 30 // (Mo sets off 30 steps — 12 s, 360 m — behind)
+  let mid = null
+  for (let s = 0; s * STEP <= len + LAG * STEP; s++) {
+    const d = s * STEP
+    // (each in a lane of its own, 5 m apart across the way: at the start all three stood on one spot — three cars set down
+    //  inside each other, a crash that threw Lin out of the car, on foot from then on)
+    const side = (q, dd, o) => { const a = at(dd - 4), b = at(dd + 4), dx = b[0] - a[0], dz = b[1] - a[1], n = Math.hypot(dx, dz) || 1; return [q[0] - (dz / n) * o, q[1] + (dx / n) * o] }
+    const k = side(at(d), d, 0), l = side(at(d - 10), d - 10, 5), m = side(at(d - LAG * STEP), d - LAG * STEP, -5)
+    await Promise.all([K.evaluate((x, z) => window.__oth.car.placeAt(x, z, 0), k[0], k[1]), L.evaluate((x, z) => window.__oth.car.placeAt(x, z, 0), l[0], l[1]), M.evaluate((x, z) => window.__oth.car.placeAt(x, z, 0), m[0], m[1])])
+    await sleep(400)
+    // (halfway: what each card says)
+    if (!mid && d > len / 2) mid = { k: (await card(K))?.line ?? '', m: (await card(M))?.line ?? '', board: await K.evaluate(() => [...document.querySelectorAll('.oth-event-stand div')].map((x) => x.textContent).join(' | ')), target: (await ev(K))?.target }
+  }
+  check(/with the convoy/.test(mid?.k ?? ''), `halfway, Kai beside Lin: "${mid?.k}"`)
+  check(/alone — close up/.test(mid?.m ?? ''), `Mo, a way behind: "${mid?.m}"`)
+  check(/Waypoint \d+|To /.test(mid?.target?.label ?? '') && mid?.target?.r === EV.kinds.convoy.waypointRadius, `the ring on the next waypoint (${mid?.target?.label}, ${mid?.target?.r} m)`)
+  console.log(`  the standings then: ${mid?.board}`)
+  await K.bringToFront(); await sleep(300)
+  await K.screenshot({ path: `${out}/9a_convoy.png` })
+  const left = await K.evaluate(() => window.__oth.events['stand'])
+  console.log(`  as the last one comes in (state 1: there): ${JSON.stringify(left)}`)
+  await K.waitForFunction(() => window.__oth.events.lastResult, { timeout: 60000, polling: 200 }).catch(() => {})
+  const rows = await K.evaluate(() => window.__oth.events.lastResult)
+  const sk = await sidOf(K), sl = await sidOf(L), sm = await sidOf(M)
+  const of = (sid) => rows?.find((r) => r.sid === sid)
+  console.log(`  the result: ${rows?.map((r) => `${r.place || '–'} ${r.name} ${Math.round(r.score)} s +${r.pay} ◆`).join(' · ')}`)
+  check(of(sk)?.place === 1 && of(sl)?.place === 2 && of(sm)?.place === 3, 'Kai and Lin first and second (the most time together — Kai in first), Mo third')
+  const w = EV.kinds.convoy.wholePay, P = EV.rules.pay
+  check(of(sk)?.pay === P.part + P.places[0] + w && of(sl)?.pay === P.part + P.places[1] + w && of(sm)?.pay === P.part + w, `all in within 20 s of each other — the convoy WHOLE: each ${w} ◆ more (${[sk, sl, sm].map((s) => of(s)?.pay).join(' / ')})`)
+  await sleep(1500)
+  const purse1 = await Promise.all([K, L, M].map(coins))
+  // (their purses also took the ◆ for the places found on the way: at least the pay, then)
+  check(purse1.every((c, i) => c - purse0[i] >= (of([sk, sl, sm][i])?.pay ?? Infinity)), `into their purses (${purse1.map((c, i) => `+${c - purse0[i]}`).join(' ')} — the places found on the way too)`)
+  const res = await M.evaluate(() => [...document.querySelectorAll('.oth-event-result div')].map((d) => d.textContent).join(' | '))
+  check(/s together/.test(res), `the result card: ${res}`)
+  await M.bringToFront(); await sleep(300)
+  await M.screenshot({ path: `${out}/9b_convoy_result.png` })
 }
 
 for (const b of browsers) await b.close().catch(() => {})

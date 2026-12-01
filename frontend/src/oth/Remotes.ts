@@ -26,6 +26,7 @@ function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy:
   if (kind === 'repair') dm.repair()
   else if (kind === 'land') dm.landing(Math.max(0, Math.min(3, Math.round(px))), dv)
   else if (kind === 'blast') dm.explode()
+  else if (kind === 'door') dm.tearDoor(Math.round(dv), dx, dy, dz)
   else dm.hit(px, py, pz, dx, dy, dz, dv, kind)
 }
 
@@ -653,6 +654,8 @@ export class Remotes {
       a.camDist = d
       // (its steering wheel: drawn near — its driver's hands on it)
       a.car.near = a.car.root.visible && camera.position.distanceTo(a.car.root.position) < 25
+      // (the events' gear they wear, on their car — as last told, `look`)
+      a.car.setGear(a.r.gear)
       a.inView = !!(a.hero?.root.visible || a.moto?.root.visible)
       if (d > (a.r.sid === this.hide ? HIDE_NAME : TAG_FAR)) { if (a.tag.style.display !== 'none') a.tag.style.display = 'none'; continue }
       this.v.copy(a.pos)

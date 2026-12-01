@@ -406,7 +406,9 @@ export class MapView {
     const gd = this.o.guide, w = gd.waypoint
     if (s) {
       const zoomK = Math.max(0.55, 1 + 0.8 * (1 - V.v / half))
-      drawRoads(g, s.meta, P, 1.9 * k * zoomK)
+      // (only the roads in view — padded by 10 px of ground: zoomed out, a stroke is many metres wide)
+      const pad = (10 * 2 * V.v) / S
+      drawRoads(g, s.meta, P, 1.9 * k * zoomK, { x0: V.cx - V.v - pad, z0: V.cz - V.v - pad, x1: V.cx + V.v + pad, z1: V.cz + V.v + pad })
       drawPaths(g, s.meta, P, 1.1 * k * zoomK, { x0: V.cx - V.v, z0: V.cz - V.v, x1: V.cx + V.v, z1: V.cz + V.v })
       drawTracks(g, s.meta, P, 1.6 * k * zoomK, { x0: V.cx - V.v, z0: V.cz - V.v, x1: V.cx + V.v, z1: V.cz + V.v })
       const ms = s.meta.mud?.marsh

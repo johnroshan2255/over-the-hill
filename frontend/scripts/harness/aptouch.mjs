@@ -5,7 +5,7 @@
 import puppeteer, { KnownDevices } from 'puppeteer-core'
 import fs from 'node:fs'
 const out = process.argv[2] || 'screenshots/aptouch'; fs.mkdirSync(out, { recursive: true })
-const b = await puppeteer.launch({ executablePath: process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: [process.platform === 'win32' ? '--use-angle=d3d11' : '--use-angle=metal', '--ignore-gpu-blocklist', '--mute-audio'] })
+const b = await puppeteer.launch({ executablePath: process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: [process.platform === 'win32' ? `--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}` : '--use-angle=metal', '--ignore-gpu-blocklist', '--mute-audio'] })
 const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const dev = KnownDevices['Pixel 5 landscape']

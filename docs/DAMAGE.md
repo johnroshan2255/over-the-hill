@@ -141,6 +141,7 @@ Times in the server's 20 Hz ticks. Speeds in m/s.
   },
   "glass": { "crackDv": 2.5, "shatterDv": 5.0, "radius": 0.9 },
   "lamp": { "breakDv": 3.0, "radius": 0.35 },
+  "door": { "openFrom": 0.25, "tearDv": 4.0, "reach": 0.45 },
   "spare": { "cushion": 0.45, "give": 0.12, "glass": 0.5 },
   "wheel": {
     "radius": 0.75,
@@ -229,7 +230,12 @@ the crash.
 **The hand-off, in order, with what bites: `docs/NEXT_damage.md`.** In short:
 
 - **The phone**: play it there; time a blow's frame on the Snapdragon.
-- **A door torn off** when it stands open in a blow (GTA IV's): not built.
+- **A door torn off** (built 2026-12-01 — GTA IV's): a door standing open (more than `door.openFrom` of its swing) is
+  torn from its hinges by a crash of `door.tearDv` m/s or more landing within its half-length + `door.reach` m of the
+  open door's middle (or of its hinge). It goes from the car — the body's own copy hidden, the pivot's too — and is
+  thrown, a loose piece that tumbles and lies flat (`DamageFx.door`, gone with the debris after 20 s); the hole stays
+  till the car is mended (`repair`). A door torn off costs 120 points (6 ◆) to mend. On the wire: a `dent` of kind
+  `door` (`dv` its index) — the others tear the same door off the car they draw (`scripts/harness/doortear.mjs`).
 - **Saved**: the damage is the session's — a reload, or another car from the garage, is whole.
 - **Co-op**: done (2026-11-24/25) — every blow, a hard landing, the car going up, the repair: on the wire (`dent`), the others' copy of your car the same to the vertex (`scripts/harness/skysync.mjs` compares the crush, every pane, lamp, wheel, the engine on every page, a late joiner's too). Not shared: a blow while your door stands open (it misses the door here, not there).
 - **The bike**: takes none.

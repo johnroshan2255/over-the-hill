@@ -11,7 +11,8 @@ import type { MapData } from './MapData'
  * fall in two draws (its sheet, its foot), only when it's in view and not behind the hills; the paint noise the only
  * texture.
  */
-const ROWS = 12
+/** A fall's sheet in rows: at least this many (a tall one more — one every ~5 m of its drop). */
+const MIN_ROWS = 12
 
 type Fall = NonNullable<MapData['meta']['water']['falls']>[number]
 /** A fall's LIP where the ground really ends (2026-11-04, the user's screenshots: sheets hanging in the air — the
@@ -38,8 +39,25 @@ export function fallLip(map: MapData, f: Fall): { x: number; z: number; y: numbe
   // … and back up to the brink (a sloped or stepped face: the point a quarter of the way down lay metres out from it)
   while (edge > -30 && g(edge) < f.y - 1.5) edge -= 0.25
   const x = f.x + dx * edge, z = f.z + dz * edge
+  // (the ground as DRAWN, not as read: out of the box the land is the world's 8 m grid in triangles — and coarser with
+  //  distance — whose faces stand out past the smooth reading on a cliff: its cell's highest corner, which no triangle
+  //  of it stands above — 2026-12-01, Skyfall's teeth through its sheet)
+  const G = map.far.step, O = map.far.origin
+  // (a cell's top read once: the search below steps 0.25 m — ~32 steps a cell, 4 corners each)
+  const cells = new Map<number, number>()
+  const top = (px: number, pz: number) => {
+    if (map.inBox(px, pz)) return map.height(px, pz)
+    const i = Math.floor((px - O) / G), j = Math.floor((pz - O) / G), k = i * 65536 + j
+    let h = cells.get(k)
+    if (h === undefined) {
+      const x0 = O + i * G, z0 = O + j * G
+      h = Math.max(map.far.sample(x0, z0), map.far.sample(x0 + G, z0), map.far.sample(x0, z0 + G), map.far.sample(x0 + G, z0 + G))
+      cells.set(k, h)
+    }
+    return h
+  }
   const face = (y: number, side: number) => {
-    for (let s = 0; s <= 40; s += 0.25) if (map.height(x + dx * s - dz * side, z + dz * s + dx * side) < y) return s
+    for (let s = 0; s <= 40; s += 0.25) if (top(x + dx * s - dz * side, z + dz * s + dx * side) < y) return s
     return 40
   }
   return { x, z, y: f.y, dx, dz, hw: f.hw, drop: H, face }
@@ -82,13 +100,25 @@ export class Falls {
         const base = pos.length / 3
         // (no further out than the foot itself: a scree apron above the pool would draw the sheet's last rows out along it)
         const far = Math.max(reach(1), (f.bx - lip.x) * dx + (f.bz - lip.z) * dz + 1)
+        // (a row every ~5 m of the drop — Skyfall's 164 m was 13 rows, 12.6 m apart, and the rock stood out between them)
+        const ROWS = Math.max(MIN_ROWS, Math.min(40, Math.ceil(H / 5)))
+        const rowY = (r: number) => f.y + 0.05 - (H + 0.1) * (r / ROWS)
+        // (each row clear of the face across the sheet's whole width — five places, not its two edges — and down to the
+        //  next row: the sheet runs straight between them, past whatever stands out there)
+        const clear = (r: number) => {
+          const w = f.hw * (1 + 0.18 * (r / ROWS))
+          let m = 0
+          for (const y of r < ROWS ? [rowY(r), rowY(r + 1)] : [rowY(r)]) for (const k of [-1, -0.5, 0, 0.5, 1]) m = Math.max(m, lip.face(y + 0.3, w * k))
+          return m
+        }
         let foot = 0
         for (let r = 0; r <= ROWS; r++) {
-          const t = r / ROWS, w = f.hw * (1 + 0.18 * t), y = f.y + 0.05 - (H + 0.1) * t
+          const t = r / ROWS, w = f.hw * (1 + 0.18 * t), y = rowY(r)
+          const cr = r === 0 ? 0 : clear(r)
           for (const side of [-1, 1]) {
             // (1.5 m clear of the face, not 0.35: the ground is drawn from coarser meshes a few tens of metres off, whose
             //  faces stand out past the true cliff — they cut into the sheet, half a fall gone behind the rock; 2026-11-30)
-            const o = Math.max(reach(t), r === 0 ? 0 : Math.min(far, lip.face(y + 0.3, w * side) + 1.5))
+            const o = Math.max(reach(t), r === 0 ? 0 : Math.min(far, cr + 1.5))
             if (r === ROWS) foot += o / 2
             pos.push(lip.x + dx * o + sx * w * side, y, lip.z + dz * o + sz * w * side)
             box.expandByPoint(new GFX.Vector3(pos[pos.length - 3], pos[pos.length - 2], pos[pos.length - 1]))

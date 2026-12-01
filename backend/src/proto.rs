@@ -233,6 +233,9 @@ pub enum DentKind {
     /// It went up (Damage.ts `explode`): a newcomer told the blows that set it alight sees a burnt shell, not a fire
     /// that starts again and goes up a second time.
     Blast,
+    /// A door torn off (Damage.ts `tearDoor`, docs/DAMAGE.md): `dv` which (the model's index), (dx, dy, dz) the way it
+    /// went — told as its own, since the others' copy of the car may not have that door open as the blow lands.
+    Door,
 }
 
 pub const ENTITY_BYTES: usize = 17;

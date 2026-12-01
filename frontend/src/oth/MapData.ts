@@ -563,6 +563,8 @@ export class MapData {
     return this.waterLevel(x, z)
   }
 
+  /** How wet the land is now, 0 … 1 (the sky's uWet — main.ts sets it each frame): the mires grow in the rain. */
+  wet = 0
   /** Mud at (x, z), 0 … 1 (bilinear on the 4 m grid). */
   mudAt(x: number, z: number): number {
     const g = this.meta.mask, n = g.n
@@ -574,8 +576,9 @@ export class MapData {
       for (const M of this.mires) {
         const q = ((x - M.x) ** 2 + (z - M.z) ** 2) / (M.r * M.r)
         if (q >= 1) continue
-        const k = Math.min(1, (1 - q) / 0.35), e = this.roadEdge(x, z)
-        return k * Math.max(0.35, Math.min(1, 1 - (e - 1) / 4)) * 0.95
+        // (in the rain it grows — as the ground's paint: Terrain.ts mireMud's w)
+        const w = this.wet, k = Math.min(1, (1 - q) / (0.35 - 0.15 * w)), e = this.roadEdge(x, z)
+        return k * Math.max(0.35, Math.min(1, 1 - (e - 1) / (4 + 2.5 * w))) * 0.95
       }
       return 0
     }

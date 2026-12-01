@@ -15,14 +15,16 @@ read. Every time is a whole number of the server's 20 Hz ticks.
 | KING OF THE HILL | `events/KING.md` | the longest alone in the hilltop's ring, in your car — push the others out |
 | HIDE & SEEK | `events/HIDE.md` | one hides — off every map, their name only seen close; the rest find them |
 | DROP RACE | `events/DROP.md` | OFFERED, not called: who accepts is brought to a start grid; first to a place through a box every ~125 m (2026-11-30) |
+| CONVOY | `events/CONVOY.md` | one road to a place, driven TOGETHER: the most seconds within 40 m of another car, and there; the convoy that arrives whole paid more (2026-12-01) |
 
 The DROP RACE is the odd one: it keeps **its own clock** (5 minutes after the second player, then every 6–10 minutes,
 never within 2 minutes of another event), is **entered by accepting a card** (Y / a tap — no ring), its accepters are
 **put on a grid** at the start, and **only who gets there is paid** (300 / 100 / 50, 25 a finisher). Its rules are its
-spec's: what follows is the other four's, unless the spec says otherwise.
+spec's: what follows is the other five's, unless the spec says otherwise.
 
-(FOG HUNT, the plan's fourth, needed the fog in the world, removed 2026-11-29. HIDE & SEEK stands in its place — the
-user's to confirm, or to swap for CONVOY: `docs/NEXT_coop.md`.)
+(FOG HUNT, the plan's fourth, needed the fog in the world, removed 2026-11-29. HIDE & SEEK stands in its place, and
+CONVOY — the other one offered for it — was built beside it on 2026-12-01 as a fifth in the turn: taking either out is
+`order` below.)
 
 ## The rules they share
 
@@ -91,14 +93,20 @@ themselves vary by (± 0.5 ms a window): nothing that shows. With no event on, o
 
 ## What's left
 
-- **The courses are the valley's as baked**: 6 races (Ridge Lookout has none — its roads reach it from outside the
-  4 km box the trails file covers), 4 climbs, 3 knolls, 3 hiding grounds. `node scripts/oth/events.mjs` again after a
-  map bake that moves the trails or the ground, or a tower moved.
+- **The courses, valley and OUTLAND** (2026-12-01): the roads' graph is the valley's trails and the outland's roads
+  (`meta.outland.trails`, one network of 25 884 points), the ground the box's 2 m grid and the world's 8 m one out of it
+  (`far.bin` — the server's `map.rs` reads it too now). The four kinds called in turn keep their starts in the box; the
+  DROP RACE and the CONVOY go to the outland's places too (Skyfall Canyon, the Giant's Gate, the Shallows, the peaks'
+  shoulders …) from starts anywhere in its play area — offered from the courses nearest the room, so a room out there
+  gets one out there (`AT=4800,1500 coopdrop.mjs`: 47 of 47). Ridge Lookout has its race now (a start by its own low
+  road: "dry" is clear of the lake, the ponds, the river and the streams, not "over the lake's level"). 8 races, 4
+  climbs, 3 knolls, 3 hiding grounds, 59 drop courses, 36 convoys; proto/events.json 56 → 99 KB (~12 KB more gzipped).
+  `node scripts/oth/events.mjs` again after a map bake that moves the trails or the ground, or a tower moved.
 - **Not driven by people yet**: the harness sets cars down on the checkpoints; whether 170 m between them, 22 m
   across and four minutes are right at the wheel, on a phone, is for a play-test to say (the numbers are in the specs).
 - **No spectating**: a player not in an event sees its card and its standings, nothing more.
 - **ROOF RACKS and LIGHTS** (`REWARDS.md`): not built — models, a part a car.
-- **CONVOY**, if hide & seek isn't wanted: not built (`docs/NEXT_coop.md`).
+- **CONVOY** (built 2026-12-01 — `events/CONVOY.md`): `cargo test` (`a_convoy_kept_together`, `a_convoy_strung_out`); `coopevent.mjs` part 5.
 - **THE DROP RACE** (built 2026-11-30 — `events/DROP.md`, `docs/NEXT_races.md` Part 2): `cargo test` (`through_a_box`,
   `a_drop_race_is_offered_accepted_and_won`, `a_drop_race_keeps_its_own_clock`, `an_account_kept_before_the_drop_race`);
   `scripts/harness/coopdrop.mjs` in browsers; its gates' cost `MODE=drop coopcost.mjs` (under the noise).
@@ -120,6 +128,6 @@ themselves vary by (± 0.5 ms a window): nothing that shows. With no event on, o
   "enterSlack": 6,
   "holdSlack": 10,
   "pay": { "part": 40, "places": [120, 60, 30] },
-  "order": ["race", "climb", "king", "hide"]
+  "order": ["race", "climb", "king", "hide", "convoy"]
 }
 ```

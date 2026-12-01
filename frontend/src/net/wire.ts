@@ -97,13 +97,13 @@ export type Ev =
   /** (to us alone) what an event has just unlocked — the rewards' ids — and our counts now */
   | { t: 'earned'; items: string[]; played: number; wins: number }
 
-export type EventKind = 'race' | 'climb' | 'king' | 'hide' | 'drop'
+export type EventKind = 'race' | 'climb' | 'king' | 'hide' | 'drop' | 'convoy'
 /** Why a player is reported. */
 export type Why = 'name' | 'abuse' | 'cheating' | 'griefing'
 export type Store = 'carry' | 'trailer'
 export type Zone = 'head' | 'body' | 'limb'
 /** A blow to a car (Damage.ts — in its own space), or its repair. */
-export type DentKind = 'crash' | 'shot' | 'repair' | 'land' | 'blast'
+export type DentKind = 'crash' | 'shot' | 'repair' | 'land' | 'blast' | 'door'
 export type Weather = 'auto' | 'clear' | 'cloudy' | 'rain'
 export type SkySet = 'keep' | Weather
 export type RopeState = 'none' | 'hand' | 'hooked'

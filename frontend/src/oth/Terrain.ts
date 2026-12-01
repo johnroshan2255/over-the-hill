@@ -392,6 +392,8 @@ function tcut(): Record<string, string> {
  *  the two western shoulders' saddles, the open south-west. (x, z, radius — the paint's noise breaks each into drifts.) */
 const MORE_MEADOWS = [{ x: -3456, z: 160, r: 340 }, { x: 5376, z: -1120, r: 380 }, { x: -4700, z: 3950, r: 300 }, { x: -1700, z: -3100, r: 280 }, { x: -2100, z: 4700, r: 400 }]
 
+/** ?lake9=0: the ninth lake slot (the falls' tarn) left out of the ground's and the grass's shaders — the A/B of its cost. */
+const LAKE9 = typeof location === 'undefined' || gameParams().get('lake9') !== '0'
 export const HEIGHT_GLSL = /* glsl */ `
 uniform highp usampler2D uHIn;
 uniform highp usampler2D uHFar;
@@ -599,8 +601,11 @@ float lakeOne(vec4 L, vec4 B, vec2 xz, float h) {
   return dot(d, d) < L.z * L.z ? L.w - h : -9.0;
 }
 float lakeDepth(vec2 xz, float h) {
-  return max(max(max(max(lakeOne(uLake0, uLakeB0, xz, h), lakeOne(uLake1, uLakeB1, xz, h)), max(lakeOne(uLake2, uLakeB2, xz, h), lakeOne(uLake3, uLakeB3, xz, h))),
-             max(max(lakeOne(uLake4, uLakeB4, xz, h), lakeOne(uLake5, uLakeB5, xz, h)), max(lakeOne(uLake6, uLakeB6, xz, h), lakeOne(uLake7, uLakeB7, xz, h)))), lakeOne(uLake8, uLakeB8, xz, h));
+  float d = max(max(max(lakeOne(uLake0, uLakeB0, xz, h), lakeOne(uLake1, uLakeB1, xz, h)), max(lakeOne(uLake2, uLakeB2, xz, h), lakeOne(uLake3, uLakeB3, xz, h))),
+                max(max(lakeOne(uLake4, uLakeB4, xz, h), lakeOne(uLake5, uLakeB5, xz, h)), max(lakeOne(uLake6, uLakeB6, xz, h), lakeOne(uLake7, uLakeB7, xz, h))));
+  // (the ninth — the falls' tarn, 2026-11-30; ?lake9=0 leaves it out of the shaders: its cost's A/B, docs/PERF.md)
+  ${LAKE9 ? 'd = max(d, lakeOne(uLake8, uLakeB8, xz, h));' : ''}
+  return d;
 }
 // THE OUTLAND'S BOG and its FLOWER MEADOWS (meta.outland.zones / meadows — what mud.bin's two channels hold inside the
 // box): the mud thick at the bog's middle, broken by the paint's noise; the flowers in patches inside each meadow
@@ -668,10 +673,12 @@ float mireK(vec2 xz) {
   return max(max(max(max(mireOne(uMire0, xz), mireOne(uMire1, xz)), max(mireOne(uMire2, xz), mireOne(uMire3, xz))), max(max(mireOne(uMire4, xz), mireOne(uMire5, xz)), max(mireOne(uMire6, xz), mireOne(uMire7, xz)))),
     max(max(mireOne(uMire8, xz), mireOne(uMire9, xz)), max(mireOne(uMire10, xz), mireOne(uMire11, xz))));
 }
-float mireMud(float k, float rd, float n, float n2) {
-  float core = smoothstep(0.0, 0.35, k);
-  float onRoad = 1.0 - smoothstep(uRoadG.z + 0.6, uRoadG.z + 4.2, rd + (n - 0.5) * 3.0);
-  float wallow = smoothstep(0.6, 0.7, n2 + k * 0.2) * smoothstep(0.1, 0.5, k) * 0.9;
+// (w: how wet the land is — uWet; in the rain a mire GROWS: its whole mud nearer its rim, out further over the verges,
+//  more wallows — 2026-12-01, docs/NEXT_outland.md §4; MapData.mudAt the same for the tyres)
+float mireMud(float k, float rd, float n, float n2, float w) {
+  float core = smoothstep(0.0, 0.35 - 0.15 * w, k);
+  float onRoad = 1.0 - smoothstep(uRoadG.z + 0.6, uRoadG.z + 4.2 + 2.5 * w, rd + (n - 0.5) * 3.0);
+  float wallow = smoothstep(0.6 - 0.12 * w, 0.7 - 0.12 * w, n2 + k * 0.2) * smoothstep(0.1, 0.5, k) * 0.9;
   // (never over 0.78: past ~0.8 the ground takes mud for a marsh's open water — the whole road one pool)
   return clamp(core * max(onRoad, wallow) * (0.8 + 0.4 * n), 0.0, 0.78);
 }
@@ -816,7 +823,7 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   // (a NARROW WAY — paths.ts: the same earth, one car wide)
   { float pd = pathCentre(xz); if (pd - PATH_HW < trail - thw) { trail = pd; thw = PATH_HW; outRoad = 0.0; } }
   // (the outland's MIRES: mud on the road and round it — ROAD_GLSL mireMud)
-  if (rim > 0.0) { float mk = mireK(xz); if (mk > 0.0) trailT.b = max(trailT.b, rim * mireMud(mk, rd, p.fine.r, texture(uNoise, xz * 0.034 + 0.21).g)); }   // (the wallows: round blotches ~15 m — the noise's G; its B is streaks)
+  if (rim > 0.0) { float mk = mireK(xz); if (mk > 0.0) trailT.b = max(trailT.b, rim * mireMud(mk, rd, p.fine.r, texture(uNoise, xz * 0.034 + 0.21).g, uWet)); }   // (the wallows: round blotches ~15 m — the noise's G; its B is streaks)
   Ground g = groundPaint(xz, m, h, steep, p, foot, trail, thw, farG ? 0.0 : farDots); // (painted shrub dots only beyond the real bushes)
   vec3 col = g.col;
   // (a road of the outland is not one earth from end to end: grey GRAVEL as it climbs — whole by ~560 m — and darker,

@@ -26,6 +26,9 @@ import type { Ev, EventKind } from '../net/wire'
  * BOX GATES in order (DropGates.ts — the next bright, the one after faint): passed as the server passes them, judged
  * here too from our own position each frame (the gate flashes at once; the server's standings, once a second, have
  * the last word). Who didn't accept sees nothing of it but its mark on the map.
+ * A CONVOY (docs/events/CONVOY.md, 2026-12-01): the race's ring on the next waypoint (judged here as the server does
+ * — in order, within its radius), and on the card whether we're WITH the convoy: the server's own word, from the
+ * standings — our seconds together rose since the last.
  * Off (SETTINGS › PLAY › CO-OP EVENTS): none of it — nothing shown, never entered.
  */
 export type { EventKind } from '../net/wire'
@@ -34,7 +37,7 @@ type Row = Extract<Ev, { t: 'result' }>['rows'][number]
 
 const R = EVENTS.rules, K = EVENTS.kinds, C = EVENTS.courses
 const TICK = 1000 / R.tickHz
-export const EVENT_NAMES: Record<EventKind, string> = { race: K.race.name, climb: K.climb.name, king: K.king.name, hide: K.hide.name, drop: K.drop.name }
+export const EVENT_NAMES: Record<EventKind, string> = { race: K.race.name, climb: K.climb.name, king: K.king.name, hide: K.hide.name, drop: K.drop.name, convoy: K.convoy.name }
 const D = K.drop
 /** (a drop race's box: [x, z, dx, dz] → a gate) */
 const gate = (b: number[]): Gate => ({ x: b[0], z: b[1], dx: b[2], dz: b[3] })
@@ -112,6 +115,12 @@ export class CoopEvents {
   private boxFor = 0
   private last: { x: number; z: number } | null = null
   private missed = false
+  /** (a convoy) the next waypoint as we judge it, and for which event; with the convoy at the last standing; our
+   *  seconds together then */
+  private wp = 0
+  private wpFor = 0
+  private together = false
+  private togetherWas = -1
   /** (the GPS's waypoint as we last set it: "id:box" — set again only when the next box changes) */
   private gpsKey = ''
   private readonly onKey: (e: KeyboardEvent) => void
@@ -151,7 +160,14 @@ export class CoopEvents {
     window.addEventListener('keydown', this.onKey, true)
     this.off = h.session.on((e) => {
       if (e.t === 'event') this.onEvent(e)
-      else if (e.t === 'standing') { if (this.cur?.id === e.id) { this.stand = e.rows; this.cur.endAt = performance.now() + e.left * TICK } }
+      else if (e.t === 'standing') {
+        if (this.cur?.id !== e.id) return
+        this.stand = e.rows
+        this.cur.endAt = performance.now() + e.left * TICK
+        // (a convoy: with it when our seconds together rose since the last standing — the server's judgement)
+        const mine = e.rows.find((r) => r.sid === this.h.session.me.sid)
+        if (this.cur.kind === 'convoy' && mine) { this.together = this.togetherWas >= 0 && mine.score > this.togetherWas + 0.4; this.togetherWas = mine.score }
+      }
       else if (e.t === 'result') this.onResult(e.rows, e.id)
       // (a new welcome — back after a dropped line: what was on is told again, or it's over)
       else if (e.t === 'left' && this.cur) this.cur.entrants = this.cur.entrants.filter((s) => s !== e.sid)
@@ -227,6 +243,7 @@ export class CoopEvents {
       setTimeout(() => { if (this.cur?.id === e.id) this.title2(EVENT_NAMES.drop, `to ${dc.to} · ${(dc.len / 1000).toFixed(1)} km · ${e.entrants.length} racing`, 2600) }, 1100)
     }
     if (e.kind === 'drop' && this.boxFor !== e.id && (e.phase === 'count' || e.phase === 'run')) { this.boxFor = e.id; this.box = 0; this.last = null; this.missed = false }
+    if (e.kind === 'convoy' && this.wpFor !== e.id) { this.wpFor = e.id; this.wp = 0; this.together = false; this.togetherWas = -1 }
     if (was && was.phase !== e.phase && e.phase === 'run' && this.mine) {
       this.h.chime()
       if (e.kind === 'hide') this.h.toast(e.hider === this.h.session.me.sid ? 'You hide — get away, out of sight' : `${this.name(e.hider)} hides — wait for the count`, 4200)
@@ -249,7 +266,7 @@ export class CoopEvents {
     if (kind === 'drop' && me) this.title2(me.place === 1 ? 'Race won!' : me.place ? `${ord(me.place)} place` : "Didn't make it", me.pay ? `+${me.pay} ◆` : 'only who gets there is paid', late, me.place === 1)
     // the card: the places first, each one's score and pay — ours marked
     const boxes = kind === 'drop' ? C.drop[this.cur.course].boxes.length : 0
-    const score = (r: Row) => (kind === 'race' ? (r.place && r.score > C.race[this.cur!.course].points.length ? 'Up the tower' : `${Math.floor(r.score)} checkpoints`) : kind === 'drop' ? (r.score >= boxes ? 'There' : `${Math.floor(r.score)} / ${boxes} boxes`) : kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
+    const score = (r: Row) => (kind === 'convoy' ? `${Math.round(r.score)} s together${r.place ? '' : " · didn't arrive"}` : kind === 'race' ? (r.place && r.score > C.race[this.cur!.course].points.length ? 'Up the tower' : `${Math.floor(r.score)} checkpoints`) : kind === 'drop' ? (r.score >= boxes ? 'There' : `${Math.floor(r.score)} / ${boxes} boxes`) : kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
     this.result.replaceChildren(
       el('b', '', EVENT_NAMES[kind]),
       el('span', '', me ? (me.place === 1 ? 'You won' : me.place ? `You came ${['', 'first', 'second', 'third'][me.place] ?? `${me.place}th`}` : 'Over') : 'Over'),
@@ -297,6 +314,11 @@ export class CoopEvents {
       if (this.stand.find((r) => r.sid === this.h.session.me.sid)?.state === 1) return null
       const last = cp === pts.length - 1
       return { x: pts[cp][0], z: pts[cp][1], r: last ? K.race.footRadius : K.race.checkpointRadius, label: last ? 'The tower' : `Checkpoint ${cp + 1}` }
+    }
+    if (c.kind === 'convoy') {
+      const pts = C.convoy[c.course].points
+      if (this.wp >= pts.length || this.stand.find((r) => r.sid === this.h.session.me.sid)?.state === 1) return null
+      return { x: pts[this.wp][0], z: pts[this.wp][1], r: K.convoy.waypointRadius, label: this.wp === pts.length - 1 ? C.convoy[c.course].to : `Waypoint ${this.wp + 1}` }
     }
     if (c.kind === 'climb') { const p = C.climb[c.course].peak; return { x: p[0], z: p[1], r: K.climb.summitRadius, label: 'The top' } }
     if (c.kind === 'king') { const t = C.king[c.course].top; return { x: t[0], z: t[1], r: K.king.ringRadius, label: 'The hill' } }
@@ -372,6 +394,11 @@ export class CoopEvents {
       this.gates.hide()
       if (this.gpsKey) { this.gpsKey = ''; this.h.gps(null) }
     }
+    // A CONVOY's waypoints, in order, as the server takes them
+    if (c.kind === 'convoy' && mine && c.phase === 'run') {
+      const pts = C.convoy[c.course].points
+      while (this.wp < pts.length && Math.hypot(p.x - pts[this.wp][0], p.z - pts[this.wp][1]) <= K.convoy.waypointRadius) { this.wp++; if (this.wp < pts.length) this.h.tick(); else this.h.chime() }
+    }
     // "I'm in": said while we stand in the start ring, till the server lists us (asked again every 1.5 s: a pose late)
     if (c.phase === 'call' && c.kind !== 'drop' && !mine && (this.enterT -= dt) <= 0 && this.near(c) <= R.startRadius) {
       this.enterT = 1.5
@@ -422,6 +449,9 @@ export class CoopEvents {
     else if (c.kind === 'race') {
       const done = this.stand.find((r) => r.sid === me)?.state === 1
       line = done ? "You're up — waiting for the rest" : t?.label === 'The tower' ? (d < 1 ? 'Out of the car and up the ladder — F' : `To the tower's foot · ${dist}`) : `${t?.label ?? ''} of ${C.race[c.course].points.length} · ${dist}`
+    } else if (c.kind === 'convoy') {
+      const n = C.convoy[c.course].points.length, done = this.wp >= n || this.stand.find((r) => r.sid === me)?.state === 1
+      line = done ? "You're there — waiting for the convoy" : `${this.wp === n - 1 ? `To ${t?.label ?? 'the end'}` : `${t?.label ?? ''} of ${n}`} · ${dist} · ${this.togetherWas < 0 ? 'keep together' : this.together ? 'with the convoy' : 'alone — close up'}`
     } else if (c.kind === 'climb') line = `Get as high as you can · your best +${Math.round(this.myScore())} m`
     else if (c.kind === 'king') line = `Hold the ring alone, in your car · you ${Math.round(this.myScore())} s`
     else if (c.hider === me) { if (now < c.headAt) { line = 'Hide! They come in'; clock = mmss(c.headAt - now) } else line = 'Stay out of sight · stay in the ground' }
@@ -441,7 +471,7 @@ export class CoopEvents {
     this.board.classList.toggle('on', show)
     if (show) {
       const rows = this.stand.slice().sort((a, b) => (b.state === 1 ? 1 : 0) - (a.state === 1 ? 1 : 0) || b.score - a.score).slice(0, 6)
-      const fmt = (r: { score: number; state: number }) => (r.state === 2 ? 'left' : c.kind === 'race' ? (r.state === 1 ? 'up' : `${Math.floor(r.score)}`) : c.kind === 'drop' ? (r.state === 1 ? 'there' : `${Math.floor(r.score)} / ${dc!.boxes.length}`) : c.kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
+      const fmt = (r: { score: number; state: number }) => (r.state === 2 ? 'left' : c.kind === 'convoy' ? `${Math.round(r.score)} s${r.state === 1 ? ' · there' : ''}` : c.kind === 'race' ? (r.state === 1 ? 'up' : `${Math.floor(r.score)}`) : c.kind === 'drop' ? (r.state === 1 ? 'there' : `${Math.floor(r.score)} / ${dc!.boxes.length}`) : c.kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
       const key = rows.map((r) => `${r.sid}:${fmt(r)}`).join('|')
       if (this.board.dataset.k !== key) {
         this.board.dataset.k = key

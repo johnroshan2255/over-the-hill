@@ -69,7 +69,7 @@ import { Gather } from './Gather'
 import { GroundEdits } from './GroundEdits'
 import type { Trailer } from './Trailer'
 import { Bot } from './Bot'
-import { accountSlot, coopKind, coopRequested, defaultName, findPublic, joinWorld, loadAccount, requestCoop, signIn } from '../net/api'
+import { accountSlot, coopKind, coopRequested, defaultName, findPublic, joinWorld, loadAccount, myRewards, requestCoop, signIn } from '../net/api'
 import { doorStand, firstFree, headingOf, SeatMove, type SeatSpot, seatsOf, seatWorld } from './Seats'
 import { colourOf } from '../net/Session'
 import type { OnlineInfo } from '../ui/Menu'
@@ -306,6 +306,10 @@ async function boot() {
   physics.addPropColliders(world.props.colliders)
   const car = new Vehicle(map, physics, atmos, shadow, tier, env.farGrid)
   if (q.get('paint')) car.paint = '#' + q.get('paint')!.replace('#', '')
+  // THE EVENTS' GEAR we wear (Gear.ts — docs/events/REWARDS.md): our account's, asked once (solo — in a session the
+  // room tells us our own look); GARAGE › RANGER changes it. ?gear=rack,lightbar: worn whatever the account (the shots)
+  let myGear: string[] = q.get('gear')?.split(',').filter(Boolean) ?? []
+  if (!q.get('gear')) { const a = loadAccount(); if (a) void myRewards(a).then((f) => { myGear = f.gear }, () => {}) }
   // the GARAGE's driving settings
   car.driving = {
     manual: q.get('gearbox') === 'manual',
@@ -2268,6 +2272,8 @@ async function boot() {
         onSession: (what, sid, why) => onlineDo(what, sid, why),
         // (GARAGE › RANGER in a session: the room is told — everyone sees the title at once)
         ...(coop && !coop.session.closed ? { onWear: (title: string, gear: string[]) => coop!.session.wear(title, gear) } : {}),
+        // (and the gear on our car at once — in a session, the room's word on it follows)
+        onLook: (_title: string, gear: string[]) => { myGear = gear.slice() },
       })
     } else {
       pause?.close()
@@ -2579,12 +2585,16 @@ async function boot() {
       ui.action(act)
     }
     dust.update(dt, car)
+    // (the mires grow in the rain — the tyres' mud as the ground's paint: MapData.mudAt)
+    world.map.wet = atmos.uniforms.uWet.value as number
+    // (the events' gear we wear, on our car — idempotent)
+    car.setGear(coop && !coop.session.closed && !q.get('gear') ? coop.session.gear : myGear)
     // (car damage: what has just broken made seen, the engines' smoke and fire, the pieces' flight)
     if (damageFx) {
-      if (car.damage && car.sim) { const v = car.sim.body.linvel(); damageFx.car(dt, car.damage, car.root, v.x, v.y, v.z, car.paintColor, yourWheel) }
-      if (companion?.car.damage && companion.carShown) { const v = companion.carVel; damageFx.car(dt, companion.car.damage, companion.car.root, v.x, v.y, v.z, companion.car.paintColor, hisWheel) }
+      if (car.damage && car.sim) { const v = car.sim.body.linvel(); damageFx.car(dt, car.damage, car.root, v.x, v.y, v.z, car.paintColor, yourWheel, (k) => car.doorPart(k)) }
+      if (companion?.car.damage && companion.carShown) { const v = companion.carVel; damageFx.car(dt, companion.car.damage, companion.car.root, v.x, v.y, v.z, companion.car.paintColor, hisWheel, (k) => companion!.car.doorPart(k)) }
       // (co-op: the others' cars, dented as their games say — the smoke, the fire, the pieces)
-      if (coop) for (const o of coop.remotes.damaged()) damageFx.car(dt, o.car.damage!, o.car.root, o.vx, 0, o.vz, o.car.paintColor, () => o.car.wheelPart)
+      if (coop) for (const o of coop.remotes.damaged()) damageFx.car(dt, o.car.damage!, o.car.root, o.vx, 0, o.vz, o.car.paintColor, () => o.car.wheelPart, (k) => o.car.doorPart(k))
       damageFx.update(dt)
       // (the gas pressed in a car whose engine is gone: told why nothing happens — once every 8 s)
       // (the valley's edge — Vehicle.edge eases the car to a stop before it)
@@ -2885,6 +2895,7 @@ async function boot() {
         dm.onRepair = () => session.dent(0, 0, 0, 0, 0, 0, 0, 'repair')
         dm.onLand = (k, sv) => session.dent(k, 0, 0, 0, 0, 0, sv, 'land')
         dm.onBlast = () => session.dent(0, 0, 0, 0, 0, 0, 0, 'blast')
+        dm.onDoor = (k, dx, dy, dz) => session.dent(0, 0, 0, dx, dy, dz, k, 'door')
       }
       tellDamage()
       coopTellDamage = tellDamage

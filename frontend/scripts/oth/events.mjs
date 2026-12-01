@@ -53,7 +53,18 @@ const meta = JSON.parse(fs.readFileSync(path.join(mapDir, 'meta.json'), 'utf8'))
 const G = meta.inner, raw = fs.readFileSync(path.join(mapDir, 'height.bin'))
 if (raw.length < G.n * G.n * 2) throw new Error('height.bin is short')
 const hAt = (i, j) => { i = Math.max(0, Math.min(G.n - 1, i)); j = Math.max(0, Math.min(G.n - 1, j)); return G.min + (raw.readUInt16LE((j * G.n + i) * 2) * G.range) / 65535 }
+// (THE OUTLAND too, 2026-12-01: the world's 8 m grid out of the box — far.bin, as the server's map.rs reads it now)
+const F = meta.far, rawF = fs.readFileSync(path.join(mapDir, 'far.bin'))
+if (rawF.length < F.n * F.n * 2) throw new Error('far.bin is short')
+const fAt = (i, j) => { i = Math.max(0, Math.min(F.n - 1, i)); j = Math.max(0, Math.min(F.n - 1, j)); return F.min + (rawF.readUInt16LE((j * F.n + i) * 2) * F.range) / 65535 }
+const HF = (x, z) => {
+  const top = F.n - 1.0001, fx = Math.max(0, Math.min(top, (x - F.origin) / F.step)), fz = Math.max(0, Math.min(top, (z - F.origin) / F.step))
+  const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j
+  const a = fAt(i, j) + (fAt(i + 1, j) - fAt(i, j)) * tx, b = fAt(i, j + 1) + (fAt(i + 1, j + 1) - fAt(i, j + 1)) * tx
+  return a + (b - a) * tz
+}
 const H = (x, z) => {
+  if (Math.abs(x) > -G.origin - G.step || Math.abs(z) > -G.origin - G.step) return HF(x, z)
   const top = G.n - 1.0001, fx = Math.max(0, Math.min(top, (x - G.origin) / G.step)), fz = Math.max(0, Math.min(top, (z - G.origin) / G.step))
   const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j
   const a = hAt(i, j) + (hAt(i + 1, j) - hAt(i, j)) * tx, b = hAt(i, j + 1) + (hAt(i + 1, j + 1) - hAt(i, j + 1)) * tx
@@ -61,6 +72,9 @@ const H = (x, z) => {
 }
 const HALF = -G.origin, EDGE = HALF - 150 // (nothing laid within 150 m of the box's edge)
 const inBox = (x, z) => Math.abs(x) < EDGE && Math.abs(z) < EDGE
+// (the outland's play area — meta.outland.play, the half of it — 150 m in from its edge)
+const PLAY = (meta.outland?.play ?? HALF) - 150
+const inPlay = (x, z) => Math.abs(x) < PLAY && Math.abs(z) < PLAY
 const r1 = (v) => Math.round(v * 10) / 10
 const slope = (x, z, d = 6) => Math.hypot(H(x + d, z) - H(x - d, z), H(x, z + d) - H(x, z - d)) / (2 * d)
 
@@ -74,12 +88,14 @@ const towers = [...regionsTs.matchAll(/\{ id: (\d+), name: '([^']+)', tower: (\d
 })
 if (towers.length !== 5) throw new Error(`Regions.ts: ${towers.length} towers read, 5 expected (VALLEY_REGIONS changed its shape?)`)
 
-// the roads as a graph: a node a trail point, joined along its line and to any other line's point within 6 m
+// the roads as a graph: a node a trail point, joined along its line and to any other line's point within 6 m — the valley's
+// trails and the OUTLAND's roads (2026-12-01: courses out there too — the long open roads)
+const LINES = [...meta.trails.lines, ...(meta.outland?.trails?.lines ?? [])]
 const nodes = [] // [x, z, line]
-for (const [li, L] of meta.trails.lines.entries()) for (const p of L) nodes.push([p[0], p[1], li])
+for (const [li, L] of LINES.entries()) for (const p of L) nodes.push([p[0], p[1], li])
 const adj = nodes.map(() => [])
 const link = (a, b) => { const d = Math.hypot(nodes[a][0] - nodes[b][0], nodes[a][1] - nodes[b][1]); adj[a].push([b, d]); adj[b].push([a, d]) }
-{ let k = 0; for (const L of meta.trails.lines) { for (let i = 0; i + 1 < L.length; i++) link(k + i, k + i + 1); k += L.length } }
+{ let k = 0; for (const L of LINES) { for (let i = 0; i + 1 < L.length; i++) link(k + i, k + i + 1); k += L.length } }
 // (joined as the game's own road graph is — Nav.ts: two lines' points within 7 m (a crossing), and a line's END to
 //  the nearest point of another line within 20 m (a junction))
 const CELLS = new Map(), cellOf = (x, z) => `${Math.floor(x / 20)},${Math.floor(z / 20)}`
@@ -89,7 +105,7 @@ const linked = new Set()
 const join = (a, b) => { const k = a < b ? `${a},${b}` : `${b},${a}`; if (!linked.has(k)) { linked.add(k); link(a, b) } }
 nodes.forEach((n, i) => { for (const j of around(n[0], n[1])) if (j > i && nodes[j][2] !== n[2] && Math.hypot(nodes[j][0] - n[0], nodes[j][1] - n[1]) <= 7) join(i, j) })
 { let k = 0
-  for (const L of meta.trails.lines) {
+  for (const L of LINES) {
     for (const e of [k, k + L.length - 1]) {
       let best = -1, bd = 20
       for (const j of around(nodes[e][0], nodes[e][1])) { if (nodes[j][2] === nodes[e][2]) continue; const d = Math.hypot(nodes[j][0] - nodes[e][0], nodes[j][1] - nodes[e][1]); if (d < bd) { bd = d; best = j } }
@@ -98,9 +114,9 @@ nodes.forEach((n, i) => { for (const j of around(n[0], n[1])) if (j > i && nodes
     k += L.length
   } }
 // (the roads that hang together: a spur that touches nothing — a yard's loop — is no way to anywhere; everything is
-//  laid on the largest network)
+//  laid on a NETWORK — 400 points or more: the valley's, the outland's, whether or not they meet)
 const part = new Int32Array(nodes.length).fill(-1)
-let main = 0
+let main = 0, big = new Set()
 {
   const sizes = []
   for (let i = 0; i < nodes.length; i++) {
@@ -112,9 +128,10 @@ let main = 0
     sizes.push(n)
   }
   main = sizes.indexOf(Math.max(...sizes))
-  if (sizes.length > 1) console.log(`(the roads: ${sizes.length} networks — ${sizes[main]} of ${nodes.length} points hang together; the rest left out)`)
+  big = new Set(sizes.map((n, id) => (n >= 400 ? id : -1)).filter((id) => id >= 0))
+  if (sizes.length > 1) console.log(`(the roads: ${sizes.length} networks — ${[...big].map((id) => sizes[id]).join(' + ')} of ${nodes.length} points in ${big.size} big enough; the rest left out)`)
 }
-const onMain = (i) => part[i] === main
+const onMain = (i) => big.has(part[i])
 const nearestNode = (x, z, ok0 = () => true) => {
   const ok = (n, d, i) => onMain(i) && ok0(n, d, i)
   let best = -1, bd = Infinity; nodes.forEach((n, i) => { const d = Math.hypot(n[0] - x, n[1] - z); if (d < bd && ok(n, d, i)) { bd = d; best = i } }); return [best, bd] }
@@ -135,7 +152,27 @@ const roads = (from) => {
 }
 /** A place to line up on: on a road, inside the box, level enough, dry enough (2 m over the lake). */
 const lake = meta.water?.lake?.level ?? -Infinity
-const startOk = (n, i) => (i === undefined || onMain(i)) && inBox(n[0], n[1]) && slope(n[0], n[1]) < 0.22 && H(n[0], n[1]) > lake + 2
+// (DRY: over the valley's lake's level — or, lower, clear of the lake itself (its ellipse, half again) and 25 m off the
+//  river: the low ground by Ridge Lookout is under that level and dry all the same, 2026-12-01; out of the box the land
+//  falls below it everywhere)
+const LK = meta.water?.lake, RV = meta.water?.river
+// (the lake and the ponds — their ellipses half again; the river 25 m either side, a stream 12 m)
+const inEllipse = (L, x, z) => {
+  const c = Math.cos(-L.rot), s = Math.sin(-L.rot), dx = x - L.cx, dz = z - L.cz, u = dx * c - dz * s, v = dx * s + dz * c
+  return (u / (L.rx * 1.5)) ** 2 + (v / (L.rz * 1.5)) ** 2 < 1
+}
+const inLake = (x, z) => (!!LK && inEllipse(LK, x, z)) || (meta.water?.ponds ?? []).some((P) => inEllipse(P, x, z))
+const nearLine = (L, x, z, r) => {
+  for (let i = 0; i + 1 < L.x.length; i++) {
+    const ax = L.x[i], az = L.z[i], bx = L.x[i + 1] - ax, bz = L.z[i + 1] - az, l2 = bx * bx + bz * bz || 1
+    const t = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / l2))
+    if (Math.hypot(x - ax - bx * t, z - az - bz * t) < r) return true
+  }
+  return false
+}
+const nearRiver = (x, z) => (!!RV?.x && nearLine(RV, x, z, 25)) || (meta.water?.streams ?? []).some((S) => nearLine(S, x, z, 12))
+const dry = (x, z) => !inBox(x, z) || H(x, z) > lake + 2 || (!inLake(x, z) && !nearRiver(x, z))
+const startOk = (n, i, out = false) => (i === undefined || onMain(i)) && (out ? inPlay : inBox)(n[0], n[1]) && slope(n[0], n[1]) < 0.22 && dry(n[0], n[1])
 
 // ---- RACE TO THE TOWER: from each tower's foot back along the roads, the shortest way, to a start 700–1000 m off
 const R = kinds.race
@@ -145,6 +182,8 @@ for (const t of towers) {
   const { dist, prev } = roads(foot)
   const cand = []
   nodes.forEach((n, i) => { if (dist[i] >= R.roadMin && dist[i] <= R.roadMax && startOk(n, i)) cand.push(i) })
+  // (a tower whose roads come from outside the box — Ridge Lookout: a start out in the outland, 2026-12-01)
+  if (!cand.length) nodes.forEach((n, i) => { if (dist[i] >= R.roadMin && dist[i] <= R.roadMax && startOk(n, i, true)) cand.push(i) })
   // (a tower whose roads are short — at the box's edge: the longest way there is, 400 m at least)
   if (!cand.length) {
     let far = -1
@@ -247,6 +286,9 @@ const places = [
   ...towers.map((t) => ({ name: t.name, x: t.x, z: t.z })),
   ...shops,
   ...meta.landmarks.filter((l) => !towerIds.has(l.id) && l.kind !== 'tower' && inBox(l.x, l.z)).map((l) => ({ name: l.name, x: l.x, z: l.z })),
+  // (THE OUTLAND's places — its peaks' shoulders, lakes, the canyon, the arch …: a road within 150 m of them; `out` —
+  //  started anywhere in the play area, 2026-12-01)
+  ...(meta.outland?.places ?? []).filter((l) => !inBox(l.x, l.z) && inPlay(l.x, l.z)).map((l) => ({ name: l.name, x: l.x, z: l.z, out: true })),
 ]
 const drop = []
 // (a way's polyline: its points, the road run to each; a point and the way's direction at any run along it)
@@ -262,11 +304,12 @@ const dirAt = (pts, cum, d, span = 8) => { const a = at(pts, cum, d - span), b =
 const d3 = (v) => Math.round(v * 1000) / 1000
 for (const pl of places) {
   const [fin, off] = nearestNode(pl.x, pl.z)
-  if (fin < 0 || off > 150 || !inBox(nodes[fin][0], nodes[fin][1])) { console.warn(`drop: ${pl.name} has no road within 150 m`); continue }
+  const inside = pl.out ? inPlay : inBox
+  if (fin < 0 || off > 150 || !inside(nodes[fin][0], nodes[fin][1])) { console.warn(`drop: ${pl.name} has no road within 150 m`); continue }
   const { dist, prev } = roads(fin)
   const lo = D.courseMin + D.gridRun, hi = D.courseMax + D.gridRun
   const cand = []
-  nodes.forEach((n, i) => { if (dist[i] >= lo && dist[i] <= hi && startOk(n, i)) cand.push(i) })
+  nodes.forEach((n, i) => { if (dist[i] >= lo && dist[i] <= hi && startOk(n, i, pl.out)) cand.push(i) })
   const away = (i) => Math.hypot(nodes[i][0] - pl.x, nodes[i][1] - pl.z), ang = (i) => Math.atan2(nodes[i][0] - pl.x, nodes[i][1] - pl.z)
   // (two lengths, for a mix: the first ~1.3 km of road, the second ~2 km from another side — each a journey, not a
   //  loop: the place at least 45 % of its road off as the crow flies)
@@ -288,7 +331,7 @@ for (const pl of places) {
       const d = D.gridRun - 6 - r * D.gridGap, c = at(pts, cum, d), f = dirAt(pts, cum, d), hd = Math.atan2(-f[0], -f[1])
       for (const side of [-1, 1]) {
         const x = c[0] + -f[1] * D.gridSide * side, z = c[1] + f[0] * D.gridSide * side
-        if (!inBox(x, z) || slope(x, z, 3) > 0.25 || H(x, z) < lake + 2) { level = false; break }
+        if (!inside(x, z) || slope(x, z, 3) > 0.25 || !dry(x, z)) { level = false; break }
         grid.push([r1(x), r1(z), d3(hd)])
       }
     }
@@ -309,10 +352,12 @@ for (const pl of places) {
     }
     { const c = pts[pts.length - 1], f = dirAt(pts, cum, len - 8, 8); boxes.push([r1(c[0]), r1(c[1]), d3(f[0]), d3(f[1])]) }
     // (every box on a road: the nearest trail point within the road's half-width + 2 m)
-    if (boxes.some(([x, z]) => nearestNode(x, z)[1] > meta.trails.hw + 6)) continue
+    // (the outland's roads are wider: their own half-width)
+    const hw = pl.out ? (meta.outland?.trails?.hw ?? meta.trails.hw) : meta.trails.hw
+    if (boxes.some(([x, z]) => nearestNode(x, z)[1] > hw + 6)) continue
     const run = Math.round(len - D.gridRun)
     picks.push(s)
-    drop.push({ name: pl.name, to: pl.name, place: [r1(pl.x), r1(pl.z)], len: run, start: [r1(ln[0]), r1(ln[1])], line: [r1(ln[0]), r1(ln[1]), d3(lf[0]), d3(lf[1])], pass: r1(meta.trails.hw + D.passSlack), boxes, grid, limitTicks: Math.round((run / D.speedForLimit) * rules.tickHz) + D.limitSlackTicks })
+    drop.push({ name: pl.name, to: pl.name, place: [r1(pl.x), r1(pl.z)], len: run, start: [r1(ln[0]), r1(ln[1])], line: [r1(ln[0]), r1(ln[1]), d3(lf[0]), d3(lf[1])], pass: r1(hw + D.passSlack), boxes, grid, limitTicks: Math.round((run / D.speedForLimit) * rules.tickHz) + D.limitSlackTicks })
     }
   }
   if (!picks.length) console.warn(`drop: no course to ${pl.name} (${cand.length} starts ${lo}–${hi} m of road off, none with a level grid)`)
@@ -320,7 +365,33 @@ for (const pl of places) {
 // (two to one place: told apart)
 for (const c of drop) { const same = drop.filter((q) => q.name === c.name); if (same.length > 1 && !/ · [AB]$/.test(c.name)) same.forEach((q, i) => { q.name += ` · ${'AB'[i]}` }) }
 
-const courses = { race, climb, king, hide, drop }
+// ---- CONVOY (docs/events/CONVOY.md): to a place, from a start 1.2–2 km of road off, a waypoint every ~200 m
+const V = kinds.convoy
+const convoy = []
+for (const pl of places) {
+  const [fin, off] = nearestNode(pl.x, pl.z)
+  if (fin < 0 || off > 150 || !(pl.out ? inPlay : inBox)(nodes[fin][0], nodes[fin][1])) continue
+  const { dist, prev } = roads(fin)
+  const away = (i) => Math.hypot(nodes[i][0] - pl.x, nodes[i][1] - pl.z)
+  // (a journey, not a loop: the place at least 45 % of the road off as the crow flies; the one nearest 1.6 km of road)
+  const mid = (V.roadMin + V.roadMax) / 2
+  let s = -1
+  nodes.forEach((n, i) => { if (dist[i] >= V.roadMin && dist[i] <= V.roadMax && startOk(n, i, pl.out) && away(i) >= 0.45 * dist[i] && (s < 0 || Math.abs(dist[i] - mid) < Math.abs(dist[s] - mid))) s = i })
+  if (s < 0) { console.warn(`convoy: no start for ${pl.name} (${V.roadMin}–${V.roadMax} m of road off)`); continue }
+  const way = []
+  for (let u = s; u !== -1; u = prev[u]) way.push(u) // (start … the place's road point)
+  const points = []
+  let since = 0
+  for (let i = 1; i < way.length; i++) {
+    since += Math.hypot(nodes[way[i]][0] - nodes[way[i - 1]][0], nodes[way[i]][1] - nodes[way[i - 1]][1])
+    if (since >= V.waypointEvery && dist[way[i]] > 100) { points.push([r1(nodes[way[i]][0]), r1(nodes[way[i]][1])]); since = 0 }
+  }
+  points.push([r1(nodes[fin][0]), r1(nodes[fin][1])])
+  const a = nodes[s], road = Math.round(dist[s])
+  convoy.push({ name: pl.name, to: pl.name, place: [r1(pl.x), r1(pl.z)], start: [r1(a[0]), r1(a[1])], points, road, limitTicks: Math.round((road / V.speedForLimit) * rules.tickHz) + V.limitSlackTicks })
+}
+
+const courses = { race, climb, king, hide, drop, convoy }
 for (const id of [...rules.order, 'drop']) if (!courses[id]?.length) throw new Error(`no course could be laid for "${id}"`)
 // (an array of numbers on one line — a drop course is ~70 of them: a number a line was 6 000 lines, 111 KB)
 const json = JSON.stringify({ map: MAP, rules, kinds, rewards, courses }, null, 2).replace(/\[\s+(-?[\d.e-]+(?:,\s+-?[\d.e-]+)*)\s+\]/g, (_, l) => `[${l.split(/,\s+/).join(', ')}]`) + '\n'
@@ -336,5 +407,6 @@ if (process.argv.includes('--check')) {
   for (const c of king) console.log(`  king   ${c.name.padEnd(34)} the top at ${c.top.map(Math.round).join(', ')}, a road ${c.roadOff} m off`)
   for (const c of hide) console.log(`  hide   ${c.name.padEnd(24)} from ${c.start.map(Math.round).join(', ')}`)
   for (const c of drop) console.log(`  drop   ${c.name.padEnd(28)} ${String(c.len).padStart(4)} m, ${c.boxes.length} boxes (every ${Math.round(c.len / c.boxes.length)} m), limit ${secs(c.limitTicks)}`)
+  for (const c of convoy) console.log(`  convoy ${c.name.padEnd(28)} ${String(c.road).padStart(4)} m, ${c.points.length} waypoints, limit ${secs(c.limitTicks)}`)
   console.log(`  pays   ${rewards.titles.length} titles (${rewards.titles.map((t) => t.name).join(', ')}), ${rewards.paints.length} paints (${rewards.paints.map((t) => t.name).join(', ')})`)
 }

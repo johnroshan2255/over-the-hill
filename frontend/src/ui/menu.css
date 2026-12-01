@@ -195,3 +195,13 @@
 .oh-swatch.locked .oh-price { opacity: 1; }
 .oh-row.oh-locked { opacity: .5; }
 .oh-title { color: #f2a93b; }
+.oh-row.oh-gap { margin-top: 10px; }
+/* (a thumb's size on a touch screen: ONLINE's players and what can be done to one — 33–36 px was a fingertip's guess;
+   cooptouch.mjs, 2026-12-01) */
+body.touch .oh-act { min-height: 44px; }
+body.touch .oh-player { min-height: 44px; }
+/* (… and on a phone's 390 px height the five of them in one column ran out of the panel: two to a row, the keys'
+   letters off — a thumb has no K) */
+body.touch .oh-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+body.touch .oh-act kbd { display: none; }
+body.touch .oh-side { overflow-y: auto; }

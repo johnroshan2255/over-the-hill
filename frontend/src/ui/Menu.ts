@@ -57,6 +57,8 @@ export interface MenuHandlers {
   onSession?: (what: 'gps' | 'public' | 'leave' | 'kick' | 'report' | 'invite' | 'event' | 'drop', sid?: number, why?: 'name' | 'cheating' | 'griefing') => void | Promise<string>
   /** (in a co-op session) a title and gear put on: the room is told, everyone sees — else the server's HTTP is asked. */
   onWear?: (title: string, gear: string[]) => Promise<void>
+  /** A title and gear put on (once the server took them): the game puts the gear on our car. */
+  onLook?: (title: string, gear: string[]) => void
   /** Camp: its name and what you can do there. */
   heading?: string
   items?: MenuItem[]
@@ -88,7 +90,7 @@ interface Choice<K extends keyof Settings = keyof Settings> { key: K; label: str
 const SWATCHES: { name: string; hex: string | null; reward?: string }[] = [{ name: 'Factory colour', hex: null }, ...PAINTS, ...EVENTS.rewards.paints.map((p) => ({ name: p.name, hex: p.hex, reward: p.id }))]
 /** What earns a reward, in words. */
 type Need = { played?: number; wins?: number; won?: string; each?: boolean }
-const needText = (n: Need): string => (n.won ? `Win ${/^[aeiou]/i.test((EVENTS.kinds as Record<string, { name: string }>)[n.won].name) ? 'an' : 'a'} ${(EVENTS.kinds as Record<string, { name: string }>)[n.won].name.toLowerCase()}` : n.each ? 'Win a race, a climb, a hill and a hide' : n.wins ? `Win ${n.wins} events` : `Play ${n.played === 1 ? 'an event' : `${n.played} events`}`)
+const needText = (n: Need): string => (n.won ? `Win ${/^[aeiou]/i.test((EVENTS.kinds as Record<string, { name: string }>)[n.won].name) ? 'an' : 'a'} ${(EVENTS.kinds as Record<string, { name: string }>)[n.won].name.toLowerCase()}` : n.each ? 'Win one of each: a race, a climb, a hill, a hide and a convoy' : n.wins ? `Win ${n.wins} events` : `Play ${n.played === 1 ? 'an event' : `${n.played} events`}`)
 
 const DRIVING: Choice[] = [
   { key: 'gearbox', label: 'Gearbox', help: 'Automatic shifts for you. Manual: the ▲ ▼ gear box by the speed (tap or click), or X up / Z down on a keyboard.', options: [{ v: 'auto', label: 'Automatic' }, { v: 'manual', label: 'Manual' }] },
@@ -339,26 +341,39 @@ export class Menu {
   /** GARAGE › RANGER: the titles the events pay — one worn by your name (your name tag, the pause menu's ONLINE), or
    *  none. In a session the room is told (everyone sees it at once); outside one the server keeps it for the next. */
   private ranger(): [HTMLElement, HTMLElement] {
-    const titles = EVENTS.rewards.titles, f = this.feats, worn = f?.title ?? ''
-    this.sel = Math.min(this.sel, titles.length)
+    const titles = EVENTS.rewards.titles, gear = EVENTS.rewards.gear, f = this.feats, worn = f?.title ?? ''
+    this.sel = Math.min(this.sel, titles.length + gear.length)
     const row = (i: number, label: string, val: string, cls: string) => {
       const b = el('button', 'oh-row' + (this.sel === i ? ' sel' : '') + cls, [el('span', '', [label]), el('span', 'oh-val', [el('b', '', [val])])])
       b.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i) { this.sel = i; this.render() } })
-      b.addEventListener('click', () => { this.sel = i; this.pickTitle(i) })
+      b.addEventListener('click', () => { this.sel = i; if (i <= titles.length) this.pickTitle(i); else this.pickGear(i - titles.length - 1) })
       return b
     }
+    // (the GEAR after the titles: each on or off — both may be worn)
+    const on = (id: string) => !!f?.gear.includes(id)
     const rows = [
       row(0, 'No title', worn === '' ? 'Worn' : '', ''),
       ...titles.map((t, k) => row(k + 1, t.name, worn === t.id ? 'Worn' : this.has(t.id) ? 'Yours' : 'Locked', this.has(t.id) ? '' : ' oh-locked')),
+      ...gear.map((g, k) => row(titles.length + 1 + k, g.name, on(g.id) ? 'On' : this.has(g.id) ? 'Off' : 'Locked', (this.has(g.id) ? '' : ' oh-locked') + (k === 0 ? ' oh-gap' : ''))),
     ]
-    const t = this.sel > 0 ? titles[this.sel - 1] : null
+    const t = this.sel > 0 && this.sel <= titles.length ? titles[this.sel - 1] : null
+    const gr = this.sel > titles.length ? gear[this.sel - titles.length - 1] : null
     const side = el('div', 'oh-side', [
-      el('h4', '', [t ? t.name : 'Ranger titles']),
-      el('p', '', [t ? (this.has(t.id) ? 'Yours. Enter: wear it by your name — on your name tag and in the pause menu’s ONLINE.' : `${needText(t.need as Need)} to earn it.`) : 'Events in co-op — a race to a tower, a hill climb, king of the hill, hide & seek — earn you titles and paints, kept with your account.']),
+      el('h4', '', [t ? t.name : gr ? gr.name : 'Ranger titles']),
+      el('p', '', [gr ? (this.has(gr.id) ? `Yours. Enter: ${on(gr.id) ? 'take it off your car' : 'put it on your car'} — whichever car you drive, and the others see it.` : `${needText(gr.need as Need)} to earn it.`) : t ? (this.has(t.id) ? 'Yours. Enter: wear it by your name — on your name tag and in the pause menu’s ONLINE.' : `${needText(t.need as Need)} to earn it.`) : 'Events in co-op — a race to a tower, a hill climb, king of the hill, hide & seek, a convoy, a drop race — earn you titles, paints and gear for your car, kept with your account.']),
       ...(f ? [el('p', 'oh-note', [`Events played: ${f.played} · won: ${f.wins}`])] : []),
       ...(this.featsNote ? [el('p', 'oh-note', [this.featsNote])] : []),
     ])
     return [el('div', 'oh-list', rows), side]
+  }
+
+  /** GEAR k on or off (the title kept as it is). */
+  private pickGear(k: number): void {
+    const g = EVENTS.rewards.gear[k]
+    if (!g || !this.feats || !this.has(g.id)) return
+    const now = this.feats.gear, gear = now.includes(g.id) ? now.filter((x) => x !== g.id) : [...now, g.id], title = this.feats.title
+    const done = this.h.onWear ? this.h.onWear(title, gear).then(() => ({ ...this.feats!, gear })) : (async () => { const a = loadAccount(); if (!a) throw new Error('no account'); return putLook(a, title, gear) })()
+    void done.then((f) => { this.feats = f; this.featsNote = ''; this.h.onLook?.(f.title, f.gear) }, (e) => { this.featsNote = e instanceof Error ? e.message : 'Not now' }).then(() => { if (this.screen === 'garage') this.render() })
   }
 
   private pickTitle(i: number): void {
@@ -367,7 +382,7 @@ export class Menu {
     const gear = this.feats.gear
     // (in a session: the room's — everyone sees it now; outside: the server's own word)
     const done = this.h.onWear ? this.h.onWear(id, gear).then(() => ({ ...this.feats!, title: id })) : (async () => { const a = loadAccount(); if (!a) throw new Error('no account'); return putLook(a, id, gear) })()
-    void done.then((f) => { this.feats = f; this.featsNote = '' }, (e) => { this.featsNote = e instanceof Error ? e.message : 'Not now' }).then(() => { if (this.screen === 'garage') this.render() })
+    void done.then((f) => { this.feats = f; this.featsNote = ''; this.h.onLook?.(f.title, f.gear) }, (e) => { this.featsNote = e instanceof Error ? e.message : 'Not now' }).then(() => { if (this.screen === 'garage') this.render() })
   }
 
   private panel(): HTMLElement {

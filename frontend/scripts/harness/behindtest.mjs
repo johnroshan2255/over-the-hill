@@ -14,7 +14,7 @@ const OUT = process.argv[3] ?? null
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oth-behind-'))
-const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', userDataDir: dir, protocolTimeout: 600000, args: ['--use-angle=d3d11', '--window-size=1280,720', '--autoplay-policy=user-gesture-required'], defaultViewport: { width: 1280, height: 720 } })
+const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', userDataDir: dir, protocolTimeout: 600000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--window-size=1280,720', '--autoplay-policy=user-gesture-required'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage()
 const errors = []
 p.on('pageerror', (e) => errors.push(String(e.message ?? e)))

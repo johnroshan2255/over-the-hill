@@ -10,7 +10,7 @@ import fs from 'node:fs'
 const out = process.argv[2] || 'roadcheck'
 fs.mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 600000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio', '--window-size=960,600'], defaultViewport: { width: 960, height: 600 } })
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 600000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--ignore-gpu-blocklist', '--mute-audio', '--window-size=960,600'], defaultViewport: { width: 960, height: 600 } })
 const p = await b.newPage()
 p.on('pageerror', (e) => console.log('pageerror', e.message))
 await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=high&hour=13&time=0&weather=clear&save=0&sound=0&tour=0&tips=0&drive=0${process.env.QS ? '&' + process.env.QS : ''}`, { waitUntil: 'load' })

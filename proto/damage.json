@@ -31,6 +31,11 @@
     "breakDv": 3,
     "radius": 0.35
   },
+  "door": {
+    "openFrom": 0.25,
+    "tearDv": 4,
+    "reach": 0.45
+  },
   "spare": {
     "cushion": 0.45,
     "give": 0.12,
