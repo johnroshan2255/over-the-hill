@@ -99,6 +99,12 @@ impl Ground {
         self.far.as_ref().map_or(self.half(), |f| -f.origin)
     }
 
+    /// Half the PLAYED land's width (m) — the game's `MapData.play`: the outland's grid less its 2 km rim (the box's, if
+    /// the map has none). The crew's survey grid spans it, as the game's (Survey.ts, the regions' fog) does.
+    pub fn play_half(&self) -> f32 {
+        self.far.as_ref().map_or(self.half(), |f| (-f.origin - 2048.0).max(self.half()))
+    }
+
     /// The baked height at grid cell (i, j) (clamped).
     pub fn base(&self, i: i32, j: i32) -> f32 {
         if self.h.is_empty() {

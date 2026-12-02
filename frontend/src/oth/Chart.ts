@@ -157,7 +157,10 @@ function boxesOf(lines: number[][][]): number[][] {
  *  only the roads whose box meets it, 50 m round — the minimap's few hundred metres were stroking all 17 000 points of
  *  the outland's 16 km every redraw (2026-12-01, the drive's profile: 3 % of a slow phone's frame); what's drawn in
  *  the view is the same to the pixel (the canvas clips the rest; a road's stroke is far less than 50 m wide). */
-export function drawRoads(g: CanvasRenderingContext2D, meta: MapMeta, P: Project, w: number, view?: { x0: number; z0: number; x1: number; z1: number }): void {
+/** Which of a set of lines SHOW (Regions.lineOpen — none lying wholly under the fog is stroked); none: all of them. */
+export type LineShown = (lines: readonly (readonly [number, number][])[], i: number) => boolean
+
+export function drawRoads(g: CanvasRenderingContext2D, meta: MapMeta, P: Project, w: number, view?: { x0: number; z0: number; x1: number; z1: number }, shown?: LineShown): void {
   const lines = meta.outland?.trails?.lines
   if (!lines) return
   const boxes = view ? boxesOf(lines) : null
@@ -167,6 +170,7 @@ export function drawRoads(g: CanvasRenderingContext2D, meta: MapMeta, P: Project
     g.beginPath()
     lines.forEach((L, i) => {
       if (view && boxes) { const q = boxes[i]; if (q[2] < view.x0 - 50 || q[0] > view.x1 + 50 || q[3] < view.z0 - 50 || q[1] > view.z1 + 50) return }
+      if (shown && !shown(lines, i)) return
       L.forEach(([x, z], k) => { const [px, py] = P(x, z); if (k) g.lineTo(px, py); else g.moveTo(px, py) })
     })
     g.stroke()
@@ -174,7 +178,7 @@ export function drawRoads(g: CanvasRenderingContext2D, meta: MapMeta, P: Project
 }
 /** THE NARROW WAYS (meta.paths — paths.ts: paths to the lakes and valleys, shortcuts, the towns' alleys): a thin dashed
  *  line in the tracks' brown, `w` px; the SECRET passages are on no map. */
-export function drawPaths(g: CanvasRenderingContext2D, meta: MapMeta, P: Project, w: number, view?: { x0: number; z0: number; x1: number; z1: number }): void {
+export function drawPaths(g: CanvasRenderingContext2D, meta: MapMeta, P: Project, w: number, view?: { x0: number; z0: number; x1: number; z1: number }, shown?: LineShown): void {
   const ps = meta.paths
   if (!ps?.lines.length) return
   g.lineJoin = g.lineCap = 'round'
@@ -185,12 +189,34 @@ export function drawPaths(g: CanvasRenderingContext2D, meta: MapMeta, P: Project
     ps.lines.forEach((L, i) => {
       if (ps.kind[i] === 'secret') return
       if (view && !L.some(([x, z]) => x > view.x0 - 50 && x < view.x1 + 50 && z > view.z0 - 50 && z < view.z1 + 50)) return
+      if (shown && !shown(ps.lines, i)) return
       L.forEach(([x, z], k) => { const [px, py] = P(x, z); if (k) g.lineTo(px, py); else g.moveTo(px, py) })
     })
     g.stroke()
   }
   g.setLineDash([])
 }
+/** YOUR PLANE (the Kestrel — 2026-12-02, the user: "mark the plane's place on the map"): a white disc rimmed in the
+ *  game's amber, a plane's top view in it turned to its heading (`heading`: rad, clockwise from north on the chart);
+ *  drawn over the fog, as GTA marks your own aircraft. `k` its size. */
+export function drawPlane(g: CanvasRenderingContext2D, x: number, y: number, k: number, heading: number): void {
+  g.save()
+  g.translate(x, y)
+  g.fillStyle = 'rgba(255, 255, 255, 0.97)'; g.strokeStyle = '#f5a623'; g.lineWidth = 2.2 * k
+  g.beginPath(); g.arc(0, 0, 11 * k, 0, Math.PI * 2); g.fill(); g.stroke()
+  g.rotate(heading)
+  g.fillStyle = '#1c2a3a'
+  const s = k * 0.95
+  g.beginPath()
+  // (nose up: the fuselage, the high wing across, the tailplane)
+  g.moveTo(0, -8 * s); g.lineTo(1.2 * s, -6.5 * s); g.lineTo(1.2 * s, -2.6 * s); g.lineTo(8.4 * s, -1.6 * s); g.lineTo(8.4 * s, 0.4 * s)
+  g.lineTo(1.2 * s, 0.6 * s); g.lineTo(0.9 * s, 5 * s); g.lineTo(3.6 * s, 5.8 * s); g.lineTo(3.6 * s, 7.2 * s); g.lineTo(0, 7 * s)
+  g.lineTo(-3.6 * s, 7.2 * s); g.lineTo(-3.6 * s, 5.8 * s); g.lineTo(-0.9 * s, 5 * s); g.lineTo(-1.2 * s, 0.6 * s); g.lineTo(-8.4 * s, 0.4 * s)
+  g.lineTo(-8.4 * s, -1.6 * s); g.lineTo(-1.2 * s, -2.6 * s); g.lineTo(-1.2 * s, -6.5 * s)
+  g.closePath(); g.fill()
+  g.restore()
+}
+
 /** A place of the outland (the World Tree, the crater, the mesa, the arch, a view, a lake) and a peak: its mark. */
 const OUT_ICON: Record<OutPlace['kind'], string> = { worldtree: '♣', crater: '◎', mesa: '▬', arch: '∩', peak: '▲', view: '◭', pass: '⇡', lake: '≈', canyon: '⋁', rocks: '∎', bog: '∴', ford: '≋' }
 export function drawOutPlace(g: CanvasRenderingContext2D, kind: OutPlace['kind'], x: number, y: number, k: number): void {
@@ -204,7 +230,7 @@ export function drawOutPlace(g: CanvasRenderingContext2D, kind: OutPlace['kind']
 }
 
 /** The tracks (rock-crawling routes dashed) and the bridges, `w` px wide, the ones whose box meets the view. */
-export function drawTracks(g: CanvasRenderingContext2D, meta: MapMeta, P: Project, w: number, view: { x0: number; z0: number; x1: number; z1: number }): void {
+export function drawTracks(g: CanvasRenderingContext2D, meta: MapMeta, P: Project, w: number, view: { x0: number; z0: number; x1: number; z1: number }, shown?: LineShown): void {
   const rough = new Set(meta.trails.rough ?? [])
   const boxes = trackBoxes(meta)
   g.lineJoin = g.lineCap = 'round'
@@ -212,6 +238,7 @@ export function drawTracks(g: CanvasRenderingContext2D, meta: MapMeta, P: Projec
     meta.trails.lines.forEach((L, i) => {
       const b = boxes[i]
       if (b[2] < view.x0 || b[0] > view.x1 || b[3] < view.z0 || b[1] > view.z1) return
+      if (shown && !shown(meta.trails.lines, i)) return
       g.beginPath()
       L.forEach(([x, z], k) => { const [px, py] = P(x, z); if (k) g.lineTo(px, py); else g.moveTo(px, py) })
       g.setLineDash(rough.has(i) ? [w * 1.3, w] : [])

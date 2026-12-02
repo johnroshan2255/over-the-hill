@@ -11,7 +11,8 @@ code, how it's checked, and whether it waits on the user. Those files keep the d
 | `539c052` | four bush airstrips in the outland's far corners (`AIRSTRIPS.md`) |
 | `086ee46` | THE KESTREL: model (`plane.py`), flight model (`FlightSim.ts`, `npm run test:flight`), in the game (`Plane.ts`): F by its door, first / third person, crashes, co-op kind 7 |
 | `617598c` | four in the plane: co-op passengers (seats 1–3), each player's plane in its own bay |
-| (next) | the plane finished (§2): aids in SETTINGS, parked planes and damage on the wire, the pilot dropping mid-air, the climb-in clips, fuel, lights, weather, the landing guide, the map, repairs, a gamepad, water |
+| `fda5ced` | the plane finished (§2): aids in SETTINGS, parked planes and damage on the wire, the pilot dropping mid-air, the climb-in clips, fuel, lights, weather, the landing guide, the map, repairs, a gamepad, water |
+| (next) | THE WHOLE COUNTRY LOCKED (`PLAN_explore.md` (9)): fifteen regions — the outland's ten towers —, the fog and the survey over all of it (the server's crew grid too, old saves carried), white and light, your plane on the map, the minimap drawing only what shows; `mapfog.mjs`, `climbout.mjs` |
 
 Checked headless only: `planetest.mjs` (solo take-off → landing → crash → reset, in and out by the clips),
 `planedoor.mjs`, `planeextras.mjs` (night, rain, the yard, a ditching, the map), `planeland.mjs` (every strip's way in),
@@ -26,15 +27,17 @@ The rule: 60 fps on a ₹15k phone at its tier. Nothing since 2026-11-30 has bee
 
 1. **Run `PLAN_phone_test.md`** on the user's POCO over USB (adb is on the Mac: `~/Library/Android/sdk/platform-tools/adb`,
    USB debugging on): the drive, the outland woods' wait, the glade grass, the three-way paint, the hills.
-2. **The plane on the phone** — new, never measured:
+2. **The fog over the whole country on the phone** (2026-12-02): its warm-up's worst frame 16 ms at a 4× CPU throttle, an
+   unlock's repaint 1.4 ms here — measure both on the POCO, and the minimap's redraw with land showing (3.6–4.6 ms at 4×).
+3. **The plane on the phone** — new, never measured:
    - its cost per tier: `?plane=0` against the default, interleaved A/B (`abq.mjs`), at the strip and in flight over the
      outland (the plane streams the physics round itself when low — `physics.follow`);
    - the phone model (`kestrel.m.glb`, 6.4 k triangles, a 1024² paint image) at LOW / MEDIUM;
    - the touch flying by thumb: the stick as the yoke, POWER / SLOW, the flap pads, GET OUT (`cooptouch.mjs` sizes them,
      nobody has thumbed them);
    - first person in the cabin at the phone's resolution (the dials' ticks legible?).
-3. **Nine other cars in view** at CPU ×4 (`coopcost.mjs` draws one) — on the PC, or a harness faking nine remotes.
-4. **Car damage on a phone** (`NEXT_damage.md`).
+4. **Nine other cars in view** at CPU ×4 (`coopcost.mjs` draws one) — on the PC, or a harness faking nine remotes.
+5. **Car damage on a phone** (`NEXT_damage.md`).
 
 Pass: 60 fps held (≤ 2 % of frames over 20 ms) in each; anything over → `PERF.md`'s rules (picture-identical first).
 

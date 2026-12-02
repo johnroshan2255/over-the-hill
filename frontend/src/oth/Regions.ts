@@ -35,8 +35,32 @@ export const VALLEY_REGIONS: RegionDef[] = [
   { id: 4, name: 'Heron Ridge', tower: 402, fresh: { name: 'Heron Ridge Tower', x: -1190, z: 1330 } },
 ]
 
+/**
+ * THE OUTLAND'S REGIONS (2026-12-02, the user: "make sure the entire map is hidden — make all the map locked; now only
+ * the valley is locked, lock all of it, add several regions"): the country beyond the valley cut among its own ten
+ * towers (outland.py's — each on a levelled pad, a road 11–14 m off: climbable as they stand), each region the land
+ * nearer its tower than any other's, the valley's five included. Named for what lies in them.
+ */
+export const OUTLAND_REGIONS: RegionDef[] = [
+  { id: 5, name: 'Table Rock Country', tower: 300 },   // Granite Watch — Table Rock, Stillwater, Whitecrown
+  { id: 6, name: 'Windy Gap', tower: 301 },            // the Shallows
+  { id: 7, name: 'Stag Ridge', tower: 302 },
+  { id: 8, name: 'The Far Country', tower: 303 },      // the World Tree, the Giant's Gate
+  { id: 9, name: "Hawk's Rest", tower: 304 },          // Skyfall Canyon
+  { id: 10, name: 'Cinder Top', tower: 305 },          // the Sunken Meadow, the Boulder Field
+  { id: 11, name: 'The Lonesome Hills', tower: 306 },  // Heron Lake
+  { id: 12, name: 'High Meadow', tower: 307 },         // Raven Peak
+  { id: 13, name: 'Thunder Knob', tower: 308 },        // Long Mere, Blackwater Bog
+  { id: 14, name: 'Three Valleys', tower: 309 },
+]
+/** The fog's canvas and its mask: S² over the played land (the whole country: 12 288 m — 16 m a pixel; the valley
+ *  alone, `?outland=0`: 5 m). The map's fog volume (MapFog) and the minimap share it. */
+export const FOG_S = 768
+
 /** (where you've been: the flat fog's alpha there — thinned, the land just showing through) */
 const SEEN_A = 178
+/** the flat fog's grey for each billow byte (`base.m`): 222–255, as a pixel's R, G and B in a little-endian RGBA word */
+const Fog32 = Uint32Array.from({ length: 256 }, (_, b) => { const g = Math.round(222 + (33 * b) / 255); return g | (g << 8) | (g << 16) })
 
 /** What a region pays when it's unlocked (◆) — journal.ts REWARD.tower. */
 const KEY = (map: string) => `oth.regions.${map}`
@@ -71,19 +95,25 @@ export interface Reveal { id: number; t0: number; ms: number }
 export const REVEAL_MS = 4600
 
 export class Regions {
-  readonly list = VALLEY_REGIONS
+  /** The valley's five; the whole country played (MapData.play past the box): the outland's ten too — ids are indices */
+  readonly list: RegionDef[]
   readonly unlocked = new Set<number>()
   /** The towers' places (x, z), by region. */
   private readonly at: { x: number; z: number }[]
   reveal: Reveal | null = null
   /** Told on each unlock (main.ts: the money, the toast, co-op). */
   onUnlock: ((r: RegionDef) => void) | null = null
-  private readonly half: number
+  /** Half the side (m) of the land the regions cover — the played land (MapData.play): the fog, its mask and the
+   *  survey's grid (Survey.ts) all span it. */
+  readonly half: number
 
-  constructor(private readonly map: MapData, towers: Landmark[]) {
-    this.half = map.half
+  /** `keep`: what's unlocked read from and kept in this browser — not with `?save=0` (a test run never touches the
+   *  player's map: 2026-12-02, it did — Survey's notes were spared, the regions not) */
+  constructor(private readonly map: MapData, towers: Landmark[], private readonly keep = true) {
+    this.half = map.play
+    this.list = map.play > map.half + 100 ? [...VALLEY_REGIONS, ...OUTLAND_REGIONS] : VALLEY_REGIONS
     this.at = this.list.map((r) => { const l = towers.find((t) => t.id === r.tower); return { x: l?.x ?? 0, z: l?.z ?? 0 } })
-    try { for (const id of JSON.parse(localStorage.getItem(KEY(map.meta.id)) ?? '[]') as number[]) this.unlocked.add(id) } catch { /* (nothing kept) */ }
+    if (keep) try { for (const id of JSON.parse(localStorage.getItem(KEY(map.meta.id)) ?? '[]') as number[]) if (this.list[id]) this.unlocked.add(id) } catch { /* (nothing kept) */ }
   }
 
   /** The region (x, z) is in: the nearest tower's. */
@@ -104,9 +134,9 @@ export class Regions {
   /** Region `id` unlocked (false: it was already); `animate`: the map's burn-away is played for it. */
   /** `ms`: how long the burn takes (the 3D reveal sets it from its shots — main.ts) */
   unlock(id: number, animate = true, ms = REVEAL_MS): boolean {
-    if (this.unlocked.has(id)) return false
+    if (this.unlocked.has(id) || !this.list[id]) return false
     this.unlocked.add(id)
-    try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.unlocked])) } catch { /* (not kept) */ }
+    if (this.keep) try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.unlocked])) } catch { /* (not kept) */ }
     if (animate) this.reveal = { id, t0: performance.now(), ms }
     this.onUnlock?.(this.list[id])
     return true
@@ -134,34 +164,42 @@ export class Regions {
    * and the region being revealed burnt back from its tower by a ring with a glowing amber rim. A canvas of S² (the
    * box's 4 km: 8 m a pixel at 512); made again only while a burn plays or when what's unlocked changes.
    */
-  fogCanvas(S = 512): HTMLCanvasElement {
+  fogCanvas(S = FOG_S): HTMLCanvasElement {
     // (2026-11-28, the smoothness pass: ONE canvas for the game — a new one each unlock and a whole repaint a frame
     //  stalled the map 200–560 ms as it opened and burnt; now the whole of it only when what's unlocked changes, and
     //  a burn's frame only the burning region's pixels, only its box sent up)
     const k = this.revealK(), rv = k === null ? null : this.reveal
     const base = this.baseOf(S)
-    let F = this.fogC
-    if (!F || F.S !== S) {
-      const canvas = Object.assign(document.createElement('canvas'), { width: S, height: S }), g = canvas.getContext('2d')!
-      const tint = Object.assign(document.createElement('canvas'), { width: S, height: S })
-      F = this.fogC = { S, canvas, g, img: g.createImageData(S, S), full: '', burn: '', tint, tg: tint.getContext('2d')!, tinted: '' }
-    }
-    const full = `${[...this.unlocked].sort().join(',')}:${rv?.id ?? -1}`
+    const F = this.fogRec(S)
+    const full = this.fullKey(rv)
     if (F.full !== full) {
       // THE WHOLE FOG: the locked regions (and the one about to burn) clouded, the rest clear
-      const d = F.img.data
-      const locked = this.list.map((r) => !this.unlocked.has(r.id) || (rv !== null && rv.id === r.id))
-      for (let q = 0, n = S * S; q < n; q++) {
-        const o = q * 4
-        if (!locked[base.reg[q]]) { d[o + 3] = 0; continue }
-        // (a light neutral grey, softly billowed — tinted to the sky's fog colour after: `tone`; the dark mottle read as
-        //  blotches, 2026-11-29)
-        const m = base.m[q]
-        d[o] = d[o + 1] = d[o + 2] = 150 + 70 * m; d[o + 3] = this.seenAlpha(q, S) // (opaque: no track shows through — 2026-11-29)
+      // (2026-12-02: one tight pass — a pixel a 32-bit store, its grey from a table, the seen cells' bilinear weight
+      //  worked inline a row at a time: 768² (the whole country) took 48 ms a repaint as seenAlpha's per pixel, 105 ms
+      //  on a CPU 4× slower — a hitch at the start and at each unlock; `seenAlpha` stays for the small repaints)
+      const d32 = new Uint32Array(F.img.data.buffer), locked = this.lockedNow(rv)
+      // ONLY REGIONS OPENED since the last paint (an unlock; a burn's start changes nothing — it was locked already): just
+      // their pixels cleared, just their boxes sent up — the whole repaint only when something is locked again (a new game)
+      const was = F.locked
+      let opened: number[] | null = was ? [] : null
+      if (was) for (let id = 0; id < 256; id++) { if (locked[id] && !was[id]) { opened = null; break } if (!locked[id] && was[id]) opened!.push(id) }
+      F.locked = locked
+      if (opened) {
+        for (const id of opened) {
+          const px = base.px[id], bb = base.box[id]
+          if (!px || bb[2] < 0) continue
+          for (let t = 0; t < px.length; t++) d32[px[t]] = 0
+          F.g.putImageData(F.img, 0, 0, bb[0], bb[1], bb[2] - bb[0] + 1, bb[3] - bb[1] + 1)
+        }
+        F.full = full
+        F.burn = ''
+      } else {
+        this.paintRows(F, base, locked, 0, S)
+        F.g.putImageData(F.img, 0, 0)
+        F.full = full
+        F.burn = ''
+        this.painting = null // (the warm's slices, if it was part-way: done here whole)
       }
-      F.g.putImageData(F.img, 0, 0)
-      F.full = full
-      F.burn = ''
     }
     if (rv && k !== null) {
       const key = k.toFixed(3)
@@ -172,10 +210,10 @@ export class Regions {
         for (let t = 0; t < px.length; t++) {
           const q = px[t], o = q * 4, i = q % S, j = (q - i) / S
           const x = -H + (i + 0.5) * cell, z = -H + (j + 0.5) * cell
-          const n1 = base.n1[q], n2 = base.n2[q], m = base.m[q]
+          const n1 = base.n1[q] / 255, n2 = base.n2[q] / 255, m = base.m[q] / 255
           const e = Math.hypot(x - rt.x, z - rt.z) + (n2 - 0.5) * 110 + (n1 - 0.5) * 60 - ring
           if (e < 0) { d[o + 3] = 0; continue }
-          let R = 150 + 70 * m, G = 150 + 70 * m, B = 150 + 70 * m, A = 255
+          let R = 222 + 33 * m, G = 222 + 33 * m, B = 222 + 33 * m, A = 255
           if (e < 70) {
             const u = 1 - e / 70, glow = u * u
             R += (255 - R) * glow; G += (178 - G) * glow; B += (64 - B) * glow
@@ -195,7 +233,7 @@ export class Regions {
       t.globalCompositeOperation = 'copy'
       t.drawImage(F.canvas, 0, 0)
       t.globalCompositeOperation = 'source-atop'
-      t.globalAlpha = 0.65
+      t.globalAlpha = 0.3
       t.fillStyle = `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`
       t.fillRect(0, 0, S, S)
       t.globalAlpha = 1
@@ -204,7 +242,7 @@ export class Regions {
     }
     return F.tint
   }
-  private fogC: { S: number; canvas: HTMLCanvasElement; g: CanvasRenderingContext2D; img: ImageData; full: string; burn: string; tint: HTMLCanvasElement; tg: CanvasRenderingContext2D; tinted: string } | null = null
+  private fogC: { S: number; canvas: HTMLCanvasElement; g: CanvasRenderingContext2D; img: ImageData; full: string; burn: string; tint: HTMLCanvasElement; tg: CanvasRenderingContext2D; tinted: string; /** the regions painted locked (by id) — what an unlock clears alone */ locked: Uint8Array | null } | null = null
   /** THE FOG'S COLOUR (2026-11-29, the user: "the minimap's fog is too grey — it must be like real fog"): the sky's
    *  haze as it is now (main.ts, twice a second, from Atmosphere's uFogColor — pale blue-white by day, warm at dusk,
    *  blue-grey at night, never black): `c` the fog, `lit` its tops in the light (display 0 … 1). MapFog shades its
@@ -236,11 +274,53 @@ export class Regions {
     const v = (at(i0, j0) * (1 - fx) + at(i0 + 1, j0) * fx) * (1 - fy) + (at(i0, j0 + 1) * (1 - fx) + at(i0 + 1, j0 + 1) * fx) * fy
     return Math.round(255 - (255 - SEEN_A) * v)
   }
+  /** The whole fog's rows [ja, jb) painted into the canvas's pixels (not sent up): the locked regions (`locked`, by id)
+   *  white and billowed, thinned where you've been; the rest clear. */
+  private paintRows(F: NonNullable<Regions['fogC']>, base: NonNullable<Regions['base']>, locked: Uint8Array, ja: number, jb: number): void {
+    const S = F.S, d32 = new Uint32Array(F.img.data.buffer), reg = base.reg, mb = base.m
+    // (WHITE AND LIGHT, softly billowed — tinted a little to the sky's fog colour after: `tone`; 2026-12-02, the user:
+    //  "use white and light for it" — it was a mid grey) — grey and opaque (no track shows through — 2026-11-29)
+    const G = Fog32
+    const sn = this.seen, N = sn?.S ?? 1, kc = S / N, cs = sn?.seen, thin = 255 - SEEN_A
+    for (let j = ja; j < jb; j++) {
+      const py = j / kc - 0.5, j0 = Math.floor(py), fy = py - j0
+      const r0 = j0 >= 0 && j0 < N ? j0 * N : -1, r1 = j0 + 1 >= 0 && j0 + 1 < N ? (j0 + 1) * N : -1
+      for (let i = 0, q = j * S; i < S; i++, q++) {
+        if (!locked[reg[q]]) { d32[q] = 0; continue }
+        let a = 255
+        if (cs) {
+          const px = i / kc - 0.5, i0 = Math.floor(px), fx = px - i0, i1 = i0 + 1, ok0 = i0 >= 0 && i0 < N, ok1 = i1 < N
+          const v00 = r0 >= 0 && ok0 ? cs[r0 + i0] : 0, v10 = r0 >= 0 && ok1 ? cs[r0 + i1] : 0
+          const v01 = r1 >= 0 && ok0 ? cs[r1 + i0] : 0, v11 = r1 >= 0 && ok1 ? cs[r1 + i1] : 0
+          if (v00 | v10 | v01 | v11) a = Math.round(255 - thin * ((v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy))
+        }
+        d32[q] = (G[mb[q]] | (a << 24)) >>> 0
+      }
+    }
+  }
+  /** which regions the fog covers now (by id): the locked, and the one about to burn */
+  private lockedNow(rv: { id: number } | null): Uint8Array {
+    const locked = new Uint8Array(256)
+    for (const r of this.list) locked[r.id] = !this.unlocked.has(r.id) || (rv !== null && rv.id === r.id) ? 1 : 0
+    return locked
+  }
+  private fullKey(rv: { id: number } | null): string { return `${[...this.unlocked].sort().join(',')}:${rv?.id ?? -1}` }
+  private fogRec(S: number): NonNullable<Regions['fogC']> {
+    let F = this.fogC
+    if (!F || F.S !== S) {
+      const canvas = Object.assign(document.createElement('canvas'), { width: S, height: S }), g = canvas.getContext('2d')!
+      const tint = Object.assign(document.createElement('canvas'), { width: S, height: S })
+      F = this.fogC = { S, canvas, g, img: g.createImageData(S, S), full: '', burn: '', tint, tg: tint.getContext('2d')!, tinted: '', locked: null }
+    }
+    return F
+  }
+  /** The fog's canvas painted (`warm` done, or the map asked for it): till then the minimap shows the fog plain. */
+  get fogReady(): boolean { return !!this.fogC && this.fogC.full !== '' }
   private toneKey(): string { return this.tone.c.map((v) => Math.round(v * 40)).join(',') }
 
   /** (main.ts, a moment after the world is in) the fog's per-pixel groundwork done a slice at a time, then its canvas
    *  made and painted — the map's first opening pays nothing. Call it till it says done. */
-  warm(budgetMs = 5, S = 512): boolean {
+  warm(budgetMs = 5, S = FOG_S): boolean {
     const t0 = performance.now()
     const w = (this.warming ??= { S, j: 0, b: this.newBase(S) })
     if (w.j < S) {
@@ -249,14 +329,24 @@ export class Regions {
       this.finishBase(w.b)
       this.base = w.b
     }
-    if (!this.fogC) this.fogCanvas(S)
+    if (this.fogReady) return true
+    // (the first paint too a few rows at a time — 768² whole was one 8 ms frame here, ~35 ms on a phone's CPU)
+    const F = this.fogRec(S), rv = this.revealK() === null ? null : this.reveal
+    const p = (this.painting ??= { j: 0, locked: this.lockedNow(rv), key: this.fullKey(rv) })
+    while (p.j < S && performance.now() - t0 < budgetMs) { const jb = Math.min(S, p.j + 16); this.paintRows(F, w.b, p.locked, p.j, jb); p.j = jb }
+    if (p.j < S) return false
+    this.painting = null
+    // (sent up whole once — unless what's locked changed meanwhile: then fogCanvas paints it again, whole)
+    if (F.full === '' && p.key === this.fullKey(rv)) { F.g.putImageData(F.img, 0, 0); F.locked = p.locked; F.full = p.key; F.burn = '' }
     return true
   }
   private warming: { S: number; j: number; b: NonNullable<Regions['base']> } | null = null
+  private painting: { j: number; locked: Uint8Array; key: string } | null = null
 
   /** Each pixel's region (its edge frayed: the point nudged by the noise before its nearest tower is found) and its
    *  noise — worked out once a size: a burn's frames only ring and colour it. */
-  private base: { S: number; reg: Uint8Array; n1: Float32Array; n2: Float32Array; m: Float32Array; px: Uint32Array[]; box: [number, number, number, number][] } | null = null
+  /** (n1, n2, m: the noise as bytes, 0 … 255 — at the whole country's 768² three float arrays were 7 MB) */
+  private base: { S: number; reg: Uint8Array; n1: Uint8Array; n2: Uint8Array; m: Uint8Array; px: Uint32Array[]; box: [number, number, number, number][] } | null = null
   private baseOf(S: number): NonNullable<Regions['base']> {
     if (this.base?.S === S) return this.base
     // (the warm-up not done yet: what's left of it now)
@@ -268,33 +358,75 @@ export class Regions {
   }
   private newBase(S: number): NonNullable<Regions['base']> {
     const n = S * S
-    return { S, reg: new Uint8Array(n), n1: new Float32Array(n), n2: new Float32Array(n), m: new Float32Array(n), px: [], box: [] }
+    return { S, reg: new Uint8Array(n), n1: new Uint8Array(n), n2: new Uint8Array(n), m: new Uint8Array(n), px: [], box: [] }
   }
   private baseRow(b: NonNullable<Regions['base']>, j: number): void {
     const S = b.S, H = this.half, cell = (2 * H) / S, z = -H + (j + 0.5) * cell
     for (let i = 0; i < S; i++) {
       const x = -H + (i + 0.5) * cell, q = j * S + i
       const n1 = noise(x / 260, z / 260), n2 = noise(x / 90 + 7.1, z / 90 - 3.3)
-      b.n1[q] = n1; b.n2[q] = n2; b.m[q] = 0.55 * n1 + 0.3 * n2 + 0.15 * noise(x / 30, z / 30)
+      b.n1[q] = n1 * 255; b.n2[q] = n2 * 255; b.m[q] = (0.55 * n1 + 0.3 * n2 + 0.15 * noise(x / 30, z / 30)) * 255
       b.reg[q] = this.of(x + (n1 - 0.5) * 140, z + (n2 - 0.5) * 140).id
     }
   }
   /** Each region's pixels (the burn runs over these alone) and their box. */
   private finishBase(b: NonNullable<Regions['base']>): void {
-    const S = b.S, counts = this.list.map(() => 0)
-    for (let q = 0; q < S * S; q++) counts[b.reg[q]]++
-    b.px = counts.map((c) => new Uint32Array(c))
-    b.box = this.list.map(() => [S, S, -1, -1] as [number, number, number, number])
-    const at = this.list.map(() => 0)
-    for (let q = 0; q < S * S; q++) {
-      const r = b.reg[q], i = q % S, j = (q - i) / S, bx = b.box[r]
-      b.px[r][at[r]++] = q
-      if (i < bx[0]) bx[0] = i; if (j < bx[1]) bx[1] = j; if (i > bx[2]) bx[2] = i; if (j > bx[3]) bx[3] = j
+    // (2026-12-02: flat typed arrays and rows — the arrays of arrays and a modulo a pixel took 32 ms at 768², in one
+    //  frame of the warm-up)
+    const S = b.S, n = this.list.length, reg = b.reg, counts = new Uint32Array(256), bx = new Int32Array(256 * 4)
+    for (let r = 0; r < 256; r++) { bx[r * 4] = S; bx[r * 4 + 1] = S; bx[r * 4 + 2] = -1; bx[r * 4 + 3] = -1 }
+    for (let j = 0, q = 0; j < S; j++) for (let i = 0; i < S; i++, q++) {
+      const r4 = reg[q] * 4
+      counts[reg[q]]++
+      if (i < bx[r4]) bx[r4] = i; if (j < bx[r4 + 1]) bx[r4 + 1] = j; if (i > bx[r4 + 2]) bx[r4 + 2] = i; if (j > bx[r4 + 3]) bx[r4 + 3] = j
     }
+    b.px = Array.from({ length: n }, (_, r) => new Uint32Array(counts[r]))
+    b.box = Array.from({ length: n }, (_, r) => [bx[r * 4], bx[r * 4 + 1], bx[r * 4 + 2], bx[r * 4 + 3]] as [number, number, number, number])
+    const at = new Uint32Array(256), px = b.px
+    for (let q = 0, N = S * S; q < N; q++) { const r = reg[q]; px[r][at[r]++] = q }
   }
 
   /** Each pixel's region, S² row by row from the north-west (its edge frayed) — the map's fog volume's mask (MapFog). */
-  regionGrid(S = 512): Uint8Array { return this.baseOf(S).reg }
+  regionGrid(S = FOG_S): Uint8Array { return this.baseOf(S).reg }
+
+  /** ANY OF IT SHOWING in the box (m) — some unlocked region's land in it (the fog's grid, its frayed edge, a pixel in
+   *  4 each way): the minimap draws nothing under a whole view of fog. */
+  anyOpen(x0: number, z0: number, x1: number, z1: number): boolean {
+    if (this.all) return true
+    if (!this.unlocked.size) return false
+    const b = this.base
+    if (!b) return true
+    const S = b.S, k = S / (2 * this.half)
+    const i0 = Math.max(0, Math.floor((x0 + this.half) * k)), i1 = Math.min(S - 1, Math.ceil((x1 + this.half) * k))
+    const j0 = Math.max(0, Math.floor((z0 + this.half) * k)), j1 = Math.min(S - 1, Math.ceil((z1 + this.half) * k))
+    for (let j = j0; j <= j1; j += 4) for (let i = i0; i <= i1; i += 4) if (this.unlocked.has(b.reg[j * S + i])) return true
+    return i1 < i0 || j1 < j0 ? false : this.unlocked.has(b.reg[j1 * S + i1])
+  }
+  /** A line (a road, a track, a path) SHOWING: it passes through some unlocked region — the map and the minimap stroke
+   *  no line lying wholly under fog (each line's regions worked out once: a point every 40 m along it). */
+  lineOpen(lines: readonly (readonly [number, number][])[], i: number): boolean {
+    if (this.all) return true
+    let m = this.lineRegs.get(lines)
+    if (!m) this.lineRegs.set(lines, (m = lines.map(() => -1)))
+    if (m[i] < 0) {
+      let bits = 0
+      const L = lines[i]
+      // (and 90 m to each side: the fog's edge is frayed ±70 m — a line just over a locked border may show)
+      const at = (x: number, z: number) => { bits |= (1 << this.of(x, z).id) | (1 << this.of(x + 90, z).id) | (1 << this.of(x - 90, z).id) | (1 << this.of(x, z + 90).id) | (1 << this.of(x, z - 90).id) }
+      for (let k = 0; k < L.length; k++) {
+        const [x, z] = L[k]
+        at(x, z)
+        if (k + 1 < L.length) {
+          const [x2, z2] = L[k + 1], n = Math.floor(Math.hypot(x2 - x, z2 - z) / 40)
+          for (let s = 1; s <= n; s++) at(x + ((x2 - x) * s) / (n + 1), z + ((z2 - z) * s) / (n + 1))
+        }
+      }
+      m[i] = bits
+    }
+    for (const id of this.unlocked) if (m[i] & (1 << id)) return true
+    return false
+  }
+  private readonly lineRegs = new WeakMap<object, number[]>()
   /** Each cell's region at S² (its edge frayed as the fog's) — made fresh, not the fog's cached grid (Survey.ts: 64²;
    *  asking regionGrid for another size would throw the fog's away). */
   cellRegions(S: number): Uint8Array {

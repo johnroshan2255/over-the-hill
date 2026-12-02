@@ -1,7 +1,7 @@
 import * as GFX from './gfx'
 import type { Camp } from '../save'
 import { SECRET } from './Wardens'
-import { type Chart, type ClaimMark, claimTag, drawClaim, drawOutPlace, drawPin, drawPaths, drawPlace, drawRoads, drawRoute, drawTracks, ICON, label, onMap, ROUTE, wardenBig } from './Chart'
+import { type Chart, type ClaimMark, claimTag, drawClaim, drawOutPlace, drawPin, drawPlane, drawPaths, drawPlace, drawRoads, drawRoute, drawTracks, ICON, label, onMap, ROUTE, wardenBig } from './Chart'
 import type { Landmarks } from './Landmarks'
 import type { Landmark, MapMeta } from './MapData'
 import { fmtDist, fmtTime, type Guide, type Waypoint } from './Nav'
@@ -46,6 +46,8 @@ export interface MapViewOptions {
   /** FLYING (Plane.ts — PLANE.md §6): the plane's track (x, z pairs) and the GPS's way through the air — straight to the
    *  waypoint, onto a strip's centre line when it's a strip; null: not flying */
   flight?: () => { track: readonly number[]; path: readonly [number, number][] | null } | null
+  /** YOUR PLANE where it stands (not while you fly it — then you're the arrow): marked over the fog */
+  plane?: () => { x: number; z: number; heading: number } | null
 }
 
 /** FLYING on the map: the track flown (amber, thin) and the way on (violet, dashed — the GPS's colour). */
@@ -231,7 +233,7 @@ export class MapView {
     // (the fog's volume: every frame — it drifts)
     if (this.open && this.fog && this.o.regions && this.css) {
       const V = this.view(this.tab)
-      this.fog.render(this.o.regions, V.cx, V.cz, V.v, this.half(this.tab), this.css, performance.now() / 1000)
+      this.fog.render(this.o.regions, V.cx, V.cz, V.v, this.o.regions.half, this.css, performance.now() / 1000)
     }
     if ((this.compassT -= dt) > 0) return
     this.compassT = 0.1
@@ -428,24 +430,26 @@ export class MapView {
     const gd = this.o.guide, w = gd.waypoint
     if (s) {
       const zoomK = Math.max(0.55, 1 + 0.8 * (1 - V.v / half))
-      // (only the roads in view — padded by 10 px of ground: zoomed out, a stroke is many metres wide)
-      const pad = (10 * 2 * V.v) / S
-      drawRoads(g, s.meta, P, 1.9 * k * zoomK, { x0: V.cx - V.v - pad, z0: V.cz - V.v - pad, x1: V.cx + V.v + pad, z1: V.cz + V.v + pad })
-      drawPaths(g, s.meta, P, 1.1 * k * zoomK, { x0: V.cx - V.v, z0: V.cz - V.v, x1: V.cx + V.v, z1: V.cz + V.v })
-      drawTracks(g, s.meta, P, 1.6 * k * zoomK, { x0: V.cx - V.v, z0: V.cz - V.v, x1: V.cx + V.v, z1: V.cz + V.v })
-      const ms = s.meta.mud?.marsh
-      if (ms && !this.o.regions || (ms && this.o.regions!.open(ms.x, ms.z))) { const [mx, my] = P(ms.x, ms.z); label(g, 'The Bog', mx, my, '#4a3423', Math.round(12 * k), true) }
-      // THE FOG over the regions still locked (Regions.ts), burnt back from a tower as its region opens
       const R = this.o.regions
+      // (only the roads in view — padded by 10 px of ground: zoomed out, a stroke is many metres wide — and none lying
+      //  wholly under the fog: Regions.lineOpen)
+      const pad = (10 * 2 * V.v) / S, shown = R ? R.lineOpen.bind(R) : undefined
+      drawRoads(g, s.meta, P, 1.9 * k * zoomK, { x0: V.cx - V.v - pad, z0: V.cz - V.v - pad, x1: V.cx + V.v + pad, z1: V.cz + V.v + pad }, shown)
+      drawPaths(g, s.meta, P, 1.1 * k * zoomK, { x0: V.cx - V.v, z0: V.cz - V.v, x1: V.cx + V.v, z1: V.cz + V.v }, shown)
+      drawTracks(g, s.meta, P, 1.6 * k * zoomK, { x0: V.cx - V.v, z0: V.cz - V.v, x1: V.cx + V.v, z1: V.cz + V.v }, shown)
+      const ms = s.meta.mud?.marsh
+      if (ms && (!R || R.open(ms.x, ms.z))) { const [mx, my] = P(ms.x, ms.z); label(g, 'The Bog', mx, my, '#4a3423', Math.round(12 * k), true) }
+      // THE FOG over the regions still locked (Regions.ts — the whole country's, R.half), burnt back from a tower as
+      // its region opens
       if (R && !this.fog?.ready) {
-        const fog = R.fogCanvas(512), fs = fog.width
+        const fog = R.fogCanvas(), fs = fog.width, fh = R.half
         g.imageSmoothingEnabled = true
-        g.drawImage(fog, ((V.cx - V.v + half) / (2 * half)) * fs, ((V.cz - V.v + half) / (2 * half)) * fs, (V.v / half) * fs, (V.v / half) * fs, 0, 0, S, S)
+        g.drawImage(fog, ((V.cx - V.v + fh) / (2 * fh)) * fs, ((V.cz - V.v + fh) / (2 * fh)) * fs, (V.v / fh) * fs, (V.v / fh) * fs, 0, 0, S, S)
       }
       // (the marks: the layer over the fog)
       g = this.ctx
       g.clearRect(0, 0, S, S)
-      if (R && this.fog) { const V2 = this.view(this.tab); this.fog.render(R, V2.cx, V2.cz, V2.v, half, css, performance.now() / 1000) }
+      if (R && this.fog) { const V2 = this.view(this.tab); this.fog.render(R, V2.cx, V2.cz, V2.v, R.half, css, performance.now() / 1000) }
       // the route: from the car on — flying, the plane's own track and its way through the air instead
       const fl = this.o.flight?.()
       if (fl) drawFlight(g, fl.track, fl.path, P, k * zoomK)
@@ -470,13 +474,15 @@ export class MapView {
         if (found && (!small || V.v < 2200)) label(g, l.name, x, y + (small ? 13 : tower ? 20 : 17) * k, '#3a2414', Math.round((small ? 9 : 10.5) * k), false)
       }
       // the outland's places and its great peaks (always named: they are what there is to drive out to)
+      // (under the fog: not shown — 2026-12-02, the whole country locked)
       for (const q of s.meta.outland?.places ?? []) {
+        if (R2 && !R2.open(q.x, q.z)) continue
         const [x, y] = P(q.x, q.z)
         drawOutPlace(g, q.kind, x, y, k)
         label(g, q.name, x, y + 17 * k, q.kind === 'worldtree' ? '#234d19' : '#3a2414', Math.round((q.kind === 'worldtree' ? 12.5 : 10.5) * k), false)
       }
       if (V.v < 5200) for (const pk of (s.meta.outland?.peaks ?? []).slice(1, 9)) {
-        if (!pk.name) continue
+        if (!pk.name || (R2 && !R2.open(pk.x, pk.z))) continue
         const [x, y] = P(pk.x, pk.z)
         label(g, `▲ ${pk.name} ${Math.round(pk.h)} m`, x, y, '#4a4038', Math.round(10 * k), true)
       }
@@ -494,6 +500,9 @@ export class MapView {
       g.beginPath(); g.moveTo(mx - r, my - r); g.lineTo(mx + r, my + r); g.moveTo(mx + r, my - r); g.lineTo(mx - r, my + r); g.stroke()
       label(g, (m.kind === 'hitch' ? '! ' : '') + m.fps, mx + 8 * k, my - 8 * k, '#d0201a', Math.round(10 * k), false)
     }
+    // YOUR PLANE where it stands (over the fog — you'll want to find it)
+    const pl = this.o.plane?.()
+    if (pl) { const [px, py] = P(pl.x, pl.z); drawPlane(g, px, py, k * 1.1, -pl.heading); label(g, 'Your plane', px, py + 21 * k, '#16120d', Math.round(10.5 * k), false) }
     // the waypoint
     if (w?.world === this.tab) {
       const [wx, wy] = P(w.x, w.z)

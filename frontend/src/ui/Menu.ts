@@ -283,7 +283,7 @@ export class Menu {
     if (p) lost.push(`Your journey — ${(p.travelled / 1000).toFixed(1)} km travelled`)
     if (j.coins > 0) lost.push(`${j.coins.toLocaleString()} ◆ — all your money`)
     const regions = this.counted('oth.regions.'), found = this.counted('oth.found.')
-    lost.push(regions ? `${regions} of 5 regions unlocked — the map goes back under fog` : 'The map — back under fog')
+    lost.push(regions ? `${regions} ${regions === 1 ? "region" : "regions"} unlocked — the map goes back under fog` : 'The map — back under fog')
     if (found) lost.push(`${found} places found`)
     if (j.cars?.length) lost.push(`${j.cars.length} ${j.cars.length === 1 ? 'car' : 'cars'} bought in the garage`)
     if ((j.kits ?? 0) > 0) lost.push(`${j.kits} repair ${j.kits === 1 ? 'kit' : 'kits'}`)

@@ -494,3 +494,43 @@ start is in the valley's middle, 1.5 km and more from the outland: it's done lon
 still in the load for the outland: the Wardens' plan (0.7 s at ×4 — one solid computation, not sliced: run during play
 it would freeze a phone for most of a second), their build, the clutter, the landmarks', the map's preparing (the
 worker: ~0.6 s more).
+
+## 2026-12-02 (9) — the whole country locked: fifteen regions, the plane on the map, the minimap lean
+
+The user: *"make sure the entire map is hidden, also make all the map locked — now we locked only 4 places, we need to
+lock all, and we can add several regions. Also mark the plane's place in the map. Also make sure the minimap is
+optimised — only show and render whichever place is showing, and use white and light for it."*
+
+- **Fifteen regions** (`Regions.ts OUTLAND_REGIONS`): the valley's five and the outland's ten, each the land nearer its
+  tower than any other's — the outland's own ten towers (outland.py's: each on a levelled pad, a road 11–14 m off;
+  climbable as they stand — `climbout.mjs` climbs all ten): Table Rock Country (Granite Watch), Windy Gap, Stag Ridge,
+  The Far Country (the World Tree), Hawk's Rest (Skyfall Canyon), Cinder Top, The Lonesome Hills, High Meadow, Thunder
+  Knob, Three Valleys. Their ids 5–14 (ids are indices; kept unlocks keep). `?outland=0`: the valley's five alone.
+- **The fog over the whole country** (`Regions.half` = `MapData.play`, 6 144 m): the flat fog's canvas and the map's
+  fog volume's mask at `FOG_S` = 768² (16 m a pixel; its noise kept as bytes — 1.8 MB, not 7); the outland's places and
+  peaks hidden under it on the map and the minimap, its ruins (Landmarks.hidden — the region's); only the 15 towers and
+  your plane show through.
+- **White and light**: the flat fog 222–255 grey-white, tinted 30 % to the sky's (was 150–220, 65 %); the map's volume
+  lifted toward white (its shadows 0.8–0.95 of the sky's fog, plus 0.22; its floor too).
+- **The survey's grid** (`Survey.ts`) over the whole country too: 192² cells of 64 m; a save of the box's 64² grid is
+  carried in where its cells lie. An outland region's note: 3 of its places and ~400 cells of its land (~1.6 km², what a
+  valley region asks) as a share of its own — 8–30 % (`Survey.needOf`). THE SERVER the same (`Ground::play_half`, the
+  crew's grid 192², an old `seen` row carried into `seen2` — `cargo test the_old_survey_carried_into_the_whole_country`).
+- **Your plane** on the map and the minimap (`Chart.drawPlane`: a white disc, the amber rim, the Kestrel's top view
+  turned as it stands — "Your plane"), over the fog; not while you fly it (you're the arrow).
+- **The minimap lean** (`Radar.ts`): a view wholly under the fog (`Regions.anyOpen` — the fog's grid read every 4
+  pixels) is drawn as the fog alone: no chart, no roads, no places; else no road, path or track lying wholly in locked
+  land (`Regions.lineOpen` — each line's regions worked out once, 90 m either side for the fog's frayed edge), no
+  outland place under fog. It redraws when a region opens (and 5×/s while one burns) and when your plane moves.
+- The quest log: the outland's ten under "Survey the outland".
+- **Checked**: `mapfog.mjs` (fifteen regions, the fog over ±6 144 m, only the towers and the plane showing, the outland's
+  places hidden till their region opens, the minimap fog-only path); `climbout.mjs` — all ten outland towers climbed
+  from the ladder's foot, the survey, the region unlocked, paid, its places on the map (22–92 each); `coopsurvey.mjs`
+  on the new server (the crew's grid 192 cells, a newcomer after a restart told); an old save's 64² survey and unlocks
+  carried in, each cell where it lay.
+- **Costs** (this laptop; ×4 CPU throttle in brackets): the flat fog's memory 2.4 MB; its whole repaint 8 ms (33) — was
+  48 (105) as a per-pixel `seenAlpha`: one tight pass now, 32-bit stores; AN UNLOCK repaints only the regions opened
+  (1.4 ms, its box alone sent up — a burn's start repaints nothing); the warm-up a slice a frame, the fog's first
+  paint too, its worst frame 3 ms (16) — `finishBase` was 32 ms in one frame; till it's painted the minimap shows
+  the fog plain (no frame builds it whole). The minimap's redraw: all fog 0.2 ms; land showing 0.8–1.4 ms (3.6–4.6);
+  the map's 1.1–1.4 ms (5–8.5) — at 5 a second.

@@ -1,6 +1,6 @@
 import * as GFX from './gfx'
 import type { Camp } from '../save'
-import { type Chart, drawOutPlace, drawPaths, drawPin, drawPlace, drawRoads, drawRoute, drawTracks, type ClaimMark, drawClaim } from './Chart'
+import { type Chart, drawOutPlace, drawPaths, drawPin, drawPlace, drawPlane, drawRoads, drawRoute, drawTracks, type ClaimMark, drawClaim } from './Chart'
 import type { Landmarks } from './Landmarks'
 import type { MapMeta } from './MapData'
 import { fmtDist, fmtTime, type Guide, turnArrow } from './Nav'
@@ -40,6 +40,8 @@ export interface RadarOptions {
   claims?: () => readonly ClaimMark[]
   /** THE REGIONS (Regions.ts): the fog over those still locked */
   regions?: Regions
+  /** YOUR PLANE where it stands (MapView's): marked over the fog */
+  plane?: () => { x: number; z: number; heading: number } | null
 }
 
 /** The car's place in the box (fractions of its width / height). */
@@ -79,6 +81,10 @@ export class Radar {
   private readonly otherEls: HTMLDivElement[] = []
   /** (co-op) the claims drawn last (a change redraws the picture) */
   private claimsKey = ''
+  /** what's unlocked and where the plane stands, as drawn last (a change redraws) */
+  private fogKey = ''
+  /** (the harness — mapfog.mjs) the last redraw: how long it took, whether any of it showed */
+  readonly lastDraw = { ms: 0, open: true, n: 0 }
 
   constructor(private readonly o: RadarOptions) {
     this.root = document.createElement('div')
@@ -167,6 +173,11 @@ export class Radar {
     const routeMoved = !!r && (this.routeT -= dt) <= 0
     const cl = this.o.claims?.() ?? [], ck = cl.map((c) => `${c.x},${c.z},${c.r},${c.colour}`).join('|')
     if (ck !== this.claimsKey) { this.claimsKey = ck; this.mpp0 = 0 }
+    const pl = this.o.plane?.(), R = this.o.regions
+    const fk = `${R ? R.unlocked.size + (R.reveal ? 'r' : '') + (R.fogReady ? 'f' : '') : ''}|${pl ? `${Math.round(pl.x)},${Math.round(pl.z)}` : ''}`
+    if (fk !== this.fogKey) { this.fogKey = fk; this.mpp0 = 0 }
+    // (a region burning open: redrawn as it burns, 5 times a second)
+    if (R?.reveal && (this.burnT -= dt) <= 0) { this.burnT = 0.2; this.mpp0 = 0 }
     if (!this.mpp0 || Math.hypot(dx, dz) > 12 || Math.abs(this.mpp / this.mpp0 - 1) > 0.04 || turned > 0.07 || key !== this.routeKey || routeMoved || (this.o.chart.ready ? 1 : 0) + (this.o.chart.farReady ? 1 : 0) !== this.chartWas) {
       this.redraw(p.x, p.z, head)
       this.routeKey = key
@@ -201,7 +212,16 @@ export class Radar {
     if ((this.plateT -= dt) <= 0) { this.plateT = 0.25; this.writePlate() }
   }
 
+  private burnT = 0
+
+  /**
+   * The picture (north up, round the car). ONLY WHAT SHOWS (2026-12-02, the user: "make sure the minimap is optimised —
+   * only show and render whichever place is showing"): a view wholly under the fog is the fog alone — no chart, no
+   * roads, no places drawn under it; else the lines lying wholly in locked land are left out (Regions.lineOpen), the
+   * outland's places too, and the fog — WHITE, light — laid over the rest.
+   */
   private redraw(cx: number, cz: number, head: number): void {
+    const t0 = performance.now()
     this.x0 = cx; this.z0 = cz; this.mpp0 = this.mpp; this.head0 = head
     this.chartWas = (this.o.chart.ready ? 1 : 0) + (this.o.chart.farReady ? 1 : 0)
     const g = this.g, D = this.D, dp = this.dpr, mpp = this.mpp, C = D / 2
@@ -209,9 +229,20 @@ export class Radar {
     const P = (x: number, z: number): [number, number] => [C + (x - cx) / mpp, C + (z - cz) / mpp]
     const meta = this.o.meta, half = -meta.inner.origin
     const view = { x0: cx - C * mpp, z0: cz - C * mpp, x1: cx + C * mpp, z1: cz + C * mpp }
-    // the ground: beyond the box a dark olive; the chart over the part of it that's in the box
-    g.fillStyle = '#3b3a31'
+    const R = this.o.regions
+    // (the fog not painted yet — the first second or two: the view all fog, plain — fogCanvas would build it in one frame)
+    const open = !R || R.all || (R.fogReady && R.anyOpen(view.x0, view.z0, view.x1, view.z1))
+    this.lastDraw.open = open; this.lastDraw.n++
+    // the ground: beyond the box a dark olive; the chart over the part of it that's in the box — none of it, the view
+    // all fog: the fog's white alone (its billows, tinted to the sky's — Regions.fogCanvas)
+    g.fillStyle = open ? '#3b3a31' : '#eef0f3'
     g.fillRect(0, 0, D, D)
+    if (!open) {
+      this.fogOver(g, view, P, mpp)
+      this.marks(g, cx, cz, head, view, P, mpp, false)
+      this.lastDraw.ms = performance.now() - t0
+      return
+    }
     const chart = this.o.chart
     // (the outland's own chart under the box's — 2026-11-11: the playable land beyond the box)
     if (chart.farReady && chart.far) {
@@ -228,23 +259,37 @@ export class Radar {
         g.drawImage(chart.canvas, (x0 + half) * cs, (z0 + half) * cs, (x1 - x0) * cs, (z1 - z0) * cs, ax, ay, (x1 - x0) / mpp, (z1 - z0) / mpp)
       }
     }
-    drawRoads(g, meta, P, 2.6, view)
-    drawPaths(g, meta, P, 1.5, view)
-    drawTracks(g, meta, P, 2.2, view)
+    const shown = R ? R.lineOpen.bind(R) : undefined
+    drawRoads(g, meta, P, 2.6, view, shown)
+    drawPaths(g, meta, P, 1.5, view, shown)
+    drawTracks(g, meta, P, 2.2, view, shown)
     // (the fog over the regions still locked — Regions.ts)
+    this.fogOver(g, view, P, mpp)
+    this.marks(g, cx, cz, head, view, P, mpp, true)
+    this.lastDraw.ms = performance.now() - t0
+  }
+
+  /** The fog (Regions.fogCanvas — the whole country's) over the view. */
+  private fogOver(g: CanvasRenderingContext2D, view: { x0: number; z0: number; x1: number; z1: number }, P: (x: number, z: number) => [number, number], mpp: number): void {
     const R = this.o.regions
-    if (R) {
-      const x0 = Math.max(-half, view.x0), z0 = Math.max(-half, view.z0), x1 = Math.min(half, view.x1), z1 = Math.min(half, view.z1)
-      if (x1 > x0 && z1 > z0) { const fog = R.fogCanvas(512), fsc = fog.width / (2 * half), [ax, ay] = P(x0, z0); g.drawImage(fog, (x0 + half) * fsc, (z0 + half) * fsc, (x1 - x0) * fsc, (z1 - z0) * fsc, ax, ay, (x1 - x0) / mpp, (z1 - z0) / mpp) }
-    }
+    if (!R || R.all || !R.fogReady) return
+    const H = R.half, x0 = Math.max(-H, view.x0), z0 = Math.max(-H, view.z0), x1 = Math.min(H, view.x1), z1 = Math.min(H, view.z1)
+    if (x1 > x0 && z1 > z0) { const fog = R.fogCanvas(), fsc = fog.width / (2 * H), [ax, ay] = P(x0, z0); g.drawImage(fog, (x0 + H) * fsc, (z0 + H) * fsc, (x1 - x0) * fsc, (z1 - z0) * fsc, ax, ay, (x1 - x0) / mpp, (z1 - z0) / mpp) }
+  }
+
+  /** Over the fog: the route, the places that show, claims, your camp, your plane, the waypoint (icons upright — the
+   *  canvas turns by −head on the screen). `open`: any of the view shows (else only what's always marked). */
+  private marks(g: CanvasRenderingContext2D, cx: number, cz: number, head: number, view: { x0: number; z0: number; x1: number; z1: number }, P: (x: number, z: number) => [number, number], mpp: number, open: boolean): void {
+    const R = this.o.regions, meta = this.o.meta, C = this.D / 2
     // the route ahead
     const gd = this.o.guide, r = gd.route
     if (r) drawRoute(g, r.pts, r.off, P, 3.6, r.seg, r.pos())
     // upright icons (the canvas turns by −head on the screen)
     const up = (x: number, y: number, f: () => void) => { g.save(); g.translate(x, y); g.rotate(head); f(); g.restore() }
     const inView = (x: number, z: number) => x > view.x0 && x < view.x1 && z > view.z0 && z < view.z1
+    // (the places: the towers show through the fog, the rest only where it's open — Landmarks.hidden)
     for (const l of this.o.lm.list) if (inView(l.x, l.z) && !this.o.lm.hidden(l)) { const [x, y] = P(l.x, l.z); up(x, y, () => drawPlace(g, l, this.o.lm.found.has(l.id) || l.kind === 'shop' || !!R?.ofTower(l.id), 0, 0, 0.62)) }
-    for (const q of meta.outland?.places ?? []) if (inView(q.x, q.z)) { const [x, y] = P(q.x, q.z); up(x, y, () => drawOutPlace(g, q.kind, 0, 0, 0.62)) }
+    if (open) for (const q of meta.outland?.places ?? []) if (inView(q.x, q.z) && (!R || R.open(q.x, q.z))) { const [x, y] = P(q.x, q.z); up(x, y, () => drawOutPlace(g, q.kind, 0, 0, 0.62)) }
     // (co-op) the land claimed: its circle and its flag (upright)
     for (const c of this.o.claims?.() ?? []) {
       if (c.x + c.r < view.x0 || c.x - c.r > view.x1 || c.z + c.r < view.z0 || c.z - c.r > view.z1) continue
@@ -256,6 +301,9 @@ export class Radar {
       const [x, y] = P(mine.x, mine.z)
       up(x, y, () => { g.font = '13px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText('⛺', 0, 0) })
     }
+    // your plane (turned as it stands; the disc upright with the rest)
+    const pl = this.o.plane?.()
+    if (pl && inView(pl.x, pl.z)) { const [x, y] = P(pl.x, pl.z); g.save(); g.translate(x, y); drawPlane(g, 0, 0, 0.78, -pl.heading); g.restore() }
     // the waypoint, held inside the box's edge when it's off the radar
     const w = gd.waypoint, tgt = w
     if (tgt) {

@@ -112,7 +112,8 @@ export class QuestLog {
     const list = R.list.map((r) => {
       const st = this.status(r.id), s = H.survey.state(r.id)
       const prog = st.key === 'done' ? `${this.placesOf(r.id).found}/${this.placesOf(r.id).all} places` : `${Math.min(s.found.length, s.need.places)}/${s.need.places} · ${Math.min(100, Math.round(s.explored * 100))}%`
-      return `<button data-q="${r.id}" class="q-row ${st.key}${r.id === this.sel ? ' sel' : ''}"><i>${st.key === 'done' ? '✔' : '♜'}</i><span><b>${esc(r.name)}</b><small>${st.label} · ${prog}</small></span>${r.id === tracked ? '<em title="Tracked">◆</em>' : r.id === now.region ? '<em class="now" title="Now">▶</em>' : ''}</button>`
+      // (the outland's regions under a heading of their own — 2026-12-02, the whole country locked)
+      return `${r.id === 5 ? '<small>Survey the outland</small>' : ''}<button data-q="${r.id}" class="q-row ${st.key}${r.id === this.sel ? ' sel' : ''}"><i>${st.key === 'done' ? '✔' : '♜'}</i><span><b>${esc(r.name)}</b><small>${st.label} · ${prog}</small></span>${r.id === tracked ? '<em title="Tracked">◆</em>' : r.id === now.region ? '<em class="now" title="Now">▶</em>' : ''}</button>`
     }).join('')
     const id = this.sel, r = R.list[id], s = H.survey.state(id), st = this.status(id), P = this.placesOf(id)
     const pct = Math.min(100, Math.round(s.explored * 100)), need = Math.round(s.need.explore * 100)

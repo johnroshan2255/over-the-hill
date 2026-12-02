@@ -68,8 +68,13 @@ export class Survey {
   onCrew: ((cells: number[]) => void) | null = null
   private wasDone = new Set<number>()
 
-  constructor(private readonly regions: Regions, private readonly places: () => readonly Landmark[], private readonly isFound: (l: Landmark) => boolean, half: number, private readonly mapId: string, private readonly keep: boolean) {
+  /** (the grid as kept before 2026-12-02 — the valley's box alone: `boxHalf`; a save of that size is carried in) */
+  private readonly boxHalf: number
+
+  /** `half`: the regions' (Regions.half — the whole country played); `boxHalf`: the valley's box */
+  constructor(private readonly regions: Regions, private readonly places: () => readonly Landmark[], private readonly isFound: (l: Landmark) => boolean, half: number, private readonly mapId: string, private readonly keep: boolean, boxHalf = half) {
     this.half = half
+    this.boxHalf = boxHalf
     this.S = Math.round((2 * half) / CELL)
     this.reg = regions.cellRegions(this.S)
     this.seen = new Uint8Array(this.S * this.S)
@@ -88,6 +93,18 @@ export class Survey {
       const s = localStorage.getItem(KEY(this.mapId))
       if (!s) return
       const b = atob(s)
+      // (a save from before the whole country was surveyed — the box's grid, smaller: each cell carried to where it lies)
+      const oS = Math.round((2 * this.boxHalf) / CELL)
+      if (oS < this.S && b.length === Math.ceil((oS * oS) / 8)) {
+        const off = Math.round((this.half - this.boxHalf) / CELL)
+        for (let q = 0; q < oS * oS; q++) {
+          if (!((b.charCodeAt(q >> 3) >> (q & 7)) & 1)) continue
+          const n = ((q / oS) | 0) + off, k = n * this.S + (q % oS) + off
+          if (!this.seen[k]) { this.seen[k] = 1; this.got[this.reg[k]]++ }
+        }
+        this.dirty = true; this.saveT = 1
+        return
+      }
       for (let q = 0; q < this.seen.length; q++) if ((b.charCodeAt(q >> 3) >> (q & 7)) & 1) { this.seen[q] = 1; this.got[this.reg[q]]++ }
     } catch { /* (nothing kept) */ }
   }
@@ -174,7 +191,7 @@ export class Survey {
 
   /** A region's note as it stands. */
   state(id: number): NoteState {
-    const r = this.regions.list[id], need = NOTES[id] ?? { places: 3, explore: 0.25 }
+    const r = this.regions.list[id], need = this.needOf(id)
     const t = this.regions.towerAt(r)
     const towerL = this.places().find((l) => l.id === r.tower)
     const mine = this.places().filter((l) => !this.regions.ofTower(l.id) && this.regions.of(l.x, l.z).id === id)
@@ -191,9 +208,16 @@ export class Survey {
     return { id, name: r.name, tower: towerL?.name ?? r.name, need, found, hints, explored, placesDone, exploreDone, done: placesDone && exploreDone }
   }
 
+  /** What a region's note asks: the valley's own (NOTES); an outland region's (2026-12-02 — far bigger, 9–20 km²): three
+   *  of its places and about the land a valley region asks (~1.6 km² — 400 cells, a 240 m swath driven ~7 km), as a
+   *  share of its own, 8 % at the least. */
+  needOf(id: number): { places: number; explore: number } {
+    return NOTES[id] ?? { places: 3, explore: Math.round(Math.max(0.08, Math.min(0.3, 400 / Math.max(1, this.total[id] ?? 1))) * 100) / 100 }
+  }
+
   /** (the harness) a region's land marked explored as far as its note asks */
   fill(id: number): void {
-    const need = NOTES[id]?.explore ?? 0.25
+    const need = this.needOf(id).explore
     for (let q = 0; q < this.seen.length && this.explored(id) < need + 0.01; q++) if (this.reg[q] === id && !this.seen[q]) { this.seen[q] = 1; this.got[id]++; this.onSeen?.(q % this.S, (q / this.S) | 0) }
     this.dirty = true
     this.check()

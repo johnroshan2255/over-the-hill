@@ -108,7 +108,7 @@ await sleep(5000)
   const un = await Promise.all([A, B, C].map((p) => p.evaluate(() => window.__oth.unlocked)))
   check(un.every((u) => u.length === 0), 'nobody has a region yet')
   const crew = await B.evaluate(() => window.__oth.coop.session.crew)
-  check(crew && crew.side === 64 && crew.regions.length === 0, `told the crew's survey on joining (a ${crew?.side}-cell grid, ${crew?.runs.length ? 'the start already explored' : 'nothing explored'})`)
+  check(crew && crew.side === 192 &&  crew.regions.length === 0, `told the crew's survey on joining (a ${crew?.side}-cell grid — the whole country's, 2026-12-02, ${crew?.runs.length ? 'the start already explored' : 'nothing explored'})`)
 }
 // (Ravi parked 150 m from the Fork's tower — near enough for the reveal, clear of its note; Meera far off, 1.6 km)
 const T = await A.evaluate((id) => window.__oth.towerOf(id), FORK)

@@ -1,4 +1,4 @@
-import type { Regions } from './Regions'
+import { FOG_S, type Regions } from './Regions'
 
 /** (MapFog.prepare) the noise volume being made in its worker — once a page. */
 let noise: Promise<Uint8Array> | null = null
@@ -22,7 +22,8 @@ export class MapFog {
   private readonly u: Record<string, WebGLUniformLocation | null> = {}
   private readonly maskTex: WebGLTexture
   private maskKey = ''
-  private readonly S = 512
+  /** (the regions' grid — the whole country's: Regions.FOG_S) */
+  private readonly S = FOG_S
   private readonly mask: Uint8Array
   private cleared = false
 
@@ -126,8 +127,9 @@ export class MapFog {
         m[q * 2] = R.unlocked.has(id) ? 0 : 255
         m[q * 2 + 1] = rv && rv.id === id ? 255 : 0
       }
-      // (softened: a hard 8 m mask, sharpened in the shader, edged the fog in stair steps — a phone showed them)
-      blurRG(m, this.S, 3)
+      // (softened: a hard mask, sharpened in the shader, edged the fog in stair steps — a phone showed them; 16 m a
+      //  pixel now, the whole country: 2 px ≈ the 8 m mask's 3)
+      blurRG(m, this.S, 2)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, this.maskTex)
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.S, this.S, gl.RG, gl.UNSIGNED_BYTE, m)
@@ -204,7 +206,7 @@ precision highp float;
 precision highp sampler3D;
 uniform sampler2D uMask;
 uniform sampler3D uNoise;
-uniform vec4 uView;   // the view's centre x, z, half-span (m), the box's half (m)
+uniform vec4 uView;   // the view's centre x, z, half-span (m), the regions' half (m — the whole country's: Regions.half)
 uniform float uTime;
 uniform vec4 uBurn;   // the opening region's tower x, z, the ring (m), on
 uniform float uBurnK; // how far the opening has got (0 … 1)
@@ -286,8 +288,9 @@ void main() {
     for (int s = 1; s <= ${lsteps}; s++) sh += density(p + L * (float(s) * 95.0), c, rim);
     float lit = exp(-sh * 1.05);
     float hk = y / H;
-    // (2026-11-29: the sky's own fog colour, not a fixed grey — shadowed and lower a darker step of it, the tops lit)
-    vec3 base = mix(uFog * 0.55, uFog * 0.82, hk);                                    // shadowed, lower (a soft step: fog, not cotton)
+    // (2026-11-29: the sky's own fog colour, not a fixed grey — shadowed and lower a darker step of it, the tops lit;
+    //  2026-12-02, the user: "use white and light" — the shadows lifted, the whole of it toward white)
+    vec3 base = mix(uFog * 0.8, uFog * 0.95, hk) * 0.75 + 0.22;                       // shadowed, lower (a soft step: fog, not cotton)
     vec3 sun = uLit;                                                                   // the tops in the light
     vec3 cc = base * 0.85 + sun * lit * (0.24 + 0.42 * hk);
     cc += vec3(1.0, 0.66, 0.34) * rim * lit * 0.3;                                     // the opening's edge, lit warm
@@ -299,7 +302,7 @@ void main() {
   // (the bank's floor: a shadowed haze where a column thins — nothing of the chart through the middle of it)
   // (fully opaque where the cover is whole: the chart's roads showed through at 92 % — and a place could)
   float floorA = smoothstep(0.35, 0.92, c);
-  col += T * floorA * uFog * 0.5;
+  col += T * floorA * (uFog * 0.7 + 0.25);
   T *= 1.0 - floorA;
   o = vec4(col, 1.0 - T);
 }`

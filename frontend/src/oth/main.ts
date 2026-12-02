@@ -270,12 +270,14 @@ async function boot() {
     scene.add(w.group)
   }
   enterWorld(world)
-  // THE EXPLORER'S VALLEY (2026-11-28 — docs/PLAN_explore.md): the five REGIONS under fog, each unlocked by climbing its
-  // tower (Regions.ts, Climb.ts); the four REPAIR SHOPS (Shops.ts) — on the map once their region is open
-  const regions = new Regions(world.map, world.places)
+  // THE EXPLORER'S VALLEY (2026-11-28 — docs/PLAN_explore.md): the REGIONS under fog — the valley's five, the outland's
+  // ten (2026-12-02: the whole country locked) — each unlocked by climbing its tower (Regions.ts, Climb.ts); the four
+  // REPAIR SHOPS (Shops.ts) — on the map once their region is open
+  const regions = new Regions(world.map, world.places, saving)
   // THE SURVEY NOTES (Survey.ts, SurveyNote.ts — docs/PLAN_explore.md): a region surveyed from its tower only once its
   // note is done — its land explored, its places visited
-  const survey = new Survey(regions, () => world.places, (l) => world.landmarks.found.has(l.id), world.map.half, world.map.meta.id, saving)
+  // (its grid the regions' — the whole country played, 2026-12-02; a save of the box's alone carried in)
+  const survey = new Survey(regions, () => world.places, (l) => world.landmarks.found.has(l.id), regions.half, world.map.meta.id, saving, world.map.half)
   const note = new SurveyNote()
   // (where you've been: the fog thins there — Regions.seen, MapFog)
   regions.seen = survey.cells
@@ -372,7 +374,7 @@ async function boot() {
     const a = q.get('flightaids')
     if (a === 'off' || a === 'standard') plane.aids = a
   }
-  if (q.get('plane') !== '0' && map.meta.id === 'valley') void plane.load().then(async () => { await renderer.compileAsync(plane.root, camera, scene); scene.add(plane.root); remotePlane.make = () => plane.copy(); remotePlane.seats = () => plane.seats(); remotePlane.hulls = plane.hullPoints; remotePlane.ours = () => (plane.root.visible ? plane.pos : null) }).catch((e) => console.warn('the plane', e))
+  if (q.get('plane') !== '0' && map.meta.id === 'valley') void plane.load().then(async () => { await renderer.compileAsync(plane.root, camera, scene); scene.add(plane.root); remotePlane.make = () => plane.copy(); remotePlane.seats = () => plane.seats(); remotePlane.hulls = plane.hullPoints; remotePlane.ours = () => plane.pos }).catch((e) => console.warn('the plane', e))
   /** In the plane, its pilot (Plane.ts) — the car parked where it was left. */
   let flying = false
   let two: Bike = moto
@@ -772,10 +774,19 @@ async function boot() {
     if (marks) for (const o of marks) if (regions.open(o.x, o.z)) othersOut.push(o)
     return othersOut
   }
+  /** YOUR PLANE where it stands, for the map and the minimap (not while you fly it: you're the arrow then) */
+  const planeAt = { x: 0, z: 0, heading: 0 }
+  const planeMark = () => {
+    if (!plane.ready || flying) return null
+    const p = plane.pos
+    planeAt.x = p.x; planeAt.z = p.z; planeAt.heading = plane.sim.heading
+    return planeAt
+  }
   const charts = (w: World) => {
     const chart = new Chart(w.map, chartSize)
     chart.farGo = playStarted
     const o = { regions, world: w.id, lm: w.landmarks, meta: w.map.meta, chart, guide, camera, carPos: () => ride.pos, carHeading: () => ride.heading, myCamp: () => myCamp, perfMarks: () => (perf.on ? perf.marks : []), others, claims: () => coop?.claims.list ?? [],
+      plane: planeMark,
       flight: () => (flying ? { track: plane.track, path: guide.waypoint && guide.waypoint.world === world.id ? plane.wayTo(guide.waypoint.x, guide.waypoint.z) : null } : null) }
     const mapView = new MapView(o)
     return { chart, mapView, radar: q.get('radar') === '0' ? null : new Radar({ ...o, openMap: () => mapView.toggle(), onMinimize: () => setRadar(false), onRestore: () => setRadar(true) }) }
@@ -2013,7 +2024,7 @@ async function boot() {
     crewRegions.add(r.id)
     coop?.session.unlock(0, r.id)
     const b = regions.bounds(r.id)
-    mapView.revealRegion(r.name, (b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, Math.min(world.map.half, Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 220), `+${REWARD.tower} ◆`)
+    mapView.revealRegion(r.name, (b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, Math.min(regions.half, Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 220), `+${REWARD.tower} ◆`)
     audio.chime()
     setTimeout(() => { if (mapView.isOpen && !regions.reveal) mapView.toggle() }, 7500)
   }

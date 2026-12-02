@@ -436,6 +436,22 @@ impl Crew {
     pub fn explored(&self) -> u32 {
         self.seen.iter().map(|w| w.count_ones()).sum()
     }
+
+    /// The survey as kept before 2026-12-02 — runs over the BOX's grid (`box_half`) — carried into this one (the played
+    /// land's, `play_half`: the same 64 m cells, the box's in its middle).
+    pub fn carry_from_box(&mut self, runs: &[u32], box_half: f32, play_half: f32) {
+        let mut old = Crew::new(box_half);
+        old.set_runs(runs);
+        let off = ((play_half - box_half) / proto::SURVEY_CELL).round() as u32;
+        for q in 0..old.cells() {
+            if old.has(q) {
+                let (i, j) = (q % old.side + off, q / old.side + off);
+                if i < self.side && j < self.side {
+                    self.see(j * self.side + i);
+                }
+            }
+        }
+    }
 }
 
 pub enum Out {
@@ -562,7 +578,10 @@ impl World {
     }
 
     pub fn with_stats(info: WorldInfo, rows: Vec<(String, String, String)>, db: Db, ground: Arc<Ground>, stats: Arc<Stats>) -> World {
-        let crew = Crew::new(ground.half());
+        let crew = Crew::new(ground.play_half());
+        // (the survey as kept before 2026-12-02 — the box's grid: carried into the whole country's — `seen2`)
+        let mut old_seen: Option<Vec<u32>> = None;
+        let mut new_seen = false;
         let events = Events::new(info.visibility == "public", now_ms() as u32);
         let mut w = World {
             crew,
@@ -607,7 +626,8 @@ impl World {
                 "inv" => serde_json::from_str(&data).map(|v| { let _ = w.invs.insert(id.clone(), v); }),
                 "kick" => { w.banned.insert(id.clone()); Ok(()) }
                 "crew" => serde_json::from_str::<Vec<u32>>(&data).map(|v| match id.as_str() {
-                    "seen" => w.crew.set_runs(&v),
+                    "seen2" => { new_seen = true; w.crew.set_runs(&v) }
+                    "seen" => old_seen = Some(v),
                     "found" => w.crew.found.extend(v),
                     "regions" => w.crew.regions.extend(v),
                     _ => {}
@@ -617,6 +637,10 @@ impl World {
             if let Err(e) = ok {
                 tracing::warn!("world {}: bad {kind} row {id}: {e}", w.info.id);
             }
+        }
+        if let (Some(v), false) = (old_seen, new_seen) {
+            let (box_half, play_half) = (w.ground.half(), w.ground.play_half());
+            w.crew.carry_from_box(&v, box_half, play_half);
         }
         let ids: Vec<String> = w.claims.keys().cloned().collect();
         for id in ids {
@@ -1062,7 +1086,7 @@ impl World {
             return Err("too many cells".into());
         }
         let Some(p) = self.ent(sid, 0).map(|e| e.p) else { return Ok(()) };
-        let half = self.ground.half();
+        let half = self.ground.play_half();
         let news: Vec<u32> = cells
             .into_iter()
             .filter(|&q| {
@@ -1074,7 +1098,7 @@ impl World {
             })
             .collect();
         if !news.is_empty() {
-            self.put("crew", "seen", &self.crew.runs());
+            self.put("crew", "seen2", &self.crew.runs());
             self.others(sid, &Ev::Seen { sid, cells: &news });
         }
         Ok(())
@@ -2748,6 +2772,26 @@ mod tests {
         d.set_runs(&c.runs());
         assert!((0..4096).all(|q| c.has(q) == d.has(q)));
         assert_eq!(c.runs().iter().sum::<u32>(), 4096, "to the last cell when the last is explored");
+    }
+
+    #[test]
+    fn the_old_survey_carried_into_the_whole_country() {
+        // (2026-12-02: the crew's survey grid widened from the box (2 048) to the played land (6 144) — a room's kept
+        //  cells come across where they lay)
+        let mut old = Crew::new(2048.0);
+        for q in [0, 1, 65, 2080, 4095] {
+            old.see(q);
+        }
+        let mut new = Crew::new(6144.0);
+        assert_eq!(new.side, 192);
+        new.carry_from_box(&old.runs(), 2048.0, 6144.0);
+        assert_eq!(new.explored(), 5);
+        for q in [0u32, 1, 65, 2080, 4095] {
+            let (x, z) = old.middle(q, 2048.0);
+            let (i, j) = (((x + 6144.0) / proto::SURVEY_CELL) as u32, ((z + 6144.0) / proto::SURVEY_CELL) as u32);
+            assert!(new.has(j * 192 + i), "cell {q} at {x}, {z} carried");
+            assert_eq!(new.middle(j * 192 + i, 6144.0), (x, z));
+        }
     }
 
     #[test]
