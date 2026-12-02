@@ -39,3 +39,41 @@ done: `docs/NEXT_damage.md` §1; what bites: its §3. In short — his car's way
 (`fixed` → `drive`), drawn between them; what is solid of it is its own shape; `reach` stops it where its nose meets
 your car's body; a ram is a dead blow and he stays on you, pushing, before he lets go; your car's CCD is off while
 his is near. Checked by `scripts/harness/ramtest.mjs`.
+
+## Round 6 (2026-12-03): the plane, and nothing popping up
+
+The user, after flying the Kestrel with him on: "he was in my jeep; when I got down his car just spawned … when I got
+into the plane he was stuck, got into his car, but suddenly he came into the plane." What it was, and what he does now:
+
+- **In the plane he took your PARKED JEEP for where you were.** The host's `passenger()` / `car()` only asked if
+  your car existed: in the plane he "boarded" the empty jeep, his marker followed you (`where()` gave your place for a
+  passenger), and when the plane was put back on a strip (R — a jump of over 150 m) `join()` sat him in it. Now the
+  host gives him **`seats()`** — your vehicle's passenger seats as a co-op passenger is given them (`Remotes.ourCar`):
+  the plane's while you're in it, your car's otherwise — and `car()` is null in the plane.
+- **Into the plane as you are:** he walks to its right door (round anything in the way), his last 2.5 m walked by hand
+  (where the clip starts lies inside the plane's own box), and climbs into the co-pilot's seat by the Kestrel's clip
+  (`Seats.ts SeatMove`, `plane_enter_r`; the clips loaded on him — `planeClipsUrl`); out by `plane_exit_r` when
+  you're out. **Your car's passenger seat the same way now** — the door and `car_enter_r` / `car_exit_r`, as a co-op
+  passenger, not put into the seat. New modes: `climbing`, `alighting`, `waiting`.
+- **You take off without him: he WAITS** where he is (mode `waiting`) — his own car, if he was in it, pulls up and
+  he gets out; never your parked one. The plane down and stopped within 120 m of him: he walks over and gets in. You
+  get out far away: he's brought to you from out of sight (`catchUp`) and walks up.
+- **His car never appears in view.** `bringCar()` put it 3.5 m to his right wherever the camera looked; now
+  `hidden()` finds the nearest flat, dry spot 8–70 m from him that the camera's view (the frame before — `cull`)
+  doesn't take in, and he walks to it. His car within 80 m: he walks to that one instead (was 30 m). Back on your way
+  after losing you: only where it can't be seen. 0.025 ms a search, 0.34 ms at worst (every spot seen) — once a car.
+- **Stuck walking: he steps round it** (`steerTo`: right, left, longer each time — was "put there" after 2.5 s, in
+  view: he was put at the plane's door from 37 m), and is put somewhere only when neither end is in view.
+- **Never stuck inside your car.** Walking up beside the parked jeep his body sank into its hull (kinematic, parked)
+  and the walker could move no way at all; now he's moved out by the nearer face, as `carShove` does for you
+  (`outOfCar`, the host's `carBox()` — your car's body wherever you are).
+
+**Co-op:** he's never in a co-op world (`setCompanion`). What could pop there — a remote player's parked car or
+plane: its track was deleted the instant a packet came without it, while that player was still drawn ~100 ms behind
+on foot. Now a track that stops coming ENDS at its tick (`Session.ts Track.end`, `live(t)`) and is drawn to it.
+**Not seen to blink on localhost before or after** (`scripts/harness/coopblink.mjs`: A out of / into the jeep 3×,
+into / out of the plane off its bay — B's every frame) — a guard for a real network's jitter.
+
+Checked by playing it in headless Chrome: `companion.mjs` (all pass), the sequence jeep → plane → out → jeep → his
+car → plane → take-off without him → the plane put back → in again, and out at Ptarmigan Strip 7 km off (he came up
+from 17 m, unseen); `coopblink.mjs`, `coopplane.mjs`, `coopplanedrop.mjs` pass.

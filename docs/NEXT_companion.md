@@ -34,6 +34,7 @@ was made again with it** (its own shape, no spring-back): the hand-off for both 
 | | |
 |---|---|
 | the companion (walks, rides, follows by car) | done — `scripts/harness/companion.mjs` |
+| the companion and the plane, his car out of sight (2026-12-03) | done — `docs/COMPANION.md` round 6; `coopblink.mjs` for co-op's parked cars and planes |
 | the enemy (fists, kicks, knockdowns, rams, runs you down) | done — `scripts/harness/enemy.mjs` |
 | the weapons solo (pistol, AK-47, sniper + scope) | done — `scripts/harness/weapons.mjs` (the katana: removed, round 4) |
 | the pick-ups in the ruins, the map's marks, the wheel's two buttons | done — `scripts/harness/pickups.mjs` |

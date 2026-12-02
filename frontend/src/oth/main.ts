@@ -1472,16 +1472,7 @@ async function boot() {
   })
   /** Your car's PASSENGER seat (the companion's): the driver's mirrored across the car — his hips (car space) and the
    *  spot outside its door (world). */
-  const passengerSeat = () => {
-    if (!car.sim || riding) return null
-    const rim = car.wheelRim, d = car.driverDoor
-    const hipY = vehicleDef(car.id).seatHip ?? (rim ? rim.hub.y - 0.36 : 0)
-    const hips = rim ? new GFX.Vector3(-rim.hub.x, Math.min(hipY, car.roofY - 0.92), rim.hub.z + 0.5) : d ? d.seat.clone().setX(-d.seat.x) : null
-    if (!hips) return null
-    const door = toWorld(d ? new GFX.Vector3(-(d.hinge.x - 0.5), d.hinge.y, d.hinge.z + d.length * 0.5) : new GFX.Vector3(car.half.x + 0.8, 0, 0))
-    return { root: car.root as GFX.Object3D, hips, door, key: car.id, heading: car.sim.heading }
-  }
-  const yourBox = { x: 0, z: 0, hx: 1, hz: 2.2, yaw: 0 }
+  const yourBox = { x: 0, z: 0, hx: 1, hz: 2.2, yaw: 0 }, carBox = { x: 0, z: 0, hx: 1, hz: 2.2, yaw: 0 }
   const STILL = { x: 0, y: 0, z: 0 }
   // (no fights — features.ts: an "enemy" asked for, by an old setting or the URL, is no companion at all)
   const companionKind = (v: string | null | undefined): CompanionKind | null => (v === 'enemy' ? (WEAPONS_ON ? 'enemy' : null) : v === 'friend' || v === '1' ? 'friend' : null)
@@ -1496,8 +1487,15 @@ async function boot() {
       pos: () => ride.pos,
       heading: () => ride.heading,
       speed: () => Math.abs(ride.speedKmh) / 3.6,
-      car: () => (car.sim ? { id: car.id, root: car.root } : null),
-      passenger: passengerSeat,
+      // (in the plane: no car of yours — your parked one is not where you are: 2026-12-03, he sat in it as you flew)
+      car: () => (car.sim && !flying ? { id: car.id, root: car.root } : null),
+      // (your vehicle's passenger seats — the same as a co-op passenger is given: the plane's while you're in it)
+      seats: () => {
+        if (onFoot || riding) return null
+        if (flying) return plane.ready ? { car: { root: plane.root, setDoor: (k: number, v: number) => plane.setDoor(k, v) }, seats: plane.seats(), speed: plane.sim.speed, id: 'kestrel', plane: true, grounded: plane.grounded } : null
+        if (!car.sim || !car.model) return null
+        return { car: { root: car.root, setDoor: (k: number, v: number) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, plane: false, grounded: true }
+      },
       toast: (m) => toast(m),
       jolt: (k, x, y, z) => jolt(k, x, y, z),
       you: () => hero,
@@ -1505,8 +1503,16 @@ async function boot() {
       box: () => {
         const o = yourBox, h = ride.heading
         if (riding) { o.x = ride.pos.x; o.z = ride.pos.z; o.hx = 0.4; o.hz = 1.0 }
+        else if (flying) { o.x = plane.pos.x; o.z = plane.pos.z; o.hx = 1.4; o.hz = 3.9 }
         else { const b = car.bodyBox, c = Math.cos(h), s = Math.sin(h); o.x = car.pos.x + c * b.cx + s * b.cz; o.z = car.pos.z - s * b.cx + c * b.cz; o.hx = b.hx; o.hz = b.hz }
         o.yaw = h
+        return o
+      },
+      // (your CAR's body, wherever you are — parked while you fly: he's put out of it, never left stuck inside)
+      carBox: () => {
+        if (!car.sim) return null
+        const o = carBox, b = car.bodyBox, h = car.sim.heading, c = Math.cos(h), s = Math.sin(h)
+        o.x = car.pos.x + c * b.cx + s * b.cz; o.z = car.pos.z - s * b.cx + c * b.cz; o.hx = b.hx; o.hz = b.hz; o.yaw = h
         return o
       },
       // (rammed, pushed: the body shoved on — a ram's a little up too, and spun about its height — by its own mass;
@@ -1532,7 +1538,7 @@ async function boot() {
       },
       vel: () => { const b = onFoot ? null : (ride.body as { linvel(): { x: number; y: number; z: number } } | undefined); return b ? b.linvel() : STILL },
       body: () => (onFoot ? null : ((ride.body as RapierBody | undefined) ?? null)),
-    }, scene, map, physics, atmos, shadow, env.farGrid, charUrl, fightUrl, kind)
+    }, scene, map, physics, atmos, shadow, env.farGrid, charUrl, fightUrl, kind, planeClipsUrl)
   }
   setCompanion(companionKind(q.get('companion')))
   // THE WEAPONS (Weapons.ts — docs/WEAPONS.md): what you've found, the one in your hands; `?weapons=all` has them all

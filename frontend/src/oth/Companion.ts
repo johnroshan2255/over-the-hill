@@ -11,6 +11,9 @@ import { group, Groups } from '../physics/PhysicsWorld'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import DAMAGE from '../../../proto/damage.json'
 import { DAMAGE_ON } from './Damage'
+import { SeatMove, sitAt, doorStand, seatWorld, type SeatCar, type SeatSpot } from './Seats'
+/** smoothstep, 0 … 1 */
+const smooth = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k) }
 
 /**
  * THE COMPANION (2026-11-19, the user: "a companion in no-coop mode … a human body, cars, all like us … when I walk he
@@ -29,6 +32,13 @@ import { DAMAGE_ON } from './Damage'
  *               stop and get out: he pulls up behind and gets out.
  *   H           call him: on foot he comes to you; stopped in the car with his close behind, he leaves his and gets in
  *               with you.
+ *   THE PLANE   (2026-12-03, the user: "when I got into the plane he was stuck, got into his car, and suddenly he was in
+ *               the plane"): he walks to its right door and climbs into the co-pilot's seat by the Kestrel's own clip,
+ *               out again when you are; you take off without him: he WAITS where he is (no car of his, never your
+ *               parked one). In and out of YOUR CAR the same way: the door and the clip, as a co-op passenger's
+ *               (Seats.ts — SeatMove), not put into the seat.
+ *   NOTHING POPS (the same day: "his car just spawned"): his car is walked to while it's within 80 m; a new one is
+ *               put where the camera can't see it (`hidden`); he catches up with you from out of sight.
  *
  * Costs what one co-op player does: the walker one draw (skinned), the car three + its shadow.
  */
@@ -44,8 +54,9 @@ export interface CompanionHost {
   speed(): number
   /** Your car (its model id — his is the same — its root). */
   car(): { id: string; root: GFX.Object3D } | null
-  /** Your car's passenger seat (car space: the hips; world: the spot outside its door); null on the bike. */
-  passenger(): { root: GFX.Object3D; hips: GFX.Vector3; door: GFX.Vector3; key: string; heading: number } | null
+  /** YOUR VEHICLE'S PASSENGER SEATS — the plane's while you're in it, else your car's; null on foot or the bike: what
+   *  a co-op passenger is given (Remotes.ourCar), the seat spots in its own space, how fast it goes, on its wheels. */
+  seats(): CompanionSeats | null
   toast(m: string): void
   /** Your own walker (the fight: your blows, your falls). */
   you(): Character
@@ -53,6 +64,8 @@ export interface CompanionHost {
   /** YOUR vehicle's own box in plan: its middle (the world's x, z), its half width and length, the way it points —
    *  what his bumper has to reach to ram it. */
   box(): { x: number; z: number; hx: number; hz: number; yaw: number }
+  /** Your car's body (its middle, half sizes, heading) — wherever you are; null with no car. */
+  carBox(): { x: number; z: number; hx: number; hz: number; yaw: number } | null
   /** Your vehicle SHOVED (his car rams it, pushes it): along (dx, dz) by `dv` m/s, spun by `spin` rad/s; `at`: where
    *  his car met it (the world's), `by`: his car's body — a ram's (the damage is put there: Vehicle.hitHint). */
   shove(dx: number, dz: number, dv: number, spin: number, at?: GFX.Vector3, by?: RAPIER.RigidBody | null): void
@@ -67,7 +80,12 @@ export interface CompanionHost {
   jolt?(k: number, x: number, y: number, z: number): void
 }
 
-type Mode = 'foot' | 'boarding' | 'passenger' | 'toCar' | 'car'
+/** Your vehicle's seats as he's given them (main.ts — the same as co-op's `ourCar`). */
+export interface CompanionSeats { car: SeatCar; seats: SeatSpot[]; speed: number; id: string; plane: boolean; grounded: boolean }
+
+/** foot · boarding (walking to your door) · climbing (in by the clip) · passenger · alighting (out by the clip) ·
+ *  toCar (to his own) · car · waiting (you flew off without him) */
+type Mode = 'foot' | 'boarding' | 'climbing' | 'passenger' | 'alighting' | 'toCar' | 'car' | 'waiting'
 
 /** A FRIEND who walks and rides with you, or an ENEMY who comes after you (the setting — SETTINGS › PLAY). */
 export type CompanionKind = 'friend' | 'enemy'
@@ -138,6 +156,14 @@ export class Companion {
   private readonly tag: HTMLDivElement
   private readonly dist: HTMLElement
   private placed = false
+  /** the seat he's in, climbing into or out of: your vehicle as it was given (Seats.ts), the spot, its key */
+  private aboard: { car: SeatCar; spot: SeatSpot; key: string; plane: boolean } | null = null
+  private move: SeatMove | null = null
+  /** the camera's view, the frame before (cull): what's out of sight */
+  private view: GFX.Frustum | null = null
+  private readonly sphere = new GFX.Sphere()
+  /** you're in the plane: his car stops following and waits */
+  private holdCar = false
   // on foot
   private moving = false
   private stuckT = 0
@@ -145,7 +171,6 @@ export class Companion {
   private real = 0
   private readonly lastMe = new GFX.Vector3(NaN, 0, 0)
   private boardT = 0
-  private seatKey = ''
   // his car: where it stands / goes, its body
   private carOn = false
   private readonly carP = new GFX.Vector3()
@@ -192,6 +217,8 @@ export class Companion {
     charUrl: string,
     private readonly fightUrl: string,
     kind: CompanionKind,
+    /** the Kestrel's door clips (fight.py SET=plane): in and out of its co-pilot's seat as you are */
+    planeUrl?: string,
   ) {
     this.hero = new Character(map, physics, atmos, shadow, farGrid)
     this.hero.leads = false
@@ -218,7 +245,10 @@ export class Companion {
     this.bar.appendChild(this.barFill)
     document.body.appendChild(this.bar)
     this.kind = kind
-    void this.hero.load(charUrl).then(() => { scene.add(this.hero.root, this.hero.shadowMesh); this.ready = true; this.setKind(this.kind) })
+    void this.hero.load(charUrl).then(() => {
+      scene.add(this.hero.root, this.hero.shadowMesh); this.ready = true; this.setKind(this.kind)
+      if (planeUrl) void this.hero.loadClips(planeUrl)
+    })
   }
 
   /** Where he is (the map, the radar). */
@@ -230,9 +260,11 @@ export class Companion {
     return this.listOut
   }
   private readonly listOut = [{ x: 0, z: 0, heading: 0, colour: '', name: '' }]
+  private readonly seatAt = new GFX.Vector3()
   private where(): GFX.Vector3 {
     if (this.mode === 'car') return this.carP
-    if (this.mode === 'passenger') return this.host.pos()
+    // (in your vehicle — or climbing in or out: his seat in it, not where you are)
+    if (this.aboard && (this.mode === 'passenger' || this.mode === 'climbing')) return seatWorld(this.aboard.car, this.aboard.spot, this.seatAt)
     return this.hero.pos
   }
 
@@ -285,20 +317,22 @@ export class Companion {
       H.toast(`${this.name}: coming`)
       return
     }
-    const seat = H.passenger()
-    if (!seat) { H.toast(`${this.name}: no seat on the bike`); return }
-    if (this.mode === 'passenger') return
-    if (H.speed() > 1.5) { H.toast(`Stop for ${this.name} to get in`); return }
+    const S = H.seats(), spot = this.seatFor(S)
+    if (!S || !spot) { H.toast(`${this.name}: no seat on the bike`); return }
+    if (this.mode === 'passenger' || this.mode === 'climbing' || this.mode === 'boarding') return
+    if (S.speed > 1.5 || (S.plane && !S.grounded)) { H.toast(S.plane ? `Land and stop for ${this.name} to get in` : `Stop for ${this.name} to get in`); return }
     if (this.mode === 'car') {
       if (this.carP.distanceTo(H.pos()) > 45) { H.toast(`${this.name} is too far behind`); return }
       this.leaveCar()
-    } else if (this.hero.pos.distanceTo(seat.door) > 45) this.standAt()
+    } else if (this.mode === 'alighting') return
+    // (far off: he comes up from out of sight, near you — never put beside you in view)
+    else if (this.hero.pos.distanceTo(H.pos()) > 45) this.catchUp()
     this.board()
   }
 
   /** Brought to you (the start, a jump): beside you on foot, in your passenger seat in the car, by you on the bike. */
   private join(): void {
-    const H = this.host, seat = H.onFoot() ? null : H.passenger()
+    const H = this.host, S = H.onFoot() ? null : H.seats(), spot = this.seatFor(S)
     // (the enemy: never beside you — he turns up 30 m behind and comes for you)
     if (this.kind === 'enemy') {
       const at = this.behind(30, 8)
@@ -307,9 +341,49 @@ export class Companion {
       this.grace = 2
       return
     }
-    if (seat) { this.standAt(seat.door.x, seat.door.z, seat.heading); this.sitWithYou(); return }
+    if (S && spot) { const st = doorStand(this.hero, S.car, spot); this.standAt(st.x, st.z, st.heading); this.seatIn(S, spot); return }
     this.standAt()
     this.mode = H.onFoot() ? 'foot' : 'toCar'
+  }
+
+  /** The seat he takes in your vehicle: the front passenger's (seat 1 — the plane's co-pilot's). */
+  private seatFor(S: CompanionSeats | null): SeatSpot | null { return S ? S.seats.find((x) => x.seat === 1) ?? S.seats[0] ?? null : null }
+  /** He may get in: you stopped — the plane on its wheels — and he near enough to walk to its door (the plane's: he
+   *  comes over from further — you'd wait for him by it). */
+  private canBoard(S: CompanionSeats): boolean {
+    if (S.speed > 2 || (S.plane && !S.grounded)) return false
+    const spot = this.seatFor(S)
+    if (!spot) return false
+    const st = doorStand(this.hero, S.car, spot)
+    return Math.hypot(st.x - this.hero.pos.x, st.z - this.hero.pos.z) < (S.plane ? 120 : 15)
+  }
+  /** Seated at once (the start, a jump — nothing to watch). */
+  private seatIn(S: CompanionSeats, spot: SeatSpot): void {
+    this.move?.cancel(); this.move = null
+    this.hero.steer = null
+    sitAt(this.hero, S.car, spot)
+    this.aboard = { car: S.car, spot, key: S.id, plane: S.plane }
+    this.mode = 'passenger'
+  }
+  /** At the door: in by the clip (the door opened and shut by his hand — Seats.ts, as a co-op passenger). */
+  private climbIn(S: CompanionSeats, spot: SeatSpot): void {
+    this.hero.steer = null
+    this.mode = 'climbing'
+    this.aboard = { car: S.car, spot, key: S.id, plane: S.plane }
+    this.move = new SeatMove(this.hero, S.car, spot, 'enter', (x, z, a) => this.ground(x, z, a), () => { if (this.mode === 'climbing') this.mode = 'passenger' })
+  }
+  /** Out by his door, the clip (you got out); then on foot where it leaves him. */
+  private alight(): void {
+    const a = this.aboard
+    if (!a || !this.hero.seated) { this.outOfYours(); return }
+    this.mode = 'alighting'
+    this.move = new SeatMove(this.hero, a.car, a.spot, 'exit', (x, z, y) => this.ground(x, z, y), (at) => {
+      this.move = null
+      this.aboard = null
+      const p = at ?? { x: this.hero.pos.x, z: this.hero.pos.z, heading: this.hero.heading }
+      this.standAt(p.x, p.z, p.heading)
+      this.mode = 'foot'
+    })
   }
 
   private board(): void {
@@ -317,23 +391,36 @@ export class Companion {
     this.boardT = 0
   }
 
-  /** Into your passenger seat. */
-  private sitWithYou(): void {
-    const seat = this.host.passenger()
-    if (!seat) { this.mode = 'foot'; return }
-    this.hero.steer = null
-    // (his hands on his knees: car space, either side in front of his hips)
-    const hips = seat.hips, knees: [GFX.Vector3, GFX.Vector3] = [new GFX.Vector3(hips.x - 0.17, hips.y + 0.1, hips.z - 0.36), new GFX.Vector3(hips.x + 0.17, hips.y + 0.1, hips.z - 0.36)]
-    this.hero.sitIn(seat.root, hips, () => knees)
-    this.seatKey = seat.key
-    this.mode = 'passenger'
+  /** PUT OUT OF YOUR CAR'S BODY (2026-12-03: walking up beside your parked jeep his body sank into its hull — a
+   *  kinematic body, parked — and the walker, inside it, could move no way at all): on foot and inside its box, he's
+   *  moved out by the nearer face, as main.ts's carShove does for you. A few cm a frame: never seen. */
+  private outOfCar(): void {
+    const h = this.hero
+    if (h.state !== 'move' || h.seated || this.glide) return
+    const b = this.host.carBox()
+    if (!b) return
+    const c = Math.cos(b.yaw), s = Math.sin(b.yaw), dx = h.pos.x - b.x, dz = h.pos.z - b.z
+    const lx = dx * c - dz * s, lz = dx * s + dz * c
+    const R = 0.36, ox = b.hx + R - Math.abs(lx), oz = b.hz + R - Math.abs(lz)
+    if (ox <= 0 || oz <= 0) return
+    let ex = 0, ez = 0
+    if (ox < oz) ex = (Math.sign(lx) || 1) * Math.min(ox + 0.02, 0.12)
+    else ez = (Math.sign(lz) || 1) * Math.min(oz + 0.02, 0.12)
+    h.shove(ex * c + ez * s, -ex * s + ez * c)
   }
-
-  /** Out of your car on his side. */
+  /** The last steps by hand cut short: back on his feet where he is. */
+  private endGlide(): void {
+    if (!this.glide) return
+    this.glide = null
+    const me = this.hero.pos
+    this.hero.appear(me.x, me.z, this.hero.heading, undefined, me.y + 1)
+  }
+  /** Out of your vehicle at once, beside his door (the enemy's turn, a climb cut short). */
   private outOfYours(): void {
-    const seat = this.host.passenger()
-    if (seat) this.standAt(seat.door.x, seat.door.z, seat.heading)
-    else this.standAt()
+    const a = this.aboard
+    this.move?.cancel(); this.move = null
+    this.aboard = null
+    if (a) { const st = doorStand(this.hero, a.car, a.spot); this.standAt(st.x, st.z, st.heading) } else this.standAt()
     this.mode = 'foot'
   }
 
@@ -356,13 +443,46 @@ export class Companion {
     this.car.damage?.repair()
     this.wreckT = 0
     const p = this.hero.pos, you = this.host.pos()
-    const yaw = Math.atan2(-(you.x - p.x), -(you.z - p.z))
-    // (3.5 m to his right, facing the way he faces: its driver's door — its left — toward him)
-    const x = p.x + Math.cos(yaw) * 3.5, z = p.z - Math.sin(yaw) * 3.5
+    // (2026-12-03, the user: "his car just spawned" — it was put 3.5 m to his right, wherever the camera looked. Now
+    //  where the camera can't see it — the nearest such flat, dry ground 8–70 m from him, facing you —; he walks to it)
+    const at = this.hidden(p.x, p.z, 8, 70, true)
+    const x = at ? at.x : p.x + 3.5, z = at ? at.z : p.z
+    const yaw = Math.atan2(-(you.x - x), -(you.z - z))
     this.carP.set(x, this.groundCar(x, z, p.y + 3) + this.rideH, z)
     this.carYaw = yaw
     this.tilt(0)
     this.carOn = true
+  }
+
+  /** OUT OF SIGHT: the nearest spot r0–r1 m from (cx, cz) the camera's view (the frame before) doesn't take in — on
+   *  ground flat enough (a car's: ≤ 15°), dry, not on you; null if every spot is seen. */
+  private hidden(cx: number, cz: number, r0: number, r1: number, car: boolean): { x: number; z: number } | null {
+    const you = this.host.pos(), slope = car ? 0.27 : 0.6, R = car ? 3.5 : 1.2
+    for (let r = r0; r <= r1; r += 6) {
+      const n = Math.max(8, Math.round((2 * Math.PI * r) / 7))
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 2 * Math.PI, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r
+        if (Math.hypot(x - you.x, z - you.z) < 8) continue
+        if (this.map.waterAt(x, z) !== null) continue
+        const y = this.ground(x, z)
+        if (Math.abs(this.ground(x + 2, z) - this.ground(x - 2, z)) / 4 > slope || Math.abs(this.ground(x, z + 2) - this.ground(x, z - 2)) / 4 > slope) continue
+        if (this.seen(x, y + 1, z, R)) continue
+        return { x, z }
+      }
+    }
+    return null
+  }
+  /** In the camera's view (the frame before) — a sphere at (x, y, z) of radius r. */
+  private seen(x: number, y: number, z: number, r: number): boolean {
+    if (!this.view) return false
+    this.sphere.center.set(x, y, z); this.sphere.radius = r
+    return this.view.intersectsSphere(this.sphere)
+  }
+  /** Far from you on foot: brought to you from out of sight (12–45 m off), never put beside you in view. */
+  private catchUp(): void {
+    const you = this.host.pos()
+    const at = this.hidden(you.x, you.z, 12, 45, false) ?? this.behind(16, 2)
+    this.standAt(at.x, at.z, this.host.heading())
   }
 
   /** His car's turn: its heading, and its tilt from the ground under its wheels; its place on the ground (+ dt eased). */
@@ -432,13 +552,17 @@ export class Companion {
       this.lastMe.copy(me)
     }
     // (you jumped far — a reset, a rest at camp, the crossing: he comes along)
-    if (!Number.isNaN(this.lastYou.x) && this.lastYou.distanceTo(you) > 150 && this.mode !== 'passenger') {
+    // (2026-12-03, the user: "suddenly he came into the plane" — the plane put back on a strip (R) is a jump, and he
+    //  was sat in it from wherever he'd been left: you in the plane without him, he stays where he is — he comes to
+    //  its door when it's down and stopped near him, or to you once you're out)
+    const flyingOff = !H.onFoot() && !!H.seats()?.plane && !this.aboard
+    if (!Number.isNaN(this.lastYou.x) && this.lastYou.distanceTo(you) > 150 && this.mode !== 'passenger' && this.mode !== 'climbing' && this.mode !== 'alighting' && !flyingOff) {
       if (this.mode === 'car') this.carOn = false
       this.join()
     }
     this.lastYou.copy(you)
     const onWheels = !H.onFoot(), hostile = this.kind === 'enemy'
-    if (onWheels) { this.record(); this.ranDown = false; this.downT = 0 }
+    if (onWheels && !H.seats()?.plane) { this.record(); this.ranDown = false; this.downT = 0 }
     if (hostile) {
       this.blowsStep(dt)
       // (five seconds without a blow: both get their breath back)
@@ -453,52 +577,101 @@ export class Companion {
       const g = this.ground(c.root.position.x, c.root.position.z, c.root.position.y + 2)
       this.rideH += (Math.max(0, Math.min(1.5, c.root.position.y - g)) - this.rideH) * Math.min(1, dt * 2)
     }
+    this.outOfCar()
+    const S = onWheels ? H.seats() : null, inPlane = !!S?.plane
+    // (you in the plane: his car stops following — Plane's way is the sky's)
+    this.holdCar = inPlane
     switch (this.mode) {
       case 'foot': {
         if (onWheels) {
-          const seat = H.passenger()
           // (down: he gets up first)
           if (this.hero.isDown) break
-          if (!hostile && seat && H.speed() < 2 && this.hero.pos.distanceTo(seat.door) < 15) this.board()
-          else this.mode = 'toCar'
+          if (!hostile && S && this.canBoard(S)) this.board()
+          // (the plane gone without him: he waits — no car of his, never your parked one)
+          else this.mode = inPlane ? 'waiting' : 'toCar'
           break
         }
         if (hostile) this.fight(dt); else this.follow(dt)
         break
       }
       case 'boarding': {
-        const seat = H.passenger()
-        if (H.onFoot()) { this.mode = 'foot'; break }
-        if (!seat || H.speed() > 2.5) { this.mode = 'toCar'; break }
+        const spot = this.seatFor(S)
+        if (H.onFoot()) { this.endGlide(); this.mode = 'foot'; break }
+        if (!S || !spot || S.speed > 2.5 || (S.plane && !S.grounded)) { this.endGlide(); this.mode = inPlane ? 'waiting' : 'toCar'; break }
         this.boardT += dt
-        const d = Math.hypot(seat.door.x - this.hero.pos.x, seat.door.z - this.hero.pos.z)
-        if (d < 0.9 || this.boardT > 14) { this.sitWithYou(); break }
-        this.steerTo(seat.door.x, seat.door.z, d > 3 ? 4.6 : 1.7, dt)
+        // (to where the clip in starts: beside the door, facing the side)
+        const st = doorStand(this.hero, S.car, spot), me = this.hero.pos, d = Math.hypot(st.x - me.x, st.z - me.z)
+        // (THE LAST STEPS walked by hand, as main.ts walks a co-op passenger to a door: where the clip starts lies
+        //  inside the plane's own box — his body could never reach it, and shuffled there till he was seated from 2 m)
+        if (this.glide) {
+          const g = this.glide
+          g.t += dt
+          const k = smooth(g.t / g.T), x = g.x + (st.x - g.x) * k, z = g.z + (st.z - g.z) * k
+          me.set(x, this.ground(x, z, me.y + 1), z)
+          let dh = st.heading - g.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh))
+          const face = Math.atan2(-(st.x - g.x), -(st.z - g.z))
+          let df = face - g.h; df = Math.atan2(Math.sin(df), Math.cos(df))
+          this.hero.heading = g.h + df * Math.min(1, g.t * 4) * (1 - smooth((k - 0.6) / 0.4)) + dh * smooth((k - 0.6) / 0.4)
+          if (g.t >= g.T) { this.glide = null; this.climbIn(S, spot) }
+          break
+        }
+        if (d < 2.5) {
+          this.hero.steer = null
+          this.hero.stage(me.x, me.y, me.z, this.hero.heading)
+          this.hero.play('walk', { fade: 0.15 })
+          this.glide = { x: me.x, z: me.z, h: this.hero.heading, t: 0, T: Math.max(0.5, d / 1.4) }
+          break
+        }
+        // (held up by the door a long while — a strut, a wheel in his way: in at once, but only from that near)
+        if (this.boardT > 20 && d < 4) { this.seatIn(S, spot); break }
+        this.steerTo(st.x, st.z, d > 3 ? 4.6 : 1.4, dt)
+        break
+      }
+      case 'climbing': {
+        const m = this.move
+        if (!m || m.done) { this.move = null; this.mode = 'passenger'; break }
+        // (you got out, or drove off, as he climbed: he steps back down)
+        if (H.onFoot() || !S || S.speed > 2.5 || S.id !== this.aboard?.key) { this.outOfYours(); break }
+        m.step()
         break
       }
       case 'passenger': {
-        if (H.onFoot()) { this.outOfYours(); break }
-        const seat = H.passenger()
-        if (!seat) { this.outOfYours(); this.mode = 'toCar'; break }
+        if (H.onFoot()) { this.alight(); break }
+        if (!S) { this.outOfYours(); this.mode = 'toCar'; break }
         // (your car swapped in the garage: sat again in the new one)
-        if (seat.key !== this.seatKey) this.sitWithYou()
+        if (S.id !== this.aboard?.key) { const spot = this.seatFor(S); if (spot) this.seatIn(S, spot); else { this.outOfYours(); this.mode = 'toCar' } }
+        break
+      }
+      case 'alighting': {
+        const m = this.move
+        if (!m || m.done) { this.move = null; if (this.mode === 'alighting') this.mode = 'foot'; break }
+        m.step()
+        break
+      }
+      case 'waiting': {
+        // (you flew off without him: he stands where he was; back on foot, he comes to you; the plane down and
+        //  stopped near him, he gets in)
+        if (H.onFoot() || !inPlane) { this.mode = 'foot'; break }
+        if (!hostile && S && this.canBoard(S)) { this.board(); break }
+        this.go(0, 0, 0)
         break
       }
       case 'toCar': {
         if (H.onFoot()) { this.mode = 'foot'; break }
-        const seat = H.car() && !H.riding() ? H.passenger() : null
-        if (!hostile && seat && H.speed() < 1 && this.hero.pos.distanceTo(seat.door) < 12) { this.board(); break }
+        if (inPlane) { this.mode = 'foot'; break }
+        if (!hostile && S && !H.riding() && this.canBoard(S)) { this.board(); break }
         // (HIS CAR IS DEAD — its engine gone, or burnt out: he comes after you on foot; once you are well away from
-        //  the wreck, or 12 s on, another is brought him)
+        //  the wreck, or 12 s on, another is brought him — out of sight)
         if (this.carOn && this.car.damage?.dead) {
           this.wreckT += dt
           if (you.distanceTo(this.carP) < 55 && this.wreckT < 12) { this.steerTo(you.x, you.z, 4.6, dt, 2.5); break }
           this.bringCar()
         }
-        if (!this.carOn || this.carP.distanceTo(this.hero.pos) > 30) this.bringCar()
-        const s = this.car.driverSeat
-        if (!s) break
-        this.v.copy(s.door).applyQuaternion(this.carQ).add(this.carP)
+        // (his own car within 80 m: he goes to it — a car is never moved under the camera's eye)
+        if (!this.carOn || this.carP.distanceTo(this.hero.pos) > 80) this.bringCar()
+        const ds = this.car.driverSeat
+        if (!ds) break
+        this.v.copy(ds.door).applyQuaternion(this.carQ).add(this.carP)
         const d = Math.hypot(this.v.x - this.hero.pos.x, this.v.z - this.hero.pos.z)
         if (d < 0.9) { this.intoCar(); break }
         this.steerTo(this.v.x, this.v.z, d > 3 ? 4.6 : 1.7, dt)
@@ -509,7 +682,9 @@ export class Companion {
         // (his engine has died under him: out he gets)
         if (this.car.damage?.dead && this.carSpeed < 0.5) { this.leaveCar(); break }
         // (you got out and he's pulled up: he gets out)
-        if (H.onFoot() && this.carSpeed < 0.5 && this.joinK >= 1) this.leaveCar()
+        if (H.onFoot() && this.carSpeed < 0.5 && this.joinK >= 1) { this.leaveCar(); break }
+        // (you in the plane, stopped on the ground near him: he pulls up, gets out and comes to its door)
+        if (inPlane && !hostile && S && this.carSpeed < 0.5) { this.leaveCar(); if (this.canBoard(S)) this.board(); else this.mode = 'waiting' }
         break
       }
     }
@@ -520,7 +695,7 @@ export class Companion {
   private follow(dt: number): void {
     const H = this.host, you = H.pos(), me = this.hero.pos
     const dYou = Math.hypot(you.x - me.x, you.z - me.z)
-    if (dYou > RANGE || Math.abs(you.y - me.y) > 25) { this.standAt(); return }
+    if (dYou > RANGE || Math.abs(you.y - me.y) > 25) { this.catchUp(); return }
     // (beside you on your right, half a step back — in the chase camera's view, as a friend walks)
     const spot = this.behind(0.8, 1.9)
     const d = Math.hypot(spot.x - me.x, spot.z - me.z)
@@ -533,19 +708,40 @@ export class Companion {
     this.steerTo(spot.x, spot.z, pace, dt)
   }
 
-  /** Walk toward (x, z) at `pace`; not getting anywhere for 2.5 s: put there. */
+  /** Walk toward (x, z) at `pace`. Held up by something (your parked car, a rock, a wall — 2026-12-03: he walked
+   *  into the jeep between him and the plane and was PUT at its door, in view): he steps round it — to one side, then
+   *  the other, longer each time —; put there only when neither where he is nor where he's going is in view. */
   private steerTo(x: number, z: number, pace: number, dt: number, short = 0): void {
     const me = this.hero.pos
-    this.go(x - me.x, z - me.z, pace)
-    if (this.hero.state === 'move' && this.real < 0.4 && pace > 1) this.stuckT += dt
-    else this.stuckT = Math.max(0, this.stuckT - dt)
-    if (this.stuckT > 2.5) {
-      this.stuckT = 0
-      // (put there — `short` m short of it, on his side: never onto you)
-      const d = Math.hypot(x - me.x, z - me.z) || 1, k = Math.max(0, 1 - short / d)
-      this.standAt(me.x + (x - me.x) * k, me.z + (z - me.z) * k, Math.atan2(-(x - me.x), -(z - me.z)))
+    let dx = x - me.x, dz = z - me.z
+    if (this.detourT > 0) {
+      this.detourT -= dt
+      // (sideways — square to the way he wants, a little forward)
+      const l = Math.hypot(dx, dz) || 1, sd = this.detourSide
+      const ux = dx / l, uz = dz / l
+      dx = -uz * sd + ux * 0.35; dz = ux * sd + uz * 0.35
+      pace = Math.max(pace, 3.2)
     }
+    this.go(dx, dz, pace)
+    if (this.hero.state === 'move' && this.real < 0.4 && pace > 1) this.stuckT += dt
+    else { this.stuckT = Math.max(0, this.stuckT - dt); if (this.real > 1.5 && this.detourT <= 0) this.detours = Math.max(0, this.detours - dt * 0.3) }
+    if (this.stuckT < 0.7) return
+    this.stuckT = 0
+    // (the tries: right 1 s, left 1.6 s, right 2.2 s … — the side flipped each time)
+    this.detours++
+    if (this.detours <= 6) { this.detourSide = this.detours % 2 ? 1 : -1; this.detourT = 0.4 + this.detours * 0.6; return }
+    // (still held: put there — `short` m short of it, on his side, never onto you — but only out of sight)
+    const d = Math.hypot(x - me.x, z - me.z) || 1, k = Math.max(0, 1 - short / d)
+    const tx = me.x + (x - me.x) * k, tz = me.z + (z - me.z) * k
+    if (this.seen(me.x, me.y + 1, me.z, 1.2) || this.seen(tx, this.ground(tx, tz) + 1, tz, 1.2)) { this.detours = 3; return }
+    this.detours = 0
+    this.standAt(tx, tz, Math.atan2(-(x - me.x), -(z - me.z)))
   }
+  /** the last steps to a door, walked by hand: from (x, z, h), t of T s */
+  private glide: { x: number; z: number; h: number; t: number; T: number } | null = null
+  private detourT = 0
+  private detourSide = 1
+  private detours = 0
 
   /** His car along your way: a gap behind you (more the faster you go), never closer than 10 m to you. */
   private drive(dt: number): void {
@@ -583,7 +779,15 @@ export class Companion {
     const gap = hostile ? contact : Math.max(12, Math.min(40, 10 + yours * 0.9))
     const target = end - gap
     // (far behind — he lost you: back on your way out of sight, near the gap)
-    if (target - this.arc > 400) { this.arc = target - 30; this.joinK = 1; this.prevP.set(NaN, 0, 0) }
+    if (target - this.arc > 400 && !this.holdCar) {
+      // (put on your way out of sight: 30 m short of his place, else 60, 90 … — a car never appears in view)
+      for (let back = 30; back <= 150; back += 30) {
+        const q = this.along(target - back, this.vp)
+        if (this.seen(q.x, this.ground(q.x, q.z) + 1, q.z, 3.5)) continue
+        this.arc = target - back; this.joinK = 1; this.prevP.set(NaN, 0, 0)
+        break
+      }
+    }
     const near = !hostile && Math.hypot(you.x - this.carP.x, you.z - this.carP.z) < 10
     // (the way his car points, and how fast YOU go along it)
     const fx = -Math.sin(this.carYaw), fz = -Math.cos(this.carYaw), yv = H.vel(), alongYou = yv.x * fx + yv.z * fz
@@ -600,6 +804,8 @@ export class Companion {
     else if (this.pushT > 0) { this.pushT -= dt; want0 = Math.max(0, alongYou + 1.6) }
     else if (this.ramCool > 0) want0 = off < 7 ? (yours < 2.5 ? -3.2 : Math.max(0, yours - 3)) : Math.min(45, yours)
     else want0 = Math.min(45, yours + 9)
+    // (you in the plane: he pulls up and waits — the way on is the sky's)
+    if (this.holdCar) want0 = 0
     // (DAMAGE: a hurt car is slower — its engine's power left, every wheel bent, flat or gone; a dead one rolls to a stop)
     const fit = this.car.damage ? this.car.damage.drive : 1
     const want = fit <= 0 ? 0 : want0 < 0 ? want0 : Math.min(want0, (hostile ? 45 : 60) * fit)
@@ -827,8 +1033,8 @@ export class Companion {
     this.hero.stance = you.stance = null
     this.bar.style.display = 'none'
     if (kind !== 'enemy' || !this.ready) return
-    if (this.mode === 'passenger') this.outOfYours()
-    if (this.mode === 'boarding' || (this.mode === 'foot' && !this.host.onFoot())) this.mode = 'toCar'
+    if (this.mode === 'passenger' || this.mode === 'climbing' || this.mode === 'alighting') this.outOfYours()
+    if (this.mode === 'boarding' || this.mode === 'waiting' || (this.mode === 'foot' && !this.host.onFoot())) this.mode = 'toCar'
     this.grace = 3
     if (!this.fightReady && !this.fightLoading) {
       this.fightLoading = true
@@ -1152,6 +1358,7 @@ export class Companion {
 
   /** Drawn only when in view; the name tag placed. */
   cull(view: GFX.Frustum, horizon: Horizon, camera: GFX.PerspectiveCamera, w: number, h: number): void {
+    this.view = view
     this.yourBar()
     this.car.cull(view, horizon, this.carOn)
     if (this.ready && this.hero.visible) this.hero.cull(view, horizon)

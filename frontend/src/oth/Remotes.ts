@@ -600,8 +600,8 @@ export class Remotes {
       const pk = r.tracks.get(Slot.Plane), flown = kind === Kind.Plane
       // (parked where OURS stands — left in one another's place: ours wins, theirs not drawn nor solid here)
       let onOurs = false
-      if (!flown && pk?.last) { pk.at(t, this.pp); const o = remotePlane.ours?.(); onOurs = !!o && Math.hypot(this.pp.p[0] - o.x, this.pp.p[2] - o.z) < 9 }
-      if ((flown || pk?.last) && !onOurs) {
+      if (!flown && pk?.live(t)) { pk.at(t, this.pp); const o = remotePlane.ours?.(); onOurs = !!o && Math.hypot(this.pp.p[0] - o.x, this.pp.p[2] - o.z) < 9 }
+      if ((flown || pk?.live(t)) && !onOurs) {
         if (!a.plane && remotePlane.make) { a.plane = remotePlane.make(); if (a.plane) this.scene.add(a.plane.root) }
         if (a.plane) {
           const R = a.plane.root, v = a.planeV, ps = this.pp
@@ -629,13 +629,13 @@ export class Remotes {
         // (in THEIR paint — what their garage has, else the car's own: the same on every screen, 2026-11-28)
         { const id = kind === Kind.Jeep ? r.car || 'offroader' : 'e30'; void a.car.setCar(id, r.paint || carPaint(id)) }
         a.car.pose(s.p, s.q, s.speed, dt)
-      } else if (parked?.last) {
+      } else if (parked?.live(t)) {
         const ps = this.ps
         parked.at(t, ps)
         { const id = ps.kind === Kind.E30 ? 'e30' : r.car || 'offroader'; void a.car.setCar(id, r.paint || carPaint(id)) }
         a.car.pose(ps.p, ps.q, 0, dt)
       }
-      a.car.root.userData.on = kind === Kind.Jeep || kind === Kind.E30 || !!parked?.last
+      a.car.root.userData.on = kind === Kind.Jeep || kind === Kind.E30 || !!parked?.live(t)
       { const q = this.pendingDents.get(r.sid), dm = a.car.damage
         if (q && dm) { for (const d of q) blow(dm, ...d); this.pendingDents.delete(r.sid) } }
       // (their car's own shape — its panels, not the box round its mirrors and bars: Vehicle.carSolid, as the enemy's)
@@ -662,7 +662,7 @@ export class Remotes {
       else a.solidMe = this.unsolid(a.solidMe)
       // their TRAILER: where they say, its wheels turning by how far it went, its jockey wheel up when it's hitched
       const tt = r.tracks.get(Slot.Trailer)
-      if (tt?.last) {
+      if (tt?.live(t)) {
         if (!a.trailer && !a.trailerLoading) {
           a.trailerLoading = true
           const m = new TrailerModel()
@@ -676,7 +676,7 @@ export class Remotes {
           m.root.position.set(ps.p[0], ps.p[1], ps.p[2]); m.root.quaternion.set(ps.q[0], ps.q[1], ps.q[2], ps.q[3]); m.root.updateMatrixWorld(true)
           const d = Number.isNaN(a.trailerAt.x) ? 0 : this.v.set(0, 0, -1).applyQuaternion(m.root.quaternion).dot(this.v2.copy(m.root.position).sub(a.trailerAt))
           a.trailerAt.copy(m.root.position)
-          m.animate(d, !!(tt.last.flags & FLAG_HITCHED), dt)
+          m.animate(d, !!((tt.last?.flags ?? 0) & FLAG_HITCHED), dt)
         }
         const R = this.physics.pw.R
         if (this.ourDist(ps.p[0], ps.p[2]) > (a.solidTr ? SOLID_FAR : SOLID_NEAR)) a.solidTr = this.unsolid(a.solidTr)

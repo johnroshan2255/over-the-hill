@@ -26,7 +26,14 @@ export interface Sample { tick: number; p: [number, number, number]; q: [number,
 /** One remote entity's poses. */
 export class Track {
   readonly s: Sample[] = []
+  /** THE TICK IT STOPPED COMING (their parked car taken back as they got in, their plane boarded): it's drawn till
+   *  the drawn time reaches it — 2026-12-03: deleted the moment the packet came, while they were still drawn on foot
+   *  ~100 ms behind, their car blinked out of the world and popped back as they were drawn in it. */
+  end = Infinity
+  /** Drawn at tick `t`: some pose, and `t` short of its end. */
+  live(t: number): boolean { return this.s.length > 0 && t < this.end }
   add(x: Sample): void {
+    this.end = Infinity
     if (x.flags & FLAG_TELEPORT) this.s.length = 0
     const last = this.s[this.s.length - 1]
     if (last && x.tick <= last.tick) { this.s[this.s.length - 1] = x; return }
@@ -532,7 +539,8 @@ export class Session {
           if (!t) r.tracks.set(e.slot, (t = new Track()))
           t.add({ tick, p: e.p, q: e.q, kind: e.kind, flags: e.flags })
         }
-        for (const s of [...r.tracks.keys()]) if (!slots.has(s)) r.tracks.delete(s)
+        // (one that stopped coming: ended at this tick — dropped 3 s on, long after it's been drawn to its end)
+        for (const [s, t] of [...r.tracks]) if (!slots.has(s)) { if (t.end === Infinity) t.end = tick; else if (tick - t.end > 60) r.tracks.delete(s) }
       }
       return
     }
