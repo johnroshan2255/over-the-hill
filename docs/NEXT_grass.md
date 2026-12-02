@@ -130,8 +130,8 @@ switches: `?gladeoff=mound,sheen,droop,dome,cotton` (a part left out — a wrong
 
 - **A real phone** (`docs/PLAN_phone_test.md`): the numbers above are the Mac's GPU and this laptop's. Run
   `grasscost.mjs` there (no adb on this laptop).
-- **Default or not** — the user's: make the glade THE grass (`Settings.grass`'s default `glade`), or keep it a
-  choice (built: SETTINGS › GRAPHICS › Grass).
+- ~~Default or not~~ — the glade IS the default since 2026-12-02 (the user); the carpet: `?grass=carpet`, or
+  SETTINGS › GRAPHICS › Grass › Carpet.
 - **The cotton at ULTRA on a PC**: the ~0.06 ms the glade costs over the carpet here — a lower near grid, or the far
   sheet only, if it matters.
 - ~~The cave's grass has no cotton~~ — the cave was removed whole (2026-12-02, `docs/NEXT_ground.md`).

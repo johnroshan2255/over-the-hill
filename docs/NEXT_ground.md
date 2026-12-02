@@ -34,8 +34,10 @@ What this round did, and everything still open from it, in order. The details of
 
 1. **The phone** (`docs/PLAN_phone_test.md`): adb is on the Mac (`~/Library/Android/sdk/platform-tools/adb`), no device
    was attached — plug the POCO in (USB debugging on) and run the plan: the glade, the three-way paint, the hills.
-2. **The user's decisions**: the glade as THE grass (`Settings.grass` default) or a choice — the numbers above: ~0.2 ms
-   dearer at ULTRA, cheaper at LOW (the phones' tier); the gorge bridges kept as they were ("A").
+2. **The user's decisions**: ~~the glade as THE grass~~ — DONE 2026-12-02 (the user: "make ?grass=glade the default"):
+   `Settings.grass` defaults to `glade`, `gladeOn()` is true unless `?grass=carpet`; a save from before (it held the old
+   default, `carpet`) is moved to the glade once (`gladeDefault`), a carpet chosen after stays; the old lines commented
+   in `settings.ts` and `Grass.ts`. The gorge bridges kept as they were ("A").
 3. **The canyon's rim**: a sawtooth along the top of the 8 m cliffs — the mesh's own triangles (not the light: the
    bands are gone); a finer grid near cliffs would take it.
 4. **Smaller**:

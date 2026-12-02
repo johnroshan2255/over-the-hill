@@ -369,7 +369,10 @@ uniform vec4 uField;
 // (SETTINGS › GRAPHICS › Grass — 2026-12-01: Carpet / Glade, the settings' `grass` carried as ?grass=glade by
 //  gameParams, the page's own ?grass= over it; read when the grass is built — the title screen's choice counts, a
 //  change in pause restarts the game as Quality does)
-export function gladeOn(): boolean { return typeof location !== 'undefined' && gameParams().get('grass') === 'glade' }
+// export function gladeOn(): boolean { return typeof location !== 'undefined' && gameParams().get('grass') === 'glade' }
+// (the glade THE grass since 2026-12-02 — the user: "make ?grass=glade the default"; ?grass=carpet, or SETTINGS ›
+//  GRAPHICS › Grass: Carpet, the old one)
+export function gladeOn(): boolean { return typeof location !== 'undefined' && gameParams().get('grass') !== 'carpet' }
 
 /** (the glade's A/B, a measurement: ?gladeoff=mound,sheen,droop,dome — that part of its blade left out) */
 function gladeOff(): Record<string, string> {
