@@ -160,22 +160,22 @@ pub fn day_of(ms: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// TODAY'S COPY of the database in `dir` (`ridgewild-2026-11-30.db`), made if it isn't there → its path; the copies
+/// TODAY'S COPY of the database in `dir` (`beyondtheridge-2026-11-30.db`), made if it isn't there → its path; the copies
 /// beyond the newest `keep` dropped. `now_ms`: the caller's clock.
 pub async fn backup(db: &db::Db, dir: &std::path::Path, keep: usize, now_ms: u64) -> anyhow::Result<Option<PathBuf>> {
     std::fs::create_dir_all(dir)?;
-    let file = dir.join(format!("ridgewild-{}.db", day_of(now_ms)));
+    let file = dir.join(format!("beyondtheridge-{}.db", day_of(now_ms)));
     if file.exists() {
         return Ok(None);
     }
     // (made under another name, then given its own: a copy cut short is never taken for a whole one)
-    let part = dir.join(format!(".ridgewild-{}.part", day_of(now_ms)));
+    let part = dir.join(format!(".beyondtheridge-{}.part", day_of(now_ms)));
     let _ = std::fs::remove_file(&part);
     db.backup_to(part.clone()).await?;
     std::fs::rename(&part, &file)?;
     let mut all: Vec<PathBuf> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("ridgewild-") && n.ends_with(".db")))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("beyondtheridge-") && n.ends_with(".db")))
         .collect();
     // (their names sort by day)
     all.sort();

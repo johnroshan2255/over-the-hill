@@ -16,7 +16,7 @@ cargo build --release
 | `OVERHILL_ADDR` | `0.0.0.0:5280` | where it listens (behind Caddy: `127.0.0.1:5280`) |
 | `OVERHILL_DB` | `overhill.db` | the SQLite file (WAL) |
 | `OVERHILL_MAPS` | `../frontend/public/oth` | `<map>/height.bin` + `meta.json`: the ground the server builds on |
-| `OVERHILL_BACKUPS` | — | a folder: the database copied there once a day (`ridgewild-2026-11-30.db`); unset: no copies |
+| `OVERHILL_BACKUPS` | — | a folder: the database copied there once a day (`beyondtheridge-2026-11-30.db`); unset: no copies |
 | `OVERHILL_BACKUP_KEEP` | `7` | how many days' copies are kept |
 | `OVERHILL_ORIGINS` | — | the pages allowed to call the API, comma-separated (`https://*.crazygames.com`: a `*` is one label or more); unset: any |
 | `OVERHILL_ADMIN` | — | the token `/v1/admin/*` answers to (16 characters at least); unset: those pages don't exist |
@@ -26,7 +26,7 @@ cargo build --release
 | `RUST_LOG` | `info` | |
 
 **Putting it on a box** (wss behind Caddy, a systemd service that restarts it, the nightly copies, a draining
-restart): `deploy/` — `Caddyfile`, `ridgewild.service`, `ridgewild.env.example`, `deploy.sh`; the game's build is told
+restart): `deploy/` — `Caddyfile`, `beyondtheridge.service`, `beyondtheridge.env.example`, `deploy.sh`; the game's build is told
 the server's address with `VITE_SERVER=https://… npm run build` (`frontend/src/net/api.ts` `SERVER`).
 
 ## HTTP

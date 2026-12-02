@@ -492,7 +492,7 @@ async fn ready_for_strangers() {
     let dir = std::env::temp_dir().join(format!("overhill-backups-{}", overhill_server::util::rand_id(8)));
     let now = overhill_server::util::now_ms();
     let f = overhill_server::backup(&srv.app.db, &dir, 2, now).await.unwrap().expect("a copy");
-    assert!(f.file_name().unwrap().to_str().unwrap() == format!("ridgewild-{}.db", overhill_server::day_of(now)));
+    assert!(f.file_name().unwrap().to_str().unwrap() == format!("beyondtheridge-{}.db", overhill_server::day_of(now)));
     // (opened from a copy of the copy: opening a database writes its -wal and -shm beside it)
     let probe = std::env::temp_dir().join(format!("overhill-probe-{}.db", overhill_server::util::rand_id(8)));
     std::fs::copy(&f, &probe).unwrap();

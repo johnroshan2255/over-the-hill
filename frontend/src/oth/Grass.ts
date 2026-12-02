@@ -31,8 +31,10 @@ interface Ring { rin: number; rout: number; tile: number; density: number; blade
 const REF_DENSITY = 22
 const REF_FAN = 11
 /** The share of the tier's tufts grown (the user: "reduce grass to 70%" — the amount): a sparser field, the ground
- *  showing between the tufts. Unlike a lower tier's budget, the blades are NOT widened to make up for it. */
-const AMOUNT = 0.7
+ *  showing between the tufts. Unlike a lower tier's budget, the blades are NOT widened to make up for it.
+ *  2026-12-02, the user again: "let's say now it's 100 % — reduce 30 % from it, make it 70 %": 0.7 of the 0.7 → 0.49.
+ *  `?grassamt=` sets it (the A/B: 0.7 the field before). */
+const AMOUNT = Number(new URLSearchParams(location.search).get('grassamt') ?? 0.49) || 0.49
 
 /** The grass's ring in a lens: this much smaller. */
 const LENS_THIN = 1.5

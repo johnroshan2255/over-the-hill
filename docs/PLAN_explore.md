@@ -342,8 +342,9 @@ do"*, CrazyGames' requirements (docs.crazygames.com/requirements), *"the how-to-
   **Beyond the Ridge** at the user's word, with the new key art ("Beyond the Ridge · Off-Road Adventure" painted into it):
   the title screen draws no title of its own now (`.oh-brand-painted`, for screen readers alone); the picture held by
   its top-left corner, the list laid round the painted title (`Menu.fitTitle`: under it, lowered, or at the right on a
-  phone held sideways; upright, the picture across the top). The server's deploy files keep `ridgewild` (the service,
-  its user, its paths, the backups' names) — internal; the box isn't rented yet.
+  phone held sideways; upright, the picture across the top). The server's deploy files renamed too (the user, the same
+  day): `beyondtheridge` — the service, its user, `/srv/beyondtheridge`, `/etc/beyondtheridge.env`, the backups'
+  names (`beyondtheridge-<day>.db`).
 - **The survey notes, a HUD panel** (`SurveyNote.ts`): near-black, square, condensed caps, the amber — at the side,
   never over the road (on a phone left of GET OUT's column); a square fills amber as a line is done (a pop, a soft
   two-note tick), the places found by name and the rest as hints, the land as a bar, READY and the lit

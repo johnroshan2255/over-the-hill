@@ -24,7 +24,7 @@ server already running. All of it is one machine: bots and browsers on the lapto
 
 ### 1 · The box (the user's: a server is bought)
 - Rent the 4-core / 8 GB box in the region chosen (below); `backend/deploy/` is the whole of it — the Caddyfile (put
-  the box's name in), `ridgewild.service`, `ridgewild.env.example`, `deploy.sh user@box`.
+  the box's name in), `beyondtheridge.service`, `beyondtheridge.env.example`, `deploy.sh user@box`.
 - **The load test there for an hour**: `ulimit -n 20000`, the server with `OVERHILL_SIGNUPS_PER_MIN=1000000
   OVERHILL_FINDS_PER_MIN=1000000`, `cargo run --release --example load -- <addr> 200 3600 6 40` from ANOTHER machine
   (on the laptop the bots took their share of the cores). What to read: the cores at 2 000 players (the laptop's

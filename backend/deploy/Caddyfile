@@ -6,7 +6,7 @@
 play.example.com {
 	encode zstd gzip
 
-	# (the API, the sockets, the health page: the server on its own port, on the loopback only — ridgewild.env)
+	# (the API, the sockets, the health page: the server on its own port, on the loopback only — beyondtheridge.env)
 	@server path /v1/* /health /status
 	handle @server {
 		reverse_proxy 127.0.0.1:5280 {
@@ -18,13 +18,13 @@ play.example.com {
 
 	# (the game itself, when this box serves it too — CrazyGames serves its own copy)
 	handle {
-		root * /srv/ridgewild/game
+		root * /srv/beyondtheridge/game
 		try_files {path} /index.html
 		file_server
 	}
 
 	log {
-		output file /var/log/caddy/ridgewild.log {
+		output file /var/log/caddy/beyondtheridge.log {
 			roll_size 20mb
 			roll_keep 5
 		}

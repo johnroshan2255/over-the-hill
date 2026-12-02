@@ -147,7 +147,7 @@ setting** (SETTINGS › PLAY › PLANE), its numbers in one JSON the game and th
 ticks (20 Hz — `proto/*.json` `tickHz`).
 
 **What it is.** GTA San Andreas's Dodo is a TWO-seat trainer drawn after the Cessna 150. The user asked for FOUR seats, a
-bush plane: the real machine that fits Ridgewild's back country and its 1960s–80s cars is the **Cessna 180 / 185
+bush plane: the real machine that fits Beyond the Ridge's back country and its 1960s–80s cars is the **Cessna 180 / 185
 Skywagon class** — a high-wing, strut-braced, tail-dragger on big soft tyres, the classic bush plane. As with the
 garage (`docs/VEHICLES.md`), we build **our own** plane from the real machine's public numbers — never its maker's name,
 badges or exact design, and not GTA's Dodo (its name, look or model). Working name: **the KESTREL** (rename freely).

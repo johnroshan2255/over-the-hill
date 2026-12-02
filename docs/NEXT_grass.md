@@ -137,3 +137,12 @@ switches: `?gladeoff=mound,sheen,droop,dome,cotton` (a part left out — a wrong
 - ~~The cave's grass has no cotton~~ — the cave was removed whole (2026-12-02, `docs/NEXT_ground.md`).
 - **The cotton's edge in the forests**: looked at 2026-12-02 (A/B `?gladeoff=cotton`) — no seam, no lens.
 - `scripts/harness/grasscost.mjs` is noisy from page to page (± 0.1 ms): interleave the variants, three each.
+
+## 2026-12-02 — the grass at 70 % of what it was
+
+The user: *"reduce grass quantity / thickness — let's say now it's 100 %, reduce 30 % from it and make it 70 %"*.
+`Grass.ts AMOUNT` 0.7 → **0.49** (0.7 of the field as it stood; both the carpet and the glade, every tier; the blades
+not widened to make up). `?grassamt=0.7` brings the field before back (the A/B). Measured at ULTRA 1080p
+(`abq.mjs "grassamt=0.7|" spawn,omeadow 4`): blades drawn 185 555 → 129 802 at the start; the frame within the noise
+(spawn 3.16 → 3.36 ms, its runs 2.8–3.5; the outland meadow 2.42 → 2.44) — the grass a small share of the frame here;
+on a phone's GPU it should show (measure it with the phone's runs).

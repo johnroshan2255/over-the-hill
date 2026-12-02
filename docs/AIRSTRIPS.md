@@ -5,7 +5,7 @@ a smooth place where you can land a plane properly and take off properly … not
 in our huge map … at least 4 places like this, all different looking." The plane comes after, once these look right
 (a four-seat bush plane on fat tyres — our own, modelled on the real machines, as the garage's cars are).
 
-**Bush strips, not an airport**: mown meadows, gravel, packed earth — Ridgewild's back country.
+**Bush strips, not an airport**: mown meadows, gravel, packed earth — Beyond the Ridge's back country.
 
 ## What makes a strip land-able
 
