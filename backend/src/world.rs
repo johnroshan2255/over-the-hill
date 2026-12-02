@@ -986,7 +986,9 @@ impl World {
         }
         // (by the car: driven — their player entity is it —, or parked — their second; within reach of the door)
         // (no place of ours yet — back in after a reconnect, sat as we were: the seat taken again before our first pose)
-        let car = self.ent(to, 0).filter(|e| e.kind == 1 || e.kind == 2).or_else(|| self.ent(to, 1)).map(|e| e.p);
+        // (their PLANE too, when they fly it — kind 7: its seats 1–3 the passengers'; 2026-12-02 — it was measured from the
+        //  car they'd left parked, "too far away")
+        let car = self.ent(to, 0).filter(|e| e.kind == 1 || e.kind == 2 || e.kind == proto::KIND_PLANE).or_else(|| self.ent(to, 1)).map(|e| e.p);
         if let Some(c) = car
             && self.ent(sid, 0).is_some()
         {
@@ -2267,6 +2269,31 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn four_in_the_plane() {
+        // A FLIES the Kestrel (kind 7) far from the car they left parked; b, c and d by its door take seats 1–3 — measured
+        // from the plane, not the parked car (2026-12-02: "too far away"); a fifth is told it's taken; the pilot can't sit
+        let mut w = world();
+        let (a, _ra) = join(&mut w, "a");
+        let (b, _rb) = join(&mut w, "b");
+        let (c, _rc) = join(&mut w, "c");
+        let (d, _rd) = join(&mut w, "d");
+        let (e, _re) = join(&mut w, "e");
+        let plane = Entity::new(0, proto::KIND_PLANE, proto::FLAG_TELEPORT, [5000.0, 140.0, -1600.0], [0.0, 0.0, 0.0, 1.0]);
+        let parked = Entity::new(1, 1, 0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        w.handle(Cmd::Pose { sid: a, t: 0, ents: vec![plane, parked], at: Instant::now() });
+        for (i, p) in [b, c, d, e].into_iter().enumerate() { on_foot(&mut w, p, 5004.0, -1600.0 + i as f32); }
+        for (p, seat) in [(b, 1), (c, 2), (d, 3)] { act(&mut w, p, ClientMsg::Seat { to: a, seat }).unwrap(); }
+        assert!(act(&mut w, e, ClientMsg::Seat { to: a, seat: 3 }).unwrap_err().contains("taken"));
+        assert!(act(&mut w, e, ClientMsg::Seat { to: a, seat: 4 }).is_err());
+        assert!(act(&mut w, a, ClientMsg::Seat { to: a, seat: 1 }).is_err());
+        // by the parked car instead, far from the plane: too far
+        let (f, _rf) = join(&mut w, "f");
+        on_foot(&mut w, f, 2.0, 0.0);
+        act(&mut w, b, ClientMsg::Seat { to: 0, seat: 0 }).unwrap();
+        assert!(act(&mut w, f, ClientMsg::Seat { to: a, seat: 1 }).unwrap_err().contains("far"));
     }
 
     #[test]

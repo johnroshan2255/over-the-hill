@@ -72,7 +72,7 @@ await sleep(2200)
 const look = async () => {
   const a = await pa.evaluate(() => { const p = window.__oth.plane.pos; return [p.x, p.y, p.z] })
   const r = await pb.evaluate(() => { const r = window.__oth.coop.remotes.list.find((o) => o.name === 'Asha'); return r ? [r.x, r.z] : null })
-  const shown = await pb.evaluate(() => { const av = [...window.__oth.coop.remotes.avatars.values()][0]; return av ? { kind: av.kind, plane: !!av.plane, visible: !!av.plane?.visible, y: av.plane ? +av.plane.position.y.toFixed(1) : null } : null })
+  const shown = await pb.evaluate(() => { const av = [...window.__oth.coop.remotes.avatars.values()][0]; return av ? { kind: av.kind, plane: !!av.plane, visible: !!av.plane?.root.visible, y: av.plane ? +av.plane.root.position.y.toFixed(1) : null } : null })
   return { a, r, shown }
 }
 const l1 = await look()
@@ -80,11 +80,11 @@ console.log('A flies', JSON.stringify(l1))
 check(l1.shown?.kind === 7 && l1.shown.plane && l1.shown.visible, "B draws A's plane (kind 7)", JSON.stringify(l1.shown))
 check(!!l1.r && Math.hypot(l1.r[0] - l1.a[0], l1.r[1] - l1.a[2]) < 12, "B sees A's plane where A's is (≤ 12 m at 45 m/s — the tick's delay)", l1.r ? `${Math.hypot(l1.r[0] - l1.a[0], l1.r[1] - l1.a[2]).toFixed(1)} m` : '')
 // B's camera: from where B stands, looking at A's plane as B draws it
-await pb.evaluate(() => { const av = [...window.__oth.coop.remotes.avatars.values()][0], p = av.plane.position, me = window.__oth.youPos(); window.__oth.camAt([me.x + 6, me.y + 3, me.z + 8, p.x, p.y, p.z]) })
+await pb.evaluate(() => { const av = [...window.__oth.coop.remotes.avatars.values()][0], p = av.plane.root.position, me = window.__oth.youPos(); window.__oth.camAt([me.x + 6, me.y + 3, me.z + 8, p.x, p.y, p.z]) })
 await sleep(400)
 await pb.screenshot({ path: `${out}/b_sees_a_plane.png` })
 await sleep(1200)
-await pb.evaluate(() => { const av = [...window.__oth.coop.remotes.avatars.values()][0], p = av.plane.position, me = window.__oth.youPos(); window.__oth.camAt([me.x + 6, me.y + 3, me.z + 8, p.x, p.y, p.z]) })
+await pb.evaluate(() => { const av = [...window.__oth.coop.remotes.avatars.values()][0], p = av.plane.root.position, me = window.__oth.youPos(); window.__oth.camAt([me.x + 6, me.y + 3, me.z + 8, p.x, p.y, p.z]) })
 await sleep(300)
 await pb.screenshot({ path: `${out}/b_sees_a_plane2.png` })
 await pb.evaluate(() => window.__oth.camAt())

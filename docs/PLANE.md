@@ -75,7 +75,22 @@
 - **The harness** — `scripts/harness/planetest.mjs`: out of the car, in, the take-off from Stillwater (lifted off at
   ~53 kt), the climb, a turn, first and third person, an approach and a landing (a test pilot on the plane's own
   controls — `Plane.pilot`) to a stop on the centre line, out, a crash (wrecked, the blast, thrown clear), R.
-- **Not yet**: passengers (seats 1–3 — §9.2), the plane in the GARAGE (bought, a home strip — §6), its own damage on the
+- **PASSENGERS — FOUR IN THE PLANE** (2026-12-02, the user: "make passengers work, up to 4 players in the plane"):
+  the cars' passengers' way (Seats.ts, the `seat` event, the Seat pose — nothing new on the wire): the pilot is the
+  plane's own player (seat 0); F by a friend's plane on the ground — "Ride with …" — walks to its door and climbs into
+  the first free seat: 1 the co-pilot's (the right door), 2 the back left (the cargo door), 3 the back right (the right
+  door); a fifth: "full". Plane.ts offers the seats (`seats`, `seatHost` — ours while we fly; `copy` — the others',
+  their doors opening as one climbs in); Remotes.ts gives a flying player's PLANE (kind 7) as the seat host, not the car
+  they left parked, its speed from its poses. Riding: the chase camera framed for a plane and following its pitch, first
+  person from the seat, the engine heard; F in the air is kept till it has landed and stopped; the pilot getting out
+  puts them out (never moved into the pilot's car). Each passenger 80 kg on the plane (1 000 kg with the pilot and fuel,
+  1 240 with four — the book's 1 270). In co-op each player's plane parks in a bay of its own on Stillwater Field
+  (`Plane.park` — they stood inside each other). THE SERVER: a seat in a plane measured from the plane (it measured
+  from the parked car: "too far away") — `cargo test four_in_the_plane`; `scripts/harness/coopplane4.mjs` (four
+  browsers: seated 1 / 2 / 3, a taken seat refused, drawn in it on the pilot's screen, the climb, F held in the air, out
+  once down, the pilot out — the rest out).
+- **Not yet**: the pilot dropping mid-air (§9.3 — the passengers are put down on the ground below), the others seeing a
+  plane parked after it's landed (only flown planes are on the wire), the plane in the GARAGE (bought, a home strip — §6), its own damage on the
   wire (the others see it whole), weather (§8: rain on the glass, carb ice, gusts — the steady wind is flown), fuel, the
   panel lit at night, the aids in SETTINGS, a gamepad; the cost per tier and a phone (§11).
 

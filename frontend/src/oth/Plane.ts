@@ -11,6 +11,7 @@ import type { OthPhysics } from './Physics'
 import { group, Groups } from '../physics/PhysicsWorld'
 import { STRIPS, stripFrame, onAirstrip } from './Airstrips'
 import { TREE_STRIDE, type Trees } from './Trees'
+import type { SeatSpot } from './Seats'
 import { CG, FlightSim, KT, type Aids, type CrashEvent, type FlightEnv, type GroundAt, type V3 } from '../gameplay/aircraft/FlightSim'
 
 /**
@@ -161,8 +162,9 @@ export class Plane {
     this.root.updateMatrixWorld(true)
     this.makeBody(cols)
     this.ready = true
-    // parked on its home strip, 60 m in from the west end, nose down the strip (where it was shown — ParkedPlane)
-    this.placeOn(this.home, -this.home.length / 2 + 60)
+    // parked on its home strip, 60 m in from the west end, nose down the strip (where it was shown — ParkedPlane); in
+    // co-op each player's in a bay of its own (park)
+    this.park(this.bay)
   }
 
   /** THE SOLID BODY (kinematic — the sim moves it): the model's six hulls; the walker, the cars, a bullet meet it. */
@@ -238,8 +240,8 @@ export class Plane {
 
   // ------------------------------------------------------------------------------------------------- placing
   /** On strip `s`, `u` m along it from its middle, nose down the strip; whole, the engine as it was. */
-  placeOn(s: (typeof STRIPS)[number], u: number): void {
-    const f = stripFrame(s), [x, z] = f.at(u, 0)
+  placeOn(s: (typeof STRIPS)[number], u: number, v = 0): void {
+    const f = stripFrame(s), [x, z] = f.at(u, v)
     this.sim.repair()
     this.sim.engine = false // (parked: the engine off — board() starts it)
     this.sim.place(x, z, (s.heading * Math.PI) / 180 + Math.PI)
@@ -248,6 +250,15 @@ export class Plane {
     this.wreckT = -1
     this.showDamage()
     this.snap()
+  }
+  /** CO-OP: which bay this player's plane parks in (main.ts — by the player's number): side by side across the strip's
+   *  start, away from the hangar (12 m apart — a wing is 11), rows of three further in. */
+  bay = 0
+  park(bay: number): void {
+    this.bay = bay
+    if (!this.ready || this.flying) return
+    const k = ((bay % 6) + 6) % 6
+    this.placeOn(this.home, -this.home.length / 2 + 60 + 45 * Math.floor(k / 3), -12 * (k % 3))
   }
   /** R: back on the nearest strip's start, whole — the engine running if you're in it (the cars' recovery). */
   reset(): void {
@@ -533,27 +544,63 @@ export class Plane {
     this.needle('needle_fuelL', 0.8); this.needle('needle_fuelR', 0.78)
     const card = this.hinges.get('card_compass')
     if (card) card.obj.quaternion.copy(card.rest).multiply(this.tq.setFromAxisAngle(card.axis, s.heading))
-    // the doors
+    // the doors (the pilot's; the others' as a passenger climbs in — setDoor)
     this.turn('door_L', this.door.L * 75 * DEG)
+    this.turn('door_R', this.door.R * 75 * DEG)
+    this.turn('door_cargo', this.door.cargo * 85 * DEG)
+  }
+
+  // ---- PASSENGERS (co-op — Seats.ts, the cars' way; 2026-12-02, the user: "make passengers work, up to 4 players in
+  // the plane"): seat 0 the pilot's (the plane's own player), 1 the co-pilot's (in by the right door), 2 the back left
+  // (the cargo door), 3 the back right (in by the right door, past the co-pilot's seat folded forward)
+  /** the doors a seat's door index means (SeatSpot.door): 0 the pilot's, 1 the right, 2 the cargo door */
+  static readonly DOORS = ['door_L', 'door_R', 'door_cargo'] as const
+  /** The passenger seats (root space — the CG's frame, as the drawn plane and its copies are). */
+  seats(): SeatSpot[] {
+    const out: SeatSpot[] = []
+    for (const [seat, door, side] of [[1, 1, 1], [2, 2, -1], [3, 1, 1]] as const) {
+      const e = this.parts.get(`seat_${seat}`)
+      if (!e) continue
+      // (the hips as the pilot's: on the seat's empty, 15 cm forward — the head where the eyes should be)
+      out.push({ seat, door, side, hips: new GFX.Vector3(e.position.x, e.position.y - CG.y, e.position.z - CG.z - 0.15) })
+    }
+    return out
+  }
+  /** A door opened (0 … 1) by a passenger's hand (SeatMove) — ours, as drawn. */
+  setDoor(k: number, v: number): void {
+    if (k === 0) { this.door.L = v; return }
+    if (k === 1) this.door.R = v; else this.door.cargo = v
+  }
+  /** OUR PLANE as the others' passengers see it (Remotes.ourCar while we fly it). */
+  seatHost(): { car: { root: GFX.Object3D; setDoor: (k: number, v: number) => void }; seats: SeatSpot[]; speed: number; id: string; half: { x: number; z: number }; roof: number } {
+    return { car: { root: this.root, setDoor: (k, v) => this.setDoor(k, v) }, seats: this.seats(), speed: this.sim.speed, id: 'kestrel', half: PLANE_HALF, roof: PLANE_ROOF }
   }
 
   /** A COPY to draw another player's plane (co-op — Remotes.ts): the same meshes and materials (shared), still — the
-   *  damage pieces and the hulls left out, the prop drawn as its blur (it's flying). */
-  copy(): GFX.Group | null {
+   *  damage pieces and the hulls left out, the prop drawn as its blur (it's flying); its doors open as their passengers
+   *  climb in (setDoor, as ours). */
+  copy(): { root: GFX.Group; setDoor: (k: number, v: number) => void } | null {
     if (!this.ready) return null
+    const doors = new Map<string, GFX.Object3D>()
     const mirror = (o: GFX.Object3D): GFX.Object3D | null => {
       const m = o as GFX.Mesh, kind = o.userData?.kind
       if (kind === 'collider' || o.name === 'prop') return null
       if (m.isMesh && !o.visible && o.name !== 'prop_disc') return null
       const n: GFX.Object3D = m.isMesh ? new GFX.Mesh(m.geometry, m.material) : new GFX.Group()
       n.name = o.name; n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.scale.copy(o.scale)
-      if (o.name.startsWith('door_')) n.quaternion.identity()
+      if (o.name.startsWith('door_') && this.hinges.has(o.name)) { n.quaternion.copy(this.hinges.get(o.name)!.rest); doors.set(o.name, n) }
       for (const c of o.children) { const k = mirror(c); if (k) n.add(k) }
       return n
     }
     const g = new GFX.Group()
     for (const c of this.root.children) { const k = mirror(c); if (k) g.add(k) }
-    return g
+    const q = new GFX.Quaternion()
+    const setDoor = (k: number, v: number) => {
+      const name = Plane.DOORS[k], d = name && doors.get(name), h = name && this.hinges.get(name)
+      if (!d || !h) return
+      d.quaternion.copy(h.rest).multiply(q.setFromAxisAngle(h.axis, v * (k === 2 ? 85 : 75) * DEG))
+    }
+    return { root: g, setDoor }
   }
 
   /** (the frustum: drawn or not — a plane is small far away) */
@@ -564,6 +611,10 @@ export class Plane {
   }
 }
 const TMP = new GFX.Vector3(), TMP2 = new GFX.Vector3()
+/** (a passenger's way round to the far door — Seats / main.ts boardOther: under the wing, round the nose — and the
+ *  cabin's headliner over the CG, for the first-person eye) */
+export const PLANE_HALF = { x: 1.5, z: 2.9 }
+export const PLANE_ROOF = 0.86
 const AXIS_Z_NEG = new GFX.Vector3(0, 0, -1)
 const SPHERE = { center: new GFX.Vector3(), radius: 7.5, set(c: GFX.Vector3, r: number) { this.center.copy(c); this.radius = r; return this } }
 
@@ -605,6 +656,8 @@ export class PlaneHud {
 .oth-plane-help b{color:#f5a623;font-weight:700}
 body.oth-flying #drive .spd, body.oth-flying .oth-gears{display:none!important}
 .oth-touch .pl{display:none}
+/* (riding along in someone's plane or car: nothing to drive — the pads away, the round door button stays) */
+.oth-touch.rider button,.oth-touch.rider .oth-stick{display:none!important}
 /* (flying on a touch screen — the game's own pad: its stick the yoke, GAS / BRAKE the power, two flap pads; the
    steering pads and sprint away; the flight HUD a slim strip under the compass) */
 body.oth-flying .oth-touch .oth-stick{display:block}
