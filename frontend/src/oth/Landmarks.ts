@@ -112,7 +112,7 @@ export class Landmarks {
       // SETTLED ON THE GROUND AS IT IS NOW (2026-11-13 — the user: the Lookout Peak tower stood 9 m up in the air): a
       // place keeps the height it was baked with, and the ground under it has been graded and sculpted since. One whose
       // centre is over ~0.8 m off the ground now is set down on it (a TOWER on its centre: its legs reach 9 m down); the water's places keep theirs (their builds measure from the water). Logged: the audit.
-      if (!['shack', 'dock', 'wreck', 'cave'].includes(l.kind)) {
+      if (!['shack', 'dock', 'wreck'].includes(l.kind)) {
         const gy = map.height(l.x, l.z)
         if (Math.abs(l.y - gy) > 0.8) { this.settled.push(`${l.name} ${l.y.toFixed(1)} → ${gy.toFixed(1)}`); l.y = gy }
       }
@@ -646,7 +646,6 @@ const PLACES: Partial<Record<Landmark['kind'], (c: Ctx, l: Landmark, map: MapDat
     if (style !== 'abandoned') { l.fire = [FIRE_AT.x, FIRE_AT.z]; l.lights = [[FIRE_AT.x - 3.6, 1.72, FIRE_AT.z + 0.4]] }
     if (style === 'hikers' || style === 'expedition') l.smoke = [FIRE_AT.x, 0.6, FIRE_AT.z]
   },
-  // (the cave, Sky Hollow: its own — CaveWorld.ts; the procedural tunnel and grottos are gone, 2026-11-07)
   ghost(c) { ghostHouse(c) },
   ruin(c, l) { houseRuin(c, l.id % 2 === 0) },
   ranger(c, l) { rangerStation(c); l.lights = [[-2.2, LIT, 3.6]] },

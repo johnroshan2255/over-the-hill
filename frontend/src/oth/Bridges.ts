@@ -42,8 +42,6 @@ export function woodMaterial(atmos: Atmosphere, shadow: TerrainShadow, tier: Tie
   return new GFX.ShaderMaterial({
     glslVersion: GFX.GLSL3,
     uniforms: { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid },
-      // (the cave world's hill paints from the land's MASK, as the terrain does — CaveWorld sets these; x 0: off)
-      uMask: { value: new GFX.DataTexture(new Uint8Array(4), 1, 1, GFX.RGBAFormat, GFX.UnsignedByteType) }, uMaskGrid: { value: new GFX.Vector4(0, 0, 0, 0) },
       // (the Wardens' REGIONS — Wardens.ts sets them on ITS material: x, z, radius, on; all off here)
       uRegion0: { value: new GFX.Vector4(0, 0, 1, 0) }, uRegion1: { value: new GFX.Vector4(0, 0, 1, 0) }, uRegion2: { value: new GFX.Vector4(0, 0, 1, 0) }, uRegion3: { value: new GFX.Vector4(0, 0, 1, 0) } },
     defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}) },
@@ -54,7 +52,8 @@ export function woodMaterial(atmos: Atmosphere, shadow: TerrainShadow, tier: Tie
 
 /** Collects boxes, logs, quads and triangles (flat normals, a colour each, a night glow) into one geometry. */
 /** The surfaces a Builder's pieces can take (setSurf): the props' / landmarks' one material shades each its own way. */
-export const SURF = { wood: 0, stone: 1, metal: 2, fabric: 3, plain: 4, lamp: 5, eerie: 6, turf: 7, cliff: 8, masonry: 9, megalith: 10 } as const
+// (7 turf, 8 cliff: the cave world's — removed with it 2026-12-02; the numbers kept)
+export const SURF = { wood: 0, stone: 1, metal: 2, fabric: 3, plain: 4, lamp: 5, eerie: 6, masonry: 9, megalith: 10 } as const
 
 /** A MODELLED thing offered in place of what a Kit function would build (Landmarks — Buildings.ts / places.py): its
  *  model's name, where (the builder's frame), turned rot; tint its BODY paint, tilt (about its own x, z), scale. True:
@@ -286,8 +285,8 @@ export class Builder {
   }
 
   /** The geometry of vertices [from, to) — everything by default; a range is one bridge / landmark (its own mesh). */
-  /** What was gathered let go (its geometries made): a builder that a long-lived closure's scope still holds — the cave's,
-   *  ~0.55 M vertices as plain number arrays, ~30 MB — keeps nothing (2026-11-18, the memory). */
+  /** What was gathered let go (its geometries made): a builder that a long-lived closure's scope still holds — a big
+   *  place's, ~0.5 M vertices as plain number arrays, ~30 MB — keeps nothing (2026-11-18, the memory). */
   free(): void { this.pos.length = this.nor.length = this.col.length = this.glw.length = this.idx.length = 0 }
 
   geometry(from = 0, to = this.count): GFX.BufferGeometry {
@@ -358,39 +357,8 @@ void main() {
 }
 `
 
-// THE CAVES' ROCK (SURF.cliff, and a cave's hill where it's bare and steep — 2026-11-06, round 2, the user: "now it's
-// like a cement building … the outside and top where we used the normal terrain was really good"; "like in Genshin
-// Impact"): the terrain's own rock (paint.ts: the valley's slab grey in broad tones, darker hollows and faint cracks, a
-// little lichen; Terrain's soft streaks down the walls) and MOSS on what faces up — the ledges the rock's shape makes
-// (Locations.rockField). No beds drawn on it: evenly spaced, they read as a building's courses. A facet (`facet` 1:
-// flat, its own normal Ng) reads the paint on its own plane — across a wall, from above on a ledge — so nothing
-// smears; a smooth hill (0) reads it from above, as the terrain's rock does.
+// (the masonry's paint: the cave's rock — rockPaint, caveRockPaint — went with the cave, 2026-12-02)
 const ROCK_PAINT = /* glsl */ `
-const float ROCK_VALUE = 1.55;
-vec3 rockPaint(vec3 p, vec3 Ng, float facet) {
-  float wallK = smoothstep(0.4, 0.7, 1.0 - abs(Ng.y)) * facet;
-  float across = abs(Ng.x) > abs(Ng.z) ? p.z : p.x;
-  vec2 q = wallK > 0.5 ? vec2(across, p.y) : p.xz;
-  vec4 f = texture(uNoise, q * (1.0 / 13.0) + vec2(0.71, 0.13));
-  vec4 gr = texture(uNoise, q * (1.0 / 3.7) + vec2(0.23, 0.91));
-  vec3 rk = mix(SLAB_DEEP, SLAB, 0.78 + (f.g - 0.5) * 0.35 + (gr.r - 0.5) * 0.14 - (1.0 - abs(Ng.y)) * 0.2);
-  rk = mix(rk, rk * vec3(0.92, 1.0, 0.86), smoothstep(0.6, 0.78, f.b) * 0.5);
-  rk *= (1.0 - 0.12 * smoothstep(0.66, 0.8, gr.a)) * (0.88 + 0.2 * f.a);
-  if (wallK > 0.01) rk *= 1.0 - 0.16 * wallK * smoothstep(0.5, 0.82, texture(uNoise, vec2(across / 9.0, p.y / 70.0 + 0.6)).g);
-  float moss = smoothstep(0.5, 0.75, Ng.y + (gr.g - 0.5) * 0.35);
-  return mix(rk, mix(GREEN, GREEN_DEEP, f.r) * (1.1 / ROCK_VALUE), moss * 0.3); // (2026-11-07: the cave hill's bare patches — rock, a little moss)
-}
-// INSIDE A CAVE (SURF.cliff — 2026-11-07, the user: "inside don't show any patterns, just the rock texture and the rock
-// shader"): the same slab paint, read TRIPLANAR (each wall from across it, the roof and floor from below / above — no
-// smearing, no seam) on the cave's smooth shell; no moss, no streaks, no facets' tones. rockRelief adds the creases.
-vec3 caveRockPaint(vec3 p, vec3 N) {
-  vec3 w = pow(abs(N), vec3(4.0)); w /= w.x + w.y + w.z;
-  vec4 f = texture(uNoise, p.zy * (1.0 / 13.0) + vec2(0.71, 0.13)) * w.x + texture(uNoise, p.xz * (1.0 / 13.0) + vec2(0.71, 0.13)) * w.y + texture(uNoise, p.xy * (1.0 / 13.0) + vec2(0.71, 0.13)) * w.z;
-  vec4 gr = texture(uNoise, p.zy * (1.0 / 3.7) + vec2(0.23, 0.91)) * w.x + texture(uNoise, p.xz * (1.0 / 3.7) + vec2(0.23, 0.91)) * w.y + texture(uNoise, p.xy * (1.0 / 3.7) + vec2(0.23, 0.91)) * w.z;
-  // (the terrain's slab: a wall's grey a step deeper than a ledge's — paint.ts: - steep · 0.35)
-  vec3 rk = mix(SLAB_DEEP, SLAB, 0.74 + (f.g - 0.5) * 0.35 + (gr.r - 0.5) * 0.14 - (1.0 - abs(N.y)) * 0.3);
-  return rk * (1.0 - 0.1 * smoothstep(0.66, 0.8, gr.a)) * (0.9 + 0.16 * f.a);
-}
 // THE MASONRY (SURF.masonry — 2026-11-13, the user's painted frames: the forts' and ruins' walls "flat grey slabs" →
 // laid stone): in the face's own plane (a wall: along it and up; a top: from above) COURSES ~0.46 m high, each its own
 // block length and offset, so the joints never line up; a joint of dark mortar between blocks whose edges are chipped
@@ -470,8 +438,6 @@ ${FRAG_OUT}
 ${ATMOS_GLSL}
 ${ROCK_RELIEF_GLSL}
 uniform vec4 uFarGrid;
-uniform sampler2D uMask;
-uniform vec4 uMaskGrid;
 ${SHADOW_GLSL}
 ${PAINT_GLSL}
 ${ROCK_PAINT}
@@ -566,115 +532,11 @@ void main() {
     // (2026-11-13, the day's lighting checked hour by hour: a fort's walls in their own shade at noon were near black
     //  beside the sunlit grass — the sky's fill on the laid stone as on the terrain's rock: 0.8, was 0.35)
     rough = 0.9; wrap = 0.3; fillK = 0.8 * (1.0 - leafy);
-  } else if (surf > 7.5) {
-    // CLIFF — the cave world's rock (CaveWorld.ts; vCol its tint): the terrain's slab, a little darker in there
-    albedo = caveRockPaint(vWorld, N) * vCol;
-#ifdef OTH_ROCK_RELIEF
-    float cav;
-    N = rockRelief(vWorld, N, 1.0, dpx, dpy, cav); // (the terrain's own crumpled creases: HIGH / ULTRA)
-    ao = cav; // (their shade, as the terrain's)
-#endif
-    rough = 0.62; wrap = 0.45; fillK = 1.0;
-  } else if (surf > 6.5) {
-    // TURF — the cave world's hill and its inside (CaveWorld.ts). vCol: x the dryness, y −1 inside, z the rock's floor
-    // (a steep face reads the paint across itself, not from above: no stripes down it — and BLENDED between the two
-    //  over the bend, both read: a switch there drew a hard, stepped line through every transition, 2026-11-07)
-    // (the hill outside reads it from above only, as the terrain does — its slopes are never walls, and the second read
-    //  over the bend cost ~0.5 ms on the taller hill seen from the air; inside and the arch, across the walls)
-    float wallT = vCol.y < -0.5 || vCol.z > 0.5 ? smoothstep(0.8, 0.4, abs(N.y)) : 0.0;
-    vec2 acrossQ = vec2(abs(N.x) > abs(N.z) ? vWorld.z : vWorld.x, vWorld.y);
-    Paint p = paintNoise(wallT > 0.5 ? acrossQ : vWorld.xz);
-    if (wallT > 0.02 && wallT < 0.98) {
-      Paint p2 = paintNoise(wallT > 0.5 ? vWorld.xz : acrossQ);
-      float k = wallT > 0.5 ? 1.0 - wallT : wallT;
-      p.micro = mix(p.micro, p2.micro, k); p.grain = mix(p.grain, p2.grain, k); p.fine = mix(p.fine, p2.fine, k);
-      p.mid = mix(p.mid, p2.mid, k); p.big = mix(p.big, p2.big, k);
-    }
-    // (the edge between grass and rock RAGGED at a metre or two, never a clean outline — the "sticker")
-    float edge = (p.fine.g - 0.5) * 0.3 + (p.grain.r - 0.5) * 0.22 + (p.micro.b - 0.5) * 0.08;
-    float dry = vCol.x, rz = vCol.z + edge + (p.mid.b - 0.5) * 0.12, moss = 0.0;
-    // (vCol.y: 0 outside … −1 inside, eased through the mouth's first metres — the two paints MIXED there, never a line)
-    float inK = clamp(-vCol.y, 0.0, 1.0);
-    bool outside = uMaskGrid.x > 0.5 && vCol.z > -0.05 && inK < 0.999;
-    if (outside) {
-      // THE HILL PAINTED AS THE TERRAIN (2026-11-07, the user: "on top, like the normal terrain — rock won't have grass,
-      // green has green grass, yellow has yellow grass; a gradual, smooth transition, not a sticker"): from the land's
-      // MASK where it stands — G its dryness, R its rock (CaveWorld.grassOn writes the hill's into it, smooth) — the
-      // field's blades read the same mask, so they agree. (vCol.z: the arch and its foot.)
-      vec4 m = texture(uMask, ((vWorld.xz - uMaskGrid.z) / uMaskGrid.y + 0.5) / uMaskGrid.x);
-      // (green into gold in interlocking clumps a few metres across — the terrain's meadows' edge, never a line)
-      dry = m.g + (p.fine.r - 0.5) * 0.3 + (p.grain.g - 0.5) * 0.18;
-      // (on the TERRAIN's threshold — paint.ts g.rock, smoothstep(0.42, 0.58) of R — so the cave's turf by an opening
-      //  and the ground beside it agree: no soil band or specks where the ground shows grass, 2026-11-07)
-      rz = max(m.r * 1.6 - 0.45 + (p.mid.b - 0.5) * 0.3, vCol.z) + edge * 0.5;
-    }
-    if (inK > 0.001) {
-      // INSIDE (the user: "most of it green; a proper, smooth transition to the rock"): per pixel, from how the surface
-      // faces — what faces up grows grass (the floor, the ledges' tops), the walls and the roof rock, MOSS on the rock
-      // in soft patches where it leans out; the part's own cap (vCol.z: the garden 0, the floor 0.3, the walls 1.3).
-      // The grass in broad patches of green and gold.
-      // (2026-11-07, the user: "don't need the black random lines — the real rock": no moss on the walls, and a ledge's
-      //  top the floor's grass, not a dark green strip along the rock)
-      float up = smoothstep(0.3, 0.85, N.y + (p.mid.b - 0.5) * 0.25);
-      // (vCol.z: the part's cap — ≥ 2 rock whichever way it faces; on the floor 0.3 far from a wall, rising toward one:
-      //  rock by it, the soil band and the gravel over the last metres — gradual, the user: "so sudden")
-      float rzI = max(min(1.05 - up, max(vCol.z, 0.3)), max(vCol.z - 1.0, vCol.z * 1.2 - 0.45)) + edge;
-      float dryI = clamp(0.5 + (p.mid.g - 0.5) * 1.8 + (p.big.r - 0.5) * 0.6, 0.05, 0.95);
-      if (outside) { dry = mix(dry, dryI, inK); rz = mix(rz, rzI, inK); } else { dry = dryI; rz = rzI; }
-    }
-    fillK = smoothstep(0.34, 0.8, rz);
-    // (each paint only where it shows — the rock's triplanar is six fetches, and most of the hill is grass, most of the
-    //  inside rock: 2026-11-07, abq caveHall / caveAbove)
-    float thin = smoothstep(0.1, 0.55, rz) * (1.0 - fillK);
-    float speck = smoothstep(0.52, 0.68, p.grain.r + (p.fine.b - 0.5) * 0.4 + thin * 0.25);
-    vec3 rockC = fillK > 0.001 ? caveRockPaint(vWorld, N) : vec3(0.0);
-    // (the specks in the band: the slab grey from the paint already read — not the rock's six fetches)
-    vec3 stoneG = mix(SLAB_DEEP, SLAB, 0.66 + 0.3 * p.fine.g);
-    if (fillK < 0.999) {
-      vec3 gcol = grassPaint(dry, p) * (0.9 + 0.2 * p.fine.g + (p.mid.r - 0.5) * 0.12 + (p.grain.r - 0.5) * 0.1);
-      // (between grass and rock, a wide band: the grass thins over darker, browner soil and the rock's own grey breaks
-      //  through it in specks — then the rock with a few tufts left on it)
-      gcol = mix(gcol, gcol * vec3(0.66, 0.6, 0.54), thin * 0.65);
-      gcol = mix(gcol, stoneG, thin * speck * 0.75);
-      albedo = mix(gcol, rockC, fillK);
-    } else albedo = rockC;
-    // (moss: the rock tinted green in soft patches, never the grass's yellow)
-    albedo = mix(albedo, mix(GREEN_DEEP, GREEN, 0.35 + 0.4 * p.fine.r) * 0.9, moss * fillK * 0.5);
-#ifdef OTH_ROCK_RELIEF
-    if (fillK > 0.0) {
-      float cav;
-      // (deeper inside, where the light is low and from one side: the creases must still read — the terrain's rock
-      //  has the sun for it)
-      N = rockRelief(vWorld, N, fillK * (1.0 + 0.8 * inK), dpx, dpy, cav);
-      ao = cav; // (fades with fillK)
-    }
-#endif
-    albedo *= 1.0 + 0.45 * clamp(-vCol.z, 0.0, 1.0); // (the grass tufts' blades: lighter to their tips)
-    // (GRASS ON A STEEP BANK is lit through its blades, which stand up — not as the bare slope under them: the shading
-    //  normal bent toward the sky, so a cave's grassy face reads as the field round it, never a dark olive sheet;
-    //  eased out over the rock's edge — a switch there drew a line)
-    // (the hill's turf by an opening: bent as the ground beside it is lit — its eased normals — not a blade field's)
-    float bend = inK < 0.5 && vCol.z > -0.05 && uMaskGrid.x > 0.5 ? 0.7 : 1.6;
-    N = normalize(N + vec3(0.0, bend * (1.0 - smoothstep(0.15, 0.75, fillK)), 0.0));
-    rough = mix(0.95, 0.62, fillK); wrap = mix(0.35, 0.45, fillK);
   }
-  // (a cave's dark never on TURF — it's always the outside: the hill over a cave, its mouth's face — 2026-11-07: the
-  //  dark's cylinder reached up through the hill and darkened the grass over it brown)
-  float sun = sunVisibility(vWorld.xz), ck = caveK(vWorld);
-  if (surf > 6.5 && surf < 7.5) ck *= clamp(-vCol.y, 0.0, 1.0);
-  vec3 c = shade(albedo, N, V, rough, 0.03, ao, sun * (1.0 - ck), wrap);
-  c += rockFill(albedo, N) * fillK * (1.0 - 0.6 * ck); // (the rock's sky fill: as the terrain's rock reads)
-  c *= 1.0 - 0.75 * ck; // (in a cave: Sites.ts)
-  if (ck > 0.001) {
-    // (a cave's walls: dim, never pitch black — and lit FROM somewhere: its openings — so the rock's relief and shapes
-    //  read in there as under the sun; Atmosphere caveLit)
-    float dl = caveLit(vWorld, N);
-    // (2026-11-07, round 2 — the user: "remove that black thing from the rock": the ledges' undersides went black at a
-    //  12 % fill; the terrain's rock is never near black in its shade — rockFill — so neither is the cave's)
-    c += albedo * uAmbSky * ck * (0.42 + 0.7 * dl);
-    c += albedo * (uSunColor * 0.3 + uAmbSky * 0.3) * caveBounce(vWorld) * ck * smoothstep(-0.05, 0.25, uSunDir.y) * (0.3 + 0.95 * dl); // (the skylight's daylight about it)
-  }
-  // LAMPS that burn day and night (a cave's crystals and lanterns): their own colour, bright, a slow breath
+  float sun = sunVisibility(vWorld.xz);
+  vec3 c = shade(albedo, N, V, rough, 0.03, ao, sun, wrap);
+  c += rockFill(albedo, N) * fillK; // (the rock's sky fill: as the terrain's rock reads)
+  // LAMPS that burn day and night (a court's crystals, lanterns): their own colour, bright, a slow breath
   if (surf > 4.5 && surf < 5.5) c = vCol * (2.2 + 0.4 * sin(uTime * 1.3 + dot(vWorld, vec3(0.7, 0.3, 0.5))));
   // the GHOST HOUSE's window (dusk to dawn): a cold pale light that gutters — out, back, a stutter — never steady
   if (surf > 5.5 && surf < 6.5) {

@@ -369,7 +369,7 @@ function prepare(mesh: Mesh): Gpu | null {
  * buffers (written in ranges) keep theirs. WebGL2 keeps every copy. `?lean=0`: off (the A/B).
  *
  * RELEASED GEOMETRIES (the same day, the user's say: "yes do it"): a geometry marked `releasable` (built once, never
- * read again: the landmarks', the bridges', the wonders', the cave's — 51 MB) lets go of its OWN arrays too once its
+ * read again: the landmarks', the bridges', the wonders' — 51 MB then, the cave's with them) lets go of its OWN arrays too once its
  * mesh is lean — then the GPU has the only copy. Its counts and bounds are kept; a later mesh of it (or another
  * material's with the same slots) draws from the same PlayCanvas mesh; anything that reads its arrays gets an empty
  * one and an error in the console (geometry.ts). `?release=0`: off (the A/B).

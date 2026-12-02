@@ -134,7 +134,6 @@ switches: `?gladeoff=mound,sheen,droop,dome,cotton` (a part left out — a wrong
   choice (built: SETTINGS › GRAPHICS › Grass).
 - **The cotton at ULTRA on a PC**: the ~0.06 ms the glade costs over the carpet here — a lower near grid, or the far
   sheet only, if it matters.
-- **The cave's grass** has no cotton (`!cave`); the cave floor's blades are the glade's shape. The cotton would need
-  the cave's light (`caveLit`) to sit there.
-- **The cotton's edge in the forests**: not looked at on its own (the ponds were).
+- ~~The cave's grass has no cotton~~ — the cave was removed whole (2026-12-02, `docs/NEXT_ground.md`).
+- **The cotton's edge in the forests**: looked at 2026-12-02 (A/B `?gladeoff=cotton`) — no seam, no lens.
 - `scripts/harness/grasscost.mjs` is noisy from page to page (± 0.1 ms): interleave the variants, three each.

@@ -29,7 +29,7 @@ const HINT: Record<string, string> = {
   shack: 'a shack by the water', mine: 'an old mine working', sawmill: 'a sawmill', view: 'a lookout over the valley',
   meteorite: 'a strange crater', ruin: 'old stone walls', shelter: 'a shelter', hamlet: 'a few roofs together', wreck: 'something rusting',
   meadow: 'an open meadow', ghost: 'a house nobody lives in', ranger: "a ranger's post", research: 'a research hut',
-  cave: 'a dark opening in the rock', shop: 'a workshop', garage: 'a workshop', tower: 'a tower',
+  shop: 'a workshop', garage: 'a workshop', tower: 'a tower',
 }
 const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
 

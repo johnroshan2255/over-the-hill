@@ -33,7 +33,7 @@ const data = await p.evaluate(() => {
   }
   for (const s of w.landmarks.settled ?? []) add('landmark-settled', 0, 0, s)
   for (const l of m.meta.landmarks ?? []) {
-    if (['shack', 'dock', 'wreck', 'cave'].includes(l.kind)) continue
+    if (['shack', 'dock', 'wreck'].includes(l.kind)) continue
     const g = H(l.x, l.z)
     if (Math.abs(l.y - g) > 0.8) add('landmark-off-ground', l.x, l.z, `${l.name} y ${l.y.toFixed(1)} ground ${g.toFixed(1)}`)
   }

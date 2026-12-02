@@ -139,7 +139,7 @@ function farTint(map: MapData, x: number, z: number, h: number, slope: number): 
 }
 
 // ------------------------------------------------------------------------------------------------- shared drawing
-export const ICON: Record<Landmark['kind'], string> = { tower: '♜', view: '◭', cabin: '⌂', shack: '⌂', sawmill: '▤', mine: '⛏', meteorite: '✶', falls: '≋', meadow: '✿', camp: '▲', oasis: '≈', aqueduct: '⌓', arch: '⌒', spires: '▴', gorge: '≍', ksar: '▦', dunes: '∿', slickrock: '◒', cave: '◖', ghost: '☗', ruin: '⌂', ranger: '⚑', garage: '⚙', shelter: '⌂', hamlet: '⌂', research: '◬', dock: '⚓', wreck: '✕', warden: '◈', shop: '⚒' }
+export const ICON: Record<Landmark['kind'], string> = { tower: '♜', view: '◭', cabin: '⌂', shack: '⌂', sawmill: '▤', mine: '⛏', meteorite: '✶', falls: '≋', meadow: '✿', camp: '▲', oasis: '≈', aqueduct: '⌓', arch: '⌒', spires: '▴', gorge: '≍', ksar: '▦', dunes: '∿', slickrock: '◒', ghost: '☗', ruin: '⌂', ranger: '⚑', garage: '⚙', shelter: '⌂', hamlet: '⌂', research: '◬', dock: '⚓', wreck: '✕', warden: '◈', shop: '⚒' }
 /** The route's colour (GTA's waypoint violet: it reads on green and on sand). */
 export const ROUTE = '#a24dff'
 

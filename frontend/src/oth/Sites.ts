@@ -1,8 +1,6 @@
-import type { Atmosphere } from './Atmosphere'
 import type { Landmark, MapData } from './MapData'
 import type { Prop } from './Places'
 import type { Rocks } from './Rocks'
-import { CAVE_PROPS, type CaveMeta, caveFrame, caveTop, inCaveFoot } from './CaveWorld'
 
 /**
  * THE VALLEY'S NEW PLACES (2026-11-06, the user: "a player drives along a mountain road, notices smoke rising behind
@@ -10,8 +8,6 @@ import { CAVE_PROPS, type CaveMeta, caveFrame, caveTop, inCaveFoot } from './Cav
  * note"; "caves big enough to drive through, lights on the walls"; "broken houses, hidden places — a terror feel"):
  * where they go, picked ONCE from the map (deterministic — the same valley every session), each by its own rule:
  *
- *   cave      SKY HOLLOW — the cave world (2026-11-07, CaveWorld.ts: Blender's, one): a great grassed hill, its mouth
- *             toward a track, a cave to explore inside it (the procedural tunnel and three grottos it replaces are gone)
  *   ghost     the HOLLOW HOUSE deep in the forest, far from every track
  *   ruin      two stone house ruins in the meadows and the woods' edges
  *   ranger    a ranger station beside a road, on its high ground
@@ -24,16 +20,16 @@ import { CAVE_PROPS, type CaveMeta, caveFrame, caveTop, inCaveFoot } from './Cav
  *
  * Each keeps a disc of ground for itself (`keep`: the trees, bushes and stones there are taken out — World.build) and
  * leaves room round the places that were there. A NOTE at some (main.ts shows it when you stop by): a story the places
- * tell between them. Also here: the old landmarks' PADS grown back over (`regrowPads`) and the caves' dark
- * (`caveUniforms`).
+ * tell between them. Also here: the old landmarks' PADS grown back over (`regrowPads`).
+ * (The cave — Sky Hollow, CaveWorld.ts — was REMOVED whole on 2026-12-02 at the user's word: planSites still spends
+ *  its draws and its id, so every other place stands where it stood and keeps its number.)
  */
 export interface SitePlan { sites: Landmark[]; keep: [number, number, number][] }
 
 /** The NOTES — what the places say (by name; the old landmarks' too). */
 export const NOTES: Record<string, { title: string; text: string }> = {
   'Survey Camp': { title: 'Field log, day 19', text: 'Readings off the scale again below the north ridge. Ivers says the instruments are fine. They are not fine. We pack up at first light. — the rest of the page is torn out.' },
-  'Ranger Station 7': { title: 'Duty board', text: 'SURVEY TEAM OVERDUE 3 DAYS. Last radio contact from the hill they call Sky Hollow. If found, bring them here. Do NOT follow them into the cave after dark.' },
-  'Sky Hollow': { title: 'Scratched into the rock by the light', text: 'Ivers went on past the great hall to see where the passage goes. I am staying by the light. I am staying by the light.' },
+  'Ranger Station 7': { title: 'Duty board', text: 'SURVEY TEAM OVERDUE 3 DAYS. Last radio contact from the north ridge. If found, bring them here. Do NOT go up there after dark.' },
   'The Hollow House': { title: 'Nailed to the door', text: 'WE ARE NOT HOME. — and under it, in another hand: They never left.' },
   'Ashford': { title: 'A water-stained register', text: 'Winter, \'58. The Hollow family stopped coming down to the village. The lamp in their upstairs window kept burning all the same.' },
   'The Drowned Truck': { title: 'A delivery slip on the seat', text: 'Ashford store — paraffin, rope, forty candles. URGENT. Deliver before dark.' },
@@ -45,14 +41,14 @@ export const NOTES: Record<string, { title: string; text: string }> = {
 
 /** The places' names. */
 const NAME: Partial<Record<Landmark['kind'], string[]>> = {
-  cave: ['Sky Hollow'], ghost: ['The Hollow House'], ruin: ['Stonewall Ruin', "Miller's Ruin"],
+  ghost: ['The Hollow House'], ruin: ['Stonewall Ruin', "Miller's Ruin"],
   ranger: ['Ranger Station 7'], garage: ["Hank's Garage"], shelter: ['Kingfisher Shelter', 'River Lean-to'], hamlet: ['Ashford'],
   research: ['Survey Camp'], dock: ['Heron Dock', 'Old Jetty', 'Quiet Pier', "Fisher's Landing"], wreck: ['The Drowned Truck'],
 }
 
 /** Where the new places go (the valley only), clear of `taken` (the landmarks and camps there), of the things placed
  *  (props) and of each other. ids from `idBase`. */
-export function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Landmark[], idBase = 1000, cave: CaveMeta | null = null): SitePlan {
+export function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Landmark[], idBase = 1000): SitePlan {
   const sites: Landmark[] = [], keep: [number, number, number][] = []
   const half = map.half - 140
   const H = (x: number, z: number) => map.height(x, z)
@@ -87,29 +83,14 @@ export function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Land
     return false
   }
   /** The way to the nearest track (rad, as a place's +z: atan2(dx, dz)) — the trackDist's slope, downhill. */
-  // (the track's points by 64 m cell: the way to the nearest — map.trackDist saturates a few metres off a track)
-  const TC = 64, tcells = new Map<number, [number, number][]>()
-  for (const L of map.meta.trails.lines) for (let i = 0; i < L.length - 1; i++) {
-    // (each stretch walked every ~6 m: a track's points can lie far apart on a straight)
-    const n = Math.max(1, Math.ceil(Math.hypot(L[i + 1][0] - L[i][0], L[i + 1][1] - L[i][1]) / 6))
-    for (let k = 0; k < n; k++) {
-      const qx = L[i][0] + ((L[i + 1][0] - L[i][0]) * k) / n, qz = L[i][1] + ((L[i + 1][1] - L[i][1]) * k) / n
-      const key = Math.floor(qx / TC) * 4096 + Math.floor(qz / TC), c = tcells.get(key)
-      if (c) c.push([qx, qz]); else tcells.set(key, [[qx, qz]])
-    }
-  }
-  const toTrackPt = (x: number, z: number) => {
-    let best = Infinity, bx = x, bz = z + 1
-    for (let i = Math.floor(x / TC) - 2; i <= Math.floor(x / TC) + 2; i++) for (let j = Math.floor(z / TC) - 2; j <= Math.floor(z / TC) + 2; j++) for (const [px, pz] of tcells.get(i * 4096 + j) ?? []) { const d = (px - x) ** 2 + (pz - z) ** 2; if (d < best) { best = d; bx = px; bz = pz } }
-    return Math.atan2(bx - x, bz - z)
-  }
   const toTrack = (x: number, z: number) => { const e = 6, gx = map.trackDist(x + e, z) - map.trackDist(x - e, z), gz = map.trackDist(x, z + e) - map.trackDist(x, z - e); return Math.atan2(-gx, -gz) }
   let s = 0x5173e5
   const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
   const add = (kind: Landmark['kind'], x: number, z: number, rot: number, r: number, keepR: number, extra: Partial<Landmark> = {}) => {
     const names = NAME[kind] ?? [kind], n = sites.filter((l) => l.kind === kind).length
     const name = names[n % names.length]
-    const l: Landmark = { id: idBase + sites.length, kind, name, x: +x.toFixed(2), z: +z.toFixed(2), y: +H(x, z).toFixed(2), rot: +rot.toFixed(3), r, ...extra }
+    // (id + 1: the cave's, 2026-12-02 — the others keep their numbers)
+    const l: Landmark = { id: idBase + 1 + sites.length, kind, name, x: +x.toFixed(2), z: +z.toFixed(2), y: +H(x, z).toFixed(2), rot: +rot.toFixed(3), r, ...extra }
     if (NOTES[name]) l.note = NOTES[name]
     sites.push(l)
     keep.push([x, z, keepR])
@@ -129,54 +110,12 @@ export function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Land
   const sp = map.meta.spawn
   const fromSpawn = (x: number, z: number) => Math.hypot(x - sp.x, z - sp.z)
 
-  // ---- THE CAVE WORLD (2026-11-07 — CaveWorld.ts, the user: "use this; make sure it's perfectly suited"): FIRST, the
-  //  biggest — its hill's apron ~250 × 215 m. The mouth 22–90 m off a track and facing it; over the whole apron no
-  //  track (but before the mouth), no water, no bridge, no bare cliff, no big thing; the land under it within 24 m of
-  //  level (the hill is laid on it: CaveWorld) — gentle best, forest about best
-  if (cave) {
-    const f = cave.foot
-    const fits = (x: number, z: number) => {
-      const td = map.trackDist(x, z)
-      if (td < 22 || td > 90 || fromSpawn(x, z) < 400 || !dry(x, z, 8)) return false
-      const rot = toTrackPt(x, z), l = { x, z, rot } as Landmark, { wx, wz } = caveFrame(l)
-      if (!farFrom(wx(f.cx, f.cz), wz(f.cx, f.cz), Math.max(f.rx, f.rz) + 20)) return false
-      let lo = Infinity, hi = -Infinity
-      for (let lz = f.cz - f.rz; lz <= f.cz + f.rz; lz += 12) for (let lx = -f.rx; lx <= f.rx; lx += 12) {
-        if (!inCaveFoot(cave, lx, lz)) continue
-        const px = wx(lx, lz), pz = wz(lx, lz)
-        if (Math.abs(px) > half - 40 || Math.abs(pz) > half - 40) return false
-        if (lz < -6 && map.trackDist(px, pz) < 10) return false
-        if (map.waterLevel(px, pz) !== null || map.bridgeAt(px, pz) !== null || mask(px, pz)[2] > 0.55) return false
-        const h = H(px, pz); lo = Math.min(lo, h); hi = Math.max(hi, h)
-      }
-      if (hi - lo > 24) return false
-      const { local } = caveFrame(l)
-      return big.every((p) => { const [lx, lz] = local(p.x, p.z); return !inCaveFoot(cave, lx, lz, 4) })
-    }
-    pick(48, 1, 400, fits, (x, z) => {
-      const rot = toTrackPt(x, z), l = { x, z, rot } as Landmark, { wx, wz } = caveFrame(l), cx = wx(f.cx, f.cz), cz = wz(f.cx, f.cz)
-      return -relief(cx, cz, 90) * 0.35 - Math.abs(map.trackDist(x, z) - 45) / 15 + mask(cx, cz)[3] * 2
-    }, (x, z) => {
-      const rot = toTrackPt(x, z), l = { x, z, rot } as Landmark, { wx, wz } = caveFrame(l)
-      // (its dark in two reaches — the mouth to the skylight, the skylight to the far chamber and the loop — each 62 m
-      //  wide: inside the hill, never out over the land beside it; the first ~26 m of the way in still in daylight)
-      add('cave', x, z, rot, 24, 0, {
-        dark: { z0: 0, z1: cave.sky[1], x1: cave.sky[0], r: 62, top: cave.dark.top, sky: cave.sky[2] * 1.3, fade: 26 },
-        dark2: cave.sky2 ? { x0: cave.sky[0], z0: cave.sky[1], x1: cave.sky2[0], z1: cave.sky2[1], r: 62, top: cave.dark.top, fade: 9, sky: cave.sky2[2] * 1.3 }
-          : { x0: cave.sky[0], z0: cave.sky[1], x1: 40, z1: cave.sky[1] - 40, r: 62, top: cave.dark.top, fade: 9 },
-        ...(cave.haven ? { dark3: { x0: cave.sky[0], z0: cave.sky[1], x1: cave.haven[0], z1: cave.haven[2], r: 40, top: cave.dark.top, fade: 9 } } : {}),
-      })
-      keep.pop()
-      // (everything on its ground goes — the trees on the hill are planted again on its top: dressHills; the way to its
-      //  mouth clear too)
-      for (let lz = f.cz - f.rz + 20; lz <= f.cz + f.rz - 10; lz += 20) for (let lx = -f.rx + 15; lx <= f.rx - 15; lx += 20) {
-        if (inCaveFoot(cave, lx, lz, -8)) keep.push([wx(lx, lz), wz(lx, lz), 16])
-      }
-      for (let t = 4; t <= 26; t += 4) keep.push([wx(0, t), wz(0, t), 6])
-      // (the hill takes the whole apron: nothing else on it)
-      taken.push({ id: -1, kind: 'cave', name: '', rot, y: 0, r: Math.max(f.rx, f.rz), x: wx(f.cx, f.cz), z: wz(f.cx, f.cz) })
-    })
-  }
+  // (THE CAVE WORLD stood here, first — removed 2026-12-02: its scan's draws still spent, so every place after it is
+  //  where it was)
+  for (let gz = -half; gz < half; gz += 48) for (let gx = -half; gx < half; gx += 48) { rnd(); rnd() }
+  // (… and its ground still HELD from the others — its mouth and its hill's apron, as they stood: the places after it
+  //  chose round it then, and stay where they were; an open patch of the valley there now, its own trees standing)
+  taken.push({ id: -1, kind: 'view', name: '', rot: 0, y: 0, r: 24, x: 1324.64, z: -1660.96 }, { id: -1, kind: 'view', name: '', rot: 0, y: 0, r: 125, x: 1324.64, z: -1751.21 })
   // ---- THE HOLLOW HOUSE: deep in the forest, as far from the tracks as the map will say (≥ 40 m), flat enough
   pick(28, 1, 380, (x, z) => map.trackDist(x, z) > 40 && relief(x, z, 11) < 2.2 && dry(x, z, 12) && mask(x, z)[0] < 0.3 && !bigRock(x, z, 12),
     (x, z) => { let f = 0; for (let a = 0; a < 8; a++) f += mask(x + Math.cos(a * 0.785) * 28, z + Math.sin(a * 0.785) * 28)[3]; return f - relief(x, z, 11) * 0.5 },
@@ -290,124 +229,4 @@ export function regrowPads(map: MapData, landmarks: Landmark[]): void {
     }
   }
   map.trailTex.needsUpdate = true
-}
-
-/** The caves' DARK for this world (Atmosphere caveK): each cave's line (mouth → its far point), radius, roof, how far in
- *  from the mouth it comes on; none in the desert. */
-const CAVES = new WeakMap<Landmark[], { n: number; caves: [Landmark, NonNullable<Landmark['dark']>][] }>()
-export function caveUniforms(atmos: Atmosphere, landmarks: Landmark[], cam?: { x: number; z: number }): void {
-  const u = atmos.uniforms
-  const A = [u.uCaveA0.value, u.uCaveA1.value, u.uCaveA2.value], B = [u.uCaveB0.value, u.uCaveB1.value, u.uCaveB2.value]
-  for (const v of B) v.set(0, 0, 0, 0)
-  // (the shader has three: the three nearest the camera — every frame, a handful of places)
-  // (the caves' list made once per list — 2026-11-12: rebuilt every frame it allocated three arrays a place, and with the
-  //  Wardens' 500 ruins among the places that was ~0.1–0.3 ms a frame in the collector)
-  let hit = CAVES.get(landmarks)
-  if (!hit || hit.n !== landmarks.length) {
-    hit = { n: landmarks.length, caves: landmarks.flatMap((l) => [l.dark ? [l, l.dark] : null, l.dark2 ? [l, l.dark2] : null, l.dark3 ? [l, l.dark3] : null].filter((e) => e !== null)) as [Landmark, NonNullable<Landmark['dark']>][] }
-    CAVES.set(landmarks, hit)
-  }
-  const caves = hit.caves
-  if (cam && caves.length > A.length) caves.sort(([p], [q]) => (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 - (q.x - cam.x) ** 2 - (q.z - cam.z) ** 2)
-  for (let i = 0; i < Math.min(A.length, caves.length); i++) {
-    const [l, d] = caves[i], sn = Math.sin(l.rot), cs = Math.cos(l.rot)
-    const x0 = d.x0 ?? 0, x1 = d.x1 ?? 0
-    A[i].set(l.x + x0 * cs + sn * d.z0, l.z - x0 * sn + cs * d.z0, l.x + x1 * cs + sn * d.z1, l.z - x1 * sn + cs * d.z1)
-    // (B.z: the far end closed (> 0) and the fade in from the mouth, its metres / 9)
-    B[i].set(d.r, l.y + d.top, (d.fade ?? 9) / 9, d.sky ?? 0)
-  }
-}
-
-/** THE CAVE'S HILL DRESSED (2026-11-07 — CaveWorld.ts; the user: "on top of it some trees; inside, grass and some
- *  pine trees where the light gets"): what stood on its ground is gone (World.build's keep — and here every tree and
- *  bush in its apron, to the last), and on its TOP new ones of the kinds growing round it — in a few stands, never on
- *  its bare steep, none where it's under ~2.5 m (its foot: the field's own trees reach it there); in the GARDEN under
- *  the skylight, young pines and a few bushes on the cave's floor. Heights as CaveWorld lays it: the land's + its own.
- *  Returns the new arrays (same strides). */
-export function dressHills(map: MapData, sites: Landmark[], trees: Float32Array, TS: number, bushes: Float32Array, BS: number, cave: CaveMeta | null = null): { trees: Float32Array; bushes: Float32Array } {
-  let tl = Array.from(trees), bl = Array.from(bushes)
-  for (const l of sites) {
-    if (l.kind !== 'cave' || !cave) continue
-    const { wx, wz, local } = caveFrame(l), f = cave.foot
-    const cx = wx(f.cx, f.cz), cz = wz(f.cx, f.cz), R2 = (Math.max(f.rx, f.rz) + 40) ** 2
-    // (the kinds round it: what grows within 60 m of its apron)
-    const nearT: number[] = [], nearB: number[] = []
-    const strip = (a: number[], S: number, near: number[]) => {
-      const out: number[] = []
-      for (let i = 0; i < a.length; i += S) {
-        const d2 = (a[i] - cx) ** 2 + (a[i + 2] - cz) ** 2
-        if (d2 < R2) {
-          const [lx, lz] = local(a[i], a[i + 2])
-          if (inCaveFoot(cave, lx, lz)) continue
-          if (inCaveFoot(cave, lx, lz, 60)) near.push(out.length)
-        }
-        for (let k = 0; k < S; k++) out.push(a[i + k])
-      }
-      return out
-    }
-    tl = strip(tl, TS, nearT); bl = strip(bl, BS, nearB)
-    let s = (l.id * 2654435761) >>> 0
-    const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
-    // a spot on its top: high enough, not steep
-    const onTop = (lx: number, lz: number) => {
-      const h = caveTop(cave, lx, lz), hx = caveTop(cave, lx + 2, lz), hz = caveTop(cave, lx, lz + 2)
-      if (h === null || hx === null || hz === null || h < 2.5 || Math.hypot(hx - h, hz - h) / 2 > 0.55) return null
-      const x = wx(lx, lz), z = wz(lx, lz)
-      return { x, z, y: map.height(x, z) + h }
-    }
-    // STANDS (the user: "put pine trees and all"): 11 groups of 4–10 trees on the top — mostly PINES (spruce), the
-    //  kinds round it among them — and bushes about them
-    for (let g = 0; g < 11; g++) {
-      let c: { lx: number; lz: number } | null = null
-      for (let t = 0; t < 40 && !c; t++) { const lx = (rnd() * 2 - 1) * f.rx * 0.75, lz = f.cz + (rnd() * 2 - 1) * f.rz * 0.75; if (onTop(lx, lz)) c = { lx, lz } }
-      if (!c) continue
-      const n = 4 + Math.floor(rnd() * 7)
-      for (let k = 0; k < n; k++) {
-        const a = rnd() * 6.283, d = 3 + rnd() * 14, p = onTop(c.lx + Math.cos(a) * d, c.lz + Math.sin(a) * d)
-        if (!p) continue
-        const src = nearT.length && rnd() < 0.25 ? nearT[Math.floor(rnd() * nearT.length)] : -1
-        tl.push(p.x, p.y - 0.3, p.z, src >= 0 ? tl[src + 3] * (0.7 + 0.35 * rnd()) : 9 + 7 * rnd(), rnd() * 6.283, src >= 0 ? tl[src + 5] : 0, rnd(), rnd())
-      }
-      for (let k = 0; nearB.length && k < 6; k++) {
-        const a = rnd() * 6.283, d = 2 + rnd() * 16, p = onTop(c.lx + Math.cos(a) * d, c.lz + Math.sin(a) * d)
-        if (!p) continue
-        const src = nearB[Math.floor(rnd() * nearB.length)], size = bl[src + 3]
-        bl.push(p.x, p.y - 0.12 * size, p.z, size, rnd() * 6.283, bl[src + 5], bl[src + 6])
-      }
-    }
-    // THE GARDEN: young pines on the cave's floor in the light, a few bushes
-    for (const [lx, ly, lz] of cave.pines) {
-      const x = wx(lx, lz), z = wz(lx, lz)
-      tl.push(x, map.height(x, z) + ly - 0.3, z, 4 + 3 * rnd(), rnd() * 6.283, 0, rnd(), rnd())
-    }
-    // TREES INSIDE (the user: "trees — like a different place"): where it's tall enough, most spruce, some birch and aspen
-    for (const [lx, ly, lz, room] of cave.innerTrees ?? []) {
-      const x = wx(lx, lz), z = wz(lx, lz), k = rnd(), sp = k < 0.6 ? 0 : k < 0.8 ? 3 : k < 0.93 ? 4 : 5
-      tl.push(x, map.height(x, z) + ly - 0.3, z, Math.min(room, (sp === 0 ? 8 : 7) + 6 * rnd()), rnd() * 6.283, sp, rnd(), rnd())
-    }
-    // THE CAVE'S FLOOR (the user: "add some bushes — make the cave inside beautifully full"): bushes on its spots (the
-    //  first CAVE_PROPS hold its broken things and bones — CaveWorld)
-    for (const [lx, ly, lz] of (cave.floorBushes ?? []).slice(CAVE_PROPS)) {
-      if (!nearB.length) break
-      const x = wx(lx, lz), z = wz(lx, lz), src = nearB[Math.floor(rnd() * nearB.length)], size = bl[src + 3] * (0.75 + 0.4 * rnd())
-      bl.push(x, map.height(x, z) + ly - 0.12 * size, z, size, rnd() * 6.283, bl[src + 5], bl[src + 6])
-    }
-    // BUSHES ROUND THE MOUTH'S STONES (2026-11-08, the user: "grass, bushes — our goal is to hide all the patches"): a
-    //  cluster round the outside of the boulders at the mouth's foot, both sides, never on the car's way in
-    for (const [lx0, lz0] of [[-10.5, 9], [-8.5, 12], [-5.5, 12.6], [-12, 5.5], [-9.5, 3], [5.6, 12.6], [8.8, 12.4], [11.8, 12.2], [14.6, 12], [18.4, 11.4], [20, 8], [18.5, 4.5], [15.5, 2.5]]) {
-      if (!nearB.length) break
-      for (let q = 0; q < 2; q++) {
-        const lx = lx0 + (rnd() - 0.5) * 2.2, lz = lz0 + (rnd() - 0.5) * 2.2
-        if (Math.abs(lx) < 4.8) continue
-        const x = wx(lx, lz), z = wz(lx, lz), src = nearB[Math.floor(rnd() * nearB.length)], size = bl[src + 3] * (0.9 + 0.5 * rnd())
-        bl.push(x, map.height(x, z) - 0.1 * size, z, size, rnd() * 6.283, bl[src + 5], bl[src + 6])
-      }
-    }
-    for (let k = 0; nearB.length && k < 5; k++) {
-      const [lx, ly, lz] = cave.tufts[Math.floor(rnd() * cave.tufts.length)], x = wx(lx, lz), z = wz(lx, lz)
-      const src = nearB[Math.floor(rnd() * nearB.length)], size = bl[src + 3] * 0.75
-      bl.push(x, map.height(x, z) + ly - 0.12 * size, z, size, rnd() * 6.283, bl[src + 5], bl[src + 6])
-    }
-  }
-  return { trees: new Float32Array(tl), bushes: new Float32Array(bl) }
 }

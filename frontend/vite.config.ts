@@ -7,7 +7,7 @@ import { defineConfig, type Plugin } from 'vite'
 // .wasm the bundle emits, over 32 kB and at least 8 % smaller gzipped, is written GZIPPED under its own name — the game
 // unpacks what starts with gzip's magic (src/oth/gfx/gltf.ts `unpacked`: every model goes through GLTFLoader.parse,
 // naga's WebAssembly through core.ts). Hosts compress scripts; few compress .glb — the 4×4 went out as 2.3 MB (0.74
-// packed), naga as 2.1 (0.76). PACK=0: off. (public/ is copied as it is: the cave's and the places' Draco files gain
+// packed), naga as 2.1 (0.76). PACK=0: off. (public/ is copied as it is: the places' Draco files gain
 // nothing; PlayCanvas fetches Draco's own .wasm itself.)
 function packAssets(): Plugin {
   return {

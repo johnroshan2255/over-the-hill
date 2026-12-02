@@ -701,8 +701,8 @@ export function scaffold(b: Builder, x: number, z0: number, z1: number, g: Groun
   for (let k = 0; k < 4; k++) { const zz = z1 + (z1 > z0 ? 1 : -1) * (0.5 + k * 0.4); rbox(b, x + side * (0.5 + 0.5 * b.rnd()), g(x, zz) + 0.06, zz, b.rnd() * 3, 1.0, 0.03, 0.12, b.wood(0.8)) }
 }
 
-// (THE CAVES were here — the procedural tunnel and grottos; 2026-11-07 the user had them replaced by the one modelled in
-//  Blender: CaveWorld.ts, scripts/oth/caves.py)
+// (THE CAVES were here — the procedural tunnel and grottos, then the one modelled in Blender, Sky Hollow — all removed:
+//  the last 2026-12-02, at the user's word)
 
 /** A REPAIR SHOP's bay (local): where the car stands to be mended, its door's opening — Shops.ts reads them. */
 export const SHOP = { w: 9, d: 10, doorHW: 2.2, doorH: 3.6, wallH: 4.6, bay: { x: 2.0, z0: -4.2, z1: 2.6 } } as const

@@ -1,7 +1,7 @@
-// pixcmp.mjs "<A>|<B>" <views;…> [outDir] — THE SAME PICTURE, STRICTLY: two variants ("port=5201" / "cavefar=1" / "" — URL
+// pixcmp.mjs "<A>|<B>" <views;…> [outDir] — THE SAME PICTURE, STRICTLY: two variants ("port=5201" / "look=0" / "" — URL
 // params, port= picks the server), each loaded ONCE in its own tab with the shaders' clock frozen (?freeze=1), every view
 // shot in both and compared pixel by pixel: how many differ at all, by > 2, by > 8 (of 255, any channel), and the most.
-// views (';'-separated): a name | x,z,h,yaw,pitch | cave:lx,lz,agl,pitch (in the cave's frame, looking at its mouth)
+// views (';'-separated): a name | x,z,h,yaw,pitch
 // env TIER (ultra), FLOOR=1 (A shot twice: the noise floor), SETTLE ms (3500), QS (extra params for both)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
@@ -9,7 +9,7 @@ const variants = (process.argv[2] ?? '|').split('|'), views = (process.argv[3] |
 if (out) fs.mkdirSync(out, { recursive: true })
 const V = { spawn: null, forest: [260, 640, 2.2, 0.6, -0.05], lake: [-160, -1320, 3, -1.2, -0.04], cliff: [1102, -1700, 2.2, 0, -0.02], rockhill: [-864.6, -449.9, 2.4, 2.454, -0.05],
   oroad: [-4203.7, -4388.3, 3, 2.356, -0.08], omeadow: [211.2, 3306.9, 2.4, 2.9, -0.06], town: [3025.3, -3161.7, 3, 0.785, -0.02], canyon: [-3523.0, -2881.0, 6, 2.1396, -0.25], wtree: [3801.6, 4848.2, 8, 2.2, 0.25],
-  caveFront: [-1190, 1900, 3.5, 0.0, 0.02], caveHall: [-1191.4, 1799.6, 4.5, 0.33, 0.0], caveAbove: [-1133, 1949.6, 120, 0.32, -0.57], boxedge: [672, -2015, 2.5, 0, -0.08], tarn: [5430, -4020, 30, 2.356, -0.35],
+  boxedge: [672, -2015, 2.5, 0, -0.08], tarn: [5430, -4020, 30, 2.356, -0.35],
   giant: [2200, 250, 3, 2.3, 0.0], ring: [-330, -4190, 3, 0.4, -0.02], mire: [3353.9, -2905.0, 9, 0.7, -0.2], court: [-617, -4756, 14, 0.69, -0.3], hand: [4118, 838, 8, 2.5, 0.0], fortGate: [4160.0, -1155.3, 3, 0.0915, -0.12], osnow: [2881.7, -4202.4, 6, 1.0, -0.1], orocks: [3374.5, -52.7, 2.4, 2.6, -0.05], obog: [-3509.3, 3156.4, 2.4, 2.6, -0.05], gorge: [-4520, -1600, 35, 2.35, -0.45], pavedHut: [-721, 640, 4, 0, -0.25], pavedRuin: [1925, -382, 4, 0, -0.25], townair: [3103, -3084, 80, 0.785, -0.5] }
 const tier = process.env.TIER || 'ultra', settle = Number(process.env.SETTLE || 3500), world = process.env.WORLD || 'valley'
 const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new',
@@ -27,11 +27,7 @@ for (const q of variants) {
   pages.push(p)
 }
 const place = (p, v) => p.evaluate((v, HOUR) => { const o = window.__oth; o.setHour(Number(HOUR))
-  if (typeof v === 'string' && v.startsWith('cave:')) { const [lx, lz, h] = v.slice(5).split(',').map(Number), w = o.world, f = w.cave.frame, x = f.wx(lx, lz), z = f.wz(lx, lz), mx = f.wx(0, -6), mz = f.wz(0, -6), l = Math.hypot(mx - x, mz - z), my = w.map.height(f.wx(0, 2), f.wz(0, 2)) + 4, cy = w.map.height(x, z) + h; o.view(x, z, h, Math.atan2(-(mx - x) / l, -(mz - z) / l), Math.atan2(my - cy, l)) }
-  else if (typeof v === 'string' && v.startsWith('caves:')) { const [D, az, el] = v.slice(6).split(',').map(Number), w = o.world, f = w.cave.frame, a = az * Math.PI / 180, e = el * Math.PI / 180
-    const my = w.map.height(f.wx(0, 2), f.wz(0, 2)) + 4, lx = D * Math.cos(e) * Math.sin(a), lz = D * Math.cos(e) * Math.cos(a), cy = my + D * Math.sin(e), x = f.wx(lx, lz), z = f.wz(lx, lz), g = w.map.height(x, z)
-    const mx = f.wx(0, -4), mz = f.wz(0, -4), l = Math.hypot(mx - x, mz - z); o.view(x, z, Math.max(1.7, cy - g), Math.atan2(-(mx - x) / l, -(mz - z) / l), Math.atan2(my - Math.max(cy, g + 1.7), l)) }
-  else if (!v) o.drive(true); else o.view(...v) }, v, process.env.HOUR || 12)
+  if (!v) o.drive(true); else o.view(...v) }, v, process.env.HOUR || 12)
 const shoot = async (p, v) => { await p.bringToFront(); await place(p, v); await sleep(settle); return p.screenshot({ type: 'png' }) }
 const cmp = await b.newPage()
 const diff = (x, y, want) => cmp.evaluate(async (x, y, want) => {
@@ -55,7 +51,7 @@ const diff = (x, y, want) => cmp.evaluate(async (x, y, want) => {
   return { n0, n2, n8, mx, at, box: n0 ? [x0, y0, x1, y1] : null, png }
 }, x.toString('base64'), y.toString('base64'), want)
 for (const vs of views) {
-  const v = vs.startsWith('cave') ? vs : vs.includes(',') ? vs.split(',').map(Number) : V[vs]
+  const v = vs.includes(',') ? vs.split(',').map(Number) : V[vs]
   const a = await shoot(pages[0], v)
   const row = [`${vs.padEnd(26)}`]
   for (let k = 1; k < pages.length; k++) {

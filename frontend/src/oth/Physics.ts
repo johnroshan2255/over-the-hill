@@ -178,16 +178,6 @@ export class OthPhysics {
     }
   }
 
-  /** A TRIANGLE MESH collider (the cave world: its hill and its cave, one mesh — CaveWorld.ts): GROUND (the wheel rays
-   *  and the feet see it), both sides. */
-  addTrimesh(m: { verts: Float32Array; idx: Uint32Array } | null | undefined): void {
-    if (!m) return
-    const body = this.pw.world.createRigidBody(this.R.RigidBodyDesc.fixed())
-    this.statics.push(body)
-    this.pw.world.createCollider(this.R.ColliderDesc.trimesh(m.verts, m.idx)
-      .setCollisionGroups(group(Groups.Static | Groups.StaticMesh, STATIC_MESH_FILTER)).setFriction(0.9), body)
-  }
-
   /** The props' boxes (Props.ts): streamed in round the car with the rocks (follow). */
   addPropColliders(list: PropCollider[]): void {
     this.props = list
@@ -465,8 +455,7 @@ export class OthPhysics {
   surface(x: number, z: number, y0: number, from?: number): number {
     const s = Math.max(y0, this.map.height(x, z))
     // FROM a height (the car's, the bike's — where the rider was): the first solid thing under it, the static meshes
-    //  too — the CAVE's floor stands over the land (2026-11-07, the user: "see, the human goes inside": got out in the
-    //  cave, he was put at the land's height, under its floor, and stayed in it)
+    //  too — a bridge's deck, an arch stand over the land
     if (from === undefined || from <= s) return s
     const r = (this.downRay ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }))
     r.origin.x = x; r.origin.y = from; r.origin.z = z

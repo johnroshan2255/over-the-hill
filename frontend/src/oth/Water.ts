@@ -28,7 +28,7 @@ function wcut(): Record<string, string> {
 
 export class Water {
   readonly group = new GFX.Group()
-  /** The still water's material for a pond set in a cave (its depth per vertex: aUV.x). */
+  /** The still water's material for a pool of its own (its depth per vertex: aUV.x) — the outland's lakes (Wonders). */
   readonly poolMaterial: () => GFX.ShaderMaterial
   private readonly still: GFX.ShaderMaterial
   /** The players' ponds (GroundEdits.ts): a disc each, at its level (eased up as it fills). */
@@ -56,12 +56,11 @@ export class Water {
     })
     const still = material(false), flowing = material(true)
     this.still = still
-    // THE CAVE'S PONDS (CaveWorld.addPools — 2026-11-07, the user: "the water must be like the outside water"): the
-    //  still water's own shader, its depth from the pond's shape (aUV.x: the ground under it is the hill's top), the
-    //  cave's dark on it
+    // A POOL OF ITS OWN (the outland's lakes — Wonders.addLakes): the still water's own shader, its depth from the
+    //  pool's shape (aUV.x)
     this.poolMaterial = () => new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3, uniforms,
-      defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), CAVE_POOL: '' },
+      defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), STILL_POOL: '' },
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, side: GFX.DoubleSide,
     })
     // the lake: a disc round its ellipse (the shore clips it); the PONDS and small lakes: a disc each, at its level —
@@ -399,7 +398,7 @@ void main() {
   vec4 ow = texture(uOwn, ((xz - uOwnGrid.z) / uOwnGrid.y + 0.5) / uOwnGrid.x);
 #ifdef WC_DEPTH
   float depth = 2.0;
-#elif defined(CAVE_POOL)
+#elif defined(STILL_POOL)
   float depth = vUV.x;
 #elif defined(OTH_WATER) && !defined(RAPIDS)
   // (Over the Hill's still water: its depth from the owner mask's G — the lake's and the ponds' own depth, baked on the
@@ -417,7 +416,7 @@ void main() {
   float keep = (1.0 - own) * (1.0 - smoothstep(0.8, 1.0, abs(vUV.z)));
   keep *= 1.0 - vUV.w * smoothstep(0.3, 0.9, ow.a); // (a stream fades out in the river it joins: never a second layer)
   keep *= smoothstep(0.0, 8.0, vUV.x); // (and every ribbon fades in from its source — over a creek running into it, at a fall's foot — never a square cut)
-#elif defined(CAVE_POOL)
+#elif defined(STILL_POOL)
   float keep = 1.0;
 #else
   float keep = own;
@@ -515,12 +514,6 @@ void main() {
   vec3 c = st.rgb;
   float alpha = st.a;
 #endif
-#endif
-#ifdef CAVE_POOL
-  // (in the cave: its dark, as on the rock round it — the sky it mirrors is the roof's, but for the skylight's light)
-  float ck = caveK(vWorld);
-  c *= 1.0 - 0.8 * ck;
-  c += vec3(0.02, 0.05, 0.055) * uAmbSky * ck + vec3(0.05, 0.1, 0.1) * (uSunColor * 0.3 + uAmbSky * 0.3) * caveBounce(vWorld) * ck;
 #endif
 #ifdef WC_ATMOS
   gl_FragColor = vec4(c, alpha * keep);

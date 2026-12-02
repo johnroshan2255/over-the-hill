@@ -149,7 +149,7 @@ export class Terrain {
       uShore0: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore1: { value: new GFX.Vector4(0, 0, 0, 0) },
       uShore2: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore3: { value: new GFX.Vector4(0, 0, 0, 0) },
     }
-    const defines: Record<string, string> = { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...shapeDefines(), ...rimDefines() }
+    const defines: Record<string, string> = { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(gameParams().get('painttri') === '0' ? { OTH_PAINT_FLAT: '' } : {}), ...(gameParams().get('wallN') === '0' ? { OTH_WALLN_OFF: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...shapeDefines(), ...rimDefines() }
     if (tier.groundCache > 0 && gameParams().get('gcache') !== '0') {
       this.cache = new GroundCache(renderer, tier.groundCache, 2 * map.farHalf, this.uniforms, defines, HEIGHT_GLSL, SURF_GLSL)
       Object.assign(this.uniforms, this.cache.uniforms)
@@ -170,68 +170,6 @@ export class Terrain {
     // and the depth test then skips the ground's paint under them — drawn first, every pixel under the carpet was
     // painted and then covered
     this.mesh.renderOrder = 10
-    // (the patches round the cave's openings: the same ground, drawn with the cut — CaveWorld.intoTerrain; empty
-    //  until then, and the rest of the ground never pays for a discard)
-    this.uniforms.uHole = { value: new GFX.DataTexture(new Float32Array(1), 1, 1, GFX.RedFormat, GFX.FloatType) }
-    this.uniforms.uHoleGrid = { value: new GFX.Vector4(0, 0, 0, 0) }
-    for (let k = 0; k < 3; k++) this.uniforms[`uHoleC${k}`] = { value: new GFX.Vector4(0, 0, 0, 0) }
-    this.holeGeo = new GFX.InstancedBufferGeometry()
-    this.holeGeo.setAttribute('position', this.geo.getAttribute('position'))
-    this.holeGeo.setIndex(this.geo.index)
-    this.holeNodes = new GFX.InstancedBufferAttribute(new Float32Array(256 * 4), 4)
-    this.holeNodes.setUsage(GFX.DynamicDrawUsage)
-    this.holeGeo.setAttribute('aNode', this.holeNodes)
-    this.holeGeo.instanceCount = 0
-    // (the paving here too: the mud's map went into the trail texture to make room — WebGPU's 16 textures a stage, uHole)
-    const hm = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: this.uniforms, defines: { ...defines, ...(this.cache?.defines ?? {}), ...tcut(), ...pave, OTH_HOLES: '' }, vertexShader: VERT, fragmentShader: FRAG })
-    this.holeMesh = new GFX.Mesh(this.holeGeo, hm)
-    this.holeMesh.frustumCulled = false
-    this.holeMesh.matrixAutoUpdate = false
-    this.holeMesh.renderOrder = 10
-    this.holeMesh.visible = false
-    this.mesh.add(this.holeMesh)
-  }
-  private readonly holeGeo: GFX.InstancedBufferGeometry
-  private readonly holeNodes: GFX.InstancedBufferAttribute
-  private readonly holeMesh: GFX.Mesh
-  /** the cut's box (x0, z0, x1, z1) — a patch touching it is drawn by the hole mesh */
-  private holeBox: [number, number, number, number] | null = null
-
-  /** THE GROUND'S OWN MATERIAL for a mesh of world positions (CaveWorld: its hill's turf left by the openings, where
-   *  the ground is cut) — the same fragment shader, uniforms and defines as the ground: the same paint and light, so
-   *  it can't read as a patch of its own (2026-11-07, the user: "the terrain colour here is different — no patches"). */
-  meshMaterial(): GFX.ShaderMaterial {
-    return new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: this.uniforms, defines: { ...(this.mesh.material as GFX.ShaderMaterial).defines }, vertexShader: MESH_VERT, fragmentShader: FRAG })
-  }
-
-  /** THE GROUND AS A SKIN (2026-11-07, the user: "use the cave as just a skeleton and cover it with our terrain
-   *  textures — the terrain the skin"): the ground's own shader on any mesh — its normal the mesh's (attributes normal,
-   *  skin = (how far inside a cave 0…1, the least rock 0…1)), its rock from the mask and, inside, from its slope as the
-   *  ground's steep is painted; painted live (the ground cache is baked from above: a wall under the hill would take its
-   *  top's paint); the cave's dark and its openings' light on it (Atmosphere caveK / caveLit). */
-  skinMaterial(): GFX.ShaderMaterial {
-    const d = { ...(this.mesh.material as GFX.ShaderMaterial).defines, OTH_SKIN: '' } as Record<string, string>
-    for (const k of Object.keys(this.cache?.defines ?? {})) delete d[k]
-    return new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: this.uniforms, defines: d, vertexShader: SKIN_VERT, fragmentShader: FRAG.replace('in vec3 vWorld;\n', 'varying vec3 vWorld;\nvarying vec3 vSkinN;\nvarying vec2 vSkin;\n') })
-  }
-
-  /** THE CAVE'S HILL IN THE GROUND (CaveWorld.intoTerrain): its openings' clip heights — a 2 m cell each (R32F), from
-   *  (x0, z0) — and the patches' max heights raised to its top where it stands (the selection's culling boxes). */
-  setHoles(land: GFX.DataTexture, x0: number, z0: number, w: number, h: number, top: number, circles: [number, number, number][]): void {
-    this.uniforms.uHole.value = land
-    ;(this.uniforms.uHoleGrid.value as GFX.Vector4).set(x0, z0, w, h)
-    circles.slice(0, 3).forEach(([cx, cz, r], k) => (this.uniforms[`uHoleC${k}`].value as GFX.Vector4).set(cx, cz, r, 1))
-    const s = this.map.inner.step, x1 = x0 + w * s, z1 = z0 + h * s
-    // (the patches the cut's draw takes: those touching a circle)
-    // (the patches the cut's draw takes: all of the cave's — the skylights' holes are cut by holeK anywhere on it)
-    this.holeBox = [x0, z0, x1, z1]
-    this.holeMesh.visible = true
-    for (let L = 0; L <= this.levels; L++) {
-      const size = this.leaf * 2 ** L, c = 2 ** (this.levels - L), mx = this.maxH[L]
-      const a0 = Math.floor((x0 - this.origin) / size), a1 = Math.floor((x1 - this.origin) / size)
-      const b0 = Math.floor((z0 - this.origin) / size), b1 = Math.floor((z1 - this.origin) / size)
-      for (let j = Math.max(0, b0); j <= Math.min(c - 1, b1); j++) for (let i = Math.max(0, a0); i <= Math.min(c - 1, a1); i++) mx[j * c + i] = Math.max(mx[j * c + i], top)
-    }
   }
 
   /** THE CLAIMS' GROUND EDITS (GroundEdits.ts): the patches over (x0, z0) … (x1, z1) widened to hold heights lo … hi
@@ -313,21 +251,15 @@ export class Terrain {
       while (m >= 0 && P[ord[m] * 5 + 4] > key) { ord[m + 1] = ord[m]; m-- }
       ord[m + 1] = u
     }
-    const a = this.nodes.array as Float32Array, ha = this.holeNodes.array as Float32Array, hb = this.holeBox
-    let m = 0, hn = 0
+    const a = this.nodes.array as Float32Array
+    let m = 0
     for (let n = 0; n < this.count; n++) {
       const o = ord[n] * 5, x0 = P[o], z0 = P[o + 1], sz = P[o + 2]
-      // (round the cave's openings: the cut's draw)
-      if (hb && hn < 256 && x0 < hb[2] && x0 + sz > hb[0] && z0 < hb[3] && z0 + sz > hb[1]) { ha[hn * 4] = x0; ha[hn * 4 + 1] = z0; ha[hn * 4 + 2] = sz; ha[hn * 4 + 3] = P[o + 3]; hn++; continue }
       a[m * 4] = x0; a[m * 4 + 1] = z0; a[m * 4 + 2] = sz; a[m * 4 + 3] = P[o + 3]; m++
     }
     this.geo.instanceCount = m
     this.nodes.addUpdateRange(0, m * 4)
     this.nodes.needsUpdate = true
-    if (hb) {
-      this.holeGeo.instanceCount = hn
-      if (hn) { this.holeNodes.addUpdateRange(0, hn * 4); this.holeNodes.needsUpdate = true }
-    }
     this.cache?.update(this.cx, this.cz)
   }
 
@@ -458,30 +390,6 @@ float shapeLight(float rel, vec3 N, vec3 Nb, float sun) {
   return hollow * slope;
 }
 #endif
-`
-
-/** (skinMaterial: the mesh's normal and its skin values too — plain declarations, no #ifdef round them: WebGPU's
- *  varyings are given their locations before the defines are applied, 2026-11-07) */
-const SKIN_VERT = /* glsl */ `
-in vec2 skin;
-out vec3 vWorld;
-out vec3 vSkinN;
-out vec2 vSkin;
-void main() {
-  vWorld = position;
-  vSkinN = normal;
-  vSkin = skin;
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
-}
-`
-
-/** (meshMaterial: a mesh already in world positions) */
-const MESH_VERT = /* glsl */ `
-out vec3 vWorld;
-void main() {
-  vWorld = position;
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
-}
 `
 
 const VERT = /* glsl */ `
@@ -616,7 +524,6 @@ float bogMud(vec2 xz, float n) { if (uBog.z <= 0.0) return 0.0; float d = distan
 float stonyAt(vec2 xz, float n) { if (uStony.z <= 0.0) return 0.0; float d = distance(xz, uStony.xy) / uStony.z; return d < 1.0 ? smoothstep(0.44, 0.6, n * 0.62 + 0.78 * (1.0 - d * d)) : 0.0; }
 float meadowOne(vec4 M, vec2 xz) { return M.z > 0.0 ? 1.0 - smoothstep(0.6, 1.0, distance(xz, M.xy) / M.z) : 0.0; }
 float meadowAt(vec2 xz, float n) { return max(max(max(meadowOne(uMeadow0, xz), meadowOne(uMeadow1, xz)), max(meadowOne(uMeadow2, xz), meadowOne(uMeadow3, xz))), max(max(meadowOne(uMeadow4, xz), meadowOne(uMeadow5, xz)), max(meadowOne(uMeadow6, xz), meadowOne(uMeadow7, xz)))) * smoothstep(0.32, 0.62, n); }
-#ifndef OTH_NO_ROAD
 #ifndef ROAD_TEX
 #define ROAD_TEX(uv) texture(uRoad, uv)
 #endif
@@ -656,11 +563,6 @@ float pathCentre(vec2 xz) {
   pathTry(d, vec3(-1.0, 1.0, 1.0), best, sg); pathTry(d, vec3(-1.0, 1.0, -1.0), best, sg); pathTry(d, vec3(-1.0, -1.0, 1.0), best, sg); pathTry(d, vec3(-1.0, -1.0, -1.0), best, sg);
   return abs(mix(mix(d.x, sg.x * d.y, t.x), mix(sg.y * d.z, sg.z * d.w, t.x), t.y)) * PATH_REACH;
 }
-#else
-// (a draw already at WebGPU's 16 textures a stage — the cave's skin, the patches round its openings: no road is read)
-float roadCentre(vec2 xz) { return 99.0; }
-float pathCentre(vec2 xz) { return 99.0; }
-#endif
 // THE MIRES (MapData.findMires — 2026-11-12, the user: "dirt roads … a mixture of mud and watery, slippery places"):
 // where a road crosses a low hollow it turns to mud. mireK: how deep into a mire xz is (0 outside all twelve — most of
 // the land: twelve squared distances and out); mireMud: the mud there — whole on the road and out over its verges
@@ -708,20 +610,12 @@ float earlySnow(vec2 xz, float h, float steep, float nBig, float nMid, float nFi
 `
 
 export const SURF_GLSL = /* glsl */ `
-#ifdef OTH_SKIN
-// (the skin's — Terrain.skinMaterial: set by the fragment shader before surfaceAt: the least rock, how far inside)
-float gSkinRock = 0.0;
-float gSkinIn = 0.0;
-#endif
 uniform sampler2D uNIn;
 uniform sampler2D uNFar;
 uniform sampler2D uMask;
 uniform sampler2D uTrail;
 uniform vec4 uMaskGrid;
 uniform float uTrailHW;
-#if defined(OTH_SKIN) || defined(OTH_HOLES)
-#define OTH_NO_ROAD
-#endif
 ${ROAD_GLSL}
 // where the grass stands (the grass shader's rule: not on rock, not in water, thinner in the forest)
 float grassy0(vec4 m, float rk, float fo) { return (1.0 - smoothstep(0.02, 0.1, rk)) * (1.0 - smoothstep(0.9, 0.97, m.b)) * (1.0 - 0.55 * fo); }
@@ -733,11 +627,24 @@ vec3 unpackN(vec2 e) { vec2 n = e * 2.0 - 1.0; return vec3(n.x, sqrt(max(1.0 - d
 bool inTheBox(vec2 xz) { float e = uBoxHalf - uInGrid.y; return abs(xz.x) < e && abs(xz.y) < e; }
 // the smooth normal: the box's 2 m grid a few mips up (rolling shapes), the world's 16 m one outside
 // (… handed over to the world's across the box's last ~100 m — boxRimN: a seam of light at its edge otherwise)
+// THE WALLS' BANDS (2026-12-02, docs/NEXT_ground.md 4): on the outland's 8 m grid a steep wall's normal read bilinear
+// is lit column by column — its slope jumps at every texel, a vertical band of light each 8 m down a cliff. Past ~50°
+// it is read from the next mips too (the columns' normals averaged across their neighbours), blended in with the
+// steepness — the flatter ground as it was. ?wallN=0: off (the A/B)
+vec3 farNormal(vec2 xz) {
+  vec2 uv = gridUv(uFarGrid, xz);
+  vec3 n = unpackN(texture(uNFar, uv, 0.0).rg);
+#ifndef OTH_WALLN_OFF
+  float k = smoothstep(0.3, 0.5, 1.0 - n.y);
+  if (k > 0.0) n = normalize(mix(n, unpackN(texture(uNFar, uv, 1.6).rg), k));
+#endif
+  return n;
+}
 vec3 groundNormal(vec2 xz, bool box) {
-  if (!box) return unpackN(texture(uNFar, gridUv(uFarGrid, xz), 0.0).rg);
+  if (!box) return farNormal(xz);
   vec3 n = unpackN(texture(uNIn, gridUv(uInGrid, xz), 0.8).rg);
   float k = boxRimN(xz);
-  return k > 0.0 ? normalize(mix(n, unpackN(texture(uNFar, gridUv(uFarGrid, xz), 0.0).rg), k)) : n;
+  return k > 0.0 ? normalize(mix(n, farNormal(xz), k)) : n;
 }
 
 // (shape: the ground's small relief, groundRelief — from the cache; 0 painted live: the walls)
@@ -808,13 +715,6 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
     { float st = stonyAt(xz, p.mid.g); mo.r = max(mo.r, st); mo.a *= 1.0 - st; }
     m = mix(m, mo, rim);
   }
-#ifdef OTH_SKIN
-  if (box) {
-    // (inside a cave: its own rock; no water, earth or forest floor from the hill's top over it)
-    m.r = max(m.r, gSkinRock);
-    m.ba *= 1.0 - gSkinIn;
-  }
-#endif
   vec4 trailT = box ? texture(uTrail, gridUv(uInGrid, xz)) : vec4(1.0, 0.0, 0.0, 0.0); // (R the track, B A the mud, flowers)
   if (rim > 0.0) trailT.ba = mix(trailT.ba, vec2(bogMud(xz, p.mid.r), meadowAt(xz, p.mid.b)), rim); // (the outland's bog and flower meadows)
   float trail = trailT.r * 8.0;
@@ -1040,7 +940,7 @@ Surf gcSurface(vec2 xz, float Lf) {
  * k = the stone's share (0 … 1), returned: the grass's shade, its sheen, the rock relief and the shrub dots kept off.
  */
 const PAVE_GLSL = /* glsl */ `
-#if defined(OTH_PAVE) && !defined(OTH_SKIN)
+#ifdef OTH_PAVE
 ${PAVE_FRAME_GLSL}
 float paveAt(vec2 xz, float mk, float foot, vec4 F, inout vec3 col, inout vec3 N, inout float rough) {
   vec4 nb = texture(uNoise, xz * (1.0 / 6.1) + vec2(0.13, 0.71));
@@ -1107,54 +1007,14 @@ uniform vec4 uShore0; // (the wet bank: the four still waters nearest the camera
 uniform vec4 uShore1;
 uniform vec4 uShore2;
 uniform vec4 uShore3;
-#ifdef OTH_HOLES
-// THE CAVE'S OPENINGS (CaveWorld.intoTerrain — only in the draw of the patches round it): its hill is the ground's own
-// heights, so across its mouth and skylights the ground would span from the hill's top to the land below — cut there:
-// in such a 2 m cell nothing over the land (the cell's clip height, + a margin that grows with the distance for the
-// coarser levels) is drawn; the cave's own surface fills the opening
-uniform highp sampler2D uHole;  // the land's heights round the cave (its 2 m grid points)
-uniform vec4 uHoleGrid;         // x0, z0, points across, points down
-// (uHole's rows h…2h−1: holeK — 0 over a skylight's hole, 1 on the hill; read bilinear: a smooth edge)
-uniform vec4 uHoleC0;           // the circles: x, z, r, on
-uniform vec4 uHoleC1;
-uniform vec4 uHoleC2;
-bool inHoleC(vec2 p, vec4 c) { vec2 d = p - c.xy; return c.w > 0.5 && dot(d, d) < c.z * c.z; }
-#endif
 
 void main() {
-#ifdef OTH_HOLES
-  {
-    {
-      vec2 kc = (vWorld.xz - uHoleGrid.xy) / uInGrid.y;
-      if (kc.x >= 0.0 && kc.y >= 0.0 && kc.x < uHoleGrid.z - 1.001 && kc.y < uHoleGrid.w - 1.001) {
-        ivec2 ki = ivec2(floor(kc)) + ivec2(0, int(uHoleGrid.w + 0.5));
-        vec2 kw = kc - vec2(ki);
-        float k = mix(mix(texelFetch(uHole, ki, 0).r, texelFetch(uHole, ki + ivec2(1, 0), 0).r, kw.x), mix(texelFetch(uHole, ki + ivec2(0, 1), 0).r, texelFetch(uHole, ki + ivec2(1, 1), 0).r, kw.x), kw.y);
-        if (k < 0.3) discard;
-      }
-    }
-    if (inHoleC(vWorld.xz, uHoleC0) || inHoleC(vWorld.xz, uHoleC1) || inHoleC(vWorld.xz, uHoleC2)) {
-      vec2 hc = clamp((vWorld.xz - uHoleGrid.xy) / uInGrid.y, vec2(0.0), uHoleGrid.zw - 1.001);
-      ivec2 hi = ivec2(floor(hc));
-      vec2 hw = hc - vec2(hi);
-      float land = mix(mix(texelFetch(uHole, hi, 0).r, texelFetch(uHole, hi + ivec2(1, 0), 0).r, hw.x), mix(texelFetch(uHole, hi + ivec2(0, 1), 0).r, texelFetch(uHole, hi + ivec2(1, 1), 0).r, hw.x), hw.y);
-      if (vWorld.y > land + 0.3 + 0.003 * length(vWorld - uCamPos)) discard;
-    }
-  }
-#endif
 #ifdef TC_FLAT
   gl_FragColor = vec4(applyAtmos(vec3(0.12, 0.13, 0.06), vWorld), 1.0);
 #else
   vec2 xz = vWorld.xz;
   bool box = inTheBox(xz);
-#ifdef OTH_SKIN
-  // (the skin: the mesh's own normal; inside, what's steep is rock as the ground's steep would be — gradual, the
-  //  paint's noise breaking it)
-  vec3 Ns = normalize(vSkinN);
-  gSkinIn = vSkin.x;
-  gSkinRock = max(vSkin.y, smoothstep(0.2, 0.5, 1.0 - Ns.y) * vSkin.x);
-  float ckS = caveK(vWorld) * vSkin.x;
-#elif defined(TC_NONORM)
+#if defined(TC_NONORM)
   vec3 Ns = vec3(0.0, 1.0, 0.0);
 #else
   vec3 Ns = groundNormal(xz, box);
@@ -1199,7 +1059,7 @@ void main() {
 #else
   vec3 col = s.col;
   vec3 N = Ns;
-#if defined(OTH_PAVE) && !defined(OTH_SKIN)
+#ifdef OTH_PAVE
   // THE PAVING (PAVE_GLSL): the places' flagstones, live over the ground — where the paving's mask reaches
   // (only within a near paved place's reach — an ALU test first, no texture read elsewhere)
   vec4 PF;
@@ -1220,7 +1080,6 @@ void main() {
     }
   }
 #endif
-#ifndef OTH_SKIN
   // THE WET BANK (2026-11-08, the user: "the sides of the water — properly shaded, real good"): round a lake or a pond
   // (the four nearest — uShore: x, z, reach, level) the ground from its waterline to ~30 cm above it darkened and a
   // little glossy, its top edge ragged — the bed under the water as wet (the water's own sheet can't draw it: the bank
@@ -1251,7 +1110,6 @@ void main() {
       s.grassy *= 1.0 - wet;
     }
   }
-#endif
   col = mix(col, SHRUB, s.dots);
   if (s.flower > 0.002) col = mix(col, flowerColor(xz, 0.5), s.flower);
   float cav = 1.0;
@@ -1274,8 +1132,6 @@ void main() {
   vec2 outward = Ns.xz / max(length(Ns.xz), 1e-3);
 #ifdef TC_SUN
   float sun = 1.0;
-#elif defined(OTH_SKIN)
-  float sun = sunVisibility(xz) * (1.0 - ckS);
 #else
   float sun = sunVisibility(xz + outward * 6.0 * wallK);
 #endif
@@ -1290,29 +1146,14 @@ void main() {
 #else
   vec3 Nb = box ? normalize(mix(unpackN(texture(uNIn, gridUv(uInGrid, xz), 4.0).rg), Ns, boxRimN(xz))) : Ns;
 #endif
-#ifdef OTH_SKIN
-  lit *= mix(shapeLight(s.shape, Ns, Nb, sun), 1.0, vSkin.x); // (outside as the ground; none in the cave)
-#else
   lit *= shapeLight(s.shape, Ns, Nb, sun);
-#endif
 #endif
 #ifdef TC_SHADE
   vec3 c = lit * (0.4 + 0.6 * max(dot(N, uSunDir), 0.0));
 #else
-  // (no cave's dark on the ground — 2026-11-07: the cave world has its own floors, the terrain runs hidden under it)
   vec3 c = shade(lit, N, V, s.rough, 0.04, ao, sun, wrap);
 #endif
   c += rockFill(lit, N) * s.rock * ao;
-#ifdef OTH_SKIN
-  // IN THE CAVE (as Bridges' cave surfaces were lit): dim, never black, lit FROM its openings, the skylight's daylight
-  if (ckS > 0.001) {
-    c -= rockFill(lit, N) * s.rock * ao * 0.6 * ckS;
-    c *= 1.0 - 0.75 * ckS;
-    float dl = caveLit(vWorld, N);
-    c += lit * uAmbSky * ckS * (0.42 + 0.7 * dl);
-    c += lit * (uSunColor * 0.3 + uAmbSky * 0.3) * caveBounce(vWorld) * ckS * smoothstep(-0.05, 0.25, uSunDir.y) * (0.3 + 0.95 * dl);
-  }
-#endif
   c += headlight(lit, N, vWorld);
   // PUDDLES (the rain): pools in the tracks' ruts and dips, a still dark mirror of the sky, spreading as it gets wetter
   // (and on bare FLAT rock — 2026-11-07, the user: "just some water on the ground": where the rain lies and shows; the
@@ -1324,9 +1165,6 @@ void main() {
   if ((uWet > 0.05 && pudOn > 0.2) || s.bog > 0.0) {
 #endif
     float pud = smoothstep(0.71, 0.76, s.pudN + (uWet - 1.0) * 0.35) * pudOn * step(0.05, uWet);
-#ifdef OTH_SKIN
-    pud *= 1.0 - smoothstep(0.1, 0.4, ckS); // (no rain in a cave)
-#endif
     pud = max(pud, s.bog * 0.85);
     float fr = 0.12 + 0.6 * pow(1.0 - max(V.y, 0.0), 4.0);
     // (dark muddy water: the bed shows through, the sky in it at a glance; the bed LIT — at night the water dark too)

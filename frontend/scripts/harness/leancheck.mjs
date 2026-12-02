@@ -1,5 +1,5 @@
 // leancheck.mjs [outDir] — THE LEAN BUFFERS and RELEASED GEOMETRIES (gfx/scene.ts, 2026-11-18), played:
-//  1. a drive (track 0, 20 s), the cave walked into, night and rain: no array of a released geometry may be read
+//  1. a drive (track 0, 20 s), night and rain: no array of a released geometry may be read
 //     (window.__othReleasedReads), no errors;
 //  2. a LOST DEVICE (renderer.loseDevice): the page must RELOAD and continue where the car was saved (main.ts);
 //  3. lost again and again: after the third in two minutes no more reloads — the message stays.
@@ -18,7 +18,7 @@ const ready = () => p.waitForFunction(() => window.__oth?.ready && window.__oth.
 await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=ultra&hour=12&dpr=fixed&time=0&weather=clear&sound=0`, { waitUntil: 'load' })
 await ready()
 await p.evaluate(() => window.__oth.drive(true))
-// 1. the drive, the cave, night and rain
+// 1. the drive, night and rain
 await p.evaluate(async () => {
   const o = window.__oth, L = o.world.map.meta.trails.lines[0], pts = []
   for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], [bx, bz] = L[i], d = Math.hypot(bx - ax, bz - az); for (let s = 0; s < d; s += 1) pts.push([ax + (bx - ax) * (s / d), az + (bz - az) * (s / d)]) }

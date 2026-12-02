@@ -59,7 +59,6 @@ import { TITLE_NAMES } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, World, type WorldEnv, type WorldId, WORLDS } from './World'
-import { caveUniforms } from './Sites'
 import { Fsr } from './Fsr'
 import { initMouseLook, lockMouse, lookBlocked, mouseLocked, onMouseLook, releaseMouse } from './mouseLook'
 import { PerfMarks, type PerfSnap } from './PerfMarks'
@@ -92,7 +91,7 @@ import type { SkySet, WireWeapon } from '../net/wire'
  *      ?car=offroader (g500 | e30: the shelved models) ?paint=rrggbb ?gearbox=auto|manual ?aids=off|standard|full ?offroad=0|1 ?aa=0 ?scale=50…100
  *      ?sound=0 ?drive=0 (start in the free camera) ?x= &z= (m) ?h= (m above the ground) ?yaw= ?pitch= (rad) ?hour=
  *      ?tm=neutral|agx|aces ?exp= (exposure) ?stats=1 ?weather=clear|cloudy|rain
- *      ?save=0 (a test session: the journey and the journal never written) ?at=cave (start before Sky Hollow's mouth)
+ *      ?save=0 (a test session: the journey and the journal never written)
  * Keys: drive W A S D, Space handbrake, Shift boost, X / Z gears (manual), R reset, 1 / 2 the car, V free camera ⇄ the
  *      car, F3 stats, Esc pause.
  */
@@ -237,7 +236,6 @@ async function boot() {
   // what lasts across worlds reads the current one's map through this
   const map = liveMap(() => world.map)
   const enterWorld = (w: World) => {
-    caveUniforms(atmos, w.places) // (the caves' dark: Sites.ts)
     w.landmarks.onDiscover = (l, n, total) => {
       const pay = l.kind === 'camp' ? REWARD.camp : l.kind === 'falls' || l.kind === 'meadow' ? REWARD.hidden : REWARD.place
       // (co-op: found together — the others get it too, Session.unlock)
@@ -297,10 +295,6 @@ async function boot() {
   performance.mark('oth:world-built')
   const physics = await OthPhysics.create(world.map, world.rocks)
   performance.mark('oth:physics')
-  // (the cave world MADE from here, alongside the car's and the walker's loading and the shaders' compiling; SHOWN
-  //  after the start, warmed in the background: World.loadCave / showCave)
-  let caveDone: Promise<void> = Promise.resolve()
-  const caveSoon = () => { if (world.caveJob) caveDone = world.loadCave(false).then((c) => { if (c) physics.addTrimesh(c.collider) }) }
   physics.trees = world.trees
   physics.addLandmarks(world.landmarks.colliders)
   physics.addPropColliders(world.props.colliders)
@@ -320,18 +314,6 @@ async function boot() {
   if (saved && saved.map === map.meta.id) {
     car.spawnAt = { x: saved.x, z: saved.z, heading: saved.heading }
     if (!q.has('hour')) atmos.hour = saved.hour
-  }
-  // ?at=cave (2026-11-07, the user: "a URL param that makes me spawn near the cave"): 30 m before Sky Hollow's mouth,
-  // facing it (over a CONTINUE's spot)
-  if (q.get('at') === 'cave') {
-    const l = world.places.find((p) => p.kind === 'cave')
-    if (l) car.spawnAt = { x: l.x + Math.sin(l.rot) * 30, z: l.z + Math.cos(l.rot) * 30, heading: l.rot }
-  }
-  // THE CAVE WORLD (World.loadCave — 2026-11-28, the loading pass): made after the game has begun, unless the game
-  // starts near it (its hill is ground: the car stood on nothing)
-  {
-    const cs = world.places.find((p) => p.kind === 'cave'), at = car.spawnAt ?? (() => { const L = world.map.meta.trails.lines[0], sp = world.map.meta.spawn; let k = 0; for (let i = 1; i < L.length; i++) if ((L[i][0] - sp.x) ** 2 + (L[i][1] - sp.z) ** 2 < (L[k][0] - sp.x) ** 2 + (L[k][1] - sp.z) ** 2) k = i; return { x: L[k][0], z: L[k][1] } })()
-    if (cs && Math.hypot(cs.x - at.x, cs.z - at.z) < 800) physics.addTrimesh((await world.loadCave())?.collider)
   }
   await car.setCar(q.get('car') ?? DEFAULT_VEHICLE)
   performance.mark('oth:car')
@@ -369,8 +351,7 @@ async function boot() {
   // (its feet on what's solid under them: the terrain or a slab's top)
   // (from the terrain's own height: the slab's top if one stands there, else the terrain — asked from above, it
   //  answered with the height it was asked from)
-  // (from the hips down: the first solid thing under the foot — the cave's floor stands over the land; at the land's
-  //  height the feet reached down into it, 2026-11-07, the user: "inside, the human goes under the terrain")
+  // (from the hips down: the first solid thing under the foot)
   hero.ground = (x, z, y0) => physics.surface(x, z, map.height(x, z), y0)
   scene.add(hero.root, hero.shadowMesh)
   let onFoot = false
@@ -1672,8 +1653,8 @@ async function boot() {
   SKIP.className = 'oth-skip'
   SKIP.textContent = isMobileDevice() ? 'Tap — skip' : 'Hold Space — skip'
   document.body.appendChild(SKIP)
-  const KIND_NAME: Record<string, string> = { falls: 'Waterfall', mine: 'Mine', sawmill: 'Sawmill', hamlet: 'Hamlet', cave: 'Cave', view: 'Viewpoint', ruin: 'Ruin', meteorite: 'Crater', cabin: 'Cabin', ghost: 'Old house', wreck: 'Wreck', dock: 'Dock', camp: 'Camp', shelter: 'Shelter', meadow: 'Meadow', ranger: 'Ranger post', research: 'Research hut', shack: 'Shack', shop: 'Repair shop', garage: 'Garage' }
-  const BIG = ['falls', 'mine', 'sawmill', 'hamlet', 'cave', 'view', 'ruin', 'meteorite', 'ghost', 'wreck', 'cabin', 'shop', 'garage', 'dock', 'camp', 'shelter', 'meadow', 'ranger', 'research', 'shack']
+  const KIND_NAME: Record<string, string> = { falls: 'Waterfall', mine: 'Mine', sawmill: 'Sawmill', hamlet: 'Hamlet', view: 'Viewpoint', ruin: 'Ruin', meteorite: 'Crater', cabin: 'Cabin', ghost: 'Old house', wreck: 'Wreck', dock: 'Dock', camp: 'Camp', shelter: 'Shelter', meadow: 'Meadow', ranger: 'Ranger post', research: 'Research hut', shack: 'Shack', shop: 'Repair shop', garage: 'Garage' }
+  const BIG = ['falls', 'mine', 'sawmill', 'hamlet', 'view', 'ruin', 'meteorite', 'ghost', 'wreck', 'cabin', 'shop', 'garage', 'dock', 'camp', 'shelter', 'meadow', 'ranger', 'research', 'shack']
   /** (`by`: a co-op friend surveyed it and we stood near — the same reveal, theirs to have told) */
   const reveal3d = (l: Landmark, r: RegionDef, by?: string) => {
     const few = isMobileDevice() || !!tier.weakGpu
@@ -2697,15 +2678,6 @@ async function boot() {
     GFX.outputState.grade = LOOK * GRADE_K
     GFX.outputState.warm = 1 - atmos.uniforms.uNight.value
     rain.update()
-    // (in the cave world no rain but down its skylight — Rain.setCave)
-    {
-      const cw = world.cave
-      if (cw?.cameraInside) {
-        const l = cw.site, W = (a: number, c: number) => [l.x + a * Math.cos(l.rot) + c * Math.sin(l.rot), l.z - a * Math.sin(l.rot) + c * Math.cos(l.rot)]
-        const [sx, sz, sr] = cw.meta.sky, [s2x, s2z, s2r] = cw.meta.sky2 ?? [0, 0, 0], a = W(sx, sz), b2 = W(s2x, s2z)
-        rain.setCave(true, a[0], a[1], sr * 1.3, b2[0], b2[1], s2r * 1.3)
-      } else rain.setCave(false)
-    }
     mapView.update(dt)
     // (not while a scene holds the camera — the reveal: hidden then, and its fog redrawn for nothing as the region opened)
     radar?.update(dt, radarOn && driving && !mapView.isOpen && !camHold, ride.speedKmh, !radarOn && driving && !mapView.isOpen && !camHold)
@@ -2737,7 +2709,6 @@ async function boot() {
     // (what's out of view or behind the hills isn't drawn: 2026-11-02)
     viewPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     view.setFromProjectionMatrix(viewPV, GFX.WebGLCoordinateSystem, camera.reversedDepth)
-    caveUniforms(atmos, world.places, camera.position) // (the three nearest caves' dark: Sites.ts)
     car.cull(view, world.horizon)
     moto.cull(view, world.horizon)
     hero.cull(view, world.horizon)
@@ -2985,9 +2956,6 @@ async function boot() {
     //  — the car's cabin, its damage parts: 0.5–1.8 s each, in play. WebGPU compiles those off the thread.)
     GFX.warm.onlyVisible = renderer.backend === 'webgpu'
     GFX.warm.hiddenMs = 200
-    // (the cave world MADE once the warm has handed its pipelines to the GPU — ~2 s of the main thread while the GPU
-    //  compiles and it would idle)
-    setTimeout(caveSoon, 250)
     const warmCap = Number(q.get('warmcap') ?? 5)
     const t0 = performance.now()
     // (?warmlog=1: the warm's counts each frame — window.__warmLog)
@@ -3010,11 +2978,6 @@ async function boot() {
     })
     performance.mark('oth:warm-done')
     loadingStop()
-    await caveDone
-    // (WebGL2: the cave shown — its programs linked — here, in the load: after the start its rock shader froze the
-    //  first frames ~2 s. WebGPU compiles it off the thread after the start.)
-    if (renderer.backend !== 'webgpu') await world.showCave()
-    performance.mark('oth:cave-done')
     GFX.warm.onlyVisible = false
     GFX.warm.hiddenMs = null
     scene.visible = true
@@ -3095,12 +3058,12 @@ async function boot() {
   // (the outland's part of the map painted from now on — Chart.farGo: not while the world was still building)
   playStarted = true
   chart.farGo = true
-  // THE OUTLAND'S WOODS AND BUSHES placed now (World.outlandJob — kept out of the load): after the cave's making, a few
+  // THE OUTLAND'S WOODS AND BUSHES placed now (World.outlandJob — kept out of the load): a few
   // ms a frame (?obudget=ms); then the trunks, the GPS's way round them and the clutter know them
   { const job = world.outlandJob
     world.outlandJob = null
     const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
-    if (job) void caveDone.then(() => job(num('obudget', 3), frame)).then(async () => {
+    if (job) void job(num('obudget', 3), frame).then(async () => {
       physics.trunksDirty()
       // (the GPS's obstacles: the outland's trunks added to what it has gathered, 20 000 a frame — gathering all
       //  ~390 000 again at its next plan was one long frame)
@@ -3118,8 +3081,6 @@ async function boot() {
   // (CrazyGames: the player's in control — the initial download is measured to here)
   loadingStop()
   gameplayStart()
-  // (the cave world, made during the load: warmed in the background and shown — World.showCave)
-  void world.showCave()
 
   // the shot harness
   ;(window as unknown as { __oth: unknown }).__oth = {
@@ -3229,7 +3190,7 @@ async function boot() {
     /** (the harness's probes: offscreen bakes re-run, targets read back) */
     renderer,
     /** The drawn parts, each with `visible` (scripts/harness/ablate.mjs: the GPU's frame, system by system). */
-    parts: () => ({ terrain: world.terrain.mesh, grass: world.grass.group, trees: world.trees.group, bushes: world.bushes.group, rocks: world.rocks.group, water: world.water.group, falls: world.falls.group, bridges: world.bridges.group, landmarks: world.landmarks.group, props: world.props.group, ...(world.glow ? { glow: world.glow.group } : {}), ...(world.birds ? { birds: world.birds.mesh } : {}), ...(world.cave ? { cave: world.cave.group } : {}), sky: sky.mesh, car: car.root, carShadow: car.shadowMesh, dust: dust.mesh, tracks: tyreTracks.mesh }),
+    parts: () => ({ terrain: world.terrain.mesh, grass: world.grass.group, trees: world.trees.group, bushes: world.bushes.group, rocks: world.rocks.group, water: world.water.group, falls: world.falls.group, bridges: world.bridges.group, landmarks: world.landmarks.group, props: world.props.group, ...(world.glow ? { glow: world.glow.group } : {}), ...(world.birds ? { birds: world.birds.mesh } : {}), sky: sky.mesh, car: car.root, carShadow: car.shadowMesh, dust: dust.mesh, tracks: tyreTracks.mesh }),
     journal,
     openCamp,
     /** (car damage — scripts/harness/damagetest.mjs) the effects; the wheel's repair */

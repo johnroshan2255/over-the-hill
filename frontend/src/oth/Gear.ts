@@ -159,6 +159,8 @@ class Merge {
 
 const M = new GFX.Matrix4(), S = new GFX.Matrix4(), T = new GFX.Matrix4(), R = new GFX.Matrix4()
 /** at (x, y, z), scaled (sx, sy, sz) in the piece's own axes, turned `yaw` about y. */
+// (a tool shorter than its roof: smaller all over, never squashed along — 2026-12-02, nothing stretched)
+const even = (k: number): [number, number, number] => [k, k, k]
 const place = (x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, yaw = 0) => M.copy(T.makeTranslation(x, y, z)).multiply(R.makeRotationY(yaw)).multiply(S.makeScale(sx, sy, sz))
 
 /**
@@ -178,8 +180,8 @@ export function buildGear(truck: TruckModel, gear: readonly string[]): { body: G
   let barY = roof.y, barZ = roof.z0 + 0.08
   if (rack && roof.loaded) {
     // (a roof already loaded — a rack of its own with its cargo: the tools strapped along its sides, outboard of the load)
-    body.add('shovel', place(roof.x1 - 0.07, roof.y + 0.03, cz, 1, 1, Math.min(1, L / 1.15)))
-    body.add('jack', place(roof.x0 + 0.07, roof.y + 0.03, cz, 1, 1, Math.min(1, L / 1.1)))
+    body.add('shovel', place(roof.x1 - 0.07, roof.y + 0.03, cz, ...even(Math.min(1, L / 1.15))))
+    body.add('jack', place(roof.x0 + 0.07, roof.y + 0.03, cz, ...even(Math.min(1, L / 1.1))))
     barZ = roof.z0 + 0.02
   } else if (rack) {
     const y0 = roof.y
@@ -200,8 +202,8 @@ export function buildGear(truck: TruckModel, gear: readonly string[]): { body: G
     const slats = Math.max(4, Math.round(L / 0.3))
     for (let i = 1; i < slats; i++) body.add('cross', place(cx, b0 - 0.005, cz - bz + (2 * bz * i) / slats, 2 * bx, 0.7, 0.7))
     // what a ranger carries: a shovel on the right, the high-lift jack on the left, lying in it
-    body.add('shovel', place(cx + bx - 0.13, b0 + 0.025, cz, 1, 1, Math.min(1, L / 1.15)))
-    body.add('jack', place(cx - bx + 0.1, b0 + 0.03, cz, 1, 1, Math.min(1, L / 1.1)))
+    body.add('shovel', place(cx + bx - 0.13, b0 + 0.025, cz, ...even(Math.min(1, L / 1.15))))
+    body.add('jack', place(cx - bx + 0.1, b0 + 0.03, cz, ...even(Math.min(1, L / 1.1))))
     barY = b1 + 0.016; barZ = cz - bz - 0.02
   }
   if (bar) {

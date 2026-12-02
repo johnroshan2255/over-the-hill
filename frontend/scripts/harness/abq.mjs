@@ -19,7 +19,7 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   // (the flowing water — 2026-11-30, PlayCanvas's water recipe on it: a waterfall into its pool, a cascade, the river
   //  from its bank, a stream's rapids under falls)
   falls: ['valley', false, 1335, -127, 14, -1.307, 0.0], cascade: ['valley', false, 878.3, -1098.5, 19.3, -1.821, 0.0],
-  river: ['valley', false, -117.6, 273.4, 3, -0.095, -0.25], rapids: ['valley', false, 768.9, -1145.1, 12.1, -1.944, 0.0], cliff: ['valley', false, 1102, -1700, 2.2, 0, -0.02], rockhill: ['valley', false, -864.6, -449.9, 2.4, 2.454, -0.05], caveFront: ['valley', false, -1190, 1900, 3.5, 0.0, 0.02], pavedHut: ['valley', false, -721, 640, 4, 0, -0.25], pavedRuin: ['valley', false, 1925, -382, 4, 0, -0.25], caveHall: ['valley', false, -1191.4, 1799.6, 4.5, 0.33, 0.0], caveAbove: ['valley', false, -1133, 1949.6, 120, 0.32, -0.57], oasis: ['desert', false, -330, 420, 3, -1.2, -0.02], plain: ['desert', false, -300, 1100, 2, 0.3, 0.02] }
+  river: ['valley', false, -117.6, 273.4, 3, -0.095, -0.25], rapids: ['valley', false, 768.9, -1145.1, 12.1, -1.944, 0.0], cliff: ['valley', false, 1102, -1700, 2.2, 0, -0.02], rockhill: ['valley', false, -864.6, -449.9, 2.4, 2.454, -0.05], pavedHut: ['valley', false, -721, 640, 4, 0, -0.25], pavedRuin: ['valley', false, 1925, -382, 4, 0, -0.25], oasis: ['desert', false, -330, 420, 3, -1.2, -0.02], plain: ['desert', false, -300, 1100, 2, 0.3, 0.02] }
 const CHROME = process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const ANGLE = process.platform === 'win32' ? 'd3d11' : 'metal'
 const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new',

@@ -1389,9 +1389,7 @@ void main() {
   }
 #endif
   vec3 V = normalize(uCamPos - vWorld);
-  // (in the cave world: its dark — no sun under the hill, the light dimmed: Sites.caveUniforms)
-  float ck = caveK(vWorld);
-  float sun = sunVisibility(vWorld.xz) * (1.0 - ck);
+  float sun = sunVisibility(vWorld.xz);
 #ifdef GLASS
 #ifndef GLASS_A
 #define GLASS_A 0.42
@@ -1606,7 +1604,6 @@ void main() {
       + dr.z * (skyColor(normalize(vec3(Rd.x, abs(Rd.y) + 0.05, Rd.z))) * (dr.w * (0.1 + 0.35 * pow(1.0 - max(dot(N, V), 0.0), 3.0))) + uSunColor * sun * pow(max(dot(Rd, uSunDir), 0.0), 70.0) * 1.2);
   }
 #endif
-  c *= 1.0 - 0.75 * ck;
   gl_FragColor = vec4(applyAtmos(c, vWorld), 1.0);
 #endif
   #include <tonemapping_fragment>

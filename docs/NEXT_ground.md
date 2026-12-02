@@ -18,39 +18,39 @@ What this round did, and everything still open from it, in order. The details of
 | **NOTHING STRETCHED** (the user's rule): the gorges' walls cut back to ≤ 52°; the ground's paint read three ways on slopes over ~31° | `scripts/oth/widen_gorges.mjs` → `far.bin`; `paint.ts paintNoiseTri` | gorges' cells > 65°: 8.5 → 4.7 %; roads and bridges 0.000 m moved; events up to date; `cargo test` pass |
 | `?gcut=debug`: every blade at full height, coloured by what cuts it (R rock near, G scree near, B under the trees) | `Grass.ts` | — |
 
+## Round 2 (2026-12-02, the Mac — the list above worked through)
+
+| what | where | checked |
+|---|---|---|
+| **1 · The costs, with the game closed** (a production preview, interleaved) — the THICK glade at the car's view: ULTRA **+0.17 … +0.23 ms** (the carpet −0.05 … +0.03: the glade ~0.2 ms dearer), LOW **−0.14 … −0.20** (the carpet −0.09 … −0.12: the glade cheaper); the three-way paint (`?painttri=0`, new — the A/B): **+0.06 … +0.10 ms** on the canyon's walls at ULTRA and LOW, nothing on flat ground; the hills' fuller grass at the user's hillside (−504, −1195): the grass makes the frame CHEAPER there (carpet −0.48 … −0.66, glade −0.12 … −0.70 — it hides the ground's paint) | `grasscost.mjs`, `abq.mjs "\|painttri=0"` | 3 × each; a cheaper three-way (a side under 1 % not read) tried — the same picture (pixcmp, max 2–4 / 255 = the floor), no cheaper (the branches cost what the reads did): back as it was |
+| **3 · The outland's hillsides under the forest mask**: its trees stamped into the canopy as they're placed (8 m grid over ±play, 2.4 MB) — in the SAME texture as the box's, beside it (an atlas: a second sampler broke the grass's field bake — every blade gone, silently) | `Grass.setCanopyOut`, `World.outlandJob` (`?olate=0`: at the load) | `?gcut=debug` at four outland hillsides: blue (cut) before, black (full) after but under a tree; the glade at 26°: a full meadow where it was stubble |
+| **4 · The walls' bands**: past ~50° the outland's 8 m normal read from the next mips too (the columns averaged), blended in with the steepness | `Terrain.ts farNormal` (`?wallN=0`: off) | the canyon's cliff: the vertical streaks gone; its cost inside the noise (±0.04 ms); the box's 2 m cliffs: no bands (no change needed) |
+| **5 · Nothing stretched, elsewhere**: the small WOODPILES' logs were oval (the model squashed in height, not depth — ⅔); the roof rack's SHOVEL and JACK squashed lengthwise on a short roof | `Kit.ts woodpile`, `Gear.ts even()` | the rest read: rock relief (world, three-way), masonry (in its face's plane), stone / metal / fabric (world, ≤ 1.3× uneven: blotches), wood (its grain on purpose), the far ranges (the far ground's three-way) |
+| **7 · `events.mjs --check`**: a big outland place (a lake, a peak, the World Tree, a mesa) measured from its EDGE (its radius), not its middle; where no start passes "a journey, not a loop" (45 %), one that CLIMBS 60 m or more to it may at 33 % (Table Rock's switchbacks) | `scripts/oth/events.mjs` | 11 drop courses and 6 convoys added (Stillwater, Heron Lake, Long Mere, Whitecrown, the World Tree, Table Rock); every course before unchanged (diffed); `cargo test` pass; **`coopdrop.mjs AT=3375,-2234`: the room offered Stillwater — all good** |
+| **7 · The cotton's edge in the forests**: looked at (`?gladeoff=cotton` the A/B) — no seam, no lens | — | — |
+| **THE CAVE REMOVED WHOLE** (the user: "remove the entire cave from our code") — Sky Hollow: `CaveWorld.ts`, `caves.py`, `bones.py`, `cave.glb` / `cave.json` / `bones.glb`, its harnesses (`cavecheck`, `cavedrive`, `cavevis`), and everything only it used: the caves' dark (`caveK` / `caveLit` / `caveBounce`, `uCave*`, `Sites.caveUniforms`), the ground's skin and holes (`Terrain.skinMaterial` / `meshMaterial` / `setHoles`, `OTH_SKIN`, `OTH_HOLES`, `OTH_NO_ROAD`), the grass's cave floor and hill lift (`CAVE_GRASS`, `Grass.setHill`), Bridges' turf and cliff surfaces, `Physics.addTrimesh`, `Rain.setCave`, `Glow.lift`, `?at=cave`, the site kind `cave`; the still pool's define is `STILL_POOL` (the outland's lakes keep it) | `Sites.ts`: its draws still spent, its id (1000) kept, its ground (the mouth and the hill's apron) still held — every other place where it was, with its number | the sites diffed old build ↔ new: only Sky Hollow gone; no page errors; `tsc`, the wire tests, the production build, `prodcheck` (23 clean); the land there is the map's own (the hill was a mesh over it, never in the heights) |
+
 ## What's left, in order
 
-1. **Measure this round's costs — with the game closed** (the user was playing on the dev server all round: no fps run
-   was honest). ABBA, interleaved (`scripts/harness/grasscost.mjs` for the grass; a mountain/gorge view for the paint),
-   on a production preview (`npx vite build && npx vite preview --port 4174`):
-   - the THICK glade (its defaults now) against the carpet — the Mac had it +0.36 ms at ULTRA;
-   - the three-way paint (`paintNoiseTri`) on a steep view — 3× the paint fetches on slopes over ~31° (the ground
-     cache's bake, the live walls past 57°);
-   - the hills' fuller grass (the canopy and the rock ramp: more, taller blades on slopes).
-   If one costs too much: fix the cost, not the look (the user: no look cuts — `memory: fps targets`).
-2. **The phone** (`docs/PLAN_phone_test.md` — needs adb, not on this laptop): the glade, the paint, the hills.
-3. **The outland's hillsides under the forest mask**: `setCanopy` knows the BOX's trees only (`Trees.shade`); out in the
-   outland the mask's forest floor still cuts the grass to 0.4 — the user's "short grass on slopes" will come back
-   there. Its trees are placed after you're driving (`World.outlandJob`): stamp them into the canopy as they're placed
-   (the texture to cover the playable land, or a second one for the outland).
-4. **Vertical bands of light on the steepest walls**: the 8 m grid's columns, each its own normal — the geometry's, not
-   the paint. Options: a finer grid near cliffs (the outland's far.bin is 8 m), or the wall's normal smoothed across
-   columns. Check the box's cliffs (2 m grid; 0.25 % of it over 75°, the Great Cliff) by the same rule.
-5. **The rule elsewhere**: look for anything else stretched — models' UVs, scaled assets, the bridges' and walls'
-   textures, the far ranges' paint (`farG` now three-way too). The rule, in `CLAUDE.md`: nothing stretched; wider or
-   flatter is fine.
-6. **The user's decisions**: the glade as THE grass (`Settings.grass` default) or a choice; the gorge bridges kept as
-   they were ("A" — taken meanwhile; "B" would have lengthened them with the gorges).
-7. **Smaller**:
-   - the cave's grass has no cotton (it would need the cave's light, `caveLit`);
-   - the cotton's edge in the forests: not looked at on its own;
-   - `events.mjs --check` warns (before this round too): no road within 150 m of Stillwater, Heron Lake, Long Mere (drop
-     races); no convoy start for Table Rock;
-   - the rain's pools on flat rock stay (the user asked for them 2026-11-07): from afar the sky in them is as pale as
-     the rock, near they're dark — if the user calls that pop-in, make them read the same at every distance.
+1. **The phone** (`docs/PLAN_phone_test.md`): adb is on the Mac (`~/Library/Android/sdk/platform-tools/adb`), no device
+   was attached — plug the POCO in (USB debugging on) and run the plan: the glade, the three-way paint, the hills.
+2. **The user's decisions**: the glade as THE grass (`Settings.grass` default) or a choice — the numbers above: ~0.2 ms
+   dearer at ULTRA, cheaper at LOW (the phones' tier); the gorge bridges kept as they were ("A").
+3. **The canyon's rim**: a sawtooth along the top of the 8 m cliffs — the mesh's own triangles (not the light: the
+   bands are gone); a finer grid near cliffs would take it.
+4. **Smaller**:
+   - the glade's ~0.2 ms at ULTRA (PCs): where it goes — the near cotton's grid, the third segment — if it matters;
+   - `events.mjs --check` still warns (as before): HIDE has no ground by Lookout Peak and Ridge Lookout;
+   - co-op's felled trees are by number: without the cave's hill-top trees the valley's numbers after them moved (a
+     dev database's felled trees may point at others — no server is live yet);
+   - the rain's pools on flat rock (pale from afar, dark near): only if the user calls it pop-in.
 
 ## What bites
 
+- **No cave**: it's gone at the user's word (2026-12-02) — don't bring one back; `Sites.ts` holds its old ground so the
+  places keep their spots — leave that disc in `taken` unless the user wants the places re-planned.
+- **A second sampler in the grass's field bake** fails silently (no error — no grass): pack into an existing texture
+  (the canopy atlas) instead.
 - **`widen_gorges.mjs` after any outland bake**: re-running `outland.py` or `wilds.py` (on the Mac — no Python here)
   brings the ~80° walls back. Delete `frontend/scripts/oth/.cache/prewiden` first, then run it, then `pack.mjs`,
   `events.mjs`, `cargo test`. Its backup of the original `far.bin` is in that (git-ignored) folder — on this laptop only.

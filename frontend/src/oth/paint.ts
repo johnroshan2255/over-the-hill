@@ -76,9 +76,16 @@ Paint paintNoise(vec2 xz) {
 // two sides (zy, xy) — blended by the surface's normal (sharpened: |N|⁸, a narrow blend, little contrast lost), as the
 // rock relief is (rockRelief.ts): each face takes the projection square to it, nothing stretched at any slope. Flatter
 // ground reads from above only, as before (its side weights under 2 %: the same fetches, the same picture).
+// (?painttri=0 — OTH_PAINT_FLAT: read from above only, as before 2026-12-02 — the cost's A/B, a wrong picture on walls)
+#ifdef OTH_PAINT_FLAT
+vec3 paintW(vec3 N) { return vec3(0.0, 1.0, 0.0); }
+#else
 vec3 paintW(vec3 N) { vec3 w = pow(abs(N), vec3(8.0)); return w / (w.x + w.y + w.z); }
+#endif
 vec4 paintTri(vec3 P, vec3 w, float k, vec2 o) {
   if (w.x + w.z < 0.02) return PAINT_TEX(P.xz * k + o);
+  // (tried 2026-12-02: skipping a side under 1 % weight — the same picture, no cheaper on the Mac: the branches cost
+  //  what the reads did)
   return PAINT_TEX(P.xz * k + o) * w.y + PAINT_TEX(P.zy * k + o) * w.x + PAINT_TEX(P.xy * k + o) * w.z;
 }
 Paint paintNoiseTri(vec3 P, vec3 w) {

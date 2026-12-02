@@ -95,56 +95,54 @@ export class Grass {
   /** trees: x, z, height, species a tree (Trees.shade — the box's); crown: crown radius / height */
   setCanopy(trees: Float32Array, crown: number, half: number): void {
     const step = 4, n = Math.round((2 * half) / step) + 1, d = new Uint8Array(n * n)
-    for (let k = 0; k + 3 < trees.length; k += 4) {
-      const x = trees[k], z = trees[k + 1], r = Math.max(1.5, crown * trees[k + 2]), reach = r + 2
-      const i0 = Math.max(0, Math.floor((x - reach + half) / step)), i1 = Math.min(n - 1, Math.ceil((x + reach + half) / step))
-      const j0 = Math.max(0, Math.floor((z - reach + half) / step)), j1 = Math.min(n - 1, Math.ceil((z + reach + half) / step))
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const dist = Math.hypot(i * step - half - x, j * step - half - z)
-        const t = Math.min(1, Math.max(0, (reach - dist) / (reach - r + 1))), c = Math.round(255 * t * t * (3 - 2 * t))
-        const o = j * n + i
-        if (c > d[o]) d[o] = c
-      }
+    for (let k = 0; k + 3 < trees.length; k += 4) stampCrown(d, n, step, half, trees[k], trees[k + 1], Math.max(1.5, crown * trees[k + 2]))
+    this.canopyBox = { d, n }
+    ;(this.canopyGrid.value as GFX.Vector4).set(n, step, -half, 0)
+    this.canopyUpload()
+  }
+  /** … AND THE OUTLAND'S (2026-12-02 — docs/NEXT_ground.md 3: out there the mask's forest floor still cut whole
+   *  hillsides of a few trees to 0.4): its trees, placed after you're driving (World.outlandJob), stamped as the box's
+   *  are, on an 8 m grid over the playable land (±play — 2.4 MB, the outland's ground is 8 m too). Till then the mask's.
+   *  In the SAME texture as the box's, beside it (an atlas: a sampler more broke the field's bake — every blade gone).
+   *  data: the trees' own array (TREE_STRIDE a tree: x, y, z, height, …), the outland's from `first` to `count`.
+   *  A GENERATOR: a slice of trees a step (World.outlandJob's budget). */
+  *setCanopyOut(data: Float32Array, stride: number, first: number, count: number, crown: number, play: number, half: number): Generator<void, void, void> {
+    const step = 8, n = Math.round((2 * play) / step) + 1, d = new Uint8Array(n * n)
+    for (let i = first; i < count; i++) {
+      const o = i * stride, x = data[o], z = data[o + 2]
+      if (Math.abs(x) < half - 8 && Math.abs(z) < half - 8) continue // (the box's: its own grid)
+      stampCrown(d, n, step, play, x, z, Math.max(1.5, crown * data[o + 3]))
+      if ((i - first) % 4000 === 3999) yield
     }
-    const tex = new GFX.DataTexture(d, n, n, GFX.RedFormat, GFX.UnsignedByteType)
+    yield
+    this.canopyOut = { d, n }
+    ;(this.canopyOutGrid.value as GFX.Vector4).set(n, step, -play, 0)
+    this.canopyUpload()
+  }
+  private canopyBox: { d: Uint8Array; n: number } | null = null
+  private canopyOut: { d: Uint8Array; n: number } | null = null
+  private readonly canopyOutGrid: GFX.IUniform = { value: new GFX.Vector4(0, 8, 0, 0) }
+  /** the atlas: the box's grid at x 0, the outland's after it (a texel's gap), rows from 0 */
+  private canopyUpload(): void {
+    const bx = this.canopyBox, ox = this.canopyOut
+    const nb = bx?.n ?? 0, W = nb + (ox ? ox.n + 1 : 0), H = Math.max(nb, ox?.n ?? 0)
+    if (!W) return
+    const d = new Uint8Array(W * H)
+    if (bx) for (let j = 0; j < nb; j++) d.set(bx.d.subarray(j * nb, (j + 1) * nb), j * W)
+    if (ox) for (let j = 0; j < ox.n; j++) d.set(ox.d.subarray(j * ox.n, (j + 1) * ox.n), j * W + nb + 1)
+    const tex = new GFX.DataTexture(d, W, H, GFX.RedFormat, GFX.UnsignedByteType)
     tex.minFilter = tex.magFilter = GFX.LinearFilter; tex.generateMipmaps = false; tex.unpackAlignment = 1; tex.needsUpdate = true
     ;(this.canopy.value as GFX.DataTexture).dispose?.()
     this.canopy.value = tex
-    ;(this.canopyGrid.value as GFX.Vector4).set(n, step, -half, 0)
+    ;(this.canopyGrid.value as GFX.Vector4).w = W
+    ;(this.canopyOutGrid.value as GFX.Vector4).w = H
     this.field.refresh()
   }
 
-  /** THE CAVE'S HILL (CaveWorld.ts — 2026-11-07, the user: "why no grass over the cave? there must be grass"): its top's
-   *  height over the ground on a world-aligned grid (x0, z0, step, n — n 0: none); the blades stand on it. */
-  private readonly hill: GFX.IUniform = { value: new GFX.DataTexture(new Float32Array(1), 1, 1, GFX.RedFormat, GFX.FloatType) }
-  private readonly hillGrid: GFX.IUniform = { value: new GFX.Vector4(0, 0, 0, 0) }
-  /** (gpu false: the ground's heights already hold the hill — CaveWorld.intoTerrain — only the tiles' boxes lift;
-   *  cpu: the tiles' own lift over the land's CPU heights when it isn't the GPU's — the cave's floor) */
-  setHill(tex: GFX.DataTexture, x0: number, z0: number, step: number, n: number, gpu = true, cpu?: Float32Array): void {
-    this.hill.value = tex
-    ;(this.hillGrid.value as GFX.Vector4).set(x0, z0, step, gpu ? n : 0)
-    this.hillCpu = { data: cpu ?? (tex.image.data as Float32Array), x0, z0, step, n }
-    for (const r of this.rings) r.hi.fill(0x7fffffff) // (the kept corner heights: again, with the hill)
-  }
-  private hillCpu: { data: Float32Array; x0: number; z0: number; step: number; n: number } | null = null
-  /** (the CPU's hill lift — the tiles' boxes stand on it: the near tiles on the hill were culled as under the ground) */
-  private hillAt(x: number, z: number): number {
-    const h = this.hillCpu
-    if (!h) return 0
-    const fx = (x - h.x0) / h.step, fz = (z - h.z0) / h.step
-    if (fx < 0 || fz < 0 || fx > h.n - 1.001 || fz > h.n - 1.001) return 0
-    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, d = h.data, n = h.n
-    return (d[j * n + i] * (1 - u) + d[j * n + i + 1] * u) * (1 - v) + (d[(j + 1) * n + i] * (1 - u) + d[(j + 1) * n + i + 1] * u) * v
-  }
-
-  /** cave: THE CAVE'S FLOOR's field (CaveWorld.grassFloor — 2026-11-07, the user: "why no grass here?"): the same blades
-   *  stood on the floor (the lift from the hill's top down to it), only where it grows (its footprint), the cave's dark
-   *  in their light, their colour the floor's own (Bridges' inside paint) */
   /** The footprint changed (Rocks.mark): the field re-baked at the next frame. */
   refresh(): void { this.field.refresh() }
 
-  constructor(private readonly map: MapData, atmos: Atmosphere, terrain: Terrain, tier: Tier, rockFootprint: GFX.Texture, renderer: GFX.WebGLRenderer, cave = false) {
-    const caveDef: Record<string, string> = cave ? { CAVE_GRASS: '' } : {}
+  constructor(private readonly map: MapData, atmos: Atmosphere, terrain: Terrain, tier: Tier, rockFootprint: GFX.Texture, renderer: GFX.WebGLRenderer) {
     const GLADE = gladeOn()
     this.glade = GLADE
     const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT * (GLADE ? Number(new URLSearchParams(location.search).get('gladeamt') ?? 1) || 1 : 1)
@@ -170,17 +168,16 @@ export class Grass {
       // fewer tufts on the lower tiers → each blade wider by the square root: the coverage stays HIGH's
       uWidthK: { value: Math.max(1, Math.sqrt((REF_DENSITY * REF_FAN) / (tier.grassDensity * tier.grassFan))) },
       uCarBox: this.carBox, uCarHalf: this.carHalf,
-      uHill: this.hill, uHillGrid: this.hillGrid,
       uFloors: this.floors, uFloorGrid: this.floorGrid,
-      uCanopy: this.canopy, uCanopyGrid: this.canopyGrid,
+      uCanopy: this.canopy, uCanopyGrid: this.canopyGrid, uCanopyOutGrid: this.canopyOutGrid,
       // (the places' paving — the field grows a tuft between its stones now and then: Terrain.ts PAVE_GLSL's own)
       uPave: t.uPave, uPave0: t.uPave0, uPave1: t.uPave1, uPave2: t.uPave2, uPave3: t.uPave3,
     }
-    const paved = (terrain.mesh.material as GFX.ShaderMaterial).defines?.OTH_PAVE !== undefined && !cave
-    this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...caveDef, ...(paved ? { OTH_PAVE: '' } : {}), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}), ...gcut() })
+    const paved = (terrain.mesh.material as GFX.ShaderMaterial).defines?.OTH_PAVE !== undefined
+    this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...(paved ? { OTH_PAVE: '' } : {}), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}), ...gcut() })
     Object.assign(uniforms, this.field.uniforms)
     // (?grass=glade: the cotton the tufts grow out of — the near ring's reach)
-    if (GLADE && !cave && !/cotton/.test(new URLSearchParams(location.search).get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
+    if (GLADE && !/cotton/.test(new URLSearchParams(location.search).get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
     // (2026-10-27, 400 fps at 1080p: each ring is built at its INNER edge's density and the rank cull thins it outward —
     //  the culled tufts still cost a vertex each; the near ring (to 0.25 R) split in two halves those: its outer half
     //  built at half the density, straight blades)
@@ -220,7 +217,7 @@ export class Grass {
       const mat = new GFX.ShaderMaterial({
         glslVersion: GFX.GLSL3,
         uniforms: { ...uniforms, uBuild: { value: density }, uRin: { value: bounds[r] }, uRout: { value: bounds[r + 1] }, uFan: { value: blades[r] } },
-        defines: { ...shapeDefines(), ...rimDefines(), ...caveDef, ...(CARFLAT_OFF ? { NO_CARFLAT: '' } : {}), ...gcut(), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}) }, // (no specular: on blades of roughness 0.85 it never showed)
+        defines: { ...shapeDefines(), ...rimDefines(), ...(CARFLAT_OFF ? { NO_CARFLAT: '' } : {}), ...gcut(), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}) }, // (no specular: on blades of roughness 0.85 it never showed)
         vertexShader: VERT,
         fragmentShader: FRAG,
         side: GFX.DoubleSide,
@@ -248,7 +245,7 @@ export class Grass {
   private corner(ring: Ring, i: number, j: number): number {
     const W = ring.hW, k = (((i % W) + W) % W) * W + (((j % W) + W) % W)
     if (ring.hi[k] === i && ring.hj[k] === j) return ring.hv[k]
-    const h = this.map.height(i * ring.tile, j * ring.tile) + this.hillAt(i * ring.tile, j * ring.tile)
+    const h = this.map.height(i * ring.tile, j * ring.tile)
     ring.hi[k] = i; ring.hj[k] = j; ring.hv[k] = h
     return h
   }
@@ -431,17 +428,6 @@ out float vSun;
 
 vec3 unpackN(vec2 e) { vec2 n = e * 2.0 - 1.0; return vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y); }
 
-uniform highp sampler2D uHill;
-uniform vec4 uHillGrid;
-// (the cave's hill: its top over the ground here — bilinear on its grid; 0 off it)
-float hillLift(vec2 xz) {
-  if (uHillGrid.w < 1.0) return 0.0;
-  vec2 f = (xz - uHillGrid.xy) / uHillGrid.z;
-  if (f.x < 0.0 || f.y < 0.0 || f.x > uHillGrid.w - 1.001 || f.y > uHillGrid.w - 1.001) return 0.0;
-  ivec2 p = ivec2(floor(f)); vec2 w = fract(f);
-  float a = texelFetch(uHill, p, 0).r, b = texelFetch(uHill, p + ivec2(1, 0), 0).r, c = texelFetch(uHill, p + ivec2(0, 1), 0).r, d = texelFetch(uHill, p + ivec2(1, 1), 0).r;
-  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
-}
 void main() {
   vec2 root = aTile + aTuft.xy;
   float d = length(root - uLodPos.xz) * uThin;
@@ -509,7 +495,7 @@ void main() {
 #ifdef GCUT_NOH
   float h = uCamPos.y - 2.5;
 #else
-  float h = terrainHeight(root) + hillLift(root);
+  float h = terrainHeight(root);
 #endif
 #ifdef GCUT_NONORM
   vec3 N = vec3(0.0, 1.0, 0.0), Nb = N;
@@ -616,10 +602,6 @@ void main() {
 #else
   vSun = sunVisibility(root);
 #endif
-#ifdef CAVE_GRASS
-  float ckG = caveK(vec3(root.x, h, root.y));
-  vSun *= 1.0 - ckG;
-#endif
   // THE LIGHT, PER VERTEX (2026-10-27, 400 fps at 1080p: the carpet is several blades deep — every pixel was lit 3–4
   // times over): a blade has one soft normal its whole length, so its light only varies along it — lit here at its
   // ~5 vertices (the sun, the sky, the headlights' paint, the back-lit tips, the haze) and interpolated; the pixel
@@ -657,14 +639,6 @@ void main() {
 #endif
 #else
   c += albedo * uSunColor * back * t * 0.16 * vSun; // (back-lit by a low sun, the tips glow: a soft rim)
-#endif
-#ifdef CAVE_GRASS
-  // (in the cave: its dark and its own light from the openings — as on the floor under them, Bridges.ts)
-  if (ckG > 0.001) {
-    float dl = caveLit(p, vN);
-    c = c * (1.0 - 0.75 * ckG) + albedo * uAmbSky * ckG * (0.42 + 0.7 * dl);
-    c += albedo * (uSunColor * 0.3 + uAmbSky * 0.3) * caveBounce(p) * ckG * smoothstep(-0.05, 0.25, uSunDir.y) * (0.3 + 0.95 * dl);
-  }
 #endif
 #ifdef GCUT_NOLIGHT
   vColor = c;
@@ -936,7 +910,8 @@ ${PAVE_FRAME_GLSL}
 uniform highp sampler2D uFloors;
 uniform vec4 uFloorGrid; // cells a side (0: none), metres a cell, the grid's first corner
 uniform sampler2D uCanopy;
-uniform vec4 uCanopyGrid; // (Grass.setCanopy) texels a side (0: none yet), metres a texel, the first texel's corner
+uniform vec4 uCanopyGrid; // (Grass.setCanopy) the box's texels a side (0: none yet), metres a texel, the first texel's corner, the atlas's width
+uniform vec4 uCanopyOutGrid; // (Grass.setCanopyOut) the outland's, the same (0: not placed yet; beside the box's), the atlas's height
 layout(location = 0) out highp vec4 oA;
 layout(location = 1) out highp vec4 oB;
 
@@ -1013,14 +988,6 @@ void main() {
       }
     }
   }
-#ifdef CAVE_GRASS
-  // (the cave's floor: not the hill's rock or slope over it — its footprint says where it grows — and its colour the
-  //  floor's own patches of green and gold, Bridges.ts' inside paint read at the same point)
-  {
-    // (the floor's skin takes its dryness from the mask, as the blades do: Terrain.skinMaterial)
-    m.r = 0.0; N = vec3(0.0, 1.0, 0.0); trail = 99.0; m.b = 0.0; m.a = 0.0;
-  }
-#endif
   // (the blade's colour is the FIELD's: painted without the track, so the blades at its edge don't take the earth)
   // (an outland road — scripts/oth/wilds.py — is a track here: its edge where the box's tracks' is)
   { float rd = roadCentre(root) - (uRoadG.z - uTrailHW); if (rd < trail) trail = rd; }
@@ -1036,7 +1003,9 @@ void main() {
   // (never on rock: none where the ground shows any rock or scree tint at all — the user: "never put grass on rock")
   // (thinner UNDER THE TREES: their crowns' stamp in the box — Grass.setCanopy —, the forest mask's floor past it)
   float shaded = g.forest;
-  if (uCanopyGrid.x > 0.5 && abs(root.x) < uBoxHalf && abs(root.y) < uBoxHalf) shaded = textureLod(uCanopy, ((root - uCanopyGrid.z) / uCanopyGrid.y + 0.5) / uCanopyGrid.x, 0.0).r;
+  { vec2 atlas = vec2(uCanopyGrid.w, max(uCanopyOutGrid.w, uCanopyGrid.x));
+    if (uCanopyGrid.x > 0.5 && abs(root.x) < uBoxHalf && abs(root.y) < uBoxHalf) shaded = textureLod(uCanopy, ((root - uCanopyGrid.z) / uCanopyGrid.y + 0.5) / atlas, 0.0).r;
+    else if (uCanopyOutGrid.x > 0.5 && abs(root.x) < -uCanopyOutGrid.z && abs(root.y) < -uCanopyOutGrid.z) shaded = textureLod(uCanopy, ((root - uCanopyOutGrid.z) / uCanopyOutGrid.y + 0.5 + vec2(uCanopyGrid.x + 1.0, 0.0)) / atlas, 0.0).r; }
   float grow = (1.0 - smoothstep(0.02, 0.1, g.rock)) * (1.0 - smoothstep(0.855, 0.875, m.b)) * (1.0 - 0.6 * shaded) * (1.0 - g.snow) * (1.0 - smoothstep(0.02, 0.1, g.scree));
   grow *= (1.0 - smoothstep(0.3, 0.6, onTrack)); // (off the track)
   grow *= 1.0 - floorK; // (… and off a stone floor of the outland)
@@ -1105,3 +1074,16 @@ void main() {
 #endif
 }
 `
+
+/** a tree's crown (radius r, softened 2 m out) stamped on a canopy grid of n × n texels `step` m apart from −half */
+function stampCrown(d: Uint8Array, n: number, step: number, half: number, x: number, z: number, r: number): void {
+  const reach = r + 2
+  const i0 = Math.max(0, Math.floor((x - reach + half) / step)), i1 = Math.min(n - 1, Math.ceil((x + reach + half) / step))
+  const j0 = Math.max(0, Math.floor((z - reach + half) / step)), j1 = Math.min(n - 1, Math.ceil((z + reach + half) / step))
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const dist = Math.hypot(i * step - half - x, j * step - half - z)
+    const t = Math.min(1, Math.max(0, (reach - dist) / (reach - r + 1))), c = Math.round(255 * t * t * (3 - 2 * t))
+    const o = j * n + i
+    if (c > d[o]) d[o] = c
+  }
+}

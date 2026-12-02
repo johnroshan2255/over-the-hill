@@ -288,8 +288,14 @@ const places = [
   ...meta.landmarks.filter((l) => !towerIds.has(l.id) && l.kind !== 'tower' && inBox(l.x, l.z)).map((l) => ({ name: l.name, x: l.x, z: l.z })),
   // (THE OUTLAND's places — its peaks' shoulders, lakes, the canyon, the arch …: a road within 150 m of them; `out` —
   //  started anywhere in the play area, 2026-12-01)
-  ...(meta.outland?.places ?? []).filter((l) => !inBox(l.x, l.z) && inPlay(l.x, l.z)).map((l) => ({ name: l.name, x: l.x, z: l.z, out: true })),
+  // (… a big one — a lake, a peak, the World Tree, a mesa — measured from its EDGE, its radius `r`: the road along a
+  //  lake's shore is at it, though 300 m from its middle — 2026-12-02)
+  ...(meta.outland?.places ?? []).filter((l) => !inBox(l.x, l.z) && inPlay(l.x, l.z)).map((l) => ({ name: l.name, x: l.x, z: l.z, r: l.r ?? 0, out: true })),
 ]
+// (A JOURNEY, NOT A LOOP: the place at least 45 % of the road off as the crow flies — or a third, where the way CLIMBS
+//  60 m or more to it: switchbacks up a mesa fold the road on itself, a climb all the same — Table Rock, 2026-12-02.
+//  Only where no start passes the 45 %: every course laid before stays as it was)
+const journeyK = (i, fin, climb) => (climb && H(nodes[fin][0], nodes[fin][1]) - H(nodes[i][0], nodes[i][1]) >= 60 ? 0.33 : 0.45)
 const drop = []
 // (a way's polyline: its points, the road run to each; a point and the way's direction at any run along it)
 const along = (pts) => { const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return cum }
@@ -305,18 +311,19 @@ const d3 = (v) => Math.round(v * 1000) / 1000
 for (const pl of places) {
   const [fin, off] = nearestNode(pl.x, pl.z)
   const inside = pl.out ? inPlay : inBox
-  if (fin < 0 || off > 150 || !inside(nodes[fin][0], nodes[fin][1])) { console.warn(`drop: ${pl.name} has no road within 150 m`); continue }
+  if (fin < 0 || off - (pl.r ?? 0) > 150 || !inside(nodes[fin][0], nodes[fin][1])) { console.warn(`drop: ${pl.name} has no road within 150 m of it`); continue }
   const { dist, prev } = roads(fin)
   const lo = D.courseMin + D.gridRun, hi = D.courseMax + D.gridRun
   const cand = []
   nodes.forEach((n, i) => { if (dist[i] >= lo && dist[i] <= hi && startOk(n, i, pl.out)) cand.push(i) })
   const away = (i) => Math.hypot(nodes[i][0] - pl.x, nodes[i][1] - pl.z), ang = (i) => Math.atan2(nodes[i][0] - pl.x, nodes[i][1] - pl.z)
+  const climb = !cand.some((i) => away(i) >= 0.45 * dist[i])
   // (two lengths, for a mix: the first ~1.3 km of road, the second ~2 km from another side — each a journey, not a
   //  loop: the place at least 45 % of its road off as the crow flies)
   const TARGET = [1300, 2000]
   const picks = []
   for (let attempt = 0; attempt < 2; attempt++) {
-    const pool = cand.filter((i) => away(i) >= 0.45 * dist[i]).sort((a, b) => Math.abs(dist[a] - TARGET[picks.length] - D.gridRun) - Math.abs(dist[b] - TARGET[picks.length] - D.gridRun))
+    const pool = cand.filter((i) => away(i) >= journeyK(i, fin, climb) * dist[i]).sort((a, b) => Math.abs(dist[a] - TARGET[picks.length] - D.gridRun) - Math.abs(dist[b] - TARGET[picks.length] - D.gridRun))
     for (const s of pool) {
     if (picks.length > attempt) break
     if (picks.some((p) => Math.abs(Math.atan2(Math.sin(ang(s) - ang(p)), Math.cos(ang(s) - ang(p)))) < 1.2)) continue
@@ -370,13 +377,15 @@ const V = kinds.convoy
 const convoy = []
 for (const pl of places) {
   const [fin, off] = nearestNode(pl.x, pl.z)
-  if (fin < 0 || off > 150 || !(pl.out ? inPlay : inBox)(nodes[fin][0], nodes[fin][1])) continue
+  if (fin < 0 || off - (pl.r ?? 0) > 150 || !(pl.out ? inPlay : inBox)(nodes[fin][0], nodes[fin][1])) continue
   const { dist, prev } = roads(fin)
   const away = (i) => Math.hypot(nodes[i][0] - pl.x, nodes[i][1] - pl.z)
   // (a journey, not a loop: the place at least 45 % of the road off as the crow flies; the one nearest 1.6 km of road)
   const mid = (V.roadMin + V.roadMax) / 2
   let s = -1
-  nodes.forEach((n, i) => { if (dist[i] >= V.roadMin && dist[i] <= V.roadMax && startOk(n, i, pl.out) && away(i) >= 0.45 * dist[i] && (s < 0 || Math.abs(dist[i] - mid) < Math.abs(dist[s] - mid))) s = i })
+  for (const climb of [false, true]) {
+    if (s < 0) nodes.forEach((n, i) => { if (dist[i] >= V.roadMin && dist[i] <= V.roadMax && startOk(n, i, pl.out) && away(i) >= journeyK(i, fin, climb) * dist[i] && (s < 0 || Math.abs(dist[i] - mid) < Math.abs(dist[s] - mid))) s = i })
+  }
   if (s < 0) { console.warn(`convoy: no start for ${pl.name} (${V.roadMin}–${V.roadMax} m of road off)`); continue }
   const way = []
   for (let u = s; u !== -1; u = prev[u]) way.push(u) // (start … the place's road point)

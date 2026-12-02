@@ -15,7 +15,7 @@ const ft = async () => { const r = []; for (let i = 0; i < 5; i++) r.push(await 
 // the scene's graph: the world's group and its siblings, named by what they are in parts() or by their place
 const names = await p.evaluate(() => { const o = window.__oth, w = o.world, P = o.parts(), scene = w.group.parent
   const tag = new Map(); for (const [k, v] of Object.entries(P)) tag.set(v, k)
-  const extra = { wonders: w.wonders?.group, mist: w.mist?.mesh, clutter: w.clutter?.group, wardens: w.wardens?.group, caveGrass: w.caveGrass?.group }
+  const extra = { wonders: w.wonders?.group, mist: w.mist?.mesh, clutter: w.clutter?.group, wardens: w.wardens?.group }
   for (const [k, v] of Object.entries(extra)) if (v) tag.set(v, k)
   window.__all = []; const list = []
   const tris = (m) => { let n = 0; m.traverse((c) => { const g = c.geometry; if (g && c.visible) n += (g.index ? g.index.count : g.getAttribute?.('position')?.count ?? 0) / 3 * (g.instanceCount > 0 && g.instanceCount < 1e9 ? g.instanceCount : 1) }); return Math.round(n) }

@@ -359,7 +359,8 @@ export function porch(b: Builder, w: number, z0: number, depth: number, floorY: 
 // ------------------------------------------------------------------------------------------------ outdoor things
 /** A WOODPILE: split logs stacked along `along` between two posts, against a wall or freestanding. */
 export function woodpile(b: Builder, c: GFX.Vector3, rot: number, len: number, rows: number, g: Ground): void {
-  if (b.sink?.('woodpile', c.x, g(c.x, c.z), c.z, rot, { scale: [len / 2.8, rows / 6, 1] })) return
+  // (its depth scaled with its height — 2026-12-02, nothing stretched: a pile of fewer rows had oval logs, ⅔ as tall as deep)
+  if (b.sink?.('woodpile', c.x, g(c.x, c.z), c.z, rot, { scale: [len / 2.8, rows / 6, rows / 6] })) return
   const u = V(Math.cos(rot), 0, -Math.sin(rot)), w = V(Math.sin(rot), 0, Math.cos(rot))
   const gy = g(c.x, c.z)
   for (let r = 0; r < rows; r++) {

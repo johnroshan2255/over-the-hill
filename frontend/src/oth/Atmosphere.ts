@@ -77,12 +77,6 @@ export class Atmosphere {
     /** …the colour of that air lit by a low sun (golden; the cool far haze uFogColor at night). */
     uHazeSun: { value: new GFX.Color() },
     uTime: { value: 0 },
-    /** THE CAVES' DARK (2026-11-06, Sites.ts — the drive-through tunnel, the grotto): per cave a segment (x0, z0, x1, z1)
-     *  and (radius, the roof's height, closed at its far end 0 / 1, 0); radius 0 = none. caveK() in ATMOS_GLSL. */
-    //  (three single vec4 pairs, not arrays: the renderer's layer sets no uniform arrays)
-    uCaveA0: { value: new GFX.Vector4() }, uCaveB0: { value: new GFX.Vector4() },
-    uCaveA1: { value: new GFX.Vector4() }, uCaveB1: { value: new GFX.Vector4() },
-    uCaveA2: { value: new GFX.Vector4() }, uCaveB2: { value: new GFX.Vector4() },
     uNoise: { value: null as GFX.Texture | null },
     /** 0 day … 1 full night (stars, the moon's disc, headlights). */
     uNight: { value: 0 },
@@ -449,47 +443,6 @@ uniform vec3 uAmbGround;
 uniform vec2 uFogRange;
 uniform vec3 uFogColor;
 uniform float uTime;
-uniform vec4 uCaveA0;
-uniform vec4 uCaveB0;
-uniform vec4 uCaveA1;
-uniform vec4 uCaveB1;
-uniform vec4 uCaveA2;
-uniform vec4 uCaveB2;
-// HOW DEEP IN A CAVE p is (0 out in the open … ~0.85 deep under the roof): within its radius of the cave's line, under
-// its roof, fading out toward an open mouth over its first metres (a grotto's far end closed: dark to the back)
-float caveOne(vec3 p, vec4 A, vec4 B) {
-  if (B.x <= 0.0) return 0.0;
-  vec2 a = A.xy, ab = A.zw - A.xy;
-  float L2 = max(dot(ab, ab), 1e-3), t = clamp(dot(p.xz - a, ab) / L2, 0.0, 1.0), L = sqrt(L2);
-  float d = length(p.xz - (a + ab * t));
-  float fl = 9.0 * max(B.z, 1.0); // (B.z: the far end closed (> 0.5) and the fade in from the mouth, its metres / 9)
-  float mouth = smoothstep(0.0, fl, t * L) * (B.z > 0.5 ? 1.0 : smoothstep(0.0, 9.0, (1.0 - t) * L));
-  float sky = B.w > 0.0 ? smoothstep(B.w * 0.6, B.w * 1.7, length(p.xz - A.zw)) : 1.0; // (a skylight: lit under it)
-  return 0.86 * (1.0 - smoothstep(B.x * 0.75, B.x, d)) * (1.0 - smoothstep(B.y - 1.2, B.y, p.y)) * mouth * sky;
-}
-float caveK(vec3 p) { return max(caveOne(p, uCaveA0, uCaveB0), max(caveOne(p, uCaveA1, uCaveB1), caveOne(p, uCaveA2, uCaveB2))); }
-// THE SKYLIGHT'S BOUNCE (2026-11-07, the cave world): the daylight down its shaft lights the chamber round it softly —
-// 1 under the light, 0 by ~7 radii off (a cave without a skylight: 0)
-float caveBounceOne(vec3 p, vec4 A, vec4 B) { return B.x > 0.0 && B.w > 0.0 ? 1.0 - smoothstep(B.w, B.w * 7.0, length(p.xz - A.zw)) : 0.0; }
-float caveBounce(vec3 p) { return max(caveBounceOne(p, uCaveA0, uCaveB0), max(caveBounceOne(p, uCaveA1, uCaveB1), caveBounceOne(p, uCaveA2, uCaveB2))); }
-// THE CAVE'S OWN LIGHT (2026-11-07, the user: "inside, the wall — where is the shader? the real rock 3D thing we use on
-// the terrain"): the daylight comes in from a reach's open end (its mouth, or the skylight it starts at) and down its
-// skylight — a DIRECTION, so the rock's relief and its shapes read in there as under the sun (a flat fill drew the walls
-// as a smooth dark sheet). Wrapped, 0…1.
-vec3 caveLightOne(vec3 p, vec4 A, vec4 B) {
-  if (B.x <= 0.0) return vec3(0.0);
-  vec2 a = A.xy - p.xz;
-  float da = max(length(a), 1.0);
-  vec3 L = (vec3(a.x / da, 0.45, a.y / da)) / (1.0 + da * 0.02);
-  if (B.w > 0.0) { vec2 s = A.zw - p.xz; float ds = max(length(s), 1.0); L += vec3(s.x / ds * 0.5, 1.0, s.y / ds * 0.5) * 2.5 / (1.0 + ds * 0.04); }
-  return L * (caveOne(p, A, B) + 0.02);
-}
-float caveLit(vec3 p, vec3 N) {
-  vec3 L = caveLightOne(p, uCaveA0, uCaveB0) + caveLightOne(p, uCaveA1, uCaveB1) + caveLightOne(p, uCaveA2, uCaveB2);
-  float l = length(L);
-  float x = clamp(dot(N, l > 1e-4 ? L / l : vec3(0.0, 1.0, 0.0)) * 0.6 + 0.4, 0.0, 1.0);
-  return x * x;
-}
 uniform sampler2D uNoise;
 uniform float uNight;
 uniform float uRockFill;
