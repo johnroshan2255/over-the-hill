@@ -43,6 +43,28 @@ export interface MapViewOptions {
   claims?: () => readonly ClaimMark[]
   /** THE REGIONS (Regions.ts): the fog over those still locked, the burn as one opens */
   regions?: Regions
+  /** FLYING (Plane.ts — PLANE.md §6): the plane's track (x, z pairs) and the GPS's way through the air — straight to the
+   *  waypoint, onto a strip's centre line when it's a strip; null: not flying */
+  flight?: () => { track: readonly number[]; path: readonly [number, number][] | null } | null
+}
+
+/** FLYING on the map: the track flown (amber, thin) and the way on (violet, dashed — the GPS's colour). */
+function drawFlight(g: CanvasRenderingContext2D, track: readonly number[], path: readonly [number, number][] | null, P: (x: number, z: number) => [number, number], k: number): void {
+  g.save()
+  g.lineCap = 'round'; g.lineJoin = 'round'
+  if (track.length >= 4) {
+    g.strokeStyle = 'rgba(245,166,35,0.85)'; g.lineWidth = 2 * k
+    g.beginPath()
+    for (let i = 0; i < track.length; i += 2) { const [x, y] = P(track[i], track[i + 1]); if (i) g.lineTo(x, y); else g.moveTo(x, y) }
+    g.stroke()
+  }
+  if (path && path.length >= 2) {
+    g.strokeStyle = '#8a4fd8'; g.lineWidth = 3 * k; g.setLineDash([9 * k, 6 * k])
+    g.beginPath()
+    path.forEach(([px, pz], i) => { const [x, y] = P(px, pz); if (i) g.lineTo(x, y); else g.moveTo(x, y) })
+    g.stroke()
+  }
+  g.restore()
 }
 
 /** (co-op) another player: where, which way, their colour, their name. */
@@ -424,8 +446,10 @@ export class MapView {
       g = this.ctx
       g.clearRect(0, 0, S, S)
       if (R && this.fog) { const V2 = this.view(this.tab); this.fog.render(R, V2.cx, V2.cz, V2.v, half, css, performance.now() / 1000) }
-      // the route: from the car on
-      if (gd.route) drawRoute(g, gd.route.pts, gd.route.off, P, 3.2 * k * zoomK, gd.route.seg, gd.route.pos())
+      // the route: from the car on — flying, the plane's own track and its way through the air instead
+      const fl = this.o.flight?.()
+      if (fl) drawFlight(g, fl.track, fl.path, P, k * zoomK)
+      else if (gd.route) drawRoute(g, gd.route.pts, gd.route.off, P, 3.2 * k * zoomK, gd.route.seg, gd.route.pos())
       // the places (under fog: none but the towers — a region burning open: each popped in as the ring passes it)
       const R2 = this.o.regions, rv = R2?.reveal, ring = R2?.ring() ?? null
       for (const l of s.places) {

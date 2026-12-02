@@ -8,7 +8,8 @@
 //!   on that player's own clock, so a pose that reaches the server early or late in its 50 ms tick doesn't show as a
 //!   stutter (2026-11-24: at 20 a second each way, unsynchronised, two poses fell in one tick and none in the next).
 //! ENTITY (17 B): [meta u8] [x y z f32] [rotation u32]
-//!   meta: slot (bits 0–1: 0 the player — what they control, 1 their car parked while they're on foot, 2 the trailer)
+//!   meta: slot (bits 0–1: 0 the player — what they control, 1 their car parked while they're on foot, 2 the trailer,
+//!         3 their plane standing where it was left — kind 7 only)
 //!         | kind (bits 2–4: 0 on foot, 1 the jeep, 2 the E30, 3 the motorbike, 4 the trailer, 5 seated in another's car —
 //!           a passenger: where is the seat's, which car and seat the `seat` event says; 6 on a ladder, 7 the plane)
 //!         | bit 5 teleported (no speed check) | bit 6 the trailer hitched | bit 7 aimed (on foot: the gun up)
@@ -138,6 +139,10 @@ pub enum ClientMsg {
     /// WHAT THIS PLAYER WEARS of what they've earned (docs/events/REWARDS.md): a ranger title by their name ("":
     /// none), the gear on their car — each must be unlocked on their account. Told to everyone as `look`.
     Wear { title: String, #[serde(default)] gear: Vec<String> },
+    /// THE KESTREL'S DAMAGE (2026-12-02 — docs/PLANE.md §9.1): what's broken on this player's plane, a bitmask (the game's
+    /// Plane.ts `PDMG`: the legs bent / gone, the tailwheel, a wing's outer panel, the prop, the elevator, the wreck, in
+    /// the water) — 0 whole again. Told to the others as `pdmg` (their copy of it shows the pieces) and to whoever joins.
+    Pdmg { parts: u32 },
 }
 
 /// The survey's grid: a cell's side (m) — the game's Survey.ts CELL — and how near its middle a player must pass.
@@ -241,7 +246,7 @@ pub enum DentKind {
 pub const ENTITY_BYTES: usize = 17;
 pub const TAG_POSE: u8 = 1;
 pub const TAG_POSES: u8 = 2;
-pub const MAX_ENTITIES: usize = 3;
+pub const MAX_ENTITIES: usize = 4;
 pub const FLAG_TELEPORT: u16 = 1;
 pub const FLAG_HITCHED: u16 = 2;
 /// (on foot) the gun is up, aimed — the pitch of the aim is the entity's rotation's (weapons.rs; the game's Remotes.ts).
@@ -255,6 +260,11 @@ pub const KIND_SEAT: u8 = 5;
 pub const KIND_CLIMB: u8 = 6;
 /// FLYING THE KESTREL (2026-12-02 — docs/PLANE.md): the plane's CG and its turn; the others draw the plane there.
 pub const KIND_PLANE: u8 = 7;
+/// THE PLANE PARKED (2026-12-02): slot 3 — a player's Kestrel where it stands while they aren't flying it (landed
+/// somewhere, or in its bay), drawn by the others; only a plane may be there.
+pub const SLOT_PLANE: u8 = 3;
+/// (the bits a plane's damage may carry — the game's Plane.ts PDMG)
+pub const PDMG_BITS: u32 = (1 << 12) - 1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entity {
@@ -286,7 +296,8 @@ impl Entity {
         let flags = ((m >> 5) & 1) as u16 | (((m >> 6) & 1) as u16) << 1 | (((m >> 7) & 1) as u16) << 2;
         let f = |o: usize| f32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
         let p = [f(1), f(5), f(9)];
-        if slot > 2 || kind > KIND_PLANE || !p.iter().all(|v| v.is_finite() && v.abs() < 1e5) {
+        // (slot 3: their KESTREL standing where it was left — a plane, nothing else)
+        if kind > KIND_PLANE || (slot == SLOT_PLANE && kind != KIND_PLANE) || !p.iter().all(|v| v.is_finite() && v.abs() < 1e5) {
             return None;
         }
         let q = unpack_quat(u32::from_le_bytes([raw[13], raw[14], raw[15], raw[16]]));
@@ -439,8 +450,10 @@ mod tests {
         assert_eq!(back[1].flags, FLAG_HITCHED);
         assert_eq!(parse_pose(&f[..f.len() - 1]), None);
         let mut bad = f.clone();
-        bad[4] = 3; // slot 3
+        bad[4] = 3; // slot 3: a parked plane only
         assert_eq!(parse_pose(&bad), None);
+        let pl = Entity::new(SLOT_PLANE, KIND_PLANE, 0, [1.0, 2.0, 3.0], [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(parse_pose(&pose_frame(&[e, pl])).unwrap()[1].slot, SLOT_PLANE);
         // the sender's clock, through
         assert_eq!(parse_pose_t(&pose_frame_t(54_321, &[e])).unwrap().0, 54_321);
     }

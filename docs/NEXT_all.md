@@ -4,16 +4,19 @@
 `PLANE.md`, `AIRSTRIPS.md`, `PLAN_phone_test.md`) into one list, in the order to do it. Each item: what, where in the
 code, how it's checked, and whether it waits on the user. Those files keep the detail; this one says what's next.
 
-## Where things stand (branch `companion`, pushed)
+## Where things stand (branch `companion`)
 
 | commit | what |
 |---|---|
 | `539c052` | four bush airstrips in the outland's far corners (`AIRSTRIPS.md`) |
 | `086ee46` | THE KESTREL: model (`plane.py`), flight model (`FlightSim.ts`, `npm run test:flight`), in the game (`Plane.ts`): F by its door, first / third person, crashes, co-op kind 7 |
 | `617598c` | four in the plane: co-op passengers (seats 1–3), each player's plane in its own bay |
+| (next) | the plane finished (§2): aids in SETTINGS, parked planes and damage on the wire, the pilot dropping mid-air, the climb-in clips, fuel, lights, weather, the landing guide, the map, repairs, a gamepad, water |
 
-Checked headless only: `planetest.mjs` (solo take-off → landing → crash → reset), `coopplane.mjs` (2 players),
-`coopplane4.mjs` (4 players), `cargo test` (incl. `four_in_the_plane`), `npm test`. **Nothing of the plane has been on a
+Checked headless only: `planetest.mjs` (solo take-off → landing → crash → reset, in and out by the clips),
+`planedoor.mjs`, `planeextras.mjs` (night, rain, the yard, a ditching, the map), `planeland.mjs` (every strip's way in),
+`coopplane.mjs` (2 players), `coopplane4.mjs` (4 players), `coopplanedrop.mjs` (the pilot gone mid-air),
+`prodcheck.mjs` (the build), `cargo test` (incl. `four_in_the_plane`), `npm test`, `npm run test:flight`. **Nothing of the plane has been on a
 phone or played by a person other than the user.**
 
 ---
@@ -35,38 +38,41 @@ The rule: 60 fps on a ₹15k phone at its tier. Nothing since 2026-11-30 has bee
 
 Pass: 60 fps held (≤ 2 % of frames over 20 ms) in each; anything over → `PERF.md`'s rules (picture-identical first).
 
-## 2 · Finish the plane (the user's next asks are likely here)
+## 2 · Finish the plane — DONE (2026-12-02, round 2 on the laptop; details: `PLANE.md` «Round 4»)
 
-In order of what a player notices:
+All of it built and checked headless (the harnesses below); nothing of it on a phone yet (§1).
 
-1. **Flight aids in SETTINGS › PLAY** (FULL / STANDARD / OFF) — today only `?flightaids=`. `settings.ts` + the menu
-   (`ui/Menu.ts`), read in `main.ts` into `plane.aids`. Small.
-2. **Landed planes seen by the others** — only a *flown* plane is on the wire; once its pilot is out it vanishes for
-   everyone else. A second pose slot for "my plane, parked" (slot 3 is free: `pose.ts` slots are 2 bits; the server's
-   `Entity::parse` refuses `slot > 2` → 3), drawn by `Remotes.ts` with `remotePlane.make`. Wire change → `cargo test
-   --test golden`, `npm run test:wire`. Medium.
-3. **The plane's damage on the wire** — the others see it whole: bent legs, a torn wing, a bent prop, the wreck. A small
-   `pdmg` event (the parts' states, a few bits) like the cars' `dent`; the copy (`Plane.copy`) shows the swapped pieces.
-   Medium.
-4. **The pilot dropping mid-air** (PLANE.md §9.3): today the passengers are put down on the ground below. Options for the
-   user: (a) the co-pilot (seat 1) takes the controls — the plane's sim moves to their game; (b) it flies on, glides
-   down, crashes; (c) as now. **Decision.**
-5. **Getting in looks floaty** — passengers use the car's climb-in clip (`car_enter`), the cabin floor is ~0.9 m up: they
-   rise into the seat. A `plane_enter` / `plane_exit` pair made in Blender (`scripts/oth/fight.py`, the user wants moves
-   made there, not Mixamo) — one foot on the step, a hand on the strut. Medium.
-6. **Fuel** (PLANE.md §4.3): burn by power (13 gal/h at 75 %), the two tank needles, out → the engine quits → glide;
-   refuel at a strip's fuel drums (AirstripKit has them). Small–medium.
-7. **Lights at night**: nav (red / green), the beacon's flash, the landing light's beam on the ground, the panel's glow
-   (the lamps are in the model: `lamp_*`; the world's `uLamps`). Small.
-8. **Weather** (§8): rain on the windscreen (the cars' drops), gusts and turbulence near ridges (a noise on
-   `env.wind`), crosswind on the strips (the world's wind is steady 2.4 m/s), carb ice (OFF aids only). Medium.
-9. **Help to land** (FULL aids): a glide-path marker on the HUD for the nearest strip, "PULL UP" spoken. Small.
-10. **The map while flying**: the plane's track; the GPS ends on a strip's centre line (§6). Small.
-11. **Repairs**: today R gives a new plane at the nearest strip. A repair at the strips' hangars (the cars' kit / shop
-    rules, ◆). **Decision** (price).
-12. **Gamepad**: sticks, triggers for the power. Small.
-13. **Water**: a ditched plane floats ~20 s and sinks; the pilot swims out (does the character swim? check). Small.
+1. ✓ **Flight aids in SETTINGS › PLAY** (Full / Standard / Off — `settings.ts flightAids`, the menu's help line).
+2. ✓ **Landed planes seen by the others** — pose slot 3, "my plane, parked", sent once it has left its bay (flown, or
+   taxied 20 m — `Plane.awayFromBay`: every player has one waiting in the bays, in one another's way); a remote's
+   parked plane standing where ours does isn't drawn nor solid (`remotePlane.ours`).
+3. ✓ **Its damage on the wire** — `pdmg` (the parts' bits); the copies swap in the bent / torn pieces.
+4. ✓ **The pilot dropping mid-air** — the lowest seat aboard (the co-pilot's first) takes the controls: their own
+   Kestrel put where the pilot's was, flying as it flew, the rest sat on in it (`main.ts takeOverPlane`,
+   `coopplanedrop.mjs`: 252 ms after the pilot's game closed, 2 m from it).
+5. ✓ **`plane_enter` / `plane_exit` made in Blender** (`fight.py SET=plane` → `models/human/plane.glb`, 64 kB built):
+   a foot on the step, a hand on the strut and the door frame, up and in; the door timed to it (`Seats.ts DOOR_TIMES`);
+   the pilot's own way in and out too, by the door camera (`planedoor.mjs`).
+6. ✓ **Fuel** — by power (8× real: ~35 min at cruise), two tanks, its needles, out → the engine quits → glide; refuelled
+   free in a strip's yard (stopped within 45 m of its fuel).
+7. ✓ **Lights** — nav red / green, the tail's white, the beacon's flash, lens glow and halos (one draw), the landing
+   light's beam on the ground (auto at night below 400 m; L: auto / on / off), the panel's dials lit.
+8. ✓ **Weather** — rain on the windscreen and windows (the cars' drops, ULTRA on a strong GPU), gusts (±15 %, ±45 % in
+   rain), ridge lift and lee churn, carb ice in damp air (automatic heat but with aids OFF: H).
+9. ✓ **Help to land** (FULL) — the guide box (the nearest strip's centre line and glide slope, its distance, ON PATH);
+   each strip's slope its own (`Airstrips.glideSlope`: 3.5°, steeper to clear the hills — the three hemmed-in strips
+   6.5–6.7°, "STEEP" on the box; a blocked way isn't offered); "Pull up" spoken (≤ 6 s to the ground, off the path).
+   `planeland.mjs` flies all five ways in to a stop.
+10. ✓ **The map while flying** — the track flown (amber) and the way to a strip down its centre line (violet).
+11. ✓ **Repairs** — at a strip's yard, from the wheel (Q): priced per part (a bent leg 60 ◆, a lost one 160, a wing 220, the prop 260,
+    the elevator 140, the airframe 900); R tows it to the nearest strip for the repair + 80 ◆.
+12. ✓ **Gamepad** — the left stick the yoke, the bumpers the rudder, the triggers the power, B / LT at idle the brakes,
+    the d-pad the flaps, Y the engine.
+13. ✓ **Water** — a ditched plane floats ~20 s, then sinks; F swims the pilot to the nearest dry ground (≤ 400 m).
 14. **Floats** (a seaplane on the lakes) — **decision**, later.
+
+Also: the yoke a real ram's horn (`plane.py`); `prodcheck.mjs` runs on Windows; the plane's costs measured
+(`abplane.mjs`, below).
 
 ## 3 · Decisions waiting on the user
 
@@ -76,9 +82,9 @@ In order of what a player notices:
 | plane | does flying over a place count as finding it? one flight found 2 places, +120 ◆ | it counts |
 | plane | bought in the GARAGE (a HANGAR tab), its price, its home strip — or free to all | free, Stillwater Field |
 | plane | who may fly another's plane: the owner only, or anyone | each flies their own; others ride |
-| plane | the pilot dropping mid-air (§2.4 above) | passengers put down below |
+| plane | the pilot dropping mid-air | the lowest seat aboard takes the controls (built) |
 | plane | the mouse flying the plane (GTA V's way) or only looking | only looking |
-| plane | repairs' price; floats | — |
+| plane | repairs' prices (per part, 60–900 ◆; a tow 80 ◆), fuel (8× real, free at the yards); floats | as taken (§2) |
 | server | the first region: India, Europe or the US | not rented |
 | events | the numbers taken in round 2 (`NEXT_rest.md` "decisions") | as taken |
 
@@ -110,8 +116,8 @@ the specs changed, `node scripts/oth/events.mjs`, `cargo test`.
 - Co-op's felled trees are by number — the cave's removal moved the numbers after it (no live server yet).
 - 20 dead ends are lookouts, not joins (`roadjoin.ts MAX_CUT`).
 - Car damage: CCD off while another car is within 10 m; a ram on a moving, turning car.
-- The plane: its windscreen frame and the prop blur from inside could use a look by eye on a real screen; the yoke
-  horns are plain boxes; the right-hand rear seat climbs in through the front right door.
+- The plane: its windscreen frame and the prop blur from inside could use a look by eye on a real screen; the
+  right-hand rear seat climbs in through the front right door (the plane has no rear right door).
 
 ---
 
@@ -130,8 +136,13 @@ the specs changed, `node scripts/oth/events.mjs`, `cargo test`.
 - **Co-op harnesses want the server on :5280** (`cargo build --release`, `./target/release/overhill-server`); stop it
   after. A jump of > 40 m is flagged a teleport by the client — the server ignores an unflagged jump until enough time
   passes to explain it.
-- **Every player has a plane** (each game's own, at their bay on Stillwater Field); the others see it only while it's
-  flown (§2.2).
+- **Every player has a plane** (each game's own, at their bay on Stillwater Field); the others see it flown, and parked
+  once it has left its bay (§2.2).
+- **The strips' approaches are steep** (6.5–6.7° at three of them — hills 1 km out): a harness approach on a made-up
+  line flies into a hill; take a strip's way and slope from `Airstrips.glideSlope` / `touchdownOf` (`planeland.mjs`).
+- **FULL aids steer the tailwheel by the yoke too** (A / D): a harness pilot on the ground holds the roll at 0 and
+  steers by the pedals (`yaw` +: the nose right).
+- **Every new harness**: CHROME / ANGLE from the platform (Windows: `chrome.exe`, d3d11), as `coopplanedrop.mjs`.
 - From before: run harnesses against a preview build while editing (the dev server's reload kills them);
   `proto/events.json` is baked; `widen_gorges.mjs` after any outland bake, then `pack.mjs`, `events.mjs`, `cargo test`;
   test the grass with the glade (the default); no cave (the user's word); nothing stretched (the user's rule).

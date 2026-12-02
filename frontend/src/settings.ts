@@ -52,6 +52,10 @@ export interface Settings {
   /** CAR DAMAGE (oth/Damage.ts — docs/DAMAGE.md): crashes crumple the shell, bend the axles, wear the engine out; off:
    *  the cars take nothing, as before. */
   damage: boolean
+  /** THE KESTREL'S FLIGHT AIDS (gameplay/aircraft/FlightSim.ts — docs/PLANE.md §4.6): FULL (San Andreas's feel — the
+   *  stick asks for a turn, let go it holds; stall protection, no ground loops, the landing guide), STANDARD (the surfaces
+   *  as the keys put them, the ball centred, the torque halved), OFF (the simulation: torque, P-factor, nose-overs). */
+  flightAids: 'off' | 'standard' | 'full'
 }
 
 export const DEFAULTS: Settings = {
@@ -75,6 +79,7 @@ export const DEFAULTS: Settings = {
   companion: 'off',
   events: true,
   damage: true,
+  flightAids: 'full',
 }
 
 const KEY = 'overhill.settings.v1'
@@ -92,6 +97,7 @@ export function loadSettings(): Settings {
     if (!s.paints || typeof s.paints !== 'object') s.paints = {}
     if (s.companion !== 'friend' && (s.companion !== 'enemy' || !WEAPONS_ON)) s.companion = 'off' // (no fights: features.ts)
     if (s.rain !== 'on' && s.rain !== 'off') s.rain = 'auto'
+    if (s.flightAids !== 'standard' && s.flightAids !== 'off') s.flightAids = 'full'
     // if (s.grass !== 'glade') s.grass = 'carpet' (before 2026-12-02: the carpet the default)
     if (s.grass !== 'carpet') s.grass = 'glade'
     if (stored.grass !== undefined && !stored.gladeDefault) { s.grass = 'glade'; s.gladeDefault = true } // (once: a save from before — the glade the default now)
@@ -139,6 +145,7 @@ export function gameParams(): URLSearchParams {
   if (s.bot) p.set('bot', '1')
   if (s.companion !== 'off') p.set('companion', s.companion)
   if (s.damage === false) p.set('damage', '0')
+  if (s.flightAids !== 'full') p.set('flightaids', s.flightAids)
   for (const [k, v] of new URLSearchParams(location.search)) p.set(k, v)
   gpCache = { key, p }
   return p

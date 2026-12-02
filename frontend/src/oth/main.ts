@@ -24,6 +24,7 @@ import charUrl from '../assets/models/human/character.glb?url'
 import fightUrl from '../assets/models/human/fight.glb?url'
 import ropeUrl from '../assets/models/human/rope.glb?url'
 import climbUrl from '../assets/models/human/climb.glb?url'
+import planeClipsUrl from '../assets/models/human/plane.glb?url'
 import { burnAt, Regions, type RegionDef } from './Regions'
 import { Shops, type Shop } from './Shops'
 import { Climb, ladderFoot } from './Climb'
@@ -56,7 +57,7 @@ import { type TowCar, Winch } from './Winch'
 import { ActionWheel, ICONS } from './Wheel'
 import { Say } from './Say'
 import { CoopEvents } from './Events'
-import { TITLE_NAMES, remotePlane } from './Remotes'
+import { TITLE_NAMES, remotePlane, type PlaneGone } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, World, type WorldEnv, type WorldId, WORLDS } from './World'
@@ -70,7 +71,7 @@ import { GroundEdits } from './GroundEdits'
 import type { Trailer } from './Trailer'
 import { Bot } from './Bot'
 import { accountSlot, coopKind, coopRequested, defaultName, findPublic, joinWorld, loadAccount, myRewards, requestCoop, signIn } from '../net/api'
-import { doorStand, firstFree, headingOf, SeatMove, type SeatSpot, seatsOf, seatWorld } from './Seats'
+import { DOOR_TIMES, doorStand, firstFree, headingOf, SeatMove, type SeatSpot, seatsOf, seatWorld, sitAt } from './Seats'
 import { colourOf } from '../net/Session'
 import type { OnlineInfo } from '../ui/Menu'
 import { Kind } from '../net/pose'
@@ -354,12 +355,24 @@ async function boot() {
     trees: () => world.trees,
     wind: () => { const w = atmos.uniforms.uWind.value as GFX.Vector2; return { x: w.x, z: w.y } },
     wet: () => atmos.uniforms.uWet.value as number,
+    rain: () => atmos.uniforms.uRain.value as number,
+    // (damp air — carb ice: the rain, or the ground mist lying low at dawn and dusk)
+    humid: () => Math.max(atmos.uniforms.uRain.value as number, (atmos.uniforms.uHazeLow.value as GFX.Vector3).x > 1e-7 ? 0.6 : 0),
+    lamps: () => atmos.uniforms.uLamps.value as number,
+    // (the warnings spoken — PULL UP: the browser's own voice, low and quick, a GPWS's)
+    say: (m) => {
+      if (audio.muted || typeof speechSynthesis === 'undefined') return
+      try { const u = new SpeechSynthesisUtterance(m); u.rate = 1.15; u.pitch = 0.7; u.volume = 0.9; speechSynthesis.cancel(); speechSynthesis.speak(u) } catch { /* (no voice) */ }
+    },
+    coins: () => journal.coins,
+    // (the cars' rule: what it costs, or all you have)
+    pay: (cost) => { const c = Math.min(cost, journal.coins); if (c > 0) { journal.coins -= c; keepJournal(); readouts.coins(journal.coins, -c) } return c },
   })
   {
     const a = q.get('flightaids')
     if (a === 'off' || a === 'standard') plane.aids = a
   }
-  if (q.get('plane') !== '0' && map.meta.id === 'valley') void plane.load().then(async () => { await renderer.compileAsync(plane.root, camera, scene); scene.add(plane.root); remotePlane.make = () => plane.copy(); remotePlane.seats = () => plane.seats() }).catch((e) => console.warn('the plane', e))
+  if (q.get('plane') !== '0' && map.meta.id === 'valley') void plane.load().then(async () => { await renderer.compileAsync(plane.root, camera, scene); scene.add(plane.root); remotePlane.make = () => plane.copy(); remotePlane.seats = () => plane.seats(); remotePlane.hulls = plane.hullPoints; remotePlane.ours = () => (plane.root.visible ? plane.pos : null) }).catch((e) => console.warn('the plane', e))
   /** In the plane, its pilot (Plane.ts) — the car parked where it was left. */
   let flying = false
   let two: Bike = moto
@@ -372,6 +385,8 @@ async function boot() {
   performance.mark('oth:hero')
   // (the tower's ladder, its top, the survey — Climb.ts: fight.py SET=climb)
   void hero.loadClips(climbUrl)
+  // (the Kestrel's door — up its step and in, down and out: fight.py SET=plane; after his own skeleton is in, as these)
+  void hero.loadClips(planeClipsUrl)
   // (its feet on what's solid under them: the terrain or a slab's top)
   // (from the terrain's own height: the slab's top if one stands there, else the terrain — asked from above, it
   //  answered with the height it was asked from)
@@ -528,10 +543,15 @@ async function boot() {
   }
   const placeDoorCam = (dt: number) => {
     const d = car.driverDoor
-    if (!d) return false
-    const at = new GFX.Vector3(d.hinge.x, d.hinge.y + 0.2, d.hinge.z + d.length * 0.6).applyQuaternion(car.root.quaternion).add(car.root.position)
-    const out = new GFX.Vector3(-1, 0, 0).applyQuaternion(car.root.quaternion), back = new GFX.Vector3(0, 0, 1).applyQuaternion(car.root.quaternion)
-    const want = at.clone().addScaledVector(out, 3.6).addScaledVector(back, 2.2)
+    if (!d && !planeCut) return false
+    // (the Kestrel's door — up its step, down it: the door at a man's chest, framed from 5 m out and 3.5 m aft, under
+    //  the wing's line)
+    const host = planeCut ? plane.root : car.root
+    const at = planeCut ? plane.doorOutside(new GFX.Vector3()) : new GFX.Vector3(d!.hinge.x, d!.hinge.y + 0.2, d!.hinge.z + d!.length * 0.6).applyQuaternion(car.root.quaternion).add(car.root.position)
+    if (planeCut) at.y += 1.25
+    const out = new GFX.Vector3(-1, 0, 0).applyQuaternion(host.quaternion), back = new GFX.Vector3(0, 0, 1).applyQuaternion(host.quaternion)
+    if (planeCut) { out.y = 0; out.normalize(); back.y = 0; back.normalize() }
+    const want = at.clone().addScaledVector(out, planeCut ? 5.6 : 3.6).addScaledVector(back, planeCut ? 3.6 : 2.2)
     want.y = Math.max(want.y + 0.6, map.height(want.x, want.z) + 1.4)
     doorCam = Math.min(1, doorCam + dt / 0.5)
     const k = doorCam * doorCam * (3 - 2 * doorCam)
@@ -550,6 +570,8 @@ async function boot() {
   const passengerSim = { heading: 0, speed: 0 }
   const TMPV = new GFX.Vector3()
   const seatedNow = () => passenger?.phase === 'seated'
+  /** (getting in or out of the Kestrel by its door's clip: the door camera at its door, not the car's) */
+  let planeCut = false
   /** WHAT THE PLAYER IS ON — the car, or the bike while riding: the cameras, the map and the GPS, the
    *  pickups, the camp, the saved spot follow it. */
   const ride = {
@@ -636,6 +658,7 @@ async function boot() {
   const stopBot = () => { void bot?.stop(); bot = null }
   let towCam = false
   const coopParked = { kind: Kind.Jeep as Kind, p: new GFX.Vector3(), q: new GFX.Quaternion() }
+  const coopPlane = { get p() { return plane.pos }, get q() { return plane.root.quaternion } }
   const localNow = (): Local => {
     const L = coopLocal
     const out = onFoot || riding || flying
@@ -652,6 +675,8 @@ async function boot() {
     // (flying: the plane — its CG, turned as it flies; the others draw the Kestrel there — Remotes.ts)
     else if (flying) { L.kind = Kind.Plane; L.p.copy(plane.pos); L.q.copy(plane.root.quaternion) }
     else { L.kind = carKind(car.id); L.p.copy(car.root.position); L.q.copy(car.root.quaternion) }
+    // (our plane where it stands while we aren't in it, once flown or moved off its bay — the others draw it there)
+    L.plane = !flying && plane.ready && plane.awayFromBay ? coopPlane : null
     if (out && car.sim) { coopParked.kind = carKind(car.id); coopParked.p.copy(car.root.position); coopParked.q.copy(car.root.quaternion); L.parked = coopParked }
     else L.parked = null
     L.trailer = trailer?.pose() ?? null
@@ -750,7 +775,8 @@ async function boot() {
   const charts = (w: World) => {
     const chart = new Chart(w.map, chartSize)
     chart.farGo = playStarted
-    const o = { regions, world: w.id, lm: w.landmarks, meta: w.map.meta, chart, guide, camera, carPos: () => ride.pos, carHeading: () => ride.heading, myCamp: () => myCamp, perfMarks: () => (perf.on ? perf.marks : []), others, claims: () => coop?.claims.list ?? [] }
+    const o = { regions, world: w.id, lm: w.landmarks, meta: w.map.meta, chart, guide, camera, carPos: () => ride.pos, carHeading: () => ride.heading, myCamp: () => myCamp, perfMarks: () => (perf.on ? perf.marks : []), others, claims: () => coop?.claims.list ?? [],
+      flight: () => (flying ? { track: plane.track, path: guide.waypoint && guide.waypoint.world === world.id ? plane.wayTo(guide.waypoint.x, guide.waypoint.z) : null } : null) }
     const mapView = new MapView(o)
     return { chart, mapView, radar: q.get('radar') === '0' ? null : new Radar({ ...o, openMap: () => mapView.toggle(), onMinimize: () => setRadar(false), onRestore: () => setRadar(true) }) }
   }
@@ -943,30 +969,129 @@ async function boot() {
   }
   /** F by the Kestrel's left door: into the pilot's seat (the door opened and shut behind you) — the car stays where
    *  it is; the chase camera framed for a plane (further back). */
-  const boardPlane = () => {
+  const boardPlane = (instant = false) => {
     cut = null
     doorTo = car.doorOpen = 0
     clearFallen()
     winch.letGo()
+    const seated = () => {
+      cut = null
+      planeCut = false
+      onFoot = false
+      flying = true
+      winch.keysOn = false
+      hero.sitIn(plane.root, plane.seatHips(), () => plane.hands())
+      plane.board()
+      plane.doorTo = 0
+      look.yaw = look.pitch = 0
+      chase.frame(17, 1.0)
+    }
+    if (instant || !hero.has('plane_enter')) { seated(); plane.doorTo = 1; setTimeout(() => { plane.doorTo = 0 }, 700); chase.snap(); return }
+    // UP THE STEP AND IN (fight.py SET=plane): the clip starts facing the plane's left side by its door and ends
+    // seated — its end put on the pilot's seat; a few steps to its start first, as to the car's door
+    const h = plane.heading, hs = h - Math.PI / 2, seat = plane.root.localToWorld(plane.seatHips()), e = hero.hipsAt('plane_enter', 1)
+    const [ex, ez] = rot(e[0], e[2], hs), x0 = seat.x - ex, z0 = seat.z - ez
+    const gy = physics.surface(x0, z0, map.height(x0, z0)), y1 = seat.y - e[1]
+    const fx = hero.pos.x, fz = hero.pos.z, fh = hero.heading
+    hero.stage(fx, hero.pos.y, fz, fh)
+    hero.play('walk', { fade: 0.15 })
+    let t = 0
+    const walkT = Math.max(0.25, Math.hypot(x0 - fx, z0 - fz) / 1.7), go = Math.atan2(-(x0 - fx), -(z0 - fz))
+    const [a, b, c, d, e0, e1] = DOOR_TIMES.plane.enter
+    planeCut = true
+    cut = (dt) => {
+      t += dt
+      const k = smooth(t / walkT), q = smooth((t / walkT - 0.6) / 0.4)
+      const wrap = (v: number) => Math.atan2(Math.sin(v), Math.cos(v))
+      hero.pos.set(fx + (x0 - fx) * k, gy, fz + (z0 - fz) * k)
+      const h1 = Math.hypot(x0 - fx, z0 - fz) > 0.3 ? go : fh
+      hero.heading = fh + wrap(h1 - fh) * Math.min(1, t / 0.25) + wrap(hs - h1) * q
+      if (t < walkT) return
+      hero.heading = hs
+      planeCut = true
+      hero.play('plane_enter', { fade: 0.2, rate: 1.25, then: seated })
+      // (the door with the clip's hand; the body carried up with its climb — the plane's tail-down seat over the clip's)
+      cut = () => {
+        const p = hero.progress
+        plane.doorTo = smooth((p - a) / (b - a)) * (1 - smooth((p - c) / (d - c)))
+        plane.setDoor(0, plane.doorTo)
+        hero.pos.y = gy + (y1 - gy) * smooth((p - e0) / (e1 - e0))
+      }
+    }
+  }
+  /** TAKING THE CONTROLS of a plane whose pilot dropped out in the air (co-op — seatedCut): our own Kestrel put where
+   *  theirs was, flying as it flew (its velocity, its damage), us in its pilot's seat. */
+  const takeOverPlane = (g: PlaneGone) => {
+    coop?.remotes.release(g.sid)
+    passenger?.move?.cancel()
+    passenger = null
+    cut = null
+    exitWanted = false
+    clearFallen()
+    winch.letGo()
+    plane.takeOver(g.p, g.q, g.v, g.dmg)
     onFoot = false
     flying = true
     winch.keysOn = false
     hero.sitIn(plane.root, plane.seatHips(), () => plane.hands())
     plane.board()
-    plane.doorTo = 1
-    setTimeout(() => { plane.doorTo = 0 }, 700)
     look.yaw = look.pitch = 0
     chase.frame(17, 1.0)
     chase.snap()
+    toast('The pilot dropped out — YOU HAVE THE CONTROLS', 4500)
   }
   /** F in the plane, stopped on the ground: out by the left door — or THROWN CLEAR of a wreck. */
   const leavePlane = (thrown = false) => {
-    if (!thrown && !plane.canLeave) { toast(plane.grounded ? 'Stop the plane to get out' : "Land first — a door won't open in the slipstream", 2600); return }
+    if (!thrown && !plane.canLeave && !(plane.sim.inWater && plane.sim.speed < 4)) { toast(plane.grounded ? 'Stop the plane to get out' : "Land first — a door won't open in the slipstream", 2600); return }
     const d = plane.doorOutside(new GFX.Vector3())
+    // (DITCHED in a lake: out through the door and SWUM ashore — the nearest dry ground; he doesn't swim in the game)
+    if (plane.sim.inWater && !thrown) {
+      const p = plane.pos, dry = (x: number, z: number) => { const wl = map.waterAt(x, z); return wl === null || wl < map.height(x, z) + 0.2 }
+      let at: [number, number] | null = null
+      for (let r = 6; r <= 400 && !at; r += 6) for (let a = 0; a < 24; a++) { const x = p.x + Math.cos((a / 24) * Math.PI * 2) * r, z = p.z + Math.sin((a / 24) * Math.PI * 2) * r; if (dry(x, z)) { at = [x, z]; break } }
+      if (at) { d.set(at[0], map.height(at[0], at[1]), at[1]); toast('You swim ashore', 2500) }
+    }
     if (thrown) {
       // (clear of the wreck: 7 m out to its left, on dry ground if there's any)
       const h = plane.heading, x = plane.pos.x - Math.cos(h) * 7, z = plane.pos.z + Math.sin(h) * 7
       d.set(x, map.height(x, z), z)
+    }
+    // DOWN THE STEP (fight.py SET=plane — on the ground, stopped, dry): the clip starts seated facing the nose, its hips
+    // put on the pilot's seat; it ends stood beside the door
+    if (!thrown && !plane.sim.inWater && hero.has('plane_exit')) {
+      const h = plane.heading, seat = plane.root.localToWorld(plane.seatHips())
+      const [hx, hy, hz] = hero.hipsAt('plane_exit', 0), [ox, oz] = rot(hx, hz, h)
+      const x0 = seat.x - ox, z0 = seat.z - oz, y0 = seat.y - hy
+      const e = hero.hipsAt('plane_exit', 1), [ex2, ez2] = rot(e[0], e[2], h)
+      const gy = physics.surface(x0 + ex2, z0 + ez2, map.height(x0 + ex2, z0 + ez2))
+      plane.leave()
+      flying = false
+      onFoot = true
+      hero.unseat()
+      hero.stage(x0, y0, z0, h)
+      planeCut = true
+      const [a, b, c, dd, e0, e1] = DOOR_TIMES.plane.exit
+      hero.play('plane_exit', { fade: 0, rate: 1.25, then: () => {
+        const tr = hero.travel(), [tx, tz] = rot(tr.dx, tr.dz, h)
+        hero.appear(x0 + tx, z0 + tz, h + tr.yaw, undefined, gy + 1.5)
+        plane.doorTo = 0; plane.setDoor(0, 0)
+        planeCut = false
+        // (then turned to face along it, toward the nose — the camera comes round behind him down its flank, as from
+        //  the car; never into the wing)
+        chase.frame(4.2, 1.45)
+        cut = (dt) => {
+          let dh = h - hero.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh))
+          hero.heading += Math.max(-dt * 6, Math.min(dt * 6, dh))
+          if (Math.abs(dh) < 0.02) { cut = null; look.footYaw = hero.heading }
+        }
+      } })
+      cut = () => {
+        const p = hero.progress
+        plane.doorTo = smooth((p - a) / (b - a)) * (1 - smooth((p - c) / (dd - c)))
+        plane.setDoor(0, plane.doorTo)
+        hero.pos.y = y0 + (gy - y0) * smooth((p - e0) / (e1 - e0))
+      }
+      return
     }
     hero.unseat()
     plane.leave()
@@ -1229,8 +1354,28 @@ async function boot() {
   /** (a passenger pressed F with the car moving: out when it slows) */
   let exitWanted = false
   const seatedCut = (dt: number) => {
-    const p = passenger, host = passengerHost()
+    const p = passenger
     if (!p) { cut = null; exitWanted = false; return }
+    // THE PILOT DROPPED IN THE AIR (PLANE.md §9.3 — 2026-12-02): the plane coasts on (Remotes.gone) and the first seat
+    // aboard still here takes the controls — the co-pilot's (seat 1), else the back left, the back right: their own
+    // plane put where it was, flying as it flew, its damage as it was; the rest moved into it, in the seats they had
+    if (p.hostId === 'kestrel' && coop && !coop.session.remotes.has(p.to)) {
+      const g = coop.remotes.gone(p.to), S = coop.session
+      if (g) {
+        let taker = -1, best = 9
+        for (const [sid, seat] of g.seats) if ((sid === S.me.sid || S.remotes.has(sid)) && seat < best) { best = seat; taker = sid }
+        if (taker === S.me.sid) { takeOverPlane(g); return }
+        const nh = taker > 0 ? coop.remotes.seatHost(taker) : null
+        if (nh && nh.id === 'kestrel') {
+          const sp = nh.seats.find((s) => s.seat === p.spot.seat) ?? p.spot
+          p.to = taker; p.spot = sp
+          S.seat(taker, sp.seat).catch(() => leaveSeat(true))
+          sitAt(hero, nh.car, sp)
+          toast(`The pilot dropped out — ${S.remotes.get(taker)?.name ?? 'another'} has the controls`, 3500)
+        }
+      }
+    }
+    const host = passengerHost()
     if (!host) { leaveSeat(true); return }
     // (their vehicle changed under us — the pilot got out of the plane, and their parked car is what they'd offer now:
     //  out where we sat, never moved into it)
@@ -1300,7 +1445,7 @@ async function boot() {
       return Math.hypot(at.x - hero.pos.x, at.z - hero.pos.z) < (d ? 3.2 : 4.5) ? 'Get in' : null
     }
     if (riding) return two.speedKmh < 8 ? 'Get off' : null
-    if (flying) return plane.canLeave ? 'Get out' : null
+    if (flying) return plane.canLeave ? 'Get out' : plane.sim.inWater && plane.sim.speed < 4 ? 'Swim ashore' : null
     return car.speedKmh < 5 ? 'Get out' : null
   }
   window.addEventListener('keydown', (e) => {
@@ -2380,6 +2525,7 @@ async function boot() {
     else if (key === 'paints') car.setPaint(st.paints[car.id] ?? null)
     else if (key === 'sound') audio.muted = !st.sound || platform.muteAudio
     else if (key === 'events') eventsOn = st.events !== false
+    else if (key === 'flightAids' && !url.has('flightaids')) { plane.aids = st.flightAids; if (flying) plane.sim.aids = st.flightAids }
     else if (key === 'fpsOverlay') { showStats = st.fpsOverlay; renderer.showStats(showStats) }
     else if (key === 'resolution' && !url.has('scale')) {
       baseDpr = Math.min(devicePixelRatio, num('maxdpr', tier.dpr)) * (st.resolution === 'auto' ? 100 : Number(st.resolution)) / 100
@@ -2422,11 +2568,13 @@ async function boot() {
       { id: 'reset', label: 'Reset', icon: ICONS.reset, key: 'R', run: () => { if (flying) plane.reset(); else if (riding) two.reset(); else car.reset() }, show: () => driving && !onFoot },
       // (car damage — Damage.ts: shown once there is something to mend)
       // (2026-11-28: mended at a REPAIR SHOP now — GTA's; the wheel calls the tow truck that takes you to the nearest)
-      { id: 'kit', label: kitLabel, short: () => { const n = journal.kits ?? 0; return !car.damage || car.damage.whole ? `Buy kit (${n})` : n > 0 ? `Use kit (${n})` : `Buy kit · ${KIT.price} ◆` }, icon: ICONS.kit, run: () => useKit(true), show: () => driving && !riding && !onFoot && !passenger && !cut && !kitBusy && !!car.damage && (!car.damage.whole || (journal.kits ?? 0) < KIT.carry) },
-      { id: 'repair', label: () => `Tow to a repair shop · ${towPrice()} ◆`, short: () => `Tow · ${towPrice()} ◆`, icon: ICONS.repair, run: towToShop, show: () => driving && !riding && !onFoot && !cut && !!car.damage && !car.damage.whole },
+      { id: 'kit', label: kitLabel, short: () => { const n = journal.kits ?? 0; return !car.damage || car.damage.whole ? `Buy kit (${n})` : n > 0 ? `Use kit (${n})` : `Buy kit · ${KIT.price} ◆` }, icon: ICONS.kit, run: () => useKit(true), show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && !kitBusy && !!car.damage && (!car.damage.whole || (journal.kits ?? 0) < KIT.carry) },
+      { id: 'repair', label: () => `Tow to a repair shop · ${towPrice()} ◆`, short: () => `Tow · ${towPrice()} ◆`, icon: ICONS.repair, run: towToShop, show: () => driving && !riding && !onFoot && !flying && !cut && !!car.damage && !car.damage.whole },
+      // (THE PLANE mended at a strip's hangar — stopped in its yard; or R anywhere: towed in, the tow on top)
+      { id: 'planefix', label: () => `Repair the Kestrel · ${plane.repairCost()} ◆`, short: () => `Repair · ${plane.repairCost()} ◆`, icon: ICONS.repair, run: () => plane.repair(), show: () => flying && !!plane.yard && plane.canLeave && plane.repairCost() > 0 },
       { id: 'lights', label: 'Lights', icon: ICONS.lights, key: 'L', run: press('KeyL'), show: () => !riding && !onFoot },
       // (the wipers — the rain's drops on the windscreen, Drops.ts: a phone has no P)
-      { id: 'wipers', label: () => (car.wipers ? 'Wipers off' : 'Wipers'), icon: ICONS.wipers, key: 'P', run: press('KeyP'), on: () => car.wipers, show: () => driving && !riding && !onFoot },
+      { id: 'wipers', label: () => (car.wipers ? 'Wipers off' : 'Wipers'), icon: ICONS.wipers, key: 'P', run: press('KeyP'), on: () => car.wipers, show: () => driving && !riding && !onFoot && !flying },
       // (co-op's quick phrases — Say.ts: with others in, and the platform's chat not disabled)
       { id: 'say', label: 'Say', icon: ICONS.say, key: 'T', run: () => openSay(), show: () => canSay() },
       { id: 'build', label: 'Build', icon: ICONS.flag, key: 'B', run: () => { if (coop) coop.build.toggle(); else toast('Building needs a co-op world — CO-OP on the title screen', 3500) }, on: () => !!coop?.build.on },
@@ -2613,7 +2761,9 @@ async function boot() {
     if (flying) {
       let n = 0
       if (coop) for (const st of coop.session.seats.values()) if (st.to === coop.session.me.sid) n++
-      plane.sim.mass = 1000 + 80 * n // (750 kg empty, the fuel, the pilot: 1 000; four aboard 1 240 — under the book's 1 270)
+      // (750 kg empty, 80 a person, the fuel as it burns — 152 kg full: the pilot alone 982, four aboard full 1 222 —
+      //  under the book's 1 270)
+      plane.sim.mass = 750 + 80 * (1 + n) + plane.sim.fuelKg
     }
     // (the touch screen's pad flies it: its stick the yoke — up the nose down, as a stick — GAS more power, BRAKE less
     //  and, on the ground, the wheels' brakes)
@@ -2624,6 +2774,8 @@ async function boot() {
       t.thr = car.touch.gas > 0 ? 1 : car.touch.brake > 0 ? -1 : 0
       t.brake = car.touch.brake > 0 && plane.grounded
     }
+    // (our plane's damage told to the others — their copy of it shows the bent and torn pieces)
+    if (coop && plane.ready) coop.session.planeDamage(plane.damageBits)
     // (the wreck went up: the pilot thrown clear — on foot beside it)
     if (flying && plane.thrown) leavePlane(true)
     hero.update(dt)
@@ -2725,6 +2877,8 @@ async function boot() {
       tyreTracks.bikeMarks(wheels, clock.elapsedTime)
     }
     car.lights(atmos, dt)
+    // (flying with the landing light lit: its pool on the ground, in place of the parked car's beams)
+    if (flying) plane.beam(atmos.uniforms)
     car.weather(atmos, dt)
     // (the driver in his seat whenever you're in the car — a new car, sat in again)
     if (!onFoot && !riding && !flying && !cut && car.sim && (!hero.seated || seatedIn !== car.id)) seatDriver()
@@ -2875,7 +3029,7 @@ async function boot() {
         coopWorld = w.id
         session = await Session.connect(acct, w.id)
       }
-      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, rope: ropeUrl, climb: climbUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
+      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, rope: ropeUrl, climb: climbUrl, plane: planeClipsUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
       // (PASSENGERS — Seats.ts: the others who sit in OUR car are drawn in it, its doors opened for them)
       // (our plane in a bay of its own on the field — everyone's was parked on one spot, inside each other)
       plane.park(session.me.sid)
@@ -2883,7 +3037,8 @@ async function boot() {
       coop.remotes.ourCar = () => flying && plane.ready ? plane.seatHost() : (car.sim && car.model ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
       coop.remotes.ground = surf
       // (put out of their car by the server — they left, they changed cars; or a reconnect lost the seat)
-      session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && passenger && passenger.phase === 'seated') leaveSeat(true) })
+      // (… but not a plane whose pilot has just left: it flies on, one of its passengers takes the controls — seatedCut)
+      session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && passenger && passenger.phase === 'seated' && !(passenger.hostId === 'kestrel' && !session.remotes.has(passenger.to))) leaveSeat(true) })
       // (the tow ropes: the others' cars and walkers, ours told)
       { const R = coop.remotes; coopWinch = { carOf: (sid) => R.towCar(sid), walkerOf: (sid) => R.walker(sid) } }
       winch.joined(session)
@@ -3141,7 +3296,7 @@ async function boot() {
     // (the time under the title isn't the journey's)
     playSeconds = saved?.playSeconds ?? 0
     travelled = saved?.travelled ?? 0
-    for (const k of ['gearbox', 'aids', 'offroadAssist', 'paints', 'sound', 'fpsOverlay', 'resolution', 'upscale', 'companion', 'bot', 'events'] as const) {
+    for (const k of ['gearbox', 'aids', 'offroadAssist', 'paints', 'sound', 'fpsOverlay', 'resolution', 'upscale', 'companion', 'bot', 'events', 'flightAids'] as const) {
       if (JSON.stringify(st[k]) !== JSON.stringify(was[k])) applySettings(st, k)
     }
     if (coopWorld) setCompanion(null)
@@ -3243,7 +3398,10 @@ async function boot() {
     /** THE KESTREL (Plane.ts) — its sim, in it or not, boarded / left (scripts/harness/planetest.mjs) */
     plane,
     get flying() { return flying },
-    boardPlane: () => { if (!flying) { if (!onFoot) getOut(); boardPlane() } },
+    /** (a cut-scene plays: getting in or out by a door's clip) */
+    get cut() { return !!cut },
+    // (a harness: in at once from wherever he is — `clip`: walked to the door and up the step, as F does)
+    boardPlane: (clip = false) => { if (!flying) { if (!onFoot) getOut(); boardPlane(!clip) } },
     leavePlane: () => leavePlane(),
     /** (co-op) the session and the others as drawn (scripts/harness/coop.mjs) */
     get coop() { return coop },

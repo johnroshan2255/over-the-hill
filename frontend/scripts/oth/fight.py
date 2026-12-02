@@ -29,6 +29,14 @@
 #   on LADDER_TOP_ON m — the hips carry it, the game moves him after), survey (at the rail, the binoculars to his eyes,
 #   swept slowly across the land below and back). `build_climb`, below — the rungs RUNG apart, as the game's towers.
 #
+# SET=plane (2026-12-02 — docs/PLANE.md §9): THE KESTREL's door, to src/assets/models/human/plane.glb — plane_enter (the
+#   handle, the door pulled open, the left foot up onto the step on the gear leg, the left hand on the door frame and the
+#   right on the strut, up and in under the wing, the right foot onto the floor, turned down into the seat, the left leg
+#   brought in, the door pulled shut) and plane_exit (the door pushed open, turned to it on the seat's edge, the legs
+#   swung out, the right foot down onto the step, the left to the ground, stood beside it). Their numbers are plane.py's
+#   (the step, the handle, the strut, the floor, the seat); the ENTER clip stands facing the plane's left side (as
+#   car_enter), the EXIT clip starts seated facing forward (as car_exit) — the game stages them so (main.ts).
+#
 # THE CLIPS (each starts and ends in the guard, so they chain): guard (loop); the punches — jab, cross, hook,
 # uppercut, body_hook; the legs — knee, kick_front, kick_round, kick_low; the defence — block, block_hit, dodge, duck;
 # a blow taken — hit_head, hit_head_l, hit_head_r, hit_body, hit_leg, stagger; down — knockdown (ends on his back: the
@@ -43,7 +51,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 SRC = os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'character.glb')
 ROPE = kw.get('SET') == 'rope'
 CLIMB = kw.get('SET') == 'climb'
-OUT = kw.get('OUT', os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'rope.glb' if ROPE else 'climb.glb' if CLIMB else 'fight.glb'))
+PLANE = kw.get('SET') == 'plane'
+OUT = kw.get('OUT', os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'rope.glb' if ROPE else 'climb.glb' if CLIMB else 'plane.glb' if PLANE else 'fight.glb'))
 PREVIEW = kw.get('PREVIEW')
 FPS = 30
 PFX = 'mixamorig:'
@@ -575,9 +584,145 @@ def build_climb():
     anim('survey', S, [(0, {}), (10, lift, 'out'), (20, B, 's'), (34, B, 's'), (62, L, 's'), (74, L, 's'), (122, R, 's'), (134, R, 's'), (156, B, 's'), (166, lift, 's'), (178, {}, 's')], lag=LAG)
 
 
+# THE KESTREL (plane.py, its level frame: x right, s m aft of the spinner, z up from the ground): the pilot's side
+K_STEP = (-0.77, 2.00, 0.65)        # the step on the left gear leg (its top)
+K_HANDLE = (-0.565, 2.55, 1.42)     # the door's outer handle (its aft edge); the hinge at s 1.82
+K_FRAME = (-0.56, 1.92, 1.92)       # the door frame's top front corner (a grab handle under the wing's root)
+K_STRUT = (-1.00, 2.55, 1.22)       # the strut where a hand meets it, a metre out
+K_FLOOR = 1.03                      # the cabin floor
+K_SEAT = (-0.27, 2.27, 1.28)        # the pilot's hips seated (the game's seatHips: the seat's empty 0.15 m forward)
+K_PEDAL = 1.80                      # the rudder pedals' station
+K_STAND = (-1.25, 2.25)             # where one stands to get in (door_in_0)
+
+
+PROPS = {}
+
+
+def props(clip, boxes):
+    """(the preview only) stand-ins for the plane's step, floor, seat, strut … seen in the clip's film strip"""
+    objs = []
+    for (c, h) in boxes:
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=c)
+        o = bpy.context.active_object
+        o.scale = (h[0] * 2, h[1] * 2, h[2] * 2)
+        objs.append(o)
+    PROPS[clip] = objs
+    bpy.context.view_layer.objects.active = arm
+
+
+def build_plane():
+    D = STAND_Z
+    S = dict(hips=(0.0, 0.0, -0.012), yaw=0, lean=3, roll=0, spine=(0, 2, 0), head=(0, 5), headroll=0,
+             lh=(-0.235, -0.045, 0.905), rh=(0.235, -0.045, 0.905), lpole=(-0.25, -1, -0.15), rpole=(0.25, -1, -0.15),
+             lf=(-0.105, 0.0, A), rf=(0.105, 0.0, A), lfyaw=7, rfyaw=-7, lfpitch=0, rfpitch=0, lknee=(-0.05, 1, 0.05), rknee=(0.05, 1, 0.05))
+
+    def placed(P, dx, dy, yaw):
+        """The pose P turned by yaw (+ left) about his feet and moved (dx, dy) — every vector, the feet's and the head's yaw."""
+        c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+        r = lambda v: (v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2])
+        o = dict(P)
+        for k in ('lh', 'rh', 'lf', 'rf'):
+            x, y, z = r(P[k]); o[k] = (x + dx, y + dy, z)
+        for k in ('lpole', 'rpole', 'lknee', 'rknee'): o[k] = r(P[k])
+        x, y, z = r(P['hips']); o['hips'] = (x + dx, y + dy, z)
+        o['yaw'] = P['yaw'] + yaw; o['lfyaw'] = P['lfyaw'] + yaw; o['rfyaw'] = P['rfyaw'] + yaw
+        o['head'] = (P['head'][0] + yaw, P['head'][1])
+        return o
+
+    # SEATED (facing −X in the enter clip's frame — the plane's nose): the thighs level, the shins down to the pedals,
+    # the hands on the thighs, upright
+    def seated(at, yaw, hx, hy):
+        """the seated pose: hips at (hx, hy) (rig), facing yaw; at(x, s, z): rig from the plane's frame"""
+        fwd = lambda d, side: (hx + d * math.cos(math.radians(yaw + 90)) + side * math.cos(math.radians(yaw)), hy + d * math.sin(math.radians(yaw + 90)) + side * math.sin(math.radians(yaw)))
+        pz = K_FLOOR + 0.11
+        lfx, lfy = fwd(0.56, -0.11); rfx, rfy = fwd(0.56, 0.11)
+        lhx, lhy = fwd(0.30, -0.10); rhx, rhy = fwd(0.30, 0.10)
+        kd = (math.cos(math.radians(yaw + 90)), math.sin(math.radians(yaw + 90)))
+        return dict(S, hips=(hx, hy, K_SEAT[2] - D), yaw=yaw, lean=-4, spine=(0, 4, 0), head=(yaw, 6),
+                    lf=(lfx, lfy, pz), rf=(rfx, rfy, pz), lfyaw=yaw + 6, rfyaw=yaw - 6, lfpitch=-8, rfpitch=-8,
+                    lknee=(kd[0], kd[1], 0.6), rknee=(kd[0], kd[1], 0.6),
+                    lh=(lhx, lhy, K_SEAT[2] + 0.12), rh=(rhx, rhy, K_SEAT[2] + 0.12),
+                    lpole=(-kd[1] * -0.6 + kd[0] * -0.4, kd[0] * -0.6 + kd[1] * -0.4, -0.8), rpole=(kd[1] * -0.6 + kd[0] * -0.4, -kd[0] * -0.6 + kd[1] * -0.4, -0.8))
+
+    # ---- GETTING IN: facing the plane's left side by its door (rig +Y the plane's +x, his right — +X — aft)
+    E = lambda x, s, z: (s - K_STAND[1], x - K_STAND[0], z)
+    st, hd, fr, su = E(*K_STEP), E(*K_HANDLE), E(*K_FRAME), E(*K_STRUT)
+    sx, sy, _ = E(*K_SEAT)
+    hinge = E(-0.565, 1.82, 1.42)
+    def door_edge(a):
+        """the handle as the door stands open a (deg): swung out about its front hinge"""
+        r = hd[0] - hinge[0]
+        return (hinge[0] + r * math.cos(math.radians(a)), hinge[1] - r * math.sin(math.radians(a)), hd[2])
+    reach = dict(S, rh=(hd[0] - 0.02, hd[1] - 0.05, hd[2]), rpole=(0.7, -0.6, -0.5), lean=8, spine=(-6, 4, 0), head=(-8, 10), hips=(0.02, 0.06, -0.02))
+    pull = dict(reach, rh=door_edge(50), hips=(-0.04, -0.02, -0.02), lean=4, yaw=8, spine=(4, 3, 0), head=(14, 8), rpole=(0.8, -0.4, -0.5))
+    # the left foot up onto the step, the left hand to the frame, the right to the strut
+    up1 = dict(S, hips=(-0.08, 0.12, -0.06), lean=12, yaw=4, spine=(0, 8, 0), head=(0, 4),
+               lf=(st[0], st[1] - 0.02, st[2] + A), lfyaw=10, lknee=(-0.2, 1, 0.6), rf=(0.12, -0.02, A + 0.02), rfpitch=12,
+               lh=(fr[0] + 0.05, fr[1] - 0.04, fr[2] - 0.02), lpole=(-0.8, -0.3, -0.4), rh=(su[0] - 0.05, su[1] + 0.05, su[2] + 0.02), rpole=(0.7, -0.7, -0.4))
+    # pushed up off the step: the weight over it, the right leg trailing, ducked under the wing
+    up2 = dict(up1, hips=(-0.12, 0.40, st[2] - 0.36), lean=40, spine=(0, 18, 0), head=(0, 34),
+               rf=(0.12, 0.10, 0.42), rfpitch=30, rknee=(0.1, 1, 0.2), lknee=(-0.2, 1, 0.4),
+               lh=(fr[0] + 0.05, fr[1] - 0.02, fr[2] - 0.05), rh=(su[0] - 0.08, su[1] + 0.08, su[2] + 0.03))
+    # the right foot onto the floor, turning in: the backside toward the seat
+    in1 = dict(up2, hips=(0.08, 0.66, st[2] - 0.20), yaw=42, lean=34, spine=(10, 16, 0), head=(46, 30),
+               rf=(-0.05, 0.98, K_FLOOR + A), rfyaw=40, rfpitch=0, rknee=(-0.6, 0.6, 0.6),
+               lh=(fr[0] + 0.08, fr[1] + 0.02, fr[2] - 0.08), rh=(0.18, 1.18, 1.36), rpole=(0.8, 0.2, -0.5))
+    # down into the seat: facing the nose, the left leg still out on the step
+    sat = seated(E, 90, sx, sy)
+    in2 = dict(sat, lf=(st[0] + 0.05, st[1] + 0.06, st[2] + A + 0.02), lfyaw=40, lknee=(-0.6, 0.2, 0.6), lean=6, spine=(0, 8, 0), head=(80, 12),
+               lh=(fr[0] + 0.10, fr[1] + 0.06, fr[2] - 0.12), lpole=(-0.5, -0.6, -0.4))
+    # the left leg in, over the sill
+    in3 = dict(sat, lf=(sat['lf'][0] + 0.20, sat['lf'][1] - 0.10, K_FLOOR + 0.30), lfpitch=10, lknee=(-0.8, -0.1, 0.8), head=(84, 10),
+               lh=(fr[0] + 0.12, fr[1] + 0.12, fr[2] - 0.20))
+    # the door pulled shut by its inner handle
+    reach2 = dict(sat, lh=(door_edge(28)[0], door_edge(28)[1] + 0.08, 1.40), lpole=(0.2, -1, -0.6), spine=(-10, 6, 0), yaw=96, head=(60, 12))
+    shut = dict(sat, lh=(hd[0] - 0.05, hd[1] + 0.06, 1.40), lpole=(0.2, -1, -0.6), spine=(-6, 4, 0), yaw=94, head=(70, 10))
+    if PREVIEW: props('plane_enter', [(st, (0.07, 0.10, 0.01)), ((sx, sy + 0.25, K_FLOOR - 0.01), (0.9, 0.55, 0.01)), ((sx, sy, K_SEAT[2] - 0.08), (0.23, 0.21, 0.05)),
+                                       ((su[0], su[1], su[2]), (0.03, 0.03, 0.03)), ((hd[0], hd[1], hd[2]), (0.02, 0.02, 0.02)), ((fr[0], fr[1], fr[2]), (0.03, 0.03, 0.03)),
+                                       (((hinge[0] + hd[0]) / 2, hd[1] + 0.02, 2.06), (0.6, 0.6, 0.02))])
+    anim('plane_enter', S, [(0, {}), (10, reach, 'out'), (20, pull, 's'), (32, up1, 's'), (44, up2, 's'), (56, in1, 's'), (68, in2, 's'),
+                            (78, in3, 's'), (86, sat, 's'), (94, reach2, 's'), (102, shut, 'in'), (114, sat, 's')], lag=LAG)
+
+    # ---- GETTING OUT: seated facing the nose (rig +Y forward, +X the plane's +x), the hips on the seat
+    X = lambda x, s, z: (x - K_SEAT[0], K_SEAT[1] - s, z)
+    st, hd, fr, su = X(*K_STEP), X(*K_HANDLE), X(*K_FRAME), X(*K_STRUT)
+    gx, gy = X(K_STAND[0], K_STAND[1], 0)[:2]
+    sat = seated(X, 0, 0.0, 0.0)
+    ins = (hd[0] + 0.06, hd[1] + 0.02, 1.40)
+    grab = dict(sat, lh=ins, lpole=(-0.4, -0.4, -0.8), yaw=-6, spine=(10, 4, 0), head=(30, 10))
+    push = dict(grab, lh=(ins[0] - 0.42, ins[1] + 0.30, 1.42), lpole=(-0.6, 0.0, -0.8), spine=(18, 6, 0), head=(50, 8), lean=6)
+    # on the seat's edge, turned to the door, the legs swung out over the sill
+    edge = dict(sat, hips=(-0.14, 0.02, K_SEAT[2] - D), yaw=58, lean=4, head=(70, 14),
+                lf=(-0.60, -0.08, K_FLOOR + 0.06 + A), rf=(-0.52, 0.22, K_FLOOR + 0.06 + A), lfyaw=60, rfyaw=54, lfpitch=0, rfpitch=0,
+                lknee=(-0.7, 0.3, 0.5), rknee=(-0.7, 0.5, 0.5),
+                lh=(su[0] + 0.18, su[1] + 0.06, su[2] + 0.12), lpole=(-0.6, -0.6, -0.5), rh=(fr[0] + 0.05, fr[1] - 0.04, fr[2] - 0.06), rpole=(0.3, 0.6, -0.6))
+    # the right foot down onto the step, the left hand on the strut, the right on the frame
+    step = dict(edge, hips=(-0.26, 0.06, K_SEAT[2] - D - 0.04), yaw=84, lean=10, head=(90, 22),
+                rf=(st[0], st[1] - 0.02, st[2] + A), rfyaw=80, rknee=(-1, 0.3, 0.4),
+                lf=(-0.74, -0.10, K_FLOOR - 0.05), lfpitch=-20, lknee=(-1, 0, 0.3),
+                lh=(su[0] + 0.05, su[1] + 0.04, su[2] + 0.04), rh=(fr[0] + 0.02, fr[1] - 0.02, fr[2] - 0.04))
+    # the weight onto the step, off the seat — the left foot reaching down for the ground
+    down1 = dict(step, hips=(st[0] - 0.02, st[1] - 0.06, st[2] + 0.62 - D), lean=22, spine=(0, 12, 0), head=(90, 30),
+                 lf=(gx + 0.12, gy - 0.12, A + 0.12), lfpitch=-14, lknee=(-1, 0, 0.2), rknee=(-1, 0.2, 0.4),
+                 lh=(su[0] + 0.02, su[1] + 0.02, su[2] + 0.02))
+    # the left foot on the ground, then the right down off the step
+    down2 = dict(down1, hips=(gx + 0.12, gy - 0.02, -0.10), lean=12, spine=(0, 6, 0), head=(90, 16),
+                 lf=(gx + 0.02, gy - 0.12, A), lfpitch=0, rf=(st[0] - 0.12, st[1], st[2] + A + 0.04), rfpitch=14,
+                 lh=(su[0] - 0.02, su[1], su[2] - 0.08), rh=(fr[0] - 0.10, fr[1], fr[2] - 0.30), rpole=(0.2, 0.6, -0.8))
+    stood = placed(S, gx, gy, 90)
+    # the door pushed shut behind him with the right hand, the head turned to it
+    shove = dict(stood, rh=(gx + 0.55, gy + 0.10, 1.30), rpole=(0.6, 0.8, -0.4), spine=(-16, 4, 0), head=(50, 8), yaw=80)
+    if PREVIEW: props('plane_exit', [(st, (0.07, 0.10, 0.01)), ((0.25, 0.0, K_FLOOR - 0.01), (0.55, 0.9, 0.01)), ((0.0, 0.0, K_SEAT[2] - 0.08), (0.21, 0.23, 0.05)),
+                                      ((su[0], su[1], su[2]), (0.03, 0.03, 0.03)), ((fr[0], fr[1], fr[2]), (0.03, 0.03, 0.03)), ((gx, gy, 0.0), (0.05, 0.05, 0.005))])
+    anim('plane_exit', sat, [(0, {}), (10, grab, 'out'), (20, push, 'in'), (32, edge, 's'), (44, step, 's'), (56, down1, 's'), (66, down2, 's'),
+                             (76, stood, 's'), (84, shove, 'in'), (96, stood, 's')], lag=LAG)
+
+
 if kw.get('FROM'):
     meta = json.loads(arm.get('fight_clips', '{}'))
     CLIPS.update(meta)
+elif PLANE:
+    build_plane()
 elif CLIMB:
     build_climb()
 elif ROPE:
@@ -654,7 +799,7 @@ def preview(name):
     scene.render.engine = 'BLENDER_WORKBENCH'
     scene.display.shading.light = 'STUDIO'
     scene.display.shading.color_type = 'TEXTURE'
-    TW, TH = 230, 300
+    TW, TH = (400, 400) if name.startswith('plane_') else (230, 300)
     scene.render.resolution_x = TW; scene.render.resolution_y = TH
     scene.render.resolution_percentage = 100
     scene.render.film_transparent = False
@@ -666,15 +811,23 @@ def preview(name):
     cam = scene.camera
     # (a long lens on a man standing; wider for one who goes down)
     cam.data.lens = 46 if name in ('knockdown', 'die_back', 'die_fwd', 'ladder_top') else 78
+    for k, objs in PROPS.items():
+        for o in objs: o.hide_render = k != name
     if not scene.world: scene.world = bpy.data.worlds.new('w')
     scene.world.color = (0.42, 0.44, 0.47)
     side = kw.get('VIEW') == 'side'
     hi = 0.9 if name.startswith('ladder_top') else 0.0
     cam.location = (4.6, 0.1, 1.15 + hi) if side else (3.5, 3.3, 1.3 + hi)   # (from his right, square on / from his front right)
     look = Vector((0, -0.05 if side else 0.0, 0.92 + hi)) - Vector(cam.location)
+    if name.startswith('plane_'):
+        # (the plane's: wide, on the whole move — getting in from his right, getting out from in front of the nose)
+        cam.data.lens = 30
+        cam.location = (3.4, 0.5, 1.4) if name == 'plane_enter' else (-0.45, 3.6, 1.3)
+        look = Vector((0, 0.5, 1.15) if name == 'plane_enter' else (-0.45, 0.0, 1.0)) - Vector(cam.location)
     cam.rotation_euler = look.to_track_quat('-Z', 'Y').to_euler()
     F = int(CLIPS[name]['frames'])
     step = 1 if F <= 12 else 2 if F <= 26 else 3
+    if name.startswith('plane_'): step = 8
     frames = list(range(0, F + 1, step))
     hit = CLIPS[name].get('hit')
     at_hit = min(frames, key=lambda f: abs(f - hit)) if hit is not None else -1
@@ -690,7 +843,12 @@ def preview(name):
         if f == at_hit: a[:7, :, :] = (1.0, 0.55, 0.1, 1.0)
         tiles.append(a)
         bpy.data.images.remove(img)
-    strip = np.concatenate(tiles, axis=1)
+    if name.startswith('plane_'):
+        # (a grid, five across — read top row first; Blender's pixels run bottom up)
+        while len(tiles) % 5: tiles.append(tiles[-1] * 0 + tiles[-1][0:1, 0:1, :])
+        rows = [np.concatenate(tiles[i:i + 5], axis=1) for i in range(0, len(tiles), 5)]
+        strip = np.concatenate(rows[::-1], axis=0)
+    else: strip = np.concatenate(tiles, axis=1)
     out = bpy.data.images.new('strip', strip.shape[1], strip.shape[0])
     out.pixels = strip.ravel().tolist()
     out.filepath_raw = os.path.join(PREVIEW, f'{name}.png'); out.file_format = 'PNG'
@@ -742,4 +900,4 @@ with open(OUT, 'wb') as f:
     f.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob)))
     f.write(struct.pack('<II', len(js), 0x4E4F534A)); f.write(js)
     f.write(struct.pack('<II', len(blob), 0x004E4942)); f.write(bytes(blob))
-print('ROPE CLIPS:' if ROPE else 'CLIMB CLIPS:' if CLIMB else 'FIGHT CLIPS:', ', '.join(f"{n} {info[n]['frames'] / FPS:.2f}s" for n in info), '->', OUT, f'({(20 + len(js) + 8 + len(blob)) / 1024:.0f} kB)')
+print('ROPE CLIPS:' if ROPE else 'CLIMB CLIPS:' if CLIMB else 'PLANE CLIPS:' if PLANE else 'FIGHT CLIPS:', ', '.join(f"{n} {info[n]['frames'] / FPS:.2f}s" for n in info), '->', OUT, f'({(20 + len(js) + 8 + len(blob)) / 1024:.0f} kB)')

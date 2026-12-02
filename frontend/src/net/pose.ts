@@ -6,11 +6,11 @@
  *   t: the sender's clock when it took the pose (ms, mod 65 536), relayed as it came — each player is played back on
  *      their own clock (Session.ts), not on when the server happened to pass the pose on
  *   ENTITY (17 B): [meta u8] [x y z f32] [rotation u32]
- *     meta: slot (bits 0–1) | kind (bits 2–4; 5: SEATED in another's car — which, the `seat` event) | bit 5 teleported | bit 6 trailer hitched | bit 7 aimed (on foot: the gun
+ *     meta: slot (bits 0–1: 0 the player, 1 the car parked, 2 the trailer, 3 the plane standing where it was left) | kind (bits 2–4; 5: SEATED in another's car — which, the `seat` event) | bit 5 teleported | bit 6 trailer hitched | bit 7 aimed (on foot: the gun
  *           up — the aim's pitch is the rotation's)
  *     rotation: the quaternion's smallest three, 10 bits each over ±1/√2, bits 30–31 the dropped (largest) one.
  */
-export const Slot = { Player: 0, ParkedCar: 1, Trailer: 2 } as const
+export const Slot = { Player: 0, ParkedCar: 1, Trailer: 2, Plane: 3 } as const
 export type Slot = (typeof Slot)[keyof typeof Slot]
 // (7 the plane — the Kestrel, flown: its CG and its turn — 2026-12-02; the server's KIND_PLANE)
 export const Kind = { Foot: 0, Jeep: 1, E30: 2, Moto: 3, Trailer: 4, Seat: 5, Climb: 6, Plane: 7 } as const

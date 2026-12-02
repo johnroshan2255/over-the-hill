@@ -20,6 +20,7 @@ import type { DentKind, RopeState, WireWeapon } from '../net/wire'
 import { type SeatCar, SeatMove, type SeatSpot, seatsOf, seatWorld, sitAt } from './Seats'
 import { vehicleDef } from '../gameplay/vehicle/catalogue'
 import { CYCLE } from './Climb'
+import type { PlaneCopy } from './Plane'
 
 /** A blow told of their car (`dent`), done to the copy we draw: a crash, a round, a hard landing, its going up, the repair. */
 function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy: number, dz: number, dv: number, kind: DentKind): void {
@@ -51,14 +52,21 @@ function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy:
  */
 interface Solid { body: RAPIER.RigidBody; key: string }
 /** (co-op) another player's KESTREL: a copy of ours (main.ts sets it once the plane's loaded — Plane.copy) */
-export const remotePlane: { make: (() => { root: GFX.Object3D; setDoor: (k: number, v: number) => void } | null) | null; seats: (() => SeatSpot[]) | null; half: { x: number; z: number }; roof: number } = { make: null, seats: null, half: { x: 1.5, z: 2.9 }, roof: 0.86 }
+export const remotePlane: { make: (() => PlaneCopy | null) | null; seats: (() => SeatSpot[]) | null; half: { x: number; z: number }; roof: number; hulls: Float32Array[]; ours: (() => GFX.Vector3 | null) | null } = { make: null, seats: null, half: { x: 1.5, z: 2.9 }, roof: 0.86, hulls: [], ours: null }
+/** A PLANE whose pilot left (co-op): where it was and how it moved the moment they went — a passenger takes over
+ *  (main.ts — PLANE.md §9.3). Read within a few seconds of their going. */
+export interface PlaneGone { sid: number; p: GFX.Vector3; q: GFX.Quaternion; v: GFX.Vector3; dmg: number; at: number; seats: Map<number, number>; copy: PlaneCopy | null }
+/** (how long a pilotless plane is drawn coasting on, for its passengers to take over — then it's let go) */
+const GONE_MS = 6000
 
 interface Avatar {
   r: Remote
-  /** their plane, drawn while they fly it (Kind.Plane) — its doors open as passengers climb in */
-  plane: { root: GFX.Object3D; setDoor: (k: number, v: number) => void } | null
-  /** its speed as drawn (m/s, eased): a passenger waits for it to stop */
-  planeV: { v: number; px: number; py: number; pz: number }
+  /** their plane, drawn flown (Kind.Plane) or where they left it (Slot.Plane) — its doors open as passengers climb in */
+  plane: PlaneCopy | null
+  /** its speed as drawn (m/s, eased — a passenger waits for it to stop) and its velocity (a passenger taking over) */
+  planeV: { v: number; px: number; py: number; pz: number; vx: number; vy: number; vz: number }
+  /** their plane's solid in our physics (its six hulls — Plane.hullPoints) */
+  solidPlane: Solid | null
   car: RemoteCar
   hero: Character | null
   moto: InstanceType<typeof MotoBike> | null
@@ -103,6 +111,8 @@ interface Avatar {
   drives: unknown
   /** ON A LADDER (pose kind Climb): its clips loaded, the height they were at last (up or down) */
   climbClips: boolean
+  /** (the Kestrel's door clips asked for) */
+  climbPlane?: boolean
   climbY: number
   /** Their car's speed as drawn (m/s, eased) and where it last stood. */
   carV: { x: number; z: number; px: number; pz: number }
@@ -124,6 +134,10 @@ export class Remotes {
   private readonly s = { p: [0, 0, 0] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], speed: 0, kind: 0 as Kind }
   /** (scratch: a parked car's, a trailer's pose — one a frame each, not a new object per player per frame) */
   private readonly ps = { p: [0, 0, 0] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], speed: 0, kind: 0 as Kind }
+  private readonly pp = { p: [0, 0, 0] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], speed: 0, kind: 0 as Kind }
+  /** (the seats as they were a moment ago — the server unseats a plane's passengers as its pilot goes, before we drop
+   *  the pilot: PlaneGone keeps who sat where) */
+  private readonly seatsWas = new Map<number, { to: number; seat: number }>()
   private readonly v = new GFX.Vector3()
   private readonly qq = new GFX.Quaternion()
   private readonly v2 = new GFX.Vector3()
@@ -141,7 +155,7 @@ export class Remotes {
     private readonly atmos: Atmosphere,
     private readonly shadow: TerrainShadow,
     private readonly farGrid: GFX.Vector4,
-    private readonly urls: { char: string; moto: string; rider: string; fight: string; rope?: string; climb?: string },
+    private readonly urls: { char: string; moto: string; rider: string; fight: string; rope?: string; climb?: string; plane?: string },
   ) {
     this.layer = document.createElement('div')
     this.layer.className = 'oth-tags'
@@ -245,7 +259,7 @@ export class Remotes {
     const arms: Avatar['arms'] = { models: new Map(), w: null, recoil: 0, pitch: 0, shotAt: -1e9, k: 0, clips: false, posed: false, gunL: new GFX.Matrix4(), ik: () => {} }
     // (asked as their walker is posed: the gun's place in his space, his hands on it)
     arms.ik = () => { const h = this.avatars.get(r.sid)?.hero; if (h && arms.w) { holdOther(h, arms.w, arms.pitch, arms.k, arms.recoil, arms.gunL); arms.posed = true } }
-    return { plane: null, planeV: { v: 0, px: NaN, py: 0, pz: 0 }, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN } }
+    return { plane: null, planeV: { v: 0, px: NaN, py: 0, pz: 0, vx: 0, vy: 0, vz: 0 }, solidPlane: null, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN } }
   }
 
   /** Dents told before their car was in (a newcomer hears them all at once). */
@@ -369,8 +383,45 @@ export class Remotes {
     return null
   }
 
+  /** The planes whose pilots left in the air, the last few seconds' (PlaneGone). */
+  readonly planesGone: PlaneGone[] = []
+  /** The plane player sid left in the air (a few seconds since), if any. */
+  gone(sid: number): PlaneGone | null { return this.planesGone.find((g) => g.sid === sid && performance.now() - g.at < GONE_MS) ?? null }
+  /** A pilotless plane's copy let go (one of its passengers has the controls — theirs is drawn now — or its time is up). */
+  release(sid: number): void {
+    const i = this.planesGone.findIndex((g) => g.sid === sid)
+    if (i < 0) return
+    this.planesGone[i].copy?.root.removeFromParent()
+    this.planesGone.splice(i, 1)
+  }
+  /** (each frame) the pilotless planes coast on — let go when one of theirs flies a plane of their own, or in time. */
+  private coast(dt: number): void {
+    const now = performance.now()
+    for (const g of [...this.planesGone]) {
+      const taken = [...g.seats.keys()].some((sid) => this.avatars.get(sid)?.kind === Kind.Plane)
+      if (now - g.at > GONE_MS + 4000 || (g.copy && (taken || now - g.at > GONE_MS))) { if (g.copy) { g.copy.root.removeFromParent(); g.copy = null } }
+      if (now - g.at > GONE_MS + 4000) { this.planesGone.splice(this.planesGone.indexOf(g), 1); continue }
+      if (!g.copy) continue
+      g.p.addScaledVector(g.v, dt)
+      const R = g.copy.root
+      R.position.copy(g.p); R.quaternion.copy(g.q); R.updateMatrixWorld(true)
+      g.copy.flying(true, dt)
+    }
+  }
   private drop(a: Avatar): void {
+    // (flying when they went: the plane as it was, for a passenger to take over)
+    if (a.kind === Kind.Plane && a.plane && Number.isFinite(a.planeV.px)) {
+      const v = a.planeV, seats = new Map<number, number>()
+      for (const [p, st] of this.session.seats) if (st.to === a.r.sid) seats.set(p, st.seat)
+      for (const [p, st] of this.seatsWas) if (st.to === a.r.sid && !seats.has(p)) seats.set(p, st.seat)
+      // (drawn on, coasting along its last velocity, while it has passengers: they sit in it till one takes the controls)
+      const copy = seats.size ? a.plane : null
+      this.planesGone.push({ sid: a.r.sid, p: a.plane.root.position.clone(), q: a.plane.root.quaternion.clone(), v: new GFX.Vector3(v.vx, v.vy, v.vz), dmg: a.r.pdmg, at: performance.now(), seats, copy })
+      if (copy) a.plane = null
+      while (this.planesGone.length > 4) this.release(this.planesGone[0].sid)
+    }
     a.plane?.root.removeFromParent()
+    a.solidPlane = this.unsolid(a.solidPlane)
     a.solidCar = this.unsolid(a.solidCar)
     a.solidMe = this.unsolid(a.solidMe)
     a.solidTr = this.unsolid(a.solidTr)
@@ -440,6 +491,11 @@ export class Remotes {
   seatHost(sid: number): SeatHost | null {
     if (sid === this.session.me.sid) return this.ourCar?.() ?? null
     const a0 = this.avatars.get(sid)
+    // (a plane whose pilot just left, coasting on: its passengers still sit in it — PlaneGone)
+    if (!a0 && remotePlane.seats) {
+      const g = this.gone(sid), c = g?.copy
+      if (g && c) return { car: { root: c.root, setDoor: c.setDoor }, seats: remotePlane.seats(), speed: g.v.length(), id: 'kestrel', half: remotePlane.half, roof: remotePlane.roof }
+    }
     // (flying: THEIR PLANE is what one gets in — Plane.ts's seats, its copy's doors; their car stands parked, empty)
     if (a0 && a0.kind === Kind.Plane && a0.plane && remotePlane.seats) {
       const pl = a0.plane
@@ -479,6 +535,8 @@ export class Remotes {
       const host = this.seatHost(st.to), spot = host?.seats.find((s) => s.seat === st.seat)
       if (!host || !spot) { if (hero.visible && !hero.seated) hero.hide(); return true }
       const same = a.seatAt && a.seatAt.to === st.to && a.seatAt.seat === st.seat
+      // (the Kestrel's own clips for its front door — loaded the first time they're needed; till then, a car's)
+      if (host.id === 'kestrel' && !a.climbPlane && this.urls.plane) { a.climbPlane = true; void hero.loadClips(this.urls.plane) }
       if (!same) {
         // (in by its door — they were walking up to it, near and drawn: the clip; else seated at once)
         const door = seatWorld(host.car, spot)
@@ -537,16 +595,35 @@ export class Remotes {
       const pitch = Math.asin(Math.max(-1, Math.min(1, this.v.y)))
       // (driving too: their walker sits at its wheel — seen through the windows, from the seat beside them)
       if (kind === Kind.Foot || kind === Kind.Moto || kind === Kind.Seat || kind === Kind.Jeep || kind === Kind.E30 || kind === Kind.Climb) void this.people(a)
-      // THEIR PLANE (Kind.Plane — Plane.ts): the Kestrel at its CG, turned as it flies; their car parked where they left it
-      if (kind === Kind.Plane) {
+      // THEIR PLANE (Plane.ts): flown (Kind.Plane) — the Kestrel at its CG, turned as it flies, its prop a blur; or
+      // standing where they left it (Slot.Plane — landed somewhere, or in its bay); broken as their `pdmg` says
+      const pk = r.tracks.get(Slot.Plane), flown = kind === Kind.Plane
+      // (parked where OURS stands — left in one another's place: ours wins, theirs not drawn nor solid here)
+      let onOurs = false
+      if (!flown && pk?.last) { pk.at(t, this.pp); const o = remotePlane.ours?.(); onOurs = !!o && Math.hypot(this.pp.p[0] - o.x, this.pp.p[2] - o.z) < 9 }
+      if ((flown || pk?.last) && !onOurs) {
         if (!a.plane && remotePlane.make) { a.plane = remotePlane.make(); if (a.plane) this.scene.add(a.plane.root) }
         if (a.plane) {
-          const R = a.plane.root, v = a.planeV
-          R.visible = true; R.position.set(s.p[0], s.p[1], s.p[2]); R.quaternion.copy(this.qq); R.updateMatrixWorld(true)
-          if (dt > 1e-4 && Number.isFinite(v.px)) { const d = Math.hypot(s.p[0] - v.px, s.p[1] - v.py, s.p[2] - v.pz); v.v += ((d < 40 ? d / dt : 0) - v.v) * 0.3 }
-          v.px = s.p[0]; v.py = s.p[1]; v.pz = s.p[2]
+          const R = a.plane.root, v = a.planeV, ps = this.pp
+          if (!flown) pk!.at(t, ps)
+          const p = flown ? s.p : ps.p, q = flown ? s.q : ps.q
+          R.visible = true; R.position.set(p[0], p[1], p[2]); R.quaternion.set(q[0], q[1], q[2], q[3]); R.updateMatrixWorld(true)
+          if (flown && dt > 1e-4 && Number.isFinite(v.px)) {
+            const jx = p[0] - v.px, jy = p[1] - v.py, jz = p[2] - v.pz, d = Math.hypot(jx, jy, jz), k = d < 40 ? 1 / dt : 0
+            v.v += (d * k - v.v) * 0.3; v.vx += (jx * k - v.vx) * 0.3; v.vy += (jy * k - v.vy) * 0.3; v.vz += (jz * k - v.vz) * 0.3
+          } else if (!flown) { v.v = v.vx = v.vy = v.vz = 0 }
+          v.px = p[0]; v.py = p[1]; v.pz = p[2]
+          if (!flown) v.px = NaN
+          a.plane.flying(flown, dt)
+          a.plane.damage(r.pdmg)
+          // (solid near us: our car, our walker, our own plane meet it — a mid-air collision is a blow on ours)
+          const hulls = remotePlane.hulls
+          if (hulls.length && this.ourDist(p[0], p[2]) < (a.solidPlane ? SOLID_FAR : SOLID_NEAR)) {
+            const PR = this.physics.pw.R
+            a.solidPlane = this.solid(a.solidPlane, 'plane', () => hulls.map((h) => PR.ColliderDesc.convexHull(h)).filter((d): d is RAPIER.ColliderDesc => !!d).map((d) => d.setCollisionGroups(group(Groups.Static, 0xffff)).setFriction(0.6)), p, q)
+          } else a.solidPlane = this.unsolid(a.solidPlane)
         }
-      } else if (a.plane) { a.plane.root.visible = false; a.planeV.px = NaN; a.planeV.v = 0 }
+      } else if (a.plane) { a.plane.root.visible = false; a.planeV.px = NaN; a.planeV.v = 0; a.solidPlane = this.unsolid(a.solidPlane) }
       // the car: driven (the player entity), or parked (their second entity)
       if (kind === Kind.Jeep || kind === Kind.E30) {
         // (in THEIR paint — what their garage has, else the car's own: the same on every screen, 2026-11-28)
@@ -658,6 +735,9 @@ export class Remotes {
     // (the passengers placed again now every car has moved — one of them posed before the car they sit in was a frame
     //  behind it: 0.3 m at 60 km/h)
     for (const a of this.avatars.values()) if (a.seatAt && !a.move && a.hero?.seated) a.hero.update(0)
+    this.coast(dt)
+    this.seatsWas.clear()
+    for (const [k, v] of S.seats) this.seatsWas.set(k, v)
   }
 
   /** Drawn only what's in view and not behind the hills; the name tags placed. */

@@ -22,6 +22,9 @@ export interface SeatSpot {
   side: number
   /** the hips, car space */
   hips: GFX.Vector3
+  /** a plane's seat by a door with a step on the gear leg below it: in and out by the Kestrel's own clips (fight.py
+   *  SET=plane), not a car's */
+  plane?: boolean
 }
 
 /** A car's passenger seats (seat 1, then the back ones it has), car space. `hipY`: the seat's height where the
@@ -79,11 +82,19 @@ export function doorStand(hero: Character, car: SeatCar, s: SeatSpot): { x: numb
 }
 
 function clipOf(hero: Character, way: 'enter' | 'exit', s: SeatSpot): ClipName {
-  const base: ClipName = way === 'enter' ? 'car_enter' : 'car_exit'
+  const pl = s.plane && hero.has(way === 'enter' ? 'plane_enter' : 'plane_exit')
+  const base: ClipName = pl ? (way === 'enter' ? 'plane_enter' : 'plane_exit') : way === 'enter' ? 'car_enter' : 'car_exit'
   if (s.side < 0) return base
-  const r: ClipName = way === 'enter' ? 'car_enter_r' : 'car_exit_r'
+  const r: ClipName = pl ? (way === 'enter' ? 'plane_enter_r' : 'plane_exit_r') : way === 'enter' ? 'car_enter_r' : 'car_exit_r'
   return hero.mirrorClip(base, r) ? r : base
 }
+/** WHEN IN EACH CLIP (its progress 0 … 1): the door opening [a, b], shutting [c, d], the body carried up or down [e, f]
+ *  — the car's clips' (the hand on the door — 2026-11-05) and the Kestrel's (fight.py SET=plane: their frames / 114, / 96) */
+export const DOOR_TIMES: Record<string, { enter: number[]; exit: number[] }> = {
+  car: { enter: [0.12, 0.3, 0.6, 0.75, 0.36, 0.55], exit: [0.07, 0.27, 0.62, 0.74, 0.34, 0.55] },
+  plane: { enter: [0.08, 0.18, 0.82, 0.9, 0.26, 0.76], exit: [0.09, 0.21, 0.78, 0.87, 0.44, 0.8] },
+}
+const timesOf = (clip: ClipName, way: 'enter' | 'exit') => DOOR_TIMES[clip.startsWith('plane_') ? 'plane' : 'car'][way]
 
 /**
  * ONE GETTING IN OR OUT of a passenger seat, played on `hero` (ours, or another player's walker) at `car`: `step` it
@@ -135,16 +146,12 @@ export class SeatMove {
   /** Each frame while it plays: the door with the hand, the body up into the seat (or down out of it). */
   step(): void {
     if (this.done) return
-    const p = this.hero.progress, k = this.spot.door
-    if (this.way === 'enter') {
-      // (as the driver's: the hand pulls the door open over 12–30 %, the body climbs in over 36–55 %, shut over 60–75 %)
-      this.car.setDoor(k, smooth((p - 0.12) / 0.18) * (1 - smooth((p - 0.6) / 0.15)))
-      this.hero.pos.y = this.gy + (this.y1 - this.gy) * smooth((p - 0.36) / 0.19)
-    } else {
-      // (pushed open over 7–27 %, the body down over 34–55 %, pushed shut from outside over 62–74 %)
-      this.car.setDoor(k, smooth((p - 0.07) / 0.2) * (1 - smooth((p - 0.62) / 0.12)))
-      this.hero.pos.y = this.y0 + (this.gy - this.y0) * smooth((p - 0.34) / 0.21)
-    }
+    const p = this.hero.progress, k = this.spot.door, [a, b, c, d, e, f] = timesOf(this.clip, this.way)
+    // (as the driver's: the hand pulls the door open, the body climbs in, the door shut — or pushed open, the body
+    //  down, pushed shut from outside — when the clip's hand does it)
+    this.car.setDoor(k, smooth((p - a) / (b - a)) * (1 - smooth((p - c) / (d - c))))
+    if (this.way === 'enter') this.hero.pos.y = this.gy + (this.y1 - this.gy) * smooth((p - e) / (f - e))
+    else this.hero.pos.y = this.y0 + (this.gy - this.y0) * smooth((p - e) / (f - e))
   }
 
   /** Stopped where it is (the car drove off): the door shut, nothing more told. */

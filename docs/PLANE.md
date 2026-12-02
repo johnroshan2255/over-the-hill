@@ -1,4 +1,4 @@
-# THE PLANE — a four-seat bush plane, everything in one place (spec, 2026-12-02 — the MODEL built, and FLOWN in the game: see «In the game»)
+# THE PLANE — a four-seat bush plane, everything in one place (spec, 2026-12-02 — the MODEL built, and FLOWN in the game: see «In the game»; round 4 — finished: fuel, lights, weather, the landing guide, repairs, co-op's parked planes and the pilot dropping mid-air)
 
 > **Built (2026-12-02): §12 step 1, the model** — `frontend/scripts/oth/plane.py` (Blender 5.2, procedural) →
 > `src/assets/models/vehicles/kestrel.glb` (PC, ~8.4 k triangles drawn at rest, 1.1 MB with its paint image) and
@@ -89,10 +89,51 @@
   from the parked car: "too far away") — `cargo test four_in_the_plane`; `scripts/harness/coopplane4.mjs` (four
   browsers: seated 1 / 2 / 3, a taken seat refused, drawn in it on the pilot's screen, the climb, F held in the air, out
   once down, the pilot out — the rest out).
-- **Not yet**: the pilot dropping mid-air (§9.3 — the passengers are put down on the ground below), the others seeing a
-  plane parked after it's landed (only flown planes are on the wire), the plane in the GARAGE (bought, a home strip — §6), its own damage on the
-  wire (the others see it whole), weather (§8: rain on the glass, carb ice, gusts — the steady wind is flown), fuel, the
-  panel lit at night, the aids in SETTINGS, a gamepad; the cost per tier and a phone (§11).
+- **ROUND 4 — THE PLANE FINISHED** (2026-12-02, the user: "do all things related to the plane and Blender … don't stop
+  until all is perfect"; `NEXT_all.md` §2, each item ✓):
+  - **SETTINGS › PLAY › Flight aids** (Full / Standard / Off; `?flightaids=` still overrides).
+  - **On the wire**: pose slot 3 — our plane PARKED where it stands, once it has left its bay (`Plane.awayFromBay`: flown
+    or taxied 20 m; untouched, every player's waits in the same bays); one standing where ours does isn't drawn nor
+    solid (`Remotes.ts remotePlane.ours`). `pdmg` — its parts' bits (legs, wings, elevator, prop, the wreck): the
+    copies swap the broken pieces in. Golden + wire tests.
+  - **§9.3 decided — the pilot dropping mid-air**: the lowest seat aboard takes the controls (the co-pilot first): their
+    own Kestrel put where the pilot's was, flying as it flew, damaged as it was; the others sat on in it
+    (`main.ts takeOverPlane`, `coopplanedrop.mjs`: 252 ms after the pilot's game closed, 2 m off).
+  - **The climb-in clips**, made in Blender (`fight.py SET=plane` → `src/assets/models/human/plane.glb`, 87 kB / 64 kB
+    built; `plane_enter` 3.8 s, `plane_exit` 3.2 s, mirrored for the right side): a foot on the step, a hand on the strut
+    and the door frame, up, turned, sat; out the same way. The pilot's too: walked to the door, the door camera, the
+    door swung by `Seats.ts DOOR_TIMES.plane`; out, turned to face along the plane (`planedoor.mjs`).
+  - **Fuel** (§4.3): by power at 8× real (`FUEL_TIME` — ~35 min at cruise from full), two 28 gal tanks and their
+    needles, the HUD's gallons and time left; dry: the engine quits, "OUT OF FUEL — GLIDE"; refuelled free in a strip's
+    yard (stopped within 45 m of it — `Airstrips.yardAt`, `YARD_R`).
+  - **Lights**: nav red / green, the tail's white, the beacon's double flash — their lenses glow, and a halo each (one
+    additive draw, seen from a kilometre); the landing light's beam on the ground (Atmosphere's painted beam, its reach
+    × 3.5 — `uHeadL.w`), auto at night below 400 m, L: auto / on / off; the panel's dials glow at night.
+  - **Weather** (§8): the cars' rain drops on the windscreen and windows (ULTRA on a strong GPU — Drops.ts; none drawn
+    sliding on a plane parked), gusts (±15 %, ±45 % in rain) and low bumps, ridge lift up a windward slope and churn in
+    its lee (the wind's y); CARB ICE in damp air (rain, the mist) at part power — automatic heat except with aids OFF (H),
+    "ENGINE ROUGH — CARB HEAT (H)", iced past 0.6 it won't start.
+  - **The landing guide** (FULL): the HUD's box — the nearest strip ahead (within 6 km, flown along it), its distance,
+    the glide-slope and centre-line diamonds, ON PATH; **each strip's slope its own** (`Airstrips.glideSlope` — 3.5°, or
+    steeper so the path clears the land under its 2 km final by 20 m: Stillwater 6.7°, Ptarmigan 6.5°, Blackwater 6.6°,
+    Skyfall Rim 5.0 / 5.9°; a way past 9° isn't offered — the one-way strips' blocked ends 14–24°), "STEEP" on the box.
+    At 3.5° everywhere it led you into the hill 1 km out from Stillwater. **"Pull up"** spoken (the ground within 6 s at
+    the sink rate — not on a strip's path). `planeland.mjs`: all five ways flown in to a stop (on the path within
+    1.5 m, ≥ 20 m over the land, no PULL UP, whole, on the centre line).
+  - **The map** (TAB): the track flown (amber, every 2 s) and the way to a strip down its centre line (violet, dashed).
+  - **Repairs**: in a strip's yard, the wheel's (Q) REPAIR — per part: a bent leg 60, a lost leg 160, a wing 220, the elevator
+    140, the prop 260, the airframe 900 ◆ (never more than you have; a bent tailwheel 60); R: towed to the nearest strip and mended, for that
+    + 80 ◆, a quarter tank at least.
+  - **Gamepad**: the left stick the yoke, LB / RB the rudder, RT the power (LT, or B, at idle the brakes), the d-pad the
+    flaps, Y the engine.
+  - **Water**: ditched, it floats ~20 s, then sinks; F swims him to the nearest dry ground (≤ 400 m).
+  - **Blender**: the yoke a ram's horn (`plane.py` — a hub with the badge, each horn a quarter arc, rubber grips) where
+    his hands are.
+  - **Costs** (`abplane.mjs`, uncapped 1080p, ULTRA, A B B A, this laptop): the rain's drops on its glass in first
+    person −0.04 ms (noise — none to measure); the plane's own CPU a frame in flight (its update and fixed steps: the
+    weather, the yard, the guide, lights, HUD) 0.16 ms. The clips' file adds 64 kB to the start (fetched with the
+    climb). Not yet measured on a phone (`NEXT_all.md` §1).
+- **Not yet**: the plane in the GARAGE (bought, a home strip — §6), floats, a phone (§11).
 
 
 The user: *"in San Andreas they had a Dodo plane, a 4-seater … make that in our game"*; then *"search online, check all parts

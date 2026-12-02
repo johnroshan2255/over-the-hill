@@ -8,7 +8,9 @@ const arg = Object.fromEntries(process.argv.slice(2).map((a) => a.split('=')))
 const OUT = arg.OUT ?? '/tmp/planetest', BASE = arg.URL ?? 'http://localhost:5200'
 import fs from 'node:fs'
 fs.mkdirSync(OUT, { recursive: true })
-const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 900000, args: ['--use-angle=metal', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
+const CHROME = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+const ANGLE = process.platform === 'win32' ? 'd3d11' : 'metal'
+const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', protocolTimeout: 900000, args: [`--use-angle=${ANGLE}`, '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage()
 const errs = []
 p.on('pageerror', (e) => { errs.push(e.message); console.log('pageerror', e.message) })
@@ -23,11 +25,20 @@ const key = async (code, ms) => { await p.keyboard.down(code); await wait(ms); a
 console.log('start', await st())
 // out of the car, in the plane (by its door)
 await p.evaluate(() => window.__oth.foot())
-await wait(3500)
-console.log('on foot', await p.evaluate(() => window.__oth.onFoot))
-await p.evaluate(() => window.__oth.boardPlane())
 await wait(1500)
-console.log('boarded', await st())
+for (let t = 0; t < 40 && (await p.evaluate(() => window.__oth.cut)); t++) await wait(250)
+console.log('on foot', await p.evaluate(() => window.__oth.onFoot))
+// UP THE STEP (fight.py SET=plane): stood 3 m off its door, F — walked there, the clip, seated
+await p.evaluate(() => { const o = window.__oth, d = o.plane.doorOutside(), h = o.plane.heading; o.hero.appear(d.x - Math.cos(h) * 1.5, d.z + Math.sin(h) * 1.5, h + Math.PI / 2, undefined, d.y + 2); o.footCam() })
+await wait(800)
+await key('KeyF', 60)
+console.log('F by the door: a cut', await p.evaluate(() => window.__oth.cut))
+await wait(1400); await shot('00a_enter_door')
+await wait(1100); await shot('00b_enter_step')
+await wait(900); await shot('00c_enter_seat')
+for (let t = 0; t < 20 && !(await p.evaluate(() => window.__oth.flying)); t++) await wait(250)
+await wait(600)
+console.log('boarded', JSON.stringify(await st()), 'fuel', await p.evaluate(() => window.__oth.plane.sim.fuelTotal.toFixed(1)))
 await shot('01_tpp_ground')
 await key('KeyV', 60); await wait(1200); await shot('02_fpp_ground'); await key('KeyV', 60); await wait(600)
 // take-off: two notches of flaps, full power
@@ -91,7 +102,7 @@ await p.evaluate(() => {
   o.plane.pilot = (s, dt) => {
     const c = s.ctl, kt = s.airspeed / 0.514444
     const dx = s.p.x - L.x0, dz = s.p.z - L.z0, u = dx * L.ux + dz * L.uz, v = dx * L.uz - dz * L.ux
-    const d = u - tdU, h = s.p.y - 1.3 - elev
+    const d = u - tdU, h = s.p.y - 1.3 - elev; window.__ap.d = d; window.__ap.h = h
     const sp = Math.hypot(s.v.x, s.v.y, s.v.z), gam = Math.asin(s.v.y / Math.max(1, sp))
     // the line: the heading's error (flying −u) and the offset; the bank asked for, the roll to it
     const trk = Math.atan2(-(s.v.x * L.uz - s.v.z * L.ux), -(s.v.x * L.ux + s.v.z * L.uz))
@@ -116,7 +127,7 @@ for (let t = 0; t < 140; t++) {
   const s = await st()
   const ph = await p.evaluate(() => window.__ap.phase)
   if (t % 6 === 0) console.log(ph, s)
-  if (t === 16) await shot('08_final')
+  if (t === 16) { await shot('08_final'); console.log('the guide', await p.evaluate(() => { const g = window.__oth.plane.guide(); return g && { name: g.name, dist: Math.round(g.dist), along: Math.round(g.along), h: +g.h.toFixed(1), glide: +g.glide.toFixed(2), side: +g.side.toFixed(2), harness: [Math.round(window.__ap.d), +window.__ap.h.toFixed(1)], fuel: +window.__oth.plane.sim.fuelTotal.toFixed(2) } })) }
   if (ph === 'flare' && !td && !flareShot) { flareShot = true; await shot('08b_flare') }
   if (!td && s.ground.includes('1')) { td = s; console.log('TOUCHDOWN', s) }
   if (td && s.kt < 6) break
@@ -129,8 +140,12 @@ const stop = await st()
 const onStrip = await p.evaluate(() => { const L = window.__landing, s = window.__oth.plane.sim, dx = s.p.x - L.x0, dz = s.p.z - L.z0; return { u: +(dx * L.ux + dz * L.uz).toFixed(0), v: +(dx * L.uz - dz * L.ux).toFixed(1) } })
 console.log('stopped', stop, 'on the strip at', onStrip)
 await shot('10_stopped')
-await key('KeyF', 60); await wait(1500)
-console.log('out', await p.evaluate(() => ({ onFoot: window.__oth.onFoot, flying: window.__oth.flying })))
+console.log('fuel after the flight', await p.evaluate(() => window.__oth.plane.sim.fuelTotal.toFixed(2)))
+await key('KeyF', 60); await wait(900); await shot('10a_exit_door')
+await wait(900); await shot('10b_exit_step')
+for (let t = 0; t < 20 && (await p.evaluate(() => window.__oth.cut)); t++) await wait(250)
+await wait(500)
+console.log('out', await p.evaluate(() => ({ onFoot: window.__oth.onFoot, flying: window.__oth.flying, door: window.__oth.plane.doorTo })))
 await shot('11_out')
 // THE CRASH: in again, put 60 m up diving at 50 m/s into the field
 await p.evaluate(() => { window.__oth.plane.reset(); window.__oth.boardPlane() })

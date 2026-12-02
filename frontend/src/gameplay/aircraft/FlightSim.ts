@@ -18,6 +18,10 @@
  *    torque rolls the plane left, the slipstream's twist yaws it left (cancelled by the FULL aids).
  *  - THE GROUND: two spring-steel main legs and a steerable tailwheel (springs, dampers, tyre friction, toe brakes); a
  *    tail-dragger — its CG behind the mains, a swing grows unless caught; braked hard, it noses over.
+ *  - FUEL (§4.3): two wing tanks (28 US gal usable each), burnt by the power (13 gal/h at 75 %), the selector on BOTH; a
+ *    torn wing leaks its tank; dry — the engine quits (a glide, ~9:1).
+ *  - THE WEATHER (§8): the wind (its gusts and the ridges' lift come in through `env.wind`), rain on the wing (CLmax −5 %,
+ *    CD0 +5 %), CARBURETTOR ICE in damp air at low power (aids OFF only — carb heat clears it; FULL / STANDARD heat it).
  *  - WHAT BREAKS (§7): a hard landing bends the legs, harder breaks them off; the prop striking the ground bends it and
  *    stops the engine; a wingtip into the ground or a tree tears its outer panel off; over-g folds the wings; past Vne
  *    the elevator flutters off; a crash past ~22 m/s wrecks it.
@@ -63,6 +67,9 @@ export function mulQ(a: Quat, b: Quat): Quat {
 // ------------------------------------------------------------------------------------------------------- the numbers
 /** The CG (plane.py's `cg` empty, the level frame) — every point below is from it. */
 export const CG = { y: 1.35, z: 2.43 }
+/** usable fuel in each wing tank (US gal — 56 in all, §1) and its weight (kg / gal) */
+export const FUEL_TANK = 28
+export const FUEL_KG = 2.72
 const P = (x: number, y: number, z: number): V3 => v3(x, y - CG.y, z - CG.z)
 
 export const SPEC = {
@@ -186,6 +193,10 @@ export type CrashEvent =
   | { t: 'hit'; speed: number; at: V3 }
   | { t: 'water' }
   | { t: 'wreck'; speed: number }
+  /** the tanks ran dry: the engine stopped */
+  | { t: 'fuel' }
+  /** carburettor ice stopped the engine */
+  | { t: 'ice' }
 
 // --------------------------------------------------------------------------------------------------------- the sim
 export class FlightSim {
@@ -233,7 +244,21 @@ export class FlightSim {
   elevatorGone = false
   wrecked = false
   inWater = false
+  /** how long it has been in the water (s): it floats ~20 s, then sinks (the game lets its surface down — Plane.ts) */
+  waterT = 0
   readonly events: CrashEvent[] = []
+  /** FUEL in each wing tank (US gal: left, right) */
+  readonly fuel = [FUEL_TANK, FUEL_TANK]
+  /** (the game's: fuel burnt this many times faster than real — Plane.ts; the tests fly real time) */
+  fuelScale = 1
+  /** fuel flow now (US gal/h, real) */
+  fuelFlow = 0
+  /** CARBURETTOR ICE (0 none … 1 the engine stops) and the carb heat pulled (aids OFF — the key; else automatic) */
+  carbIce = 0
+  carbHeat = false
+  /** the weather on it: rain (0 … 1 — the wing wet) and how damp the air is (0 … 1 — carb ice) */
+  rain = 0
+  humid = 0
   private overspeedT = 0
   private shock = 0
   /** something touched this step (the ground, a solid): only then is a change of velocity a blow */
@@ -261,6 +286,9 @@ export class FlightSim {
   }
   get speed(): number { return len(this.v) }
   get grounded(): boolean { return this.onGround[0] || this.onGround[1] || this.onGround[2] }
+  get fuelTotal(): number { return this.fuel[0] + this.fuel[1] }
+  /** the fuel's weight (kg) */
+  get fuelKg(): number { return this.fuelTotal * FUEL_KG }
 
   /** Set down at rest on its three wheels (the tail-down attitude found from the ground), heading `yaw`. */
   place(x: number, z: number, yaw: number): void {
@@ -279,9 +307,10 @@ export class FlightSim {
   }
   /** Whole again (a repair, a new plane). */
   repair(): void {
-    this.gear.fill('ok'); this.propBent = false; this.elevatorGone = false; this.wrecked = false; this.inWater = false
+    this.gear.fill('ok'); this.propBent = false; this.elevatorGone = false; this.wrecked = false; this.inWater = false; this.waterT = 0
     for (const s of this.surfaces) s.whole = 1
     this.engine = true
+    this.carbIce = 0
     this.events.length = 0
   }
 
@@ -312,8 +341,29 @@ export class FlightSim {
     // ENGINE AND PROPELLER
     const running = this.engine && !this.propBent && !this.wrecked && !this.inWater
     const thr = running ? this.ctl.throttle : 0
-    const P = running ? SPEC.powerW * sigma * (0.04 + 0.96 * thr) : 0
+    // CARB ICE (aids OFF: yours to clear — the heat pulled; else the heat's put on for you as it starts): damp air, the
+    // throttle nearly closed (the venturi coldest) — it builds over a minute or two, the power falls, at the end it stops
+    if (running) {
+      const auto = this.aids !== 'off'
+      const heat = this.carbHeat || (auto && this.carbIce > 0.05)
+      if (heat) this.carbIce = Math.max(0, this.carbIce - dt / 25)
+      else this.carbIce = Math.min(1, this.carbIce + this.humid * (thr < 0.35 ? 1 : 0.12) * (dt / 80))
+      if (this.carbIce >= 1) { this.engine = false; this.events.push({ t: 'ice' }) }
+    }
+    else this.carbIce = Math.max(0, this.carbIce - dt / 40) // (stopped: the engine's own heat melts it)
+    const pIce = (1 - 0.5 * this.carbIce) * (this.carbHeat ? 0.9 : 1)
+    const P = running ? SPEC.powerW * sigma * (0.04 + 0.96 * thr) * pIce : 0
     this.power = P
+    // FUEL: burnt by the power (13 gal/h at 75 %), from both tanks (BOTH) — the one with more first; a torn wing's tank
+    // pours out (~2 min); dry: the engine stops
+    this.fuelFlow = running ? (13 * P) / (0.75 * SPEC.powerW) : 0
+    {
+      const burn = (this.fuelFlow / 3600) * dt * this.fuelScale, f = this.fuel
+      const a = f[0] + f[1] > 0 ? f[0] / (f[0] + f[1]) : 0.5
+      f[0] = Math.max(0, f[0] - burn * a); f[1] = Math.max(0, f[1] - burn * (1 - a))
+      for (const [i, k] of [[0, 1], [1, 3]] as const) if (this.surfaces[k].whole <= 0) f[i] = Math.max(0, f[i] - (FUEL_TANK / 120) * dt)
+      if (running && f[0] + f[1] <= 0) { this.engine = false; this.events.push({ t: 'fuel' }) }
+    }
     const rpmWant = running ? SPEC.rpmIdle + (SPEC.rpmMax - SPEC.rpmIdle) * Math.min(1, thr * 1.6) : Math.min(1400, fwd * 14)
     this.rpm += (rpmWant - this.rpm) * Math.min(1, dt * (running ? 2.5 : 0.8))
     let T = 0
@@ -387,7 +437,9 @@ export class FlightSim {
         cl = bottom * (1 - k) + k * 1.05 * Math.sin(2 * a)
       }
       if (s.kind === 'wing' && a > aStall - 5 * DEG) hornAny = true
-      const cd = s.cd0 + dCd + ((Math.min(cl, top) ** 2) / (Math.PI * s.ar * s.e)) * (s.kind === 'wing' ? 1 - 0.45 * ge : 1) + 1.1 * Math.sin(a) ** 2 * (a > aStall || a < aNeg ? 1 : 0.2)
+      // (a wet wing: its lift −5 % all the way up — the stall a knot or two higher — and a little more drag: §8)
+      if (s.kind === 'wing') cl *= 1 - 0.05 * this.rain
+      const cd = s.cd0 * (1 + 0.05 * this.rain) + dCd + ((Math.min(cl, top) ** 2) / (Math.PI * s.ar * s.e)) * (s.kind === 'wing' ? 1 - 0.45 * ge : 1) + 1.1 * Math.sin(a) ** 2 * (a > aStall || a < aNeg ? 1 : 0.2)
       const qS = 0.5 * rho * vp * vp * s.area * s.whole
       // lift ⟂ the flow, in the surface's plane: span × v̂ ; drag along −v̂
       const ux = vx / vp, uy = vy / vp, uz = vz / vp
@@ -746,6 +798,7 @@ export class FlightSim {
     else this.overspeedT = Math.max(0, this.overspeedT - dt)
     if (this.overspeedT > 1.5 && !this.elevatorGone) { this.elevatorGone = true; this.events.push({ t: 'elevator' }) }
     // the plane sinking in a lake
+    if (this.inWater) this.waterT += dt
     if (this.inWater) { this.v.x *= Math.max(0, 1 - dt * 1.5); this.v.z *= Math.max(0, 1 - dt * 1.5); this.w.x *= 0.98; this.w.y *= 0.98; this.w.z *= 0.98 }
   }
 }

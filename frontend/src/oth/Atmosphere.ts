@@ -483,7 +483,9 @@ float beamOf(vec3 lamp, vec3 wpos) {
   vec3 side = normalize(cross(uHeadDir, uHeadUp));
   vec2 ang = vec2(dot(v, side), dot(v, uHeadUp) + 0.07 * a) / a;
   float r = length(ang / vec2(0.40, 0.17));
-  float b = (1.0 - smoothstep(0.78, 1.0, r)) * (1.0 - smoothstep(16.0, 46.0, a)) * smoothstep(0.3, 1.2, a)
+  // (its reach: uHeadL.w — 1 a car's lamps, more a plane's landing light: 3.5, out to ~160 m)
+  float rk = max(1.0, uHeadL.w);
+  float b = (1.0 - smoothstep(0.78, 1.0, r)) * (1.0 - smoothstep(16.0 * rk, 46.0 * rk, a)) * smoothstep(0.3, 1.2, a)
           * (0.45 + 0.55 * (1.0 - smoothstep(0.0, 0.6, r)));
   float q = b * 3.0;
   return (floor(q) + smoothstep(0.3, 0.7, fract(q))) / 3.0;

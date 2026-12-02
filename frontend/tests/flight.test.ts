@@ -253,6 +253,78 @@ for (const [sink, want] of [[2, 'ok'], [4, 'bent'], [6.5, 'gone']] as const) {
   for (let t = 0; t < 2; t += DT) s.step(DT)
   check('a wingtip into a tree: its outer panel torn off', s.surfaces[1].whole === 0 && !s.wrecked, `L out ${s.surfaces[1].whole}, events ${s.events.map((e) => e.t).join(',')}`)
 }
+// --- FUEL: 13 gal/h at 75 % (§1), both tanks drawn evenly; dry — the engine stops, it glides
+{
+  const s = plane()
+  airborne(s, 600, 65)
+  s.ctl.throttle = 0.74
+  const st = { i: 0 }, f0 = s.fuelTotal
+  for (let t = 0; t < 60; t += DT) { pilot(s, DT, st, { alt: 600 }); s.step(DT) }
+  const gph = (f0 - s.fuelTotal) * 60
+  check('fuel at 75 % power: 13 ± 1.5 gal/h, both tanks alike', Math.abs(gph - 13) <= 1.5 && Math.abs(s.fuel[0] - s.fuel[1]) < 0.01, `${gph.toFixed(1)} gal/h, L ${s.fuel[0].toFixed(2)} R ${s.fuel[1].toFixed(2)}`)
+  s.fuel[0] = 0.01; s.fuel[1] = 0.01
+  let quit = -1
+  for (let t = 0; t < 30 && quit < 0; t += DT) { pilot(s, DT, st, { alt: 600 }); s.step(DT); if (s.events.some((e) => e.t === 'fuel')) quit = t }
+  // (gliding at 70 kt: an attitude held, set slowly by the speed — settled, then measured)
+  const gl = { i: 0, th: 0 }
+  const glider = () => {
+    const e = s.airspeed - 70 * KT, th = s.pitchAngle
+    gl.th = Math.max(-0.3, Math.min(0.2, gl.th + e * DT * 0.004))
+    gl.i = Math.max(-0.5, Math.min(0.5, gl.i + (gl.th - th) * DT * 1.5))
+    s.ctl.pitch = Math.max(-1, Math.min(1, (gl.th - th) * 4 + gl.i - s.w.x * 1.5))
+    s.ctl.roll = Math.max(-1, Math.min(1, -s.bank * 2 + s.w.z * 0.6))
+    s.step(DT)
+  }
+  for (let t = 0; t < 50; t += DT) glider()
+  const y0 = s.p.y, x0 = Math.hypot(s.p.x, s.p.z)
+  for (let t = 0; t < 30; t += DT) glider()
+  const glide = (Math.hypot(s.p.x, s.p.z) - x0) / Math.max(0.1, y0 - s.p.y)
+  check('dry tanks: the engine stops, it glides ~9:1 (7–12)', quit >= 0 && !s.engine && glide > 7 && glide < 12, `stopped at ${quit.toFixed(1)} s, glide ${glide.toFixed(1)}:1`)
+}
+// --- a torn wing pours its tank out (~2 min)
+{
+  const s = plane()
+  airborne(s, 600, 60)
+  s.surfaces[1].whole = 0
+  for (let t = 0; t < 30; t += DT) s.step(DT)
+  check('a torn wing leaks its tank (a quarter in 30 s)', s.fuel[0] < 28 * 0.8 && s.fuel[1] > 27.5, `L ${s.fuel[0].toFixed(1)} R ${s.fuel[1].toFixed(1)}`)
+}
+// --- CARB ICE: damp air, idle, aids OFF — the power falls, then it stops; the heat pulled clears it; FULL never lets it
+{
+  const ice = (aids: 'off' | 'full', heatAt: number) => {
+    const s = plane(aids)
+    airborne(s, 1500, 40)
+    s.humid = 1
+    s.ctl.throttle = 0.1
+    const st = { i: 0 }
+    let peak = 0, stopped = false
+    for (let t = 0; t < 150; t += DT) {
+      if (t > heatAt) s.carbHeat = true
+      pilot(s, DT, st, { speed: 65 * KT }); s.step(DT)
+      peak = Math.max(peak, s.carbIce)
+      if (s.events.some((e) => e.t === 'ice')) stopped = true
+    }
+    return { s, peak, stopped }
+  }
+  const a = ice('off', 999), b = ice('off', 40), c = ice('full', 999)
+  check('carb ice (aids OFF, damp, idle): it builds and stops the engine', a.stopped && !a.s.engine, `peak ${a.peak.toFixed(2)}`)
+  check('carb heat pulled at 40 s: cleared, running', !b.stopped && b.s.engine && b.s.carbIce < 0.05, `peak ${b.peak.toFixed(2)}, now ${b.s.carbIce.toFixed(2)}`)
+  check('FULL aids: the heat is put on — never more than a trace', !c.stopped && c.peak < 0.1, `peak ${c.peak.toFixed(2)}`)
+}
+// --- RAIN on the wing: the stall a couple of knots higher (§8)
+{
+  const stallAt = (rain: number) => {
+    const s = plane()
+    s.rain = rain
+    airborne(s, 400, 40)
+    s.ctl.throttle = 0
+    const st = { i: 0 }
+    for (let t = 0; t < 120; t += DT) { pilot(s, DT, st, { alt: 400 }); s.step(DT); if (t > 3 && (s.v.y < -3 || s.stalled)) return kt(s.airspeed) }
+    return 0
+  }
+  const dry = stallAt(0), wet = stallAt(1)
+  check('a wet wing stalls 0.5–3 kt faster', wet - dry >= 0.5 && wet - dry <= 3, `${dry.toFixed(1)} → ${wet.toFixed(1)} kt`)
+}
 // --- the cost
 {
   const s = plane('full', 1150)

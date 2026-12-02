@@ -285,6 +285,8 @@ vec4 dropsOn(vec3 L, vec3 dlx, vec3 dly, vec3 wx, vec3 wy, float glass, out vec3
     ago = wipedAgo(L);
     if (side) pr.x += uDropT.y * p.y;
     else if (abs(dot(L - uWipA.xyz, uWipAxis)) < 0.09) pr.y -= uDropT.z;
+    // (a pane with no wipers — the plane's windscreen, uWipA.w < 0: the slipstream pushes every run up it)
+    else if (uWipA.w < 0.0) pr.y -= uDropT.z;
   }
   float det = dpx.x * dpy.y - dpx.y * dpy.x;
   if (abs(det) < 1e-12) return vec4(0.0);

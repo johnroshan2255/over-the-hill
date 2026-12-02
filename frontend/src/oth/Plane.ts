@@ -9,10 +9,11 @@ import type { Tier } from './quality'
 import type { TerrainShadow } from './TerrainShadow'
 import type { OthPhysics } from './Physics'
 import { group, Groups } from '../physics/PhysicsWorld'
-import { STRIPS, stripFrame, onAirstrip } from './Airstrips'
+import { STRIPS, stripFrame, onAirstrip, yardAt, YARD_R, glideSlope, type Strip } from './Airstrips'
 import { TREE_STRIDE, type Trees } from './Trees'
 import type { SeatSpot } from './Seats'
-import { CG, FlightSim, KT, type Aids, type CrashEvent, type FlightEnv, type GroundAt, type V3 } from '../gameplay/aircraft/FlightSim'
+import { CarRain, DROPS_GLSL, dropsDrawn } from './Drops'
+import { CG, FlightSim, FUEL_TANK, KT, type Aids, type CrashEvent, type FlightEnv, type GroundAt, type V3 } from '../gameplay/aircraft/FlightSim'
 
 /**
  * THE KESTREL IN THE GAME (docs/PLANE.md — 2026-12-02, the user: "integrate the plane — players get in, fly it with
@@ -40,6 +41,16 @@ export interface PlaneHooks {
   wind?(): { x: number; z: number }
   /** how wet the ground is (0 … 1) */
   wet?(): number
+  /** how hard it rains (0 … 1) and how damp the air is (0 … 1 — rain, the ground mist: carb ice) */
+  rain?(): number
+  humid?(): number
+  /** the lamps' hour (0 day … 1 night — the atmosphere's uLamps) */
+  lamps?(): number
+  /** spoken (the warnings — PULL UP) */
+  say?(m: string): void
+  /** what you have to pay with (◆) and paying it: the cars' rule — what it costs, or all you have (returns what was paid) */
+  coins?(): number
+  pay?(cost: number): number
 }
 
 const DEG = Math.PI / 180
@@ -79,15 +90,36 @@ export class Plane {
   /** the wreck blew: the pilot thrown clear (main.ts reads it once) */
   thrown = false
   private home = STRIPS.find((s) => s.id === 460) ?? STRIPS[0]
+  /** THE LIGHTS (L while flying): auto — the nav lights and the beacon with the engine, the landing light at night low
+   *  down; on — all of them; off — none */
+  lightMode: 'auto' | 'on' | 'off' = 'auto'
+  /** the lenses' brightness (each lamp's own uniform) and the halos */
+  private readonly lens = new Map<string, { value: number }>()
+  private readonly lampAt = new Map<string, GFX.Vector3>()
+  private halo: Halo | null = null
+  /** the rain on its glass (Drops.ts — its wet, its drops' clocks) */
+  readonly rain = new CarRain()
+  /** the landing light lit now (main.ts puts its pool on the ground: beam) */
+  landingOn = false
+  private lampT = 0
+  /** a lens's material: its colour dark, lit by `k` */
+  private lensMat(c: [number, number, number]): { mat: GFX.ShaderMaterial; k: { value: number } } {
+    const k = { value: 0 }
+    const mat = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: { ...this.atmos.uniforms, uC: { value: new GFX.Vector3(...c) }, uK: k }, vertexShader: GLASS_VERT, fragmentShader: LENS_FRAG })
+    return { mat, k }
+  }
 
   constructor(private readonly map: MapData, private readonly physics: OthPhysics, private readonly atmos: Atmosphere, private readonly shadow: TerrainShadow, private readonly tier: Tier, private readonly farGrid: GFX.Vector4, readonly hooks: PlaneHooks = {}) {
     const env: FlightEnv = { ground: (x, z) => this.ground(x, z), hit: (a, b) => this.hit(a, b), wind: { x: 0, y: 0, z: 0 } }
     this.sim = new FlightSim(env)
     this.sim.engine = false
+    // (fuel burnt 8× faster than real: full tanks last ~35 min at cruise — a long flight across the country, not three
+    //  hours of it; docs/PLANE.md «Fuel»)
+    this.sim.fuelScale = FUEL_TIME
     this.hud = new PlaneHud()
     // THE KEYS — on the window, in its capture phase: before the game's own (G the hour, C the camp, Space, [ ] …),
     // which are held off while you fly; the touch pads' flap keys come this way too (dispatched at the window)
-    const mine = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyZ', 'KeyC', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Numpad8', 'Numpad5', 'KeyG', 'KeyB', 'Space', 'BracketLeft', 'BracketRight', 'KeyI', 'KeyT', 'KeyK'])
+    const mine = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyZ', 'KeyC', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Numpad8', 'Numpad5', 'KeyG', 'KeyB', 'Space', 'BracketLeft', 'BracketRight', 'KeyI', 'KeyT', 'KeyK', 'KeyH', 'KeyL'])
     window.addEventListener('keydown', (e) => {
       if (!this.flying || !mine.has(e.code) || e.ctrlKey || e.metaKey) return
       if ((e.target as HTMLElement)?.closest?.('input, textarea')) return
@@ -99,6 +131,8 @@ export class Plane {
       if (e.code === 'KeyG') { c.flaps = Math.min(3, Math.round(c.flaps) + 1); this.hud.flash(`Flaps ${[0, 10, 20, 40][c.flaps]}°`) }
       if (e.code === 'KeyB') { c.flaps = Math.max(0, Math.round(c.flaps) - 1); this.hud.flash(`Flaps ${[0, 10, 20, 40][c.flaps]}°`) }
       if (e.code === 'KeyI') this.toggleEngine()
+      if (e.code === 'KeyH') this.toggleCarbHeat()
+      if (e.code === 'KeyL') { this.lightMode = this.lightMode === 'auto' ? 'on' : this.lightMode === 'on' ? 'off' : 'auto'; this.hud.flash(`Lights ${this.lightMode}`) }
       if (e.code === 'BracketLeft' && this.aids !== 'full') c.trim = Math.max(-1, c.trim - 0.1)
       if (e.code === 'BracketRight' && this.aids !== 'full') c.trim = Math.min(1, c.trim + 0.1)
     }, { capture: true })
@@ -128,7 +162,11 @@ export class Plane {
     // (the cabin's own parts — the panel, the dials, the yokes, the seats, the frame, the liner: lit as an inside is)
     const inside = woodMaterial(this.atmos, this.shadow, this.tier, this.farGrid, undefined, true)
     const CABIN = /^(panel|dials|needle_|card_|yoke_|pedal_|knob_|flapbar|trimwheel|fuelsel|seats|frame|cabin_liner|trim_)/
-    const glass = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: { ...this.atmos.uniforms }, vertexShader: GLASS_VERT, fragmentShader: GLASS_FRAG, transparent: true, depthWrite: false, side: GFX.DoubleSide })
+    // (THE RAIN ON ITS GLASS — the cars' drops, Drops.ts, where they're drawn: beads, runs down it standing, pushed up
+    //  the windscreen and back along the side windows by the slipstream as it goes; no wipers on a light plane)
+    const drops = dropsDrawn()
+    if (drops) (this.rain.uniforms.uWipA.value as GFX.Vector4).set(0, -1e4, 0, -1)
+    const glass = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: { ...this.atmos.uniforms, ...(drops ? this.rain.uniforms : {}) }, defines: drops ? { DROPS: '' } : {}, vertexShader: GLASS_VERT, fragmentShader: GLASS_FRAG, transparent: true, depthWrite: false, side: GFX.DoubleSide })
     const disc = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: { ...this.atmos.uniforms }, vertexShader: GLASS_VERT, fragmentShader: DISC_FRAG, transparent: true, depthWrite: false, side: GFX.DoubleSide })
     const cols: GFX.Mesh[] = []
     gltf.scene.traverse((o: GFX.Object3D) => {
@@ -150,7 +188,12 @@ export class Plane {
       const g = m.geometry, n = g.attributes.position.count
       g.setAttribute('glow', new GFX.Float32BufferAttribute(new Float32Array(n).fill(2 * SURF.plain), 1))
       if (!g.attributes.color) g.setAttribute('color', new GFX.Float32BufferAttribute(new Float32Array(n * 3).fill(0.8), 3))
+      // (the dials and their needles: a faint warm glow from dusk — the panel's lights)
+      if (/^(dials|needle_|card_)/.test(o.name)) (g.attributes.glow.array as Float32Array).fill(2 * SURF.plain + 0.14)
       m.material = CABIN.test(o.name) ? inside : (m.material as GFX.MeshStandardMaterial).map && g.attributes.uv ? mat : plain
+      // THE LAMPS' LENSES: their own colour, lit as the lamps are (lights)
+      const lc = LAMP_COL[o.name]
+      if (lc) { const l = this.lensMat(lc); m.material = l.mat; this.lens.set(o.name, l.k) }
     })
     // the airframe under the CG's group, level (the sim turns the whole)
     const af = this.parts.get('airframe')
@@ -161,6 +204,14 @@ export class Plane {
     this.root.add(af)
     this.root.updateMatrixWorld(true)
     this.makeBody(cols)
+    // the lamps' HALOS (a quad each, facing the eye) — at the lenses
+    // (each lens in the root's own frame — the CG's: read with the root put at the origin, unturned)
+    const rp = this.root.position.clone(), rq = this.root.quaternion.clone()
+    this.root.position.set(0, 0, 0); this.root.quaternion.identity(); this.root.updateMatrixWorld(true)
+    for (const n of Object.keys(LAMP_COL)) { const o = this.parts.get(n); if (o) this.lampAt.set(n, o.getWorldPosition(new GFX.Vector3())) }
+    this.root.position.copy(rp); this.root.quaternion.copy(rq); this.root.updateMatrixWorld(true)
+    this.halo = makeHalo(this.lampAt)
+    if (this.halo) this.root.add(this.halo.mesh)
     this.ready = true
     // parked on its home strip, 60 m in from the west end, nose down the strip (where it was shown — ParkedPlane); in
     // co-op each player's in a bay of its own (park)
@@ -178,6 +229,7 @@ export class Plane {
       for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); pts[i * 3] = v.x; pts[i * 3 + 1] = v.y; pts[i * 3 + 2] = v.z }
       const d = R.ColliderDesc.convexHull(pts)
       if (d) w.createCollider(d.setCollisionGroups(group(Groups.Static, 0xffff)).setFriction(0.6), this.body)
+      this.hullPoints.push(pts)
     }
   }
 
@@ -191,7 +243,9 @@ export class Plane {
     g.nx = -hx / nl; g.ny = (2 * e) / nl; g.nz = -hz / nl
     g.h = h; g.water = false
     const wl = m.waterAt(x, z)
-    if (wl !== null && wl > h) { g.h = wl; g.nx = 0; g.ny = 1; g.nz = 0; g.water = true; g.mu = 0.3; g.rr = 0.4; return g }
+    // (a lake: its surface carries it — FLOATING ~20 s, nose down, then it goes under: the surface it rests on let down to
+    //  the bed)
+    if (wl !== null && wl > h) { g.h = Math.max(h, wl - Math.max(0, this.sim.waterT - 20) * 0.6); g.nx = 0; g.ny = 1; g.nz = 0; g.water = true; g.mu = 0.3; g.rr = 0.4; return g }
     // the strips: a hard, even surface; elsewhere the land's grass and dirt (more rolling drag, less grip), wet less
     const wet = this.hooks.wet?.() ?? 0
     const strip = onAirstrip(m, x, z, 0)
@@ -250,7 +304,13 @@ export class Plane {
     this.wreckT = -1
     this.showDamage()
     this.snap()
+    this.putAt.set(x, 0, z)
   }
+  /** where it was last put out (its bay, or towed in by R) */
+  private readonly putAt = new GFX.Vector3(NaN, 0, NaN)
+  /** CO-OP: moved off where it was put out — flown somewhere, or taxied 20 m: shown to the others parked where it is
+   *  now (a plane still in its bay isn't — every player has one waiting there, the bays in one another's way) */
+  get awayFromBay(): boolean { return !(Math.hypot(this.sim.p.x - this.putAt.x, this.sim.p.z - this.putAt.z) < 20) }
   /** CO-OP: which bay this player's plane parks in (main.ts — by the player's number): side by side across the strip's
    *  start, away from the hangar (12 m apart — a wing is 11), rows of three further in. */
   bay = 0
@@ -260,14 +320,179 @@ export class Plane {
     const k = ((bay % 6) + 6) % 6
     this.placeOn(this.home, -this.home.length / 2 + 60 + 45 * Math.floor(k / 3), -12 * (k % 3))
   }
+  /** CO-OP: the pilot dropped out in the air and we take the controls (main.ts takeOverPlane): our plane put where
+   *  theirs was (its CG, its turn), flying at its velocity, broken as theirs was; the engine running (unless it can't). */
+  takeOver(p: GFX.Vector3, q: GFX.Quaternion, v: GFX.Vector3, dmg: number): void {
+    const s = this.sim
+    s.repair()
+    this.setDamage(dmg)
+    s.p.x = p.x; s.p.y = p.y; s.p.z = p.z
+    s.q = { x: q.x, y: q.y, z: q.z, w: q.w }
+    s.v.x = v.x; s.v.y = v.y; s.v.z = v.z
+    s.w.x = s.w.y = s.w.z = 0
+    s.jumped()
+    s.airborne = 1
+    s.ctl.throttle = 0.7; s.ctl.flaps = 0; s.flapDeg = 0; s.ctl.trim = 0
+    s.engine = !s.propBent && !s.wrecked && !s.inWater
+    s.rpm = s.engine ? 2300 : 900
+    this.wreckT = -1
+    this.thrown = false
+    this.snap()
+  }
   /** R: back on the nearest strip's start, whole — the engine running if you're in it (the cars' recovery). */
   reset(): void {
     let best = this.home, bd = Infinity
     for (const s of STRIPS) { const d = Math.hypot(s.x - this.sim.p.x, s.z - this.sim.p.z); if (d < bd) { bd = d; best = s } }
+    // (TOWED IN — the cars' rule: what's broken mended at the strip's hangar, for what it costs and the tow, or for all
+    //  you have; the fuel as it was, at least a quarter)
+    const cost = this.repairCost(), fuel = [Math.max(this.sim.fuel[0], FUEL_TANK / 4), Math.max(this.sim.fuel[1], FUEL_TANK / 4)]
+    const paid = cost > 0 ? (this.hooks.pay?.(cost + TOW) ?? 0) : 0
     this.placeOn(best, -best.length / 2 + 40)
+    this.sim.fuel[0] = fuel[0]; this.sim.fuel[1] = fuel[1]
     if (this.flying) { this.sim.engine = true; this.sim.rpm = 700 }
     this.thrown = false
-    this.hooks.toast?.(`Back on ${best.name}`)
+    this.hooks.toast?.(cost > 0 ? `Towed to ${best.name} and mended${paid ? `   −${paid} ◆` : ''}` : `Back on ${best.name}`, 3500)
+  }
+  /** WHAT MENDING IT COSTS (◆ — PLANE.md «Repairs»): each broken part's price; a wreck or a drowned one, a new airframe. */
+  repairCost(): number {
+    const b = this.damageBits
+    if (b & (PDMG.wreck | PDMG.water)) return PRICE.airframe
+    let c = 0
+    for (const k of [0, 2]) c += b & (2 << k) ? PRICE.leg : b & (1 << k) ? PRICE.bent : 0
+    if (b & PDMG.tail) c += PRICE.bent
+    if (b & PDMG.wingL) c += PRICE.wing
+    if (b & PDMG.wingR) c += PRICE.wing
+    if (b & PDMG.prop) c += PRICE.prop
+    if (b & PDMG.elevator) c += PRICE.elevator
+    return c
+  }
+  /** REPAIR at a strip's hangar (stopped in its yard — the wheel's REPAIR): mended for what it costs, or all you have. */
+  repair(): void {
+    const cost = this.repairCost()
+    if (!cost) { this.hooks.toast?.('Nothing to repair'); return }
+    if (!this.yard || !this.canLeave) { this.hooks.toast?.('Repairs at a strip\u2019s hangar — stop in its yard'); return }
+    const paid = this.hooks.pay?.(cost) ?? 0
+    const keep = [this.sim.fuel[0], this.sim.fuel[1]], was = this.sim.engine
+    this.sim.repair()
+    this.sim.engine = was && this.flying
+    this.sim.fuel[0] = keep[0]; this.sim.fuel[1] = keep[1]
+    this.wreckT = -1
+    this.showDamage()
+    this.hooks.toast?.(`Kestrel repaired at ${this.yard.name}${paid ? `   −${paid} ◆` : ''}`, 3500)
+  }
+  /** The nearest strip's yard (x, z) and the strip (a harness; the GPS to it). */
+  nearestYard(): { x: number; z: number; strip: Strip } {
+    let best = this.home, bd = Infinity
+    for (const s of STRIPS) { const d = Math.hypot(s.x - this.sim.p.x, s.z - this.sim.p.z); if (d < bd) { bd = d; best = s } }
+    const [x, z] = yardAt(this.map, best)
+    return { x, z, strip: best }
+  }
+  /** The strip whose yard it stands in (stopped there: refuelled, repairs offered) — null: none. */
+  yard: Strip | null = null
+  private fuelSaid = 0
+  private yardWork(dt: number): void {
+    const s = this.sim
+    this.yard = null
+    if (!s.grounded || s.speed > 1.5) return
+    for (const st of STRIPS) {
+      const [x, z] = yardAt(this.map, st)
+      if (Math.hypot(x - s.p.x, z - s.p.z) < YARD_R) { this.yard = st; break }
+    }
+    if (!this.yard) return
+    // REFUELLED from its drums / its tank (4 gal a second, both tanks)
+    if (s.fuelTotal < FUEL_TANK * 2 - 0.05) {
+      s.fuel[0] = Math.min(FUEL_TANK, s.fuel[0] + 2 * dt); s.fuel[1] = Math.min(FUEL_TANK, s.fuel[1] + 2 * dt)
+      if (this.flying && performance.now() - this.fuelSaid > 2500) { this.fuelSaid = performance.now(); this.hud.flash(s.fuelTotal >= FUEL_TANK * 2 - 0.1 ? 'Tanks full' : 'Refuelling…') }
+    }
+  }
+  // ---- THE WEATHER ON IT (PLANE.md §8): the world's wind, gusting (more in rain), the ridges' lift on their windward
+  //      faces and the churn in their lee; the rain on the wing; damp air for carb ice
+  private readonly windV: V3 = { x: 0, y: 0, z: 0 }
+  private wt = Math.random() * 1000
+  private weather(dt: number): void {
+    const s = this.sim, m = this.map, w = this.hooks.wind?.() ?? { x: 0, z: 0 }, rain = this.hooks.rain?.() ?? 0
+    s.rain = rain
+    s.humid = Math.max(rain, this.hooks.humid?.() ?? 0)
+    const t = (this.wt += dt), ws = Math.hypot(w.x, w.z)
+    const agl = s.p.y - m.height(s.p.x, s.p.z)
+    const n = (a: number) => (Math.sin(t * 0.37 + a) + 0.6 * Math.sin(t * 0.91 + a * 2.1) + 0.35 * Math.sin(t * 2.3 + a * 3.7)) / 1.95
+    // the gusts: ±15 % of the wind (±45 % in rain), and bumps low down whenever it blows
+    const amp = ws * (0.15 + 0.3 * rain) + (agl < 250 ? 0.5 : 0.2) * Math.min(1, ws / 3)
+    // the ground's rise along the wind (its slope under the plane, ~100 m upwind): lifts on the face, sinks in the lee
+    const ux = ws > 0.1 ? w.x / ws : 0, uz = ws > 0.1 ? w.z / ws : 0, px = s.p.x - ux * 100, pz = s.p.z - uz * 100, e = 30
+    const gx = (m.height(px + e, pz) - m.height(px - e, pz)) / (2 * e), gz = (m.height(px, pz + e) - m.height(px, pz - e)) / (2 * e)
+    const up = (w.x * gx + w.z * gz) * Math.exp(-Math.max(0, agl) / 250)
+    const lee = up < 0 ? Math.min(1, -up / 1.2) : 0
+    const W = this.windV
+    W.x = w.x + amp * n(0); W.z = w.z + amp * n(1.7)
+    W.y = s.grounded ? 0 : up * 0.9 + amp * 0.35 * n(4.1) + lee * 1.4 * n(7.3) * (0.6 + 0.4 * Math.sin(t * 4.3))
+    s.env.wind = W
+  }
+  // ---- THE LIGHTS (PLANE.md §2, §6): nav red / green at the tips, white at the tail, the red beacon on the fin turning,
+  //      the landing light in the left wing — the lenses lit, a halo round each; the landing light's pool on the ground
+  private lights(dt: number): void {
+    const s = this.sim, lamps = this.hooks.lamps?.() ?? 0
+    this.lampT += dt
+    const run = s.engine && !s.wrecked && !s.inWater && !s.propBent
+    const on = this.lightMode === 'on' || (this.lightMode === 'auto' && run)
+    const agl = s.p.y - this.map.height(s.p.x, s.p.z)
+    this.landingOn = this.flying && (this.lightMode === 'on' || (this.lightMode === 'auto' && run && lamps > 0.1 && agl < 400))
+    const day = 0.25 + 0.75 * lamps
+    const k = { nav: on ? day : 0, tail: on ? day : 0, beacon: on ? beaconPulse(this.lampT) : 0, landing: this.landingOn ? 1 : 0 }
+    const b = this.damageBits
+    const set = (n: string, v: number) => { const u = this.lens.get(n); if (u) u.value = v }
+    set('lamp_nav_L', b & PDMG.wingL ? 0 : k.nav); set('lamp_nav_R', b & PDMG.wingR ? 0 : k.nav); set('lamp_tail', k.tail); set('lamp_beacon', k.beacon); set('lamp_landing', k.landing)
+    this.halo?.set(k.nav, k.tail, k.beacon, k.landing * (0.3 + 0.7 * lamps), !(b & PDMG.wingL), !(b & PDMG.wingR))
+  }
+  /** The landing light's pool on the ground (the world's painted beams — Atmosphere uHeadL …): main.ts calls it after
+   *  the car's lights, while we fly with it lit. */
+  beam(u: Record<string, GFX.IUniform>): void {
+    const l = this.parts.get('lamp_landing')
+    if (!this.landingOn || !l) return
+    const p = l.getWorldPosition(TMP), q = this.root.quaternion
+    const d = TMP2.set(0, -0.14, -1).normalize().applyQuaternion(q)
+    ;(u.uHeadL.value as GFX.Vector4).set(p.x, p.y, p.z, 3.5) // (w: its reach — a landing light's, ~160 m)
+    ;(u.uHeadR.value as GFX.Vector3).copy(p).addScaledVector(TMP3.set(1, 0, 0).applyQuaternion(q), 0.4)
+    ;(u.uHeadDir.value as GFX.Vector3).copy(d)
+    ;(u.uHeadUp.value as GFX.Vector3).set(0, 1, 0).applyQuaternion(q)
+  }
+  // ---- THE LANDING GUIDE (aids FULL / STANDARD — PLANE.md §3 HUD): the nearest strip ahead, flown the way it lands;
+  //      its touchdown point 60 m in from the threshold, its glide slope down to it (3.5°, steeper over hills — Airstrips.glideSlope), the centre line
+  guide(): Guide | null {
+    const s = this.sim
+    const vx = s.v.x, vz = s.v.z, vh = Math.hypot(vx, vz)
+    if (vh < 15) return null
+    let best: Guide | null = null
+    for (const st of STRIPS) {
+      const f = stripFrame(st)
+      for (const sg of [1, -1]) {
+        const slope = glideSlope(this.map, st, sg)
+        if (slope === null) continue
+        const dx = f.ux * sg, dz = f.uz * sg
+        // (flown along it: our track within 60° of its way in)
+        if ((vx * dx + vz * dz) / vh < 0.5) continue
+        const [tx, tz] = f.at(sg * (-st.length / 2 + 60), 0)
+        const rx = tx - s.p.x, rz = tz - s.p.z
+        const along = rx * dx + rz * dz, across = -rx * dz + rz * dx
+        if (along < -st.length * 0.8 || along > 6000) continue
+        const d = Math.hypot(rx, rz)
+        if (best && d > best.dist) continue
+        const th = this.map.height(tx, tz), h = s.p.y - 1.35 - th
+        const want = Math.max(0, along) * Math.tan(slope * DEG)
+        best = { slope, name: st.name, dist: d, along, glide: Math.max(-1, Math.min(1, (h - want) / Math.max(12, Math.abs(along) * 0.035))), side: Math.max(-1, Math.min(1, across / Math.max(10, Math.abs(along) * 0.05))), h, onStrip: along < 0 }
+      }
+    }
+    return best
+  }
+  private pullT = 0
+  private warnings(dt: number, g: Guide | null): void {
+    const s = this.sim
+    this.pullT -= dt
+    if (this.aids !== 'full' || s.grounded || s.wrecked) return
+    const agl = s.p.y - 1.35 - this.map.height(s.p.x, s.p.z)
+    // (PULL UP: the ground within ~6 s at this sink — not on a strip's approach, on its path)
+    const approach = g && g.dist < 2500 && Math.abs(g.side) < 0.8 && g.glide > -0.8
+    if (s.v.y < -3 && agl / -s.v.y < 6 && !approach && this.pullT <= 0) { this.pullT = 2.5; this.hooks.say?.('Pull up') }
   }
   private snap(): void {
     const s = this.sim
@@ -312,7 +537,24 @@ export class Plane {
   }
   /** The pilot's eye (world) — the model's eye_0. */
   eye(out: GFX.Vector3): GFX.Vector3 { const e = this.parts.get('eye_0'); return e ? e.getWorldPosition(out) : out.copy(this.pos) }
+  /** THE TRACK FLOWN (x, z pairs — the map draws it): a point every 2 s of this flight, the last ~1 h 40 min of it */
+  readonly track: number[] = []
+  private trackT = 0
+  /** THE GPS THROUGH THE AIR (the map): straight to (x, z) — or, a strip there, onto its centre line: 1.5 km out on
+   *  it, its threshold, its touchdown point (flown the way it lands). */
+  wayTo(x: number, z: number): [number, number][] {
+    const p = this.pos, out: [number, number][] = [[p.x, p.z]]
+    let st: Strip | null = null
+    for (const s of STRIPS) if (Math.hypot(s.x - x, s.z - z) < 300) st = s
+    if (!st) { out.push([x, z]); return out }
+    const f = stripFrame(st), near = (p.x - st.x) * f.ux + (p.z - st.z) * f.uz < 0 ? 1 : -1
+    // (its way in: the one its hills let it be landed, else — either — the end nearer us)
+    const sg = glideSlope(this.map, st, near) !== null || glideSlope(this.map, st, -near) === null ? near : -near
+    out.push(f.at(sg * (-st.length / 2 - 1500), 0), f.at(sg * (-st.length / 2), 0), f.at(sg * (-st.length / 2 + 60), 0))
+    return out
+  }
   board(): void {
+    this.track.length = 0 // (a new flight: a new track)
     this.flying = true
     this.thrown = false
     this.stick.pitch = this.stick.roll = this.stick.yaw = 0
@@ -330,8 +572,16 @@ export class Plane {
   }
   /** Stopped on the ground — you can get out. */
   get canLeave(): boolean { return this.sim.grounded && this.sim.speed < 1.5 }
+  toggleCarbHeat(): void {
+    if (this.aids !== 'off') { this.hud.flash('Carb heat: automatic (flight aids)'); return }
+    this.sim.carbHeat = !this.sim.carbHeat
+    this.hud.flash(this.sim.carbHeat ? 'Carb heat ON' : 'Carb heat off')
+  }
   toggleEngine(): void {
-    if (this.sim.propBent || this.sim.wrecked) { this.hooks.toast?.('The prop is bent — R for another plane'); return }
+    if (this.sim.propBent || this.sim.wrecked) { this.hooks.toast?.('The prop is bent — R: towed to the nearest strip and mended'); return }
+    if (!this.sim.engine && this.sim.fuelTotal <= 0.05) { this.hooks.toast?.('The tanks are dry — a strip\u2019s yard refuels you'); return }
+    if (!this.sim.engine && this.sim.carbIce > 0.6) { this.hooks.toast?.('Still iced — give the engine\u2019s heat a moment'); return }
+    if (!this.sim.engine && this.sim.inWater) { this.hooks.toast?.('The engine is drowned'); return }
     this.sim.engine = !this.sim.engine
     this.hud.flash(this.sim.engine ? 'Engine on' : 'Engine off')
   }
@@ -343,8 +593,8 @@ export class Plane {
     const s = this.sim
     if (!this.flying && s.grounded && s.speed < 0.05 && s.airborne === 0 && Math.abs(s.w.x) + Math.abs(s.w.y) + Math.abs(s.w.z) < 0.01) { this.prevP.copy(this.curP); this.prevQ.copy(this.curQ); return }
     this.controls(dt)
-    const wind = this.hooks.wind?.()
-    if (wind && s.env.wind) { s.env.wind.x = wind.x; s.env.wind.z = wind.z }
+    this.weather(dt)
+    this.yardWork(dt)
     this.prevP.copy(this.curP); this.prevQ.copy(this.curQ)
     // (the physics' colliders round it while it's low — the rocks, the buildings, the trunks)
     if (this.flying && s.p.y - this.map.height(s.p.x, s.p.z) < 80) this.physics.follow(s.p.x, s.p.z)
@@ -372,6 +622,24 @@ export class Plane {
       roll: t.active ? t.roll : ax(k.has('KeyA') || k.has('ArrowLeft'), k.has('KeyD') || k.has('ArrowRight')),
       yaw: ax(k.has('KeyZ'), k.has('KeyC')),
     }
+    // A GAMEPAD (PLANE.md §5): the left stick the yoke (back: the nose up), the bumpers the rudder, the right trigger
+    // more power and the left less (on the ground, the power off: the brakes), B the brakes, the d-pad the flaps, Y the
+    // engine — a stick's own travel, not eased
+    const gp = this.pad()
+    if (gp) {
+      const dz = (v: number) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88)
+      const lx = dz(gp.axes[0] ?? 0), ly = dz(gp.axes[1] ?? 0), bt = (i: number) => gp.buttons[i]?.value ?? 0
+      if (lx || ly) { this.stick.pitch = ly; this.stick.roll = lx; want.pitch = ly; want.roll = lx }
+      const yw = bt(5) - bt(4)
+      if (yw) want.yaw = yw
+      const was = this.padWas
+      const edge = (i: number) => { const on = bt(i) > 0.5, w = was[i]; was[i] = on; return on && !w }
+      if (edge(13)) { c.flaps = Math.min(3, Math.round(c.flaps) + 1); this.hud.flash(`Flaps ${[0, 10, 20, 40][c.flaps]}°`) }
+      if (edge(12)) { c.flaps = Math.max(0, Math.round(c.flaps) - 1); this.hud.flash(`Flaps ${[0, 10, 20, 40][c.flaps]}°`) }
+      if (edge(3)) this.toggleEngine()
+      this.padThr = bt(7) - bt(6)
+      this.padBrake = bt(1) > 0.5 || (bt(6) > 0.5 && c.throttle <= 0 && this.sim.grounded)
+    } else { this.padThr = 0; this.padBrake = false }
     // (a key is a stick's full travel — eased there over ~0.25 s, back quicker)
     for (const a of ['pitch', 'roll', 'yaw'] as const) {
       const v = this.stick[a], w = want[a], r = (Math.abs(w) > Math.abs(v) ? 4 : 6) * dt
@@ -381,9 +649,18 @@ export class Plane {
     const up = k.has('KeyW') || t.thr > 0, down = k.has('KeyS') || t.thr < 0
     if (up) c.throttle = Math.min(1, c.throttle + dt * 0.7)
     if (down) c.throttle = Math.max(0, c.throttle - dt * 0.9)
+    if (this.padThr) c.throttle = Math.max(0, Math.min(1, c.throttle + this.padThr * dt * (this.padThr > 0 ? 0.7 : 0.9)))
     // (S held with the power off, on the ground: the brakes — as the car's)
-    c.brake = k.has('Space') || t.brake || (down && c.throttle <= 0 && this.sim.grounded) ? 1 : 0
+    c.brake = k.has('Space') || t.brake || this.padBrake || (down && c.throttle <= 0 && this.sim.grounded) ? 1 : 0
     this.pilot?.(this.sim, dt)
+  }
+  private padThr = 0
+  private padBrake = false
+  private readonly padWas: boolean[] = []
+  private pad(): Gamepad | null {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return null
+    for (const g of navigator.getGamepads()) if (g && g.connected && g.axes.length >= 2) return g
+    return null
   }
   /** (a harness's hands on the controls — each physics step, after the keys: scripts/harness/planetest.mjs) */
   pilot: ((s: FlightSim, dt: number) => void) | null = null
@@ -412,7 +689,7 @@ export class Plane {
         H.burst?.('metal', w.x, w.y, w.z, v.x, v.y + 2, v.z, e.state === 'gone' ? 14 : 6)
         H.puff?.(w.x, w.y, w.z, 1.5, 8)
         H.sound?.('crash', e.state === 'gone' ? 1 : 0.6)
-        if (this.flying) H.toast?.(e.state === 'gone' ? 'A gear leg broke off — R for another plane' : 'Hard landing — a gear leg is bent', 3500)
+        if (this.flying) H.toast?.(e.state === 'gone' ? 'A gear leg broke off — R: towed to a strip and mended' : 'Hard landing — a gear leg is bent', 3500)
         break
       }
       case 'prop': {
@@ -430,35 +707,50 @@ export class Plane {
         if (this.flying) H.toast?.(`The ${e.side === 'L' ? 'left' : 'right'} wing is torn`, 3500)
         break
       }
+      case 'fuel': { if (this.flying) H.toast?.('OUT OF FUEL — the engine has stopped: glide to a strip (its yard refuels you)', 5000); break }
+      case 'ice': { if (this.flying) H.toast?.('The engine stopped — CARBURETTOR ICE. Carb heat (H), wait, then I', 5000); break }
       case 'elevator': { H.sound?.('crash', 0.7); if (this.flying) H.toast?.('FLUTTER — the elevator tore off (past Vne)', 4000); break }
       case 'hit': { H.burst?.('metal', e.at.x, e.at.y, e.at.z, v.x * 0.3, 2, v.z * 0.3, Math.min(14, 3 + e.speed)); H.sound?.('crash', Math.min(1, e.speed / 20)); break }
       case 'scrape': { H.puff?.(e.at.x, e.at.y, e.at.z, 1.2, 3); break }
-      case 'water': { H.puff?.(P.x, P.y, P.z, 4, 14, [0.82, 0.86, 0.88]); if (this.flying) H.toast?.('In the water — F to swim out, R for another plane', 4500); break }
+      case 'water': { H.puff?.(P.x, P.y, P.z, 4, 14, [0.82, 0.86, 0.88]); if (this.flying) H.toast?.('DITCHED — it floats a little while: F to swim ashore (R: towed out and mended)', 5000); break }
       case 'wreck': {
         H.burst?.('metal', P.x, P.y, P.z, v.x * 0.4, 4, v.z * 0.4, 30)
         H.burst?.('glass', P.x, P.y + 0.6, P.z, v.x * 0.4, 3, v.z * 0.4, 20)
         H.sound?.('crash', 1)
         this.wreckT = 0
-        if (this.flying) H.toast?.('CRASHED — R for another plane', 5000)
+        if (this.flying) H.toast?.('CRASHED — R: towed to a strip and mended', 5000)
         break
       }
     }
   }
   /** The pieces as the damage says: the bent and torn ones swapped in, what's gone hidden. */
   private showDamage(): void {
-    const s = this.sim, P = this.parts
-    const vis = (n: string, v: boolean) => { const o = P.get(n); if (o) o.visible = v }
-    for (const [i, side] of (['L', 'R'] as const).entries()) {
-      const g = s.gear[i]
-      vis(`gear_${side}`, g === 'ok'); vis(`gear_${side}_bent`, g === 'bent'); vis(`wheel_${side}`, g !== 'gone')
-      const torn = s.surfaces[i === 0 ? 1 : 3].whole <= 0
-      vis(`wing_${side}_out`, !torn); vis(`wing_${side}_out_torn`, torn); vis(`aileron_${side}`, !torn); vis(`lamp_nav_${side}`, !torn)
-      vis(`elevator_${side}`, !s.elevatorGone)
-    }
-    vis('tailwheel', s.gear[2] !== 'gone'); vis('tailfork', s.gear[2] !== 'gone')
-    vis('prop_bent', s.propBent)
-    vis('glass_windscreen', !s.wrecked); vis('glass_windscreen_cracked', s.wrecked)
-    if (s.propBent) { vis('prop', false); vis('prop_disc', false) }
+    const P = this.parts
+    showParts((n, v) => { const o = P.get(n); if (o) o.visible = v }, this.damageBits)
+  }
+  /** WHAT'S BROKEN, as bits (PDMG — co-op's `pdmg`: the others' copy of our plane shows it). */
+  get damageBits(): number {
+    const s = this.sim
+    let b = 0
+    for (const [i, k] of [[0, 0], [1, 2]] as const) b |= s.gear[i] === 'bent' ? 1 << k : s.gear[i] === 'gone' ? 2 << k : 0
+    if (s.gear[2] === 'gone') b |= PDMG.tail
+    if (s.surfaces[1].whole <= 0) b |= PDMG.wingL
+    if (s.surfaces[3].whole <= 0) b |= PDMG.wingR
+    if (s.propBent) b |= PDMG.prop
+    if (s.elevatorGone) b |= PDMG.elevator
+    if (s.wrecked) b |= PDMG.wreck
+    if (s.inWater) b |= PDMG.water
+    return b
+  }
+  /** (co-op: the pilot dropped and we take over — the plane as theirs was broken) */
+  setDamage(b: number): void {
+    const s = this.sim
+    for (const [i, k] of [[0, 0], [1, 2]] as const) s.gear[i] = b & (2 << k) ? 'gone' : b & (1 << k) ? 'bent' : 'ok'
+    s.gear[2] = b & PDMG.tail ? 'gone' : 'ok'
+    s.surfaces[1].whole = b & PDMG.wingL ? 0 : 1
+    s.surfaces[3].whole = b & PDMG.wingR ? 0 : 1
+    s.propBent = !!(b & PDMG.prop); s.elevatorGone = !!(b & PDMG.elevator); s.wrecked = !!(b & PDMG.wreck); s.inWater = !!(b & PDMG.water)
+    this.showDamage()
   }
 
   // ------------------------------------------------------------------------------------------------- drawing
@@ -475,7 +767,15 @@ export class Plane {
     }
     this.chaseSim.heading = this.sim.heading
     this.chaseSim.speed = this.sim.speed
-    if (this.flying) this.hud.update(this.sim, this.map, this.aids)
+    this.lights(dt)
+    if (this.flying && (this.trackT -= dt) <= 0) { this.trackT = 2; this.track.push(this.pos.x, this.pos.z); if (this.track.length > 6000) this.track.splice(0, 2) }
+    // (its glass wets in the rain — the drops' clocks run with its speed through the air)
+    if (this.root.visible) this.rain.update(dt, this.atmos, this.sim.grounded ? this.sim.speed : this.sim.airspeed, null, this.pos.y - CG.y)
+    if (this.flying) {
+      const g = this.aids !== 'off' && !this.sim.grounded ? this.guide() : null
+      this.hud.update(this.sim, this.map, this.aids, g, this.yard)
+      this.warnings(dt, g)
+    }
     // the doors: the pilot's opens to get in or out
     this.door.L += Math.max(-dt * 2.2, Math.min(dt * 2.2, this.doorTo - this.door.L))
   }
@@ -541,7 +841,7 @@ export class Plane {
     this.needle('needle_rpm', s.rpm / 3500)
     this.needle('needle_map', (s.power / 172e3) * 0.8 + 0.1)
     this.needle('needle_oil', s.engine ? 0.55 : 0.05)
-    this.needle('needle_fuelL', 0.8); this.needle('needle_fuelR', 0.78)
+    this.needle('needle_fuelL', s.fuel[0] / FUEL_TANK); this.needle('needle_fuelR', s.fuel[1] / FUEL_TANK)
     const card = this.hinges.get('card_compass')
     if (card) card.obj.quaternion.copy(card.rest).multiply(this.tq.setFromAxisAngle(card.axis, s.heading))
     // the doors (the pilot's; the others' as a passenger climbs in — setDoor)
@@ -562,7 +862,8 @@ export class Plane {
       const e = this.parts.get(`seat_${seat}`)
       if (!e) continue
       // (the hips as the pilot's: on the seat's empty, 15 cm forward — the head where the eyes should be)
-      out.push({ seat, door, side, hips: new GFX.Vector3(e.position.x, e.position.y - CG.y, e.position.z - CG.z - 0.15) })
+      // (the front seats in over the gear leg's step — the Kestrel's own clips; the back ones as a car's)
+      out.push({ seat, door, side, plane: seat === 1, hips: new GFX.Vector3(e.position.x, e.position.y - CG.y, e.position.z - CG.z - 0.15) })
     }
     return out
   }
@@ -576,32 +877,62 @@ export class Plane {
     return { car: { root: this.root, setDoor: (k, v) => this.setDoor(k, v) }, seats: this.seats(), speed: this.sim.speed, id: 'kestrel', half: PLANE_HALF, roof: PLANE_ROOF }
   }
 
-  /** A COPY to draw another player's plane (co-op — Remotes.ts): the same meshes and materials (shared), still — the
-   *  damage pieces and the hulls left out, the prop drawn as its blur (it's flying); its doors open as their passengers
-   *  climb in (setDoor, as ours). */
-  copy(): { root: GFX.Group; setDoor: (k: number, v: number) => void } | null {
+  /** A COPY to draw another player's plane (co-op — Remotes.ts): the same meshes and materials (shared) — the hulls
+   *  left out; flown (`flying`), the prop drawn as its blur and spun, parked as it stands; the bent and torn pieces as
+   *  their `pdmg` says (`damage`); its doors open as their passengers climb in (setDoor, as ours). */
+  copy(): PlaneCopy | null {
     if (!this.ready) return null
-    const doors = new Map<string, GFX.Object3D>()
+    const doors = new Map<string, GFX.Object3D>(), named = new Map<string, GFX.Object3D>(), lens = new Map<string, { value: number }>()
     const mirror = (o: GFX.Object3D): GFX.Object3D | null => {
       const m = o as GFX.Mesh, kind = o.userData?.kind
-      if (kind === 'collider' || o.name === 'prop') return null
-      if (m.isMesh && !o.visible && o.name !== 'prop_disc') return null
-      const n: GFX.Object3D = m.isMesh ? new GFX.Mesh(m.geometry, m.material) : new GFX.Group()
+      if (kind === 'collider' || o.name === 'lamp_halos') return null
+      // (the lamps: lenses of its own — lit as THEIR plane's are, not ours)
+      const lc = LAMP_COL[o.name], l = m.isMesh && lc ? this.lensMat(lc) : null
+      if (l) lens.set(o.name, l.k)
+      const n: GFX.Object3D = m.isMesh ? new GFX.Mesh(m.geometry, l ? l.mat : m.material) : new GFX.Group()
       n.name = o.name; n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.scale.copy(o.scale)
+      // (as it came from the model: the variants hidden, the blur off; the doors shut)
+      n.visible = !(kind === 'variant' || o.name === 'prop_disc')
       if (o.name.startsWith('door_') && this.hinges.has(o.name)) { n.quaternion.copy(this.hinges.get(o.name)!.rest); doors.set(o.name, n) }
+      if (this.hinges.has(o.name)) n.quaternion.copy(this.hinges.get(o.name)!.rest)
+      named.set(o.name, n)
       for (const c of o.children) { const k = mirror(c); if (k) n.add(k) }
       return n
     }
     const g = new GFX.Group()
     for (const c of this.root.children) { const k = mirror(c); if (k) g.add(k) }
+    const halo = makeHalo(this.lampAt)
+    if (halo) g.add(halo.mesh)
     const q = new GFX.Quaternion()
     const setDoor = (k: number, v: number) => {
       const name = Plane.DOORS[k], d = name && doors.get(name), h = name && this.hinges.get(name)
       if (!d || !h) return
       d.quaternion.copy(h.rest).multiply(q.setFromAxisAngle(h.axis, v * (k === 2 ? 85 : 75) * DEG))
     }
-    return { root: g, setDoor }
+    let bits = -1, fly = false, ang = 0, lt = Math.random()
+    const vis = (n: string, v: boolean) => { const o = named.get(n); if (o) o.visible = v }
+    const show = () => { showParts(vis, bits, fly) }
+    const prop = named.get('prop'), spinner = named.get('spinner'), hp = this.hinges.get('prop'), hs = this.hinges.get('spinner')
+    return {
+      root: g, setDoor,
+      damage: (b: number) => { if (b !== bits) { bits = b; show() } },
+      flying: (on: boolean, dt: number) => {
+        if (on !== fly) { fly = on; show() }
+        // (THEIR LIGHTS: flown, the nav lights and the beacon on — the engine's running; parked, dark)
+        lt += dt
+        const day = 0.25 + 0.75 * (this.hooks.lamps?.() ?? 0), nav = on ? day : 0, bc = on ? beaconPulse(lt) : 0
+        const set = (n: string, v: number) => { const u = lens.get(n); if (u) u.value = v }
+        set('lamp_nav_L', bits & PDMG.wingL ? 0 : nav); set('lamp_nav_R', bits & PDMG.wingR ? 0 : nav); set('lamp_tail', nav); set('lamp_beacon', bc)
+        halo?.set(nav, nav, bc, 0, !(bits & PDMG.wingL), !(bits & PDMG.wingR))
+        // (the spinner turns with the engine — slowly drawn: a strobe of the real 2 400 rpm)
+        if (on && !(bits & PDMG.prop)) { ang = (ang + dt * 9) % (Math.PI * 2); if (spinner && hs) spinner.quaternion.copy(hs.rest).multiply(q.setFromAxisAngle(hs.axis, ang)) }
+        else if (prop && hp) prop.quaternion.copy(hp.rest)
+      },
+    }
   }
+  /** THE SHAPE OTHERS MEET (co-op: another's plane is solid in our physics — Remotes.ts): the six hulls' points, in the
+   *  root's frame (the CG's). */
+  hullPoints: Float32Array[] = []
 
   /** (the frustum: drawn or not — a plane is small far away) */
   cull(view: GFX.Frustum): void {
@@ -610,7 +941,98 @@ export class Plane {
     this.root.visible = v
   }
 }
-const TMP = new GFX.Vector3(), TMP2 = new GFX.Vector3()
+const TMP = new GFX.Vector3(), TMP2 = new GFX.Vector3(), TMP3 = new GFX.Vector3()
+/** fuel burnt this many times faster than real (FlightSim.fuelScale) */
+const FUEL_TIME = 8
+/** REPAIRS (◆ — PLANE.md «Repairs», a car's repair at a shop runs ~100–400): a bent leg / tailwheel, a leg gone, a wing's
+ *  outer panel, the prop, the elevator; a wreck or a drowned one — a new airframe. The tow (R) on top. */
+const PRICE = { bent: 60, leg: 160, wing: 220, prop: 260, elevator: 140, airframe: 900 }
+const TOW = 80
+/** the lamps' lenses: their colours */
+const LAMP_COL: Record<string, [number, number, number]> = { lamp_nav_L: [1, 0.06, 0.04], lamp_nav_R: [0.1, 1, 0.3], lamp_tail: [1, 1, 0.95], lamp_beacon: [1, 0.08, 0.05], lamp_landing: [1, 0.95, 0.85] }
+/** the beacon on the fin: its turning flash, once a second */
+const beaconPulse = (t: number) => Math.pow(Math.max(0, Math.sin(t * Math.PI * 2)), 12)
+/** THE LANDING GUIDE's reading (Plane.guide): the strip, how far to its touchdown point (m, and along its way), above
+ *  (+) or below the path (−1 … 1), right (+) or left of the centre line (−1 … 1), the height over the touchdown (m). */
+export interface Guide { /** its glide slope (°: Airstrips.glideSlope) */ slope: number; name: string; dist: number; along: number; glide: number; side: number; h: number; onStrip: boolean }
+/** THE LAMPS' HALOS (one draw): a quad at each lens, turned to the eye, its glow additive — a few metres across far off,
+ *  so the nav lights read from a kilometre at night. */
+interface Halo { mesh: GFX.Mesh; set: (nav: number, tail: number, beacon: number, landing: number, left: boolean, right: boolean) => void }
+function makeHalo(at: Map<string, GFX.Vector3>): Halo | null {
+  const names = ['lamp_nav_L', 'lamp_nav_R', 'lamp_tail', 'lamp_beacon', 'lamp_landing']
+  const P: number[] = [], C: number[] = [], L: number[] = [], K: number[] = [], I: number[] = []
+  names.forEach((n, li) => {
+    const p = at.get(n)
+    if (!p) return
+    const b = P.length / 3, c = LAMP_COL[n]
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { P.push(p.x, p.y, p.z); C.push(x, y); L.push(li); K.push(...c) }
+    I.push(b, b + 1, b + 2, b, b + 2, b + 3)
+  })
+  if (!P.length) return null
+  const g = new GFX.BufferGeometry()
+  g.setAttribute('position', new GFX.Float32BufferAttribute(new Float32Array(P), 3))
+  g.setAttribute('corner', new GFX.Float32BufferAttribute(new Float32Array(C), 2))
+  g.setAttribute('lamp', new GFX.Float32BufferAttribute(new Float32Array(L), 1))
+  g.setAttribute('lcol', new GFX.Float32BufferAttribute(new Float32Array(K), 3))
+  g.setIndex(I)
+  const uK = new GFX.Vector4(), uSide = new GFX.Vector2(1, 1)
+  const mesh = new GFX.Mesh(g, new GFX.ShaderMaterial({
+    uniforms: { uK: { value: uK }, uSide: { value: uSide } },
+    vertexShader: /* glsl */ `
+      attribute vec2 corner;
+      attribute float lamp;
+      attribute vec3 lcol;
+      uniform vec4 uK;
+      uniform vec2 uSide;
+      varying vec2 vC;
+      varying vec3 vCol;
+      void main() {
+        float k = lamp < 0.5 ? uK.x * uSide.x : lamp < 1.5 ? uK.x * uSide.y : lamp < 2.5 ? uK.y : lamp < 3.5 ? uK.z : uK.w;
+        vec4 v = viewMatrix * modelMatrix * vec4(position, 1.0);
+        // (drawn a little toward the eye: never cut by the wing or the fin it sits in)
+        v.xyz += normalize(-v.xyz) * 0.35;
+        // (a lamp's glow a hand across up close, growing far off — a few pixels whatever the distance)
+        float size = (lamp > 3.5 ? 0.7 : 0.28) + max(-v.z, 0.0) * 0.0045;
+        v.xy += corner * size * step(0.002, k);
+        vC = corner; vCol = lcol * k;
+        gl_Position = projectionMatrix * v;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vC;
+      varying vec3 vCol;
+      void main() {
+        float a = pow(max(0.0, 1.0 - length(vC)), 2.4);
+        gl_FragColor = vec4(vCol * a * 1.6, 1.0);
+      }`,
+    blending: GFX.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false,
+  }))
+  mesh.name = 'lamp_halos'
+  mesh.frustumCulled = false
+  return { mesh, set: (nav, tail, beacon, landing, left, right) => { uK.set(nav, tail, beacon, landing); uSide.set(left ? 1 : 0, right ? 1 : 0) } }
+}
+/** ANOTHER PLAYER'S PLANE as drawn here (Plane.copy). */
+export interface PlaneCopy { root: GFX.Group; setDoor: (k: number, v: number) => void; damage: (bits: number) => void; flying: (on: boolean, dt: number) => void }
+/** WHAT'S BROKEN ON A PLANE, as bits (co-op's `pdmg` — the server keeps at most 12: proto.rs PDMG_BITS): bits 0–1 the
+ *  left leg bent / gone, 2–3 the right's, then the tailwheel, each wing's outer panel, the prop, the elevator, the wreck,
+ *  in the water. */
+export const PDMG = { tail: 1 << 4, wingL: 1 << 5, wingR: 1 << 6, prop: 1 << 7, elevator: 1 << 8, wreck: 1 << 9, water: 1 << 10 } as const
+/** The pieces as `bits` say (ours and the copies): the bent and torn ones swapped in, what's gone hidden; `blur` — the
+ *  prop drawn as its disc (a copy, flown; ours draws its prop in animate). */
+function showParts(vis: (n: string, v: boolean) => void, bits: number, blur?: boolean): void {
+  for (const [k, side] of [[0, 'L'], [2, 'R']] as const) {
+    const bent = !!(bits & (1 << k)), gone = !!(bits & (2 << k))
+    vis(`gear_${side}`, !bent && !gone); vis(`gear_${side}_bent`, bent && !gone); vis(`wheel_${side}`, !gone)
+    const torn = !!(bits & (side === 'L' ? PDMG.wingL : PDMG.wingR))
+    vis(`wing_${side}_out`, !torn); vis(`wing_${side}_out_torn`, torn); vis(`aileron_${side}`, !torn); vis(`lamp_nav_${side}`, !torn)
+    vis(`elevator_${side}`, !(bits & PDMG.elevator))
+  }
+  vis('tailwheel', !(bits & PDMG.tail)); vis('tailfork', !(bits & PDMG.tail))
+  const bentProp = !!(bits & PDMG.prop)
+  vis('prop_bent', bentProp)
+  vis('glass_windscreen', !(bits & PDMG.wreck)); vis('glass_windscreen_cracked', !!(bits & PDMG.wreck))
+  if (bentProp) { vis('prop', false); vis('prop_disc', false) }
+  else if (blur !== undefined) { vis('prop', !blur); vis('prop_disc', blur) }
+}
 /** (a passenger's way round to the far door — Seats / main.ts boardOther: under the wing, round the nose — and the
  *  cabin's headliner over the CG, for the first-person eye) */
 export const PLANE_HALF = { x: 1.5, z: 2.9 }
@@ -627,6 +1049,7 @@ export class PlaneHud {
   private readonly el: HTMLDivElement
   private readonly rows: Record<string, HTMLSpanElement> = {}
   private readonly warn: HTMLDivElement
+  private readonly ils: HTMLDivElement
   private readonly msg: HTMLDivElement
   private msgT = 0
   private helpEl: HTMLDivElement | null = null
@@ -634,12 +1057,17 @@ export class PlaneHud {
     const el = (this.el = document.createElement('div'))
     el.className = 'oth-plane-hud'
     el.innerHTML = `<div class="ph-title">KESTREL</div>`
-    for (const [k, label] of [['spd', 'Airspeed'], ['alt', 'Height'], ['vs', 'Climb'], ['thr', 'Power'], ['flp', 'Flaps'], ['hdg', 'Heading']] as const) {
+    for (const [k, label] of [['spd', 'Airspeed'], ['alt', 'Height'], ['vs', 'Climb'], ['thr', 'Power'], ['flp', 'Flaps'], ['fuel', 'Fuel'], ['hdg', 'Heading']] as const) {
       const r = document.createElement('div'); r.className = 'ph-row'
       r.innerHTML = `<span class="ph-k">${label}</span><span class="ph-v"></span>`
       el.appendChild(r)
       this.rows[k] = r.querySelector('.ph-v') as HTMLSpanElement
     }
+    // THE LANDING GUIDE (aids FULL / STANDARD): the strip, how far; a square with the path's two bars — the diamond
+    // above the middle: you're low, below: high; left / right: the centre line that way (fly toward the diamonds)
+    this.ils = document.createElement('div'); this.ils.className = 'ph-ils'
+    this.ils.innerHTML = '<div class="ph-ils-t"></div><div class="ph-ils-box"><i class="h"></i><i class="v"></i><b class="gs"></b><b class="loc"></b></div>'
+    el.appendChild(this.ils)
     this.warn = document.createElement('div'); this.warn.className = 'ph-warn'; el.appendChild(this.warn)
     this.msg = document.createElement('div'); this.msg.className = 'ph-msg'; el.appendChild(this.msg)
     el.style.display = 'none'
@@ -652,6 +1080,15 @@ export class PlaneHud {
 .oth-plane-hud .ph-v{font-size:17px;font-variant-numeric:tabular-nums}
 .oth-plane-hud .ph-warn{color:#ff4d3a;font-size:16px;min-height:0}
 .oth-plane-hud .ph-msg{color:#f5a623;font-size:14px}
+.oth-plane-hud .ph-ils{display:none;margin-top:6px;border-top:1px solid #333;padding-top:6px}
+.oth-plane-hud .ph-ils-t{color:#9a9a9a;font-size:12px;margin-bottom:4px}
+.oth-plane-hud .ph-ils-box{position:relative;width:96px;height:96px;margin:0 auto;border:1px solid #555;background:rgba(0,0,0,.35)}
+.oth-plane-hud .ph-ils-box i{position:absolute;background:#555}
+.oth-plane-hud .ph-ils-box i.h{left:0;right:0;top:50%;height:1px}
+.oth-plane-hud .ph-ils-box i.v{top:0;bottom:0;left:50%;width:1px}
+.oth-plane-hud .ph-ils-box b{position:absolute;width:10px;height:10px;background:#f5a623;transform:translate(-50%,-50%) rotate(45deg)}
+.oth-plane-hud .ph-ils-box b.gs{left:calc(100% - 7px)}
+.oth-plane-hud .ph-ils-box b.loc{top:calc(100% - 7px)}
 .oth-plane-help{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:30;padding:10px 16px;background:rgba(10,10,10,.85);color:#ddd;font:600 13px/1.6 'Barlow Condensed','Oswald',system-ui,sans-serif;text-transform:uppercase;letter-spacing:.05em;border-top:3px solid #f5a623;pointer-events:none;max-width:min(92vw,760px);text-align:center}
 .oth-plane-help b{color:#f5a623;font-weight:700}
 body.oth-flying #drive .spd, body.oth-flying .oth-gears{display:none!important}
@@ -673,6 +1110,8 @@ body.touch .oth-plane-hud .ph-title,body.touch .oth-plane-hud .ph-row:last-of-ty
 body.touch .oth-plane-hud .ph-row{gap:4px}
 body.touch .oth-plane-hud .ph-v{font-size:13px}
 body.touch .oth-plane-help{display:none}
+body.touch .oth-plane-hud .ph-ils-box{display:none}
+body.touch .oth-plane-hud .ph-ils{margin:0;border:0;padding:0}
 `
     document.head.appendChild(css)
     document.body.appendChild(el)
@@ -692,7 +1131,7 @@ body.touch .oth-plane-help{display:none}
     setTimeout(() => { if (this.helpEl === h) { h.remove(); this.helpEl = null } }, 12000)
   }
   private t = 0
-  update(s: FlightSim, map: MapData, aids: Aids): void {
+  update(s: FlightSim, map: MapData, aids: Aids, g: Guide | null = null, yard: Strip | null = null): void {
     const now = performance.now() / 1000, dt = Math.min(0.1, now - (this.t || now))
     this.t = now
     if (this.msgT > 0 && (this.msgT -= dt) <= 0) this.msg.textContent = ''
@@ -703,6 +1142,18 @@ body.touch .oth-plane-help{display:none}
     this.rows.thr.textContent = s.engine ? `${Math.round(s.ctl.throttle * 100)}% · ${Math.round(s.rpm / 10) * 10} rpm` : 'ENGINE OFF'
     this.rows.flp.textContent = `${Math.round(s.flapDeg)}°${Math.round([0, 10, 20, 40][Math.round(s.ctl.flaps)]) !== Math.round(s.flapDeg) ? ' →' : ''}`
     this.rows.hdg.textContent = `${String(Math.round(((-s.heading * 180) / Math.PI + 360) % 360)).padStart(3, '0')}°`
+    // (the fuel: gallons left and how long at this flow — the game's time)
+    { const f = s.fuelTotal, mins = s.fuelFlow > 0.5 ? (f / (s.fuelFlow * s.fuelScale)) * 60 : 0
+      this.rows.fuel.textContent = `${f.toFixed(0)} gal${mins ? ` · ${mins >= 60 ? `${Math.floor(mins / 60)} h ${Math.round(mins % 60)}` : Math.round(mins)} min` : ''}` }
+    // (the guide: within 6 km of a strip, flown its way)
+    if (g && g.dist < 6000 && !g.onStrip) {
+      this.ils.style.display = 'block'
+      ;(this.ils.firstChild as HTMLElement).textContent = `${g.name} · ${g.dist >= 1000 ? `${(g.dist / 1000).toFixed(1)} km` : `${Math.round(g.dist)} m`}${g.slope > 4 ? ` · ${g.slope.toFixed(1)}° STEEP` : ''}${Math.abs(g.glide) < 0.25 && Math.abs(g.side) < 0.3 ? ' · ON PATH' : ''}`
+      const box = this.ils.lastChild as HTMLElement
+      ;(box.querySelector('.gs') as HTMLElement).style.top = `${50 + g.glide * 42}%`
+      ;(box.querySelector('.loc') as HTMLElement).style.left = `${50 - g.side * 42}%`
+    } else this.ils.style.display = 'none'
+    if (yard && s.grounded && s.speed < 1.5 && this.msgT <= 0.3) { this.msg.textContent = `${yard.name} — refuelled here; REPAIR on the wheel (Q)`; this.msgT = 0.3 }
     // warnings: the stall, the ground closing (FULL aids), flaps too fast, damage
     let w = ''
     if (s.wrecked) w = 'CRASHED'
@@ -710,7 +1161,10 @@ body.touch .oth-plane-help{display:none}
     else if (s.horn) w = 'STALL WARNING'
     else if (aids === 'full' && !s.grounded && s.v.y < -3 && agl / -s.v.y < 6) w = 'PULL UP'
     else if (s.flapDeg > 0.5 && s.airspeed > 90 * KT) w = 'TOO FAST FOR FLAPS'
-    else if (!s.engine && !s.grounded) w = 'ENGINE OFF — GLIDE'
+    else if (!s.engine && !s.grounded) w = s.fuelTotal <= 0.05 ? 'OUT OF FUEL — GLIDE' : 'ENGINE OFF — GLIDE'
+    else if (s.carbIce > 0.3 && s.engine) w = aids === 'off' ? 'ENGINE ROUGH — CARB HEAT (H)' : 'ENGINE ROUGH — ICE'
+    else if (s.fuelTotal < 6 && s.engine) w = 'FUEL LOW'
+    else if (s.airspeed > 165 * KT) w = 'OVERSPEED'
     this.warn.textContent = w
   }
 }
@@ -718,9 +1172,11 @@ body.touch .oth-plane-help{display:none}
 const GLASS_VERT = /* glsl */ `
 out vec3 vWorld;
 out vec3 vN;
+out vec3 vLocal;
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vWorld = w.xyz;
+  vLocal = position;
   vN = normalize(mat3(modelMatrix) * normal);
   gl_Position = projectionMatrix * viewMatrix * w;
 }
@@ -728,13 +1184,58 @@ void main() {
 const GLASS_FRAG = /* glsl */ `
 ${FRAG_OUT}
 ${ATMOS_GLSL}
+${DROPS_GLSL}
+in vec3 vWorld;
+in vec3 vN;
+in vec3 vLocal;
+void main() {
+#ifdef DROPS
+  vec3 dDlx = dFdx(vLocal), dDly = dFdy(vLocal), dWx = dFdx(vWorld), dWy = dFdy(vWorld);
+#endif
+  vec3 V = normalize(uCamPos - vWorld);
+  vec3 N = normalize(vN);
+  float F = 0.12 + 0.6 * pow(1.0 - abs(dot(N, V)), 4.0);
+  vec3 c = mix(vec3(0.05, 0.07, 0.08), uSkyHorizon, F);
+  float ga = 0.05 + 0.3 * F;
+#ifdef DROPS
+  // THE RAIN'S DROPS (Drops.ts — the cars' own): each a small lens — from outside the sky on its shoulder, from the
+  // seat the world through it turned over; a run's wet thread a film on the pane
+  {
+    vec3 dTw, dBw;
+    vec4 dr = dropsOn(vLocal, dDlx, dDly, dWx, dWy, 1.0, dTw, dBw);
+    if (dr.z > 0.003) {
+      vec3 lean = dTw * dr.x + dBw * dr.y;
+      vec3 Nd = normalize(N + lean * (gl_FrontFacing ? 0.85 : -0.85));
+      vec3 Rd = reflect(-V, Nd);
+      vec3 dc;
+      if (gl_FrontFacing) dc = c * 0.8 + skyColor(vec3(0.0, 1.0, 0.0)) * 0.25;
+      else {
+        vec3 Ld = normalize(-V - lean * 1.6);
+        dc = mix(vec3(0.09, 0.1, 0.07) * (uAmbSky + uSunColor * 0.5), skyColor(normalize(vec3(Ld.x, abs(Ld.y) + 0.02, Ld.z))), smoothstep(-0.2, 0.25, Ld.y));
+      }
+      dc += uSunColor * pow(max(dot(Rd, uSunDir), 0.0), 90.0) * 1.6;
+      c = mix(c, dc, dr.z);
+      ga = mix(ga, 0.8, dr.z);
+    }
+    ga = min(1.0, ga + 0.1 * dr.w);
+  }
+#endif
+  gl_FragColor = vec4(applyAtmos(c, vWorld), ga);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`
+/** a lamp's lens: its colour dark when off, bright (past white — the bloom) when lit; the haze dims it less (a light) */
+const LENS_FRAG = /* glsl */ `
+${FRAG_OUT}
+${ATMOS_GLSL}
+uniform vec3 uC;
+uniform float uK;
 in vec3 vWorld;
 in vec3 vN;
 void main() {
-  vec3 V = normalize(uCamPos - vWorld);
-  float F = 0.12 + 0.6 * pow(1.0 - abs(dot(normalize(vN), V)), 4.0);
-  vec3 c = mix(vec3(0.05, 0.07, 0.08), uSkyHorizon, F);
-  gl_FragColor = vec4(applyAtmos(c, vWorld), 0.05 + 0.3 * F);
+  vec3 c = mix(uC * 0.18 + 0.03, uC * 3.2, uK);
+  gl_FragColor = vec4(mix(applyAtmos(c, vWorld), c, 0.6 * uK), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

@@ -89,6 +89,8 @@ fn events() -> Vec<Value> {
         Ev::Rope { sid: 3, state: overhill_server::proto::RopeState::Hooked, to: 2, point: 1, len: 12.5, reel: true, x: 0.0, y: 0.0, z: 0.0 },
         Ev::Seat { sid: 4, to: 300, seat: 2 },
         Ev::Seat { sid: 4, to: 0, seat: 0 },
+        Ev::Pdmg { sid: 4, parts: 0b1010_0001 },
+        Ev::Pdmg { sid: 4, parts: 0 },
         Ev::Notice { text: "The server restarts for an update in 5 minutes — you'll be back in on your own" },
         Ev::Vote { sid: 3, by: 2, votes: 2, need: 5 },
         Ev::Said { sid: 2, phrase: 7 },
@@ -151,6 +153,7 @@ fn intents() -> Vec<Value> {
         json!({ "t": "call", "req": 21, "kind": "drop" }),
         json!({ "t": "wear", "req": 21, "title": "runner", "gear": ["rack"] }),
         json!({ "t": "wear", "req": null, "title": "", "gear": [] }),
+        json!({ "t": "pdmg", "req": null, "parts": 161 }),
     ];
     v.into_iter().map(|j| json!({ "hex": hex(&wire::encode_intent(&j).unwrap_or_else(|e| panic!("{j}: {e}"))), "json": j })).collect()
 }

@@ -340,6 +340,8 @@ pub enum Ev<'a> {
     Look { sid: u32, title: &'a str, gear: &'a [String] },
     /// (to the one player) what an event has just unlocked for them — the rewards' ids — and their counts now.
     Earned { items: &'a [String], played: u32, wins: u32 },
+    /// What's broken on player `sid`'s plane (proto `Pdmg`) — told on change and to whoever joins.
+    Pdmg { sid: u32, parts: u32 },
 }
 
 #[derive(Serialize)]
@@ -494,6 +496,8 @@ struct Member {
     rope: Option<proto::Rope>,
     /// A PASSENGER: in player .0's car at seat .1 (1–3) — told to whoever joins after.
     seat: Option<(u32, u8)>,
+    /// Their plane's damage (proto `Pdmg` — 0 whole), told to whoever joins after.
+    pdmg: u32,
     /// What they may still say (chat, quick phrases: one every 2 s, three at once) and when it was last counted.
     say: f32,
     say_at: Instant,
@@ -683,7 +687,7 @@ impl World {
                     }
                     None => Fight::new(),
                 };
-                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), since: self.joins, dents: vec![], rope: None, seat: None, say: 3.0, say_at: now, feats });
+                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), since: self.joins, dents: vec![], rope: None, seat: None, pdmg: 0, say: 3.0, say_at: now, feats });
                 self.joins += 1;
                 self.stats.joins.fetch_add(1, Ordering::Relaxed);
                 self.online.store(self.members.len() as u32, Ordering::Relaxed);
@@ -729,6 +733,9 @@ impl World {
                     }
                     if let Some((to, seat)) = om.seat {
                         self.to(sid, &Ev::Seat { sid: *o, to, seat });
+                    }
+                    if om.pdmg != 0 {
+                        self.to(sid, &Ev::Pdmg { sid: *o, parts: om.pdmg });
                     }
                     if !om.feats.title.is_empty() || !om.feats.gear.is_empty() {
                         self.to(sid, &Ev::Look { sid: *o, title: &om.feats.title, gear: &om.feats.gear });
@@ -1361,6 +1368,17 @@ impl World {
                 self.db.put_feats(&self.members[&sid].pid, &self.members[&sid].feats);
                 let m = &self.members[&sid];
                 self.all(&Ev::Look { sid, title: &m.feats.title, gear: &m.feats.gear });
+                Ok(())
+            }
+            ClientMsg::Pdmg { parts } => {
+                if parts & !proto::PDMG_BITS != 0 {
+                    return Err("bad pdmg".into());
+                }
+                let m = self.members.get_mut(&sid).ok_or("who?")?;
+                if m.pdmg != parts {
+                    m.pdmg = parts;
+                    self.others(sid, &Ev::Pdmg { sid, parts });
+                }
                 Ok(())
             }
             ClientMsg::Seen { cells } => self.seen(sid, cells),
@@ -2429,6 +2447,27 @@ mod tests {
         w.handle(Cmd::Leave { sid: b });
         assert_eq!(host_of(&events(&mut rc)), Some(c));
         act(&mut w, c, ClientMsg::Sky { hour: None, weather: proto::SkySet::Rain, wait: false }).unwrap();
+    }
+
+    #[test]
+    fn a_planes_damage_is_relayed_and_told_to_newcomers() {
+        let mut w = world();
+        let (a, _ra) = join(&mut w, "a");
+        let (_b, mut rb) = join(&mut w, "b");
+        let _ = names(&mut rb);
+        act(&mut w, a, ClientMsg::Pdmg { parts: 0b101 }).unwrap();
+        let got = events(&mut rb);
+        assert!(got.iter().any(|e| e["t"] == "pdmg" && e["sid"] == a && e["parts"] == 5), "{got:?}");
+        // (the same again: not told twice; a bit past the mask: refused)
+        act(&mut w, a, ClientMsg::Pdmg { parts: 0b101 }).unwrap();
+        assert!(!names(&mut rb).iter().any(|g| g == "pdmg"));
+        assert!(act(&mut w, a, ClientMsg::Pdmg { parts: 1 << 20 }).is_err());
+        // C comes: told A's broken plane; whole again — the next newcomer isn't
+        let (_c, mut rc) = join(&mut w, "c");
+        assert!(names(&mut rc).iter().any(|g| g == "pdmg"));
+        act(&mut w, a, ClientMsg::Pdmg { parts: 0 }).unwrap();
+        let (_d, mut rd) = join(&mut w, "d");
+        assert!(!names(&mut rd).iter().any(|g| g == "pdmg"));
     }
 
     #[test]

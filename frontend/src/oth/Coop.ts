@@ -34,6 +34,8 @@ export interface Local {
   trailer: { p: GFX.Vector3; q: GFX.Quaternion; hitched: boolean } | null
   /** On foot, the gun up (the others raise it on our walker; `q` carries the aim's pitch then). */
   aim?: boolean
+  /** OUR PLANE where it stands while we aren't flying it (slot 3 — the others draw it there). */
+  plane?: { p: GFX.Vector3; q: GFX.Quaternion } | null
 }
 
 const SEND_EVERY = 0.05
@@ -51,7 +53,7 @@ export class Coop {
   /** The world's rocks and grass (main.ts): what's built treads the ground. */
   worldParts: (() => { rocks: { mark(id: string, x: number, z: number, r: number): void }; grass: { refresh(): void } }) | null = null
   private readonly chip: HTMLDivElement
-  private readonly last = { p: new GFX.Vector3(Infinity, 0, 0), q: new GFX.Quaternion(), kind: -1, parked: -1, t: 0, tp: new GFX.Vector3(Infinity, 0, 0), th: false, aim: false }
+  private readonly last = { p: new GFX.Vector3(Infinity, 0, 0), q: new GFX.Quaternion(), kind: -1, parked: -1, t: 0, tp: new GFX.Vector3(Infinity, 0, 0), th: false, aim: false, pp: new GFX.Vector3(Infinity, 0, 0), pq: new GFX.Quaternion() }
   private sinceSend = 0
   private hudT = 0
   private readonly names = new Map<number, string>()
@@ -65,7 +67,7 @@ export class Coop {
     atmos: Atmosphere,
     shadow: TerrainShadow,
     farGrid: GFX.Vector4,
-    urls: { char: string; moto: string; rider: string; fight: string; rope?: string; climb?: string },
+    urls: { char: string; moto: string; rider: string; fight: string; rope?: string; climb?: string; plane?: string },
     private readonly toast: (m: string, ms?: number) => void,
     tier: Tier,
     private readonly camera: GFX.PerspectiveCamera,
@@ -145,6 +147,7 @@ export class Coop {
       const aim = !!me.aim && me.kind === Kind.Foot
       const moved = me.p.distanceToSquared(this.last.p) > 0.0004 || Math.abs(me.q.dot(this.last.q)) < 0.99999 || me.kind !== this.last.kind || (me.parked?.kind ?? -1) !== this.last.parked || aim !== this.last.aim
         || (!!me.trailer && (me.trailer.p.distanceToSquared(this.last.tp) > 0.0004 || me.trailer.hitched !== this.last.th))
+        || (!!me.plane !== Number.isFinite(this.last.pp.x)) || (!!me.plane && (me.plane.p.distanceToSquared(this.last.pp) > 0.0004 || Math.abs(me.plane.q.dot(this.last.pq)) < 0.99999))
       // (20 a second: the time left over carried to the next — reset to 0, three frames at 60 fps came to a hair under
       //  50 ms and it went every 4th: 13–16 a second, measured — scripts/harness/syncplay.mjs)
       if ((moved && this.sinceSend >= SEND_EVERY - 1e-4) || this.sinceSend >= STILL_EVERY) {
@@ -154,7 +157,10 @@ export class Coop {
         if (me.parked) ents.push({ slot: Slot.ParkedCar, kind: me.parked.kind, flags: 0, p: [me.parked.p.x, me.parked.p.y, me.parked.p.z], q: [me.parked.q.x, me.parked.q.y, me.parked.q.z, me.parked.q.w] })
         const tr = me.trailer
         if (tr) ents.push({ slot: Slot.Trailer, kind: Kind.Trailer, flags: (tr.hitched ? FLAG_HITCHED : 0) | (jump ? FLAG_TELEPORT : 0), p: [tr.p.x, tr.p.y, tr.p.z], q: [tr.q.x, tr.q.y, tr.q.z, tr.q.w] })
+        const pl = me.plane
+        if (pl) ents.push({ slot: Slot.Plane, kind: Kind.Plane, flags: 0, p: [pl.p.x, pl.p.y, pl.p.z], q: [pl.q.x, pl.q.y, pl.q.z, pl.q.w] })
         S.sendPose(ents)
+        if (pl) { this.last.pp.copy(pl.p); this.last.pq.copy(pl.q) } else this.last.pp.x = Infinity
         this.last.p.copy(me.p); this.last.q.copy(me.q); this.last.kind = me.kind; this.last.parked = me.parked?.kind ?? -1; this.last.aim = aim
         if (tr) { this.last.tp.copy(tr.p); this.last.th = tr.hitched }
         this.sinceSend = moved ? Math.min(SEND_EVERY, Math.max(0, this.sinceSend - SEND_EVERY)) : 0

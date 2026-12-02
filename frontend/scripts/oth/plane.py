@@ -626,10 +626,28 @@ def cabin():
         bm = new_bm()
         x = side * 0.27
         # (the wheel at chest height — 2026-12-02: it sat by the knees, out of the pilot's view)
-        tube(bm, P(x, 1.71, 1.68), P(x, 1.97, 1.68), 0.018, STEEL, 8)
-        box(bm, P(x, 1.98, 1.68), (0.10, 0.015, 0.02), BLACK)
-        for sx in (-1, 1): tube(bm, P(x + sx * 0.10, 1.98, 1.68), P(x + sx * 0.13, 1.98, 1.80), 0.018, BLACK, 8)
-        box(bm, P(x, 1.985, 1.68), (0.014, 0.006, 0.01), lin(150, 130, 60))  # (the centre's badge)
+        tube(bm, P(x, 1.71, 1.68), P(x, 1.96, 1.68), 0.018, STEEL, 8)
+        # (2026-12-02 — PLANE.md §8, "the yoke's horns are plain boxes": a RAM'S HORN now) the hub: a flat drum on the
+        # shaft's end, its face toward the pilot, the maker's badge on it
+        tube(bm, P(x, 1.955, 1.68), P(x, 1.99, 1.68), 0.034, BLACK, 14)
+        disc(bm, P(x, 1.9905, 1.68), Vector((0, 1, 0)), 0.02, lin(150, 130, 60), 12)
+        # each HORN out of the hub's side: a quarter-arc out and up, raked back toward the pilot 2 cm, a moulded
+        # spoke (thin) then the rubber GRIP (thick, from half way to its rounded end — the hands' place: Plane.hands)
+        for sx in (-1, 1):
+            N = seg(9, 5)
+            pts = []
+            for i in range(N + 1):
+                t = i / N; a = t * math.pi / 2
+                pts.append(P(x + sx * (0.028 + 0.10 * math.sin(a)), 1.975 + 0.02 * t, 1.66 + 0.13 * (1 - math.cos(a))))
+            for i in range(N):
+                t = (i + 0.5) / N
+                grip = t > 0.42
+                r = 0.017 if grip else 0.012
+                tube(bm, pts[i], pts[i + 1], r, DARK if grip else BLACK, seg(10, 6), caps=(i == N - 1))
+            # (a ridge where the grip starts — the thumb's stop) and the rounded end
+            k = int(0.42 * N)
+            tube(bm, pts[k] - (pts[k + 1] - pts[k]) * 0.15, pts[k] + (pts[k + 1] - pts[k]) * 0.15, 0.021, BLACK, 10)
+            tube(bm, pts[N], pts[N] + (pts[N] - pts[N - 1]).normalized() * 0.012, 0.016, DARK, 10, r1=0.008)
         obj(f'yoke_{nm}', bm, P(x, 1.71, 1.68), {'kind': 'yoke', 'axis_push': gl(Vector((0, 1, 0))), 'push_limits': [-0.08, 0.06], 'axis_turn': gl(Vector((0, 1, 0))), 'turn_limits': [-70, 70], 'note': 'push (m, + = forward: nose down) and turn (deg, + = right roll)'})
         # its RUDDER PEDALS (each foot's — slide fore / aft with the rudder; the toes tip for the brakes)
         for foot, fx in (('l', -0.09), ('r', 0.09)):

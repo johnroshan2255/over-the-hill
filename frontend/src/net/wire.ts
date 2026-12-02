@@ -96,6 +96,8 @@ export type Ev =
   | { t: 'look'; sid: number; title: string; gear: string[] }
   /** (to us alone) what an event has just unlocked — the rewards' ids — and our counts now */
   | { t: 'earned'; items: string[]; played: number; wins: number }
+  /** what's broken on player sid's plane (Plane.ts PDMG bits; 0 whole) */
+  | { t: 'pdmg'; sid: number; parts: number }
 
 export type EventKind = 'race' | 'climb' | 'king' | 'hide' | 'drop' | 'convoy'
 /** Why a player is reported. */
@@ -141,6 +143,7 @@ export type Intent =
   | { t: 'enter'; event: number }
   | { t: 'call'; kind: EventKind | 'any' }
   | { t: 'wear'; title: string; gear: string[] }
+  | { t: 'pdmg'; parts: number }
 
 // ---- the schema, compiled once
 type Ty =

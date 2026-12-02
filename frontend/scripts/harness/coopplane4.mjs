@@ -100,7 +100,7 @@ await pa.evaluate(() => {
 })
 // F pressed by B in the air: nothing — held till it's down (A climbing — heavier with three aboard)
 for (let i = 0; i < 60; i++) { await sleep(500); const h = await pa.evaluate(() => { const s = window.__oth.plane.sim; return s.p.y - window.__oth.world.map.height(s.p.x, s.p.z) }); if (h > 35) break }
-console.log('A\'s mass with three aboard', await pa.evaluate(() => window.__oth.plane.sim.mass))
+console.log('A\'s mass with three aboard', await pa.evaluate(() => window.__oth.plane.sim.mass), await pa.evaluate(() => { const s = window.__oth.plane.sim; return JSON.stringify({ flying: window.__oth.flying, eng: s.engine, rpm: Math.round(s.rpm), thr: s.ctl.throttle, brk: s.ctl.brake, fuel: +s.fuelTotal.toFixed(1), spd: +s.speed.toFixed(2), gr: s.grounded, gear: s.gear, wreck: s.wrecked, prop: s.propBent, water: s.inWater, pilot: !!window.__oth.plane.pilot }) }))
 const air = await pa.evaluate(() => { const s = window.__oth.plane.sim; return { agl: +(s.p.y - window.__oth.world.map.height(s.p.x, s.p.z)).toFixed(1), kt: +(s.airspeed / 0.5144).toFixed(0) } })
 await pb.evaluate(() => window.__oth.foot()); await sleep(800)
 const bAir = await pb.evaluate(() => ({ p: window.__oth.passenger, you: window.__oth.youPos() }))

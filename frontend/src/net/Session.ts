@@ -111,6 +111,8 @@ export interface Remote {
   /** Their TOW ROPE as last told (Tow.ts): null — on its drum; `at` when it was told (performance.now: the reel's
    *  length run on between their word). */
   rope: { state: RopeState; to: number; point: number; len: number; reel: boolean; x: number; y: number; z: number; at: number } | null
+  /** Their PLANE's damage (Plane.ts PDMG bits — the `pdmg` event; 0 whole). */
+  pdmg: number
 }
 
 /** A player's colour (their car's paint, their name tag, their flag) — from their id, the same on every screen. */
@@ -339,6 +341,13 @@ export class Session {
    *  player who joins after. */
   private car = ''
   private carPaint = ''
+  private planeDmg = 0
+  /** OUR PLANE's damage (Plane.ts PDMG bits), told when it changes — the others' copy of it shows the pieces. */
+  planeDamage(parts: number): void {
+    if (parts === this.planeDmg || this.closed) return
+    this.planeDmg = parts
+    this.send(encodeIntent({ t: 'pdmg', parts }))
+  }
   ride(car: string, paint = ''): void {
     paint = /^#[0-9a-f]{6}$/i.test(paint) ? paint.toLowerCase() : ''
     if ((car === this.car && paint === this.carPaint) || this.closed) return
@@ -431,7 +440,7 @@ export class Session {
     for (const p of w.state.players) {
       if (p.sid === w.you.sid) continue
       const r = this.remotes.get(p.sid)
-      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', weapon: 'fists', hp: 100, down: false, rope: null, title: '', gear: [] })
+      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', weapon: 'fists', hp: 100, down: false, rope: null, title: '', gear: [], pdmg: 0 })
       else { this.addPlayer(p.sid, p.id, p.name); evs.push({ t: 'joined', sid: p.sid, id: p.id, name: p.name }) }
     }
     this.seats.clear()
@@ -473,6 +482,7 @@ export class Session {
     // ours, told again: the car we drive, what's in our hands, the seat we sat in
     if (this.car) this.send(encodeIntent({ t: 'ride', car: this.car, paint: this.carPaint }))
     if (this.armed !== 'fists') this.send(encodeIntent({ t: 'arm', weapon: this.armed }))
+    if (this.planeDmg) this.send(encodeIntent({ t: 'pdmg', parts: this.planeDmg }))
     if (mySeat) {
       this.seat(mySeat.to, mySeat.seat).catch(() => {
         // (the seat's gone — their car left, or another sat in it: out, as the server would have said)
@@ -483,7 +493,7 @@ export class Session {
   }
 
   private addPlayer(sid: number, id: string, name: string): void {
-    this.remotes.set(sid, { sid, id, name, colour: colourOf(id), car: '', paint: '', tracks: new Map(), clock: newClock(), weapon: 'fists', hp: 100, down: false, rope: null, title: '', gear: [] })
+    this.remotes.set(sid, { sid, id, name, colour: colourOf(id), car: '', paint: '', tracks: new Map(), clock: newClock(), weapon: 'fists', hp: 100, down: false, rope: null, title: '', gear: [], pdmg: 0 })
   }
 
   private message(b: Uint8Array): void {
@@ -543,6 +553,7 @@ export class Session {
       case 'left': this.remotes.delete(e.sid); this.seats.delete(e.sid); break
       case 'seat': { if (e.to) this.seats.set(e.sid, { to: e.to, seat: e.seat }); else this.seats.delete(e.sid); break }
       case 'sky': this.sky = e; break
+      case 'pdmg': { const r = this.remotes.get(e.sid); if (r) r.pdmg = e.parts; break }
       case 'survey': this.crew = e; break
       case 'look': { if (e.sid === this.me.sid) { this.title = e.title; this.gear = e.gear } const r = this.remotes.get(e.sid); if (r) { r.title = e.title; r.gear = e.gear } break }
       case 'rope': {
