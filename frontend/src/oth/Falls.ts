@@ -3,14 +3,18 @@ import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
 import { type CullPart, cullHidden } from './Bridges'
 import type { Horizon } from './Horizon'
 import type { MapData } from './MapData'
+import { POND_GLSL } from './pond'
+import { gameParams } from '../settings'
 
 /**
  * WATERFALLS (meta.water.falls — scripts/oth/scenery.mjs): each a SHEET of falling water from its lip to the plunge
- * pool, arcing out a little as it drops (more the taller it is), white streaks racing down over light blue, ragged
- * strands at its edges; at its foot a churning FOAM disc spreading on the pool and a soft drift of MIST. Cheap: a
- * fall in two draws (its sheet, its foot), only when it's in view and not behind the hills; the paint noise the only
- * texture.
+ * pool, arcing out a little as it drops (more the taller it is) — THE POND WATER standing up (pond.ts — 2026-12-02, the
+ * user: "whenever we have a waterfall we use something different … what I want is the same pond water in all places"):
+ * its colour, its sky, its glint, its ripples racing down as the water falls; ragged at its edges. Cheap: a fall in one
+ * draw, only when it's in view and not behind the hills; the paint noise the only texture. (Its foot's foam disc and
+ * mist — white, glowing, a look of their own — are off; ?fallfoot=1 draws them, the A/B.)
  */
+const FOOT = gameParams().get('fallfoot') === '1'
 /** A fall's sheet in rows: at least this many (a tall one more — one every ~5 m of its drop). */
 const MIN_ROWS = 12
 
@@ -160,7 +164,8 @@ export class Falls {
       const footMesh = new GFX.Mesh(feet, footMat)
       footMesh.renderOrder = 7
       const one = new GFX.Group()
-      one.add(sheetMesh, footMesh)
+      one.add(sheetMesh)
+      if (FOOT) one.add(footMesh)
       this.group.add(one)
       this.parts.push({ obj: one, box })
     }
@@ -186,51 +191,33 @@ void main() {
 const SHEET_FRAG = /* glsl */ `
 ${FRAG_OUT}
 ${ATMOS_GLSL}
+${POND_GLSL}
 in vec2 vUV;
 in float vDrop;
 in vec3 vWorld;
-// (2026-10-27, "real waterfall effect like in Over the Hill — cheap"): PAINTED in three tones — deep teal where the
-// water is a clear sheet, light aqua, white foam — not a frosted pane. Two noise layers race down at different scales
-// and speeds (big slow ropes of water, fast fine strands); the lip a smooth glassy curl (dark teal, a bright line where
-// it breaks over); whiter as it falls (air beaten into it); the edges torn into strands; the foot lost in white spray.
-const vec3 DEEP = vec3(0.07, 0.25, 0.3);
-const vec3 AQUA = vec3(0.36, 0.66, 0.72);
-const vec3 FOAM = vec3(0.9, 0.95, 0.97);
 void main() {
   float down = vUV.y * vDrop, across = vUV.x * 2.2;
   float t = vUV.y;
-  // AS PLAYCANVAS'S WATER (2026-11-30 — the user: "the waterfall looks bad, the ponds real good"; scripts/esm/water.mjs):
-  // the falling sheet SHADED as water — its own facing tilted by the detail, the sky by Fresnel, white where air is
-  // beaten into it — not three flat painted tones sliding down at one speed. The two reads it had, nothing more.
-  // FALLING WATER SPEEDS UP: the texture's way down is the TIME the water has fallen, √(2·d / g) — its streaks crawl
-  // over the lip, stretch and race lower down (a fixed speed read as a belt)
+  // FALLING WATER SPEEDS UP: the ripples are carried down by the TIME the water has fallen, √(2·d / g) — they crawl over
+  // the lip, stretch and race lower down (a fixed speed read as a belt)
   float tau = sqrt(2.0 * down / 9.81);
-  float a1 = texture(uNoise, vec2(across / 1.1, (tau - uTime) * 0.55)).r;
-  float a2 = texture(uNoise, vec2(across / 0.32 + 0.37, (tau - uTime) * 1.6 + 0.21)).g;
-  // AIR: none in the glassy curl over the lip, more the further it falls, in ropes (a1) and strands (a2)
-  float lip = 1.0 - smoothstep(0.0, min(0.35, 1.2 / vDrop), t);
-  // (2026-11-30, the user: "water cut offs — I want continuous water fall": the clear teal over grey rock read as more
-  //  rock, the sheet as a strand of foam down one side; a fall this steep is aerated water across its width — more air
-  //  sooner, the clear water lighter and nearly opaque)
-  float air = clamp(0.55 * a1 + 0.45 * a2 + 0.6 * smoothstep(0.02, 0.5, t) - 0.18, 0.0, 1.0) * (1.0 - lip);
-  float foam = smoothstep(0.25, 0.7, air);
-  // the sheet's facing (from the screen: no attribute), toward the eye, tilted by the detail across and down it
   vec3 V = normalize(uCamPos - vWorld);
+  float dcam = length(uCamPos - vWorld);
+  // the pond's ripples in the sheet's own metres (across it, down it), the layers falling with it
+  vec2 slope = pondRipple(vec2(across, tau * 6.0), vec2(0.0, uTime * 6.0), 1.0 - smoothstep(25.0, 160.0, dcam));
+  // the sheet's facing (from the screen: no attribute), toward the eye, tilted by them as the pond's up is
   vec3 Ns = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   if (dot(Ns, V) < 0.0) Ns = -Ns;
-  vec3 across3 = normalize(cross(vec3(0.0, 1.0, 0.0), Ns) + vec3(1e-4, 0.0, 0.0));
-  vec3 N = normalize(Ns + across3 * (a2 - 0.5) * 0.7 + vec3(0.0, (a1 - 0.5) * 0.5, 0.0));
-  float F = 0.02 + 0.6 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
-  // the body: clear dark water over the lip, its colour lighter as it thins and falls; then the foam's white
-  vec3 light = ambient(vec3(0.0, 1.0, 0.0)) * 1.25 + uSunColor * 0.55;
-  vec3 c = mix(DEEP, AQUA, 0.35 + smoothstep(0.0, 0.4, t) * 0.5 + 0.15 * a1) * light;
-  c = mix(c, uSkyHorizon * vec3(0.8, 0.92, 0.97), F * (1.0 - foam)); // (the sky on the clear water: a vertical sheet sees its horizon)
-  c = mix(c, FOAM * light, foam);
-  // the foot lost in spray
-  c = mix(c, FOAM * light, smoothstep(0.8, 0.98, t));
-  // torn edges (strands), the clear water see-through a little, the spray thinning out at the bottom
-  float edge = 1.0 - smoothstep(0.55, 1.0, abs(vUV.x) + (a2 - 0.5) * 0.5 + (a1 - 0.5) * 0.2);
-  float alpha = edge * mix(0.92, 1.0, max(foam, F)) * smoothstep(0.0, 0.02, t) * (1.0 - smoothstep(0.9, 1.0, t) * (0.5 + 0.5 * a2));
+  vec3 acrossW = normalize(cross(vec3(0.0, 1.0, 0.0), Ns) + vec3(1e-4, 0.0, 0.0));
+  vec3 downW = normalize(cross(acrossW, Ns));
+  vec3 N = normalize(Ns - acrossW * slope.x - downW * slope.y);
+  // the pond's water, as a pond a couple of metres deep reads (k: its depth's 1 − e^(−0.55 d) at ~2 m)
+  float F;
+  vec3 c = pondSurface(N, V, 0.67, 1.0, F);
+  // torn edges (strands), clear in over the lip, thinning out into the pool at the foot
+  float n = texture(uNoise, vec2(across / 1.1, (tau - uTime) * 0.55)).r;
+  float edge = 1.0 - smoothstep(0.6, 1.0, abs(vUV.x) + (n - 0.5) * 0.35);
+  float alpha = edge * (0.9 + 0.08 * F) * smoothstep(0.0, 0.03, t) * (1.0 - smoothstep(0.88, 1.0, t) * (0.6 + 0.4 * n));
   if (alpha < 0.02) discard;
   gl_FragColor = vec4(applyAtmos(c, vWorld), alpha);
   #include <tonemapping_fragment>

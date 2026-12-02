@@ -424,7 +424,9 @@ export class OthAudio {
     this.engineBus = ctx.createGain()
     this.engineBus.gain.value = 0
     this.engineTone.connect(this.engineBus).connect(this.master)
-    void ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([ENGINE_WORKLET], { type: 'application/javascript' }))).then(() => {
+    // (no AudioWorklet off a secure origin — the game opened by its LAN address over http, 2026-12-02: the start threw
+    //  and the game never loaded. Then no engine voice; every other sound as ever)
+    if (ctx.audioWorklet) void ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([ENGINE_WORKLET], { type: 'application/javascript' }))).then(() => {
       this.engine = new AudioWorkletNode(ctx, 'oth-engine', { numberOfInputs: 0, outputChannelCount: [1] })
       this.engine.connect(this.engineTone)
       this.motoEngine = new AudioWorkletNode(ctx, 'oth-engine', { numberOfInputs: 0, outputChannelCount: [1] })
