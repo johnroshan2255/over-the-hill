@@ -26,12 +26,24 @@
 /* the key art, drifting slowly (a transform: no repaint) */
 /* (2026-11-27: a gentler drift — it was 6 % over the screen and zoomed to 8 % more: the picture drawn up to 1.4× its
    size, soft; and a lighter shade — the picture's own colours to the middle of the screen) */
-.oh-art { position: absolute; inset: -1.5%; background-size: cover; background-position: 60% 50%; animation: oh-drift 38s ease-in-out infinite alternate; will-change: transform; }
+/* (2026-12-02: "Beyond the Ridge" — the title painted into the picture's left: the picture held by its left edge so a
+   narrower screen loses its right, never the title) */
+.oh-art { position: absolute; inset: -1.5%; background-size: cover; background-position: 0% 0%; animation: oh-drift 38s ease-in-out infinite alternate; will-change: transform; }
 @keyframes oh-drift { from { transform: scale(1) translate3d(0, 0, 0); } to { transform: scale(1.03) translate3d(-0.8%, -0.5%, 0); } }
-.oh-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 5, 7, 0.72) 0%, rgba(5, 5, 7, 0.36) 30%, rgba(5, 5, 7, 0) 54%), linear-gradient(0deg, rgba(5, 5, 7, 0.55) 0%, rgba(5, 5, 7, 0) 24%); }
+/* (the shade only where the list stands — the bottom-left; the painted title above it kept bright) */
+.oh-shade { position: absolute; inset: 0; background: radial-gradient(ellipse 48% 62% at 0% 100%, rgba(5, 5, 7, 0.62) 0%, rgba(5, 5, 7, 0.3) 55%, rgba(5, 5, 7, 0) 100%), linear-gradient(0deg, rgba(5, 5, 7, 0.45) 0%, rgba(5, 5, 7, 0) 18%); }
 .oh-pause .oh-art, .oh-pause .oh-shade { display: none; }
+/* held upright: the whole picture across the top (its title whole), the list below it on the dark */
+.oh-tall .oh-art { background-size: 100% auto; background-repeat: no-repeat; background-color: #0b0d0a; animation: none; }
+/* (the picture's foot: 939 / 1674 of the width, its box 3 % larger — faded into the dark; the list just under it) */
+.oh-tall .oh-shade { background: linear-gradient(180deg, rgba(11, 13, 10, 0) calc(57.8vw - 1.5vh - 72px), #0b0d0a calc(57.8vw - 1.5vh)); }
+.oh-tall .oh-main { bottom: auto; top: calc(57.8vw - 1.5vh + 24px); }
+/* the list moved round the painted title (Menu.fitTitle): lower, or at the right */
+.oh-main.oh-main-low { bottom: clamp(28px, 4.5vh, 48px); }
+.oh-main.oh-main-right { left: auto; right: max(clamp(16px, 3vw, 56px), env(safe-area-inset-right)); bottom: clamp(36px, 9vh, 72px); width: min(300px, 36vw); }
 
-/* the brand */
+/* the brand — on the title screen the picture's own (painted in): ours there for screen readers alone */
+.oh-brand-painted { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .oh-brand { position: absolute; left: clamp(20px, 5vw, 72px); top: clamp(18px, 6vh, 64px); }
 .oh-brand h1 { margin: 0; font-family: var(--oh-title); font-weight: 400; font-size: clamp(48px, 8.5vw, 112px); line-height: 0.86; letter-spacing: 0.01em; text-transform: uppercase; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35); }
 .oh-brand p { margin: 10px 0 0; display: inline-block; padding: 4px 10px 3px; background: var(--oh-accent); color: var(--oh-accent-ink); font-weight: 700; font-size: clamp(13px, 1.4vw, 17px); letter-spacing: 0.22em; text-transform: uppercase; }

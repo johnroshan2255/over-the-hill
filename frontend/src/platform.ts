@@ -153,4 +153,4 @@ export function happytime(): void { call((s) => s.game.happytime()) }
 
 /** THE GAME'S NAME (2026-11-29 — CrazyGames: a name not easily confused with another game's; "Overhill" was a step from
  *  an existing off-road game's). One place: the title screen, the page's title, the garage's maker. */
-export const GAME_NAME = 'Ridgewild'
+export const GAME_NAME = 'Beyond the Ridge' // (2026-12-02, the user — was Ridgewild)

@@ -185,12 +185,33 @@ export class Menu {
     this.root.append(this.view)
     document.body.append(this.root)
     window.addEventListener('keydown', this.onKey, true)
+    if (mode === 'title') window.addEventListener('resize', this.fitTitle)
     this.render()
+  }
+
+  /** THE LIST AROUND THE PAINTED TITLE (2026-12-02 — the key art carries "Beyond the Ridge" at its top left): the
+   *  picture held by its top-left corner (upright: its whole width across the top), the title's foot worked out on the
+   *  screen, and the list under it — lowered if it must; with no room under it (a phone held sideways), at the right,
+   *  beside the truck. */
+  private readonly fitTitle = (): void => {
+    const W = innerWidth, H = innerHeight, tall = W < H
+    this.root.classList.toggle('oh-tall', tall)
+    const m = this.view.querySelector('.oh-main') as HTMLElement | null
+    if (!m) return
+    m.classList.remove('oh-main-low', 'oh-main-right')
+    // (the art: 1674 × 939, its box 1.5 % past the screen each side; the title's foot — its rules under OFF-ROAD
+    //  ADVENTURE — at 470 px of it)
+    const aw = W * 1.03, ah = H * 1.03, s = tall ? aw / 1674 : Math.max(aw / 1674, ah / 939), foot = -0.015 * H + 470 * s
+    if (m.getBoundingClientRect().top > foot + 10) return
+    m.classList.add('oh-main-low')
+    if (m.getBoundingClientRect().top > foot + 10) return
+    m.classList.replace('oh-main-low', 'oh-main-right')
   }
 
   close(): void {
     clearInterval(this.onlineTimer)
     window.removeEventListener('keydown', this.onKey, true)
+    window.removeEventListener('resize', this.fitTitle)
     document.body.classList.remove('oh-panel-open')
     this.root.remove()
   }
@@ -215,6 +236,7 @@ export class Menu {
     const key = `${this.mode}/${this.screen}/${this.tab}`, kept = this.shown === key ? [...this.view.querySelectorAll('.oh-list, .oh-side')].map((e) => e.scrollTop) : []
     this.shown = key
     this.draw()
+    if (this.mode === 'title') this.fitTitle()
     this.view.querySelectorAll('.oh-list, .oh-side').forEach((e, i) => { if (kept[i]) e.scrollTop = kept[i] })
     const sel = this.view.querySelector('.oh-list .sel') as HTMLElement | null, box = sel?.closest('.oh-list')
     if (sel && box) {
@@ -231,7 +253,8 @@ export class Menu {
   }
 
   private brand(title = GAME_NAME, sub = 'The Valley'): HTMLElement {
-    return el('header', 'oh-brand' + (this.mode === 'camp' ? ' oh-brand-camp' : ''), [el('h1', '', [title]), el('p', '', [sub])])
+    // (the title screen: the key art carries the title — "Beyond the Ridge · Off-Road Adventure", 2026-12-02)
+    return el('header', 'oh-brand' + (this.mode === 'camp' ? ' oh-brand-camp' : this.mode === 'title' ? ' oh-brand-painted' : ''), [el('h1', '', [title]), el('p', '', [sub])])
   }
 
   private mainItems(): MenuItem[] {

@@ -338,7 +338,12 @@ it you can click to repair"; "no trailers in the game, and no guns or fights —
 The user: *"make sure the note looks like the notes used in games, not a paper note; and even now I don't know what to
 do"*, CrazyGames' requirements (docs.crazygames.com/requirements), *"the how-to-play thing, they can skip it"*.
 
-- **Ridgewild** — the game's name (`platform.ts` `GAME_NAME`: the title, the garage's maker, `<title>`).
+- **Ridgewild** — the game's name (`platform.ts` `GAME_NAME`: the title, the garage's maker, `<title>`). RENAMED 2026-12-02
+  **Beyond the Ridge** at the user's word, with the new key art ("Beyond the Ridge · Off-Road Adventure" painted into it):
+  the title screen draws no title of its own now (`.oh-brand-painted`, for screen readers alone); the picture held by
+  its top-left corner, the list laid round the painted title (`Menu.fitTitle`: under it, lowered, or at the right on a
+  phone held sideways; upright, the picture across the top). The server's deploy files keep `ridgewild` (the service,
+  its user, its paths, the backups' names) — internal; the box isn't rented yet.
 - **The survey notes, a HUD panel** (`SurveyNote.ts`): near-black, square, condensed caps, the amber — at the side,
   never over the road (on a phone left of GET OUT's column); a square fills amber as a line is done (a pop, a soft
   two-note tick), the places found by name and the rest as hints, the land as a bar, READY and the lit

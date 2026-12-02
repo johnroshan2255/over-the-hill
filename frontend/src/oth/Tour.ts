@@ -214,7 +214,7 @@ const RADAR = ['.oth-radar', '.oth-radar-tab'], COMPASS = ['.oth-compass'], QUES
 const DRIVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD']
 
 const DESK: Step[] = [
-  show(undefined, 'Welcome to Ridgewild', 'A valley under fog, and you with a 4×4. A minute to learn the basics — or skip it.'),
+  show(undefined, 'Welcome to Beyond the Ridge', 'A valley under fog, and you with a 4×4. A minute to learn the basics — or skip it.'),
   show(RADAR, 'Minimap', 'Where you are (the arrow), the route (purple) and what\'s near. Click it — or press Tab — for the full map.'),
   show(COMPASS, 'Compass', 'Your heading — and the way to your target, with how far it is.'),
   show(QUEST, 'Your quest', 'What to do now. Click it — or press J — for the details: the steps, hints and the reward.'),
@@ -231,7 +231,7 @@ const DESK: Step[] = [
   show(undefined, 'You\'re ready', 'Follow your quest (top left): the ♜ marker and the purple route lead to the first tower. Esc pauses — How to play and this tutorial are in the pause menu.'),
 ]
 const TOUCH: Step[] = [
-  show(undefined, 'Welcome to Ridgewild', 'A valley under fog, and you with a 4×4. A minute to learn the basics — or skip it.'),
+  show(undefined, 'Welcome to Beyond the Ridge', 'A valley under fog, and you with a 4×4. A minute to learn the basics — or skip it.'),
   show(RADAR, 'Minimap', 'Where you are (the arrow), the route (purple) and what\'s near. Tap it for the full map.'),
   show(COMPASS, 'Compass', 'Your heading — and the way to your target, with how far it is.'),
   show(QUEST, 'Your quest', 'What to do now. Tap it for the details: the steps, hints and the reward.'),
