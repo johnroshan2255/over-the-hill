@@ -25,7 +25,7 @@ const status = document.getElementById('status')!
 // (a NEW GAME asked for on the title — save.ts: the progress erased before anything reads it, and straight in)
 const erased = eraseRequested()
 const directOnce = (() => { try { const d = sessionStorage.getItem('overhill.direct') === '1'; sessionStorage.removeItem('overhill.direct'); return d } catch { return false } })()
-const direct = ['tier', 'play', 'drive', 'x', 'z', 'hour', 'coop'].some((k) => url.has(k)) || continueRequested() || !!coopRequested() || directOnce || erased // (?coop=: into a co-op world)
+const direct = ['tier', 'play', 'drive', 'x', 'z', 'hour', 'coop', 'at'].some((k) => url.has(k)) || continueRequested() || !!coopRequested() || directOnce || erased // (?coop=: into a co-op world)
 
 const MAP = asset('oth/valley')
 const MAP_FILES = ['meta.json', 'height.pk', 'far.pk', 'mask.pk', 'trail.pk', 'mud.pk'] // (the packed grids — scripts/oth/pack.mjs)

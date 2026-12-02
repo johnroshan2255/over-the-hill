@@ -46,6 +46,8 @@ const TRAILER_REACH: f32 = 10.0;
 const BUILD_REACH: f32 = 40.0;
 /// Faster than this (m/s) without the teleport flag: the pose is ignored.
 const MAX_SPEED: f32 = 90.0;
+/// (the plane: past its Vne in a dive — 165 kt is 85 m/s — and a tailwind on it)
+const MAX_SPEED_PLANE: f32 = 130.0;
 const MAX_PIECES: usize = 800;
 const MAX_STROKES: usize = 3000;
 const MAX_PONDS: usize = 4;
@@ -1285,7 +1287,7 @@ impl World {
             if let Some((t, p)) = m.last {
                 let dt = now.duration_since(t).as_secs_f32().max(0.05);
                 let d = (e.p[0] - p[0]).hypot(e.p[2] - p[2]);
-                if e.flags & proto::FLAG_TELEPORT == 0 && d > MAX_SPEED * dt + 5.0 {
+                if e.flags & proto::FLAG_TELEPORT == 0 && d > (if e.kind == proto::KIND_PLANE { MAX_SPEED_PLANE } else { MAX_SPEED }) * dt + 5.0 {
                     return; // (a jump the car can't make: ignored — the next real pose goes through)
                 }
             }

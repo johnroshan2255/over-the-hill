@@ -303,6 +303,18 @@ export class OthAudio {
   private motoTone!: BiquadFilterNode
   private motoBus!: GainNode
   private motoOn = false
+  /** THE PLANE (main.ts — Plane.ts): its engine (a flat six: a third voice of the synth), the prop's drone, the wind
+   *  over it (louder with the airspeed, duller inside the cabin), the stall horn. null: no plane. */
+  plane: { running: boolean; rpm: number; throttle: number; pos: GFX.Vector3; airspeed: number; horn: boolean; inside: boolean; flying: boolean } | null = null
+  private planeEngine: AudioWorkletNode | null = null
+  private planeTone!: BiquadFilterNode
+  private planeBus!: GainNode
+  private planeOn = false
+  private propOsc: OscillatorNode | null = null
+  private propGain!: GainNode
+  private airGain!: GainNode
+  private airTone!: BiquadFilterNode
+  private hornGain!: GainNode
   private motoGear = 0
   private parkedWas = false
   private sense = 0
@@ -432,6 +444,9 @@ export class OthAudio {
       this.motoEngine = new AudioWorkletNode(ctx, 'oth-engine', { numberOfInputs: 0, outputChannelCount: [1] })
       this.motoEngine.connect(this.motoTone)
       this.motoEngine.port.postMessage({ voice: VOICES.moto })
+      this.planeEngine = new AudioWorkletNode(ctx, 'oth-engine', { numberOfInputs: 0, outputChannelCount: [1] })
+      this.planeEngine.connect(this.planeTone)
+      this.planeEngine.port.postMessage({ voice: VOICES.o470 })
     })
     this.motoTone = ctx.createBiquadFilter()
     this.motoTone.type = 'lowpass'
@@ -439,6 +454,27 @@ export class OthAudio {
     this.motoBus = ctx.createGain()
     this.motoBus.gain.value = 0
     this.motoTone.connect(this.motoBus).connect(this.master)
+    // THE PLANE's: its engine's bus; the prop's drone (the blades passing — 2 a turn: a buzz at ~87 Hz flat out); the
+    // wind (noise, band-passed — the airspeed's roar); the stall horn (a reed's square tone, gated)
+    this.planeTone = ctx.createBiquadFilter(); this.planeTone.type = 'lowpass'; this.planeTone.frequency.value = 9000
+    this.planeBus = ctx.createGain(); this.planeBus.gain.value = 0
+    this.planeTone.connect(this.planeBus).connect(this.master)
+    {
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 40
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420
+      this.propGain = ctx.createGain(); this.propGain.gain.value = 0
+      o.connect(lp).connect(this.propGain).connect(this.master); o.start(); this.propOsc = o
+      const n = ctx.sampleRate * 2, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0)
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true
+      this.airTone = ctx.createBiquadFilter(); this.airTone.type = 'bandpass'; this.airTone.frequency.value = 600; this.airTone.Q.value = 0.6
+      this.airGain = ctx.createGain(); this.airGain.gain.value = 0
+      src.connect(this.airTone).connect(this.airGain).connect(this.master); src.start()
+      const h = ctx.createOscillator(); h.type = 'square'; h.frequency.value = 520
+      const hl = ctx.createBiquadFilter(); hl.type = 'lowpass'; hl.frequency.value = 1800
+      this.hornGain = ctx.createGain(); this.hornGain.gain.value = 0
+      h.connect(hl).connect(this.hornGain).connect(this.master); h.start()
+    }
     // another car: this engine runs down (the new one gets its voice and starts once it's loaded — update)
     this.car.onCarChange = () => this.engine?.port.postMessage({ event: 'stop' })
     const load = (f: string) => fetch(BASE + f).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b))
@@ -491,6 +527,29 @@ export class OthAudio {
         glide(this.motoTone.frequency, 2000 + 8000 * nearM, ctx.currentTime, 0.2)
         glide(this.motoBus.gain, 0.75 * nearM, ctx.currentTime, 0.2)
       } else glide(this.motoBus.gain, 0, ctx.currentTime, 0.6)
+    }
+    // THE PLANE: its engine as its sim says (started / stopped — a prop strike, the key), the prop's drone, the wind
+    {
+      const P = this.plane, PE = this.planeEngine
+      const run = !!P && P.running
+      if (PE && run !== this.planeOn) { this.planeOn = run; PE.port.postMessage({ event: run ? 'start' : 'stop' }) }
+      if (P) {
+        const dP = camera.position.distanceTo(P.pos), nearP = Math.min(1, Math.max(0.05, 14 / Math.max(dP, 1)))
+        // (inside: the cabin's walls take the top off — the engine duller, the wind a rumble)
+        const muff = P.inside ? 0.45 : 1
+        if (PE && run) {
+          PE.port.postMessage({ set: [P.rpm, P.throttle, P.throttle, 700, 2700] })
+          glide(this.planeTone.frequency, (P.inside ? 1800 : 2500) + 6500 * nearP * muff, t, 0.2)
+          glide(this.planeBus.gain, 0.85 * nearP, t, 0.2)
+        } else glide(this.planeBus.gain, 0, t, 0.5)
+        const bp = (2 * Math.max(0, P.rpm)) / 60
+        if (this.propOsc && Number.isFinite(bp)) glide(this.propOsc.frequency, Math.max(8, bp), t, 0.1)
+        glide(this.propGain.gain, Math.min(1, P.rpm / 2600) * (0.05 + 0.1 * P.throttle) * nearP, t, 0.15)
+        const a = Math.min(1, P.airspeed / 75)
+        glide(this.airGain.gain, (P.flying ? 1 : nearP) * a * a * (P.inside ? 0.16 : 0.32), t, 0.2)
+        glide(this.airTone.frequency, (P.inside ? 280 : 500) + 900 * a, t, 0.2)
+        glide(this.hornGain.gain, P.horn && P.flying ? 0.05 : 0, t, 0.05)
+      }
     }
     // (the car parked — the rider on the bike: its engine runs down; back in, it starts again)
     // (… and a dead engine — Damage.ts — is silent till the car is mended)

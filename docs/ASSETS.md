@@ -91,3 +91,4 @@ Played by `src/oth/Audio.ts`. The engine, the rain and the ridge wind are synthe
 | … a light knock | `crash_light_0.mp3` … `_3` | the same pack (`impactPlate_medium_000`–`003`) | Kenney | mono MP3 64 k |
 | Glass: a pane out, a lamp broken | `glass_heavy_0.mp3` … `_2`, `glass_light_0.mp3` … `_2` | the same pack (`impactGlass_heavy`, `impactGlass_light` `_000`–`002`) | Kenney | mono MP3 64 k |
 | Spanners at work (the repair kit) | `tool_clank_0.mp3` … `_3` | the same pack (`impactMetal_light_000`–`003`) | Kenney | mono MP3 64 k |
+| `frontend/src/assets/models/vehicles/kestrel.glb`, `kestrel.m.glb` (the KESTREL — the four-seat bush plane, 2026-12-02) | made here: `scripts/oth/plane.py` (Blender, procedural — from the Cessna 180/185 class's public numbers, `docs/PLANE.md`; our own design) | — | the project's own |

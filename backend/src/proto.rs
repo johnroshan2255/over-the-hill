@@ -10,7 +10,7 @@
 //! ENTITY (17 B): [meta u8] [x y z f32] [rotation u32]
 //!   meta: slot (bits 0–1: 0 the player — what they control, 1 their car parked while they're on foot, 2 the trailer)
 //!         | kind (bits 2–4: 0 on foot, 1 the jeep, 2 the E30, 3 the motorbike, 4 the trailer, 5 seated in another's car —
-//!           a passenger: where is the seat's, which car and seat the `seat` event says)
+//!           a passenger: where is the seat's, which car and seat the `seat` event says; 6 on a ladder, 7 the plane)
 //!         | bit 5 teleported (no speed check) | bit 6 the trailer hitched | bit 7 aimed (on foot: the gun up)
 //!   rotation: the quaternion's "smallest three" — bits 30–31 which component is the largest (dropped, rebuilt from
 //!   the others, sign made +), then the other three in order, 10 bits each over ±1/√2 (≈ 0.08° steps).
@@ -253,6 +253,8 @@ pub const KIND_TRAILER: u8 = 4;
 pub const KIND_SEAT: u8 = 5;
 /// ON A TOWER'S LADDER (2026-11-28 — the climb, docs/PLAN_explore.md §3): the others play the ladder's clips on them.
 pub const KIND_CLIMB: u8 = 6;
+/// FLYING THE KESTREL (2026-12-02 — docs/PLANE.md): the plane's CG and its turn; the others draw the plane there.
+pub const KIND_PLANE: u8 = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entity {
@@ -284,7 +286,7 @@ impl Entity {
         let flags = ((m >> 5) & 1) as u16 | (((m >> 6) & 1) as u16) << 1 | (((m >> 7) & 1) as u16) << 2;
         let f = |o: usize| f32::from_le_bytes([raw[o], raw[o + 1], raw[o + 2], raw[o + 3]]);
         let p = [f(1), f(5), f(9)];
-        if slot > 2 || kind > KIND_CLIMB || !p.iter().all(|v| v.is_finite() && v.abs() < 1e5) {
+        if slot > 2 || kind > KIND_PLANE || !p.iter().all(|v| v.is_finite() && v.abs() < 1e5) {
             return None;
         }
         let q = unpack_quat(u32::from_le_bytes([raw[13], raw[14], raw[15], raw[16]]));
@@ -415,6 +417,15 @@ pub fn parse_poses_t(b: &[u8]) -> Option<(u32, Vec<Sent>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plane_pose() {
+        // (the Kestrel flown — kind 7: parsed, relayed as it came; past it, nothing — 3 bits only)
+        let e = Entity::new(0, KIND_PLANE, 0, [5168.0, 480.0, -1632.0], [0.1, 0.2, 0.0, 0.97]);
+        let back = parse_pose(&pose_frame(&[e])).unwrap();
+        assert_eq!(back[0].kind, KIND_PLANE);
+        assert_eq!(back[0].raw, e.raw);
+    }
 
     #[test]
     fn pose_round_trip() {

@@ -42,6 +42,9 @@ export interface EngineVoice {
 const V8: EngineVoice = { firing: [0, 0.875, 0.625, 0.25, 0.125, 0.5, 0.75, 0.375], bank: [0, 0, 0, 0, 1, 1, 1, 1], pipe: [2.5, 2.75], header: 0.45, muffler: 78, open: 2600, intake: 0.25, mech: 0.3, turbo: 0.55, gain: 1.0 }
 
 export const VOICES: Record<string, EngineVoice> = {
+  // THE KESTREL's flat six (O-470 class — docs/PLANE.md): even firing 120° apart, two banks of three, short straight
+  // stacks out under the cowl (hardly a muffler: the open, crackling rasp of a light plane), loud valvetrain
+  o470: { firing: [0, 4 / 6, 2 / 6, 5 / 6, 1 / 6, 3 / 6], bank: [0, 1, 0, 1, 0, 1], pipe: [0.9, 0.95], header: 0.3, muffler: 170, open: 3800, intake: 0.35, mech: 0.65, turbo: 0, gain: 1.15 },
   offroader: V8,
   // THE KIT'S CARS' voices (catalogue `voice`): a small-block V8 (the off-roader's burble, one pipe, no turbos); an
   // inline SIX (even, 120° apart: smooth, a low hum); a FOUR (the E30's order, a duller pipe); a DIESEL four (slow, loud in

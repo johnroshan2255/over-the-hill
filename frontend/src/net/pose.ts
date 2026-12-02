@@ -12,7 +12,8 @@
  */
 export const Slot = { Player: 0, ParkedCar: 1, Trailer: 2 } as const
 export type Slot = (typeof Slot)[keyof typeof Slot]
-export const Kind = { Foot: 0, Jeep: 1, E30: 2, Moto: 3, Trailer: 4, Seat: 5, Climb: 6 } as const
+// (7 the plane — the Kestrel, flown: its CG and its turn — 2026-12-02; the server's KIND_PLANE)
+export const Kind = { Foot: 0, Jeep: 1, E30: 2, Moto: 3, Trailer: 4, Seat: 5, Climb: 6, Plane: 7 } as const
 export type Kind = (typeof Kind)[keyof typeof Kind]
 export const FLAG_TELEPORT = 1, FLAG_HITCHED = 2, FLAG_AIM = 4
 export const ENTITY_BYTES = 17

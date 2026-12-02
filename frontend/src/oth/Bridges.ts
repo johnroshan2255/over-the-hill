@@ -38,13 +38,14 @@ export class Bridges {
 
 /** The wood's (and the landmarks') material: vertex colours, a stretched grain, this world's light; `glow` (a vertex
  *  attribute) burns warm at night — a cabin's window, a lantern. */
-export function woodMaterial(atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4): GFX.ShaderMaterial {
+export function woodMaterial(atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4, map?: GFX.Texture, cabin = false): GFX.ShaderMaterial {
   return new GFX.ShaderMaterial({
     glslVersion: GFX.GLSL3,
-    uniforms: { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid },
+    uniforms: { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, ...(map ? { uMap: { value: map } } : {}),
       // (the Wardens' REGIONS — Wardens.ts sets them on ITS material: x, z, radius, on; all off here)
       uRegion0: { value: new GFX.Vector4(0, 0, 1, 0) }, uRegion1: { value: new GFX.Vector4(0, 0, 1, 0) }, uRegion2: { value: new GFX.Vector4(0, 0, 1, 0) }, uRegion3: { value: new GFX.Vector4(0, 0, 1, 0) } },
-    defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}) },
+    // (map: a baked paint image × the vertex colour — the plane.s worn paint, Plane.ts)
+    defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...(map ? { OTH_MAP: '' } : {}), ...(cabin ? { OTH_CABIN: '' } : {}) },
     vertexShader: VERT,
     fragmentShader: FRAG,
   })
@@ -343,8 +344,15 @@ out vec3 vWorld;
 out vec3 vN;
 out vec3 vCol;
 out float vGlow;
+#ifdef OTH_MAP
+in vec2 uv;
+out vec2 vUv;
+#endif
 void main() {
   vGlow = glow;
+#ifdef OTH_MAP
+  vUv = uv;
+#endif
   mat4 M = modelMatrix;
 #ifdef USE_INSTANCING
   M = modelMatrix * instanceMatrix; // (the valley's props: one draw per kind — Props.ts)
@@ -445,6 +453,10 @@ in vec3 vWorld;
 in vec3 vN;
 in vec3 vCol;
 in float vGlow;
+#ifdef OTH_MAP
+uniform sampler2D uMap;
+in vec2 vUv;
+#endif
 // THE WARDENS' REGIONS (Wardens.ts, 2026-11-12 — "every region the same stone"): the stone's tone by where it stands —
 // 0 the Frozen Court under the white peaks (pale, blue-white), 1 the World Tree's country (warm, mossed green),
 // 2 the canyon's (ochre sandstone), 3 the lakes' (dark, damp slate); each fades out over the last 45 % of its radius.
@@ -468,6 +480,9 @@ void main() {
   // THE SURFACE (Builder.setSurf, packed with the glow: glow + 2 × surface) — 0 wood, 1 stone, 2 metal, 3 fabric, 4 plain
   float surf = floor(vGlow * 0.5 + 0.01), glow = vGlow - surf * 2.0;
   vec3 albedo = vCol;
+#ifdef OTH_MAP
+  albedo *= texture(uMap, vUv).rgb;
+#endif
   float rough = 0.85, wrap = 0.2, fillK = 0.0, ao = 1.0;
   if (surf < 0.5) {
     // the grain: soft streaks along the wood (the paint noise, stretched)
@@ -546,6 +561,11 @@ void main() {
     c = mix(c, vec3(0.45, 0.75, 0.7) * 1.8 * f, uLamps);
   }
   c += headlight(albedo, N, vWorld);
+#ifdef OTH_CABIN
+  // (a CABIN's inside — the plane's, Plane.ts: the daylight in through its windows all round, an even fill whatever way
+  //  a face looks; by night the panel's own glow, a little)
+  c += albedo * mix(1.1, 0.08, uNight);
+#endif
   // a lit window / a lantern / embers: OFF by day, on from dusk (uLamps), above white at night (the bloom takes it)
   c += vec3(1.0, 0.62, 0.28) * glow * 2.6 * uLamps;
   vec3 hz = applyAtmos(c, vWorld);

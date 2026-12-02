@@ -50,8 +50,13 @@ function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy:
  * walker can't walk through it (and can stand on its roof).
  */
 interface Solid { body: RAPIER.RigidBody; key: string }
+/** (co-op) another player's KESTREL: a copy of ours (main.ts sets it once the plane's loaded — Plane.copy) */
+export const remotePlane: { make: (() => GFX.Object3D | null) | null } = { make: null }
+
 interface Avatar {
   r: Remote
+  /** their plane, drawn while they fly it (Kind.Plane) */
+  plane: GFX.Object3D | null
   car: RemoteCar
   hero: Character | null
   moto: InstanceType<typeof MotoBike> | null
@@ -238,7 +243,7 @@ export class Remotes {
     const arms: Avatar['arms'] = { models: new Map(), w: null, recoil: 0, pitch: 0, shotAt: -1e9, k: 0, clips: false, posed: false, gunL: new GFX.Matrix4(), ik: () => {} }
     // (asked as their walker is posed: the gun's place in his space, his hands on it)
     arms.ik = () => { const h = this.avatars.get(r.sid)?.hero; if (h && arms.w) { holdOther(h, arms.w, arms.pitch, arms.k, arms.recoil, arms.gunL); arms.posed = true } }
-    return { hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN } }
+    return { plane: null, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN } }
   }
 
   /** Dents told before their car was in (a newcomer hears them all at once). */
@@ -363,6 +368,7 @@ export class Remotes {
   }
 
   private drop(a: Avatar): void {
+    a.plane?.removeFromParent()
     a.solidCar = this.unsolid(a.solidCar)
     a.solidMe = this.unsolid(a.solidMe)
     a.solidTr = this.unsolid(a.solidTr)
@@ -521,6 +527,11 @@ export class Remotes {
       const pitch = Math.asin(Math.max(-1, Math.min(1, this.v.y)))
       // (driving too: their walker sits at its wheel — seen through the windows, from the seat beside them)
       if (kind === Kind.Foot || kind === Kind.Moto || kind === Kind.Seat || kind === Kind.Jeep || kind === Kind.E30 || kind === Kind.Climb) void this.people(a)
+      // THEIR PLANE (Kind.Plane — Plane.ts): the Kestrel at its CG, turned as it flies; their car parked where they left it
+      if (kind === Kind.Plane) {
+        if (!a.plane && remotePlane.make) { a.plane = remotePlane.make(); if (a.plane) this.scene.add(a.plane) }
+        if (a.plane) { a.plane.visible = true; a.plane.position.set(s.p[0], s.p[1], s.p[2]); a.plane.quaternion.copy(this.qq); a.plane.updateMatrixWorld(true) }
+      } else if (a.plane) a.plane.visible = false
       // the car: driven (the player entity), or parked (their second entity)
       if (kind === Kind.Jeep || kind === Kind.E30) {
         // (in THEIR paint — what their garage has, else the car's own: the same on every screen, 2026-11-28)

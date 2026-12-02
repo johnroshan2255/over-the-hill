@@ -8,6 +8,8 @@ export interface ChaseTarget {
   readonly sim: { readonly heading: number; readonly speed: number } | null | undefined
   /** The heading as drawn this frame (interpolated), when there is one — else sim.heading (the physics step's). */
   readonly yaw?: number
+  /** (a plane) its pitch as drawn — the camera goes under it in a climb, over it in a dive (most of the way) */
+  readonly pitch?: number
 }
 
 /**
@@ -178,7 +180,8 @@ export class ChaseCam {
     const po = Math.max(this.pitch, PITCH_LOW), tilt = PITCH_LOW - Math.min(this.pitch, PITCH_LOW)
     const pe0 = po + Math.max(0, (this.foot ? 0.6 : 1.15) - po) * this.lift
     const pe = pe0 + (Math.max(pe0, 0.7) - pe0) * ak
-    const ux = Math.sin(a) * Math.cos(pe), uy = Math.sin(pe), uz = Math.cos(a) * Math.cos(pe)
+    const pf = this.car.pitch, pe2 = pf === undefined ? pe : Math.max(-1.3, Math.min(1.3, pe - pf * 0.85))
+    const ux = Math.sin(a) * Math.cos(pe2), uy = Math.sin(pe2), uz = Math.cos(a) * Math.cos(pe2)
     let dd = dist
     if (this.obstruct) {
       // (from the car's own middle, not the look point 1.6 m up: pressed under an overhang, the look point is in the

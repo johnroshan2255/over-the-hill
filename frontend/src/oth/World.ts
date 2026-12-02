@@ -352,6 +352,7 @@ export class World {
     if (gameParams().get('wdraw') !== '0') w.group.add(wardens.group)
     w.group.add(props.group, landmarks.group, terrain.mesh, grass.group, rocks.group, trees.group, bushes.group, water.group, falls.group, bridges.group)
     if (airstrips) { w.airstrips = airstrips; w.group.add(airstrips.group) }
+    // (THE KESTREL: main.ts makes it now — Plane.ts, flown; ParkedPlane.ts, only to look at, is gone)
     if (glow) w.group.add(glow.group)
     if (birds) w.group.add(birds.mesh)
     // WARM: its textures on the GPU (one a frame — ~35 MB went up in the first frame after a swap) and its shaders

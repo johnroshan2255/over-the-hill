@@ -15,6 +15,7 @@ import { Tour } from './Tour'
 import { Menu } from '../ui/Menu'
 import { Atmosphere, LOOK } from './Atmosphere'
 import { Bike, MotoBike } from './Bike'
+import { Plane } from './Plane'
 import motoUrl from '../assets/models/vehicles/moto.glb?url'
 import riderUrl from '../assets/models/human/rider.glb?url'
 import { MotoSim } from '../gameplay/vehicle/MotoSim'
@@ -55,7 +56,7 @@ import { type TowCar, Winch } from './Winch'
 import { ActionWheel, ICONS } from './Wheel'
 import { Say } from './Say'
 import { CoopEvents } from './Events'
-import { TITLE_NAMES } from './Remotes'
+import { TITLE_NAMES, remotePlane } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, World, type WorldEnv, type WorldId, WORLDS } from './World'
@@ -315,6 +316,10 @@ async function boot() {
     car.spawnAt = { x: saved.x, z: saved.z, heading: saved.heading }
     if (!q.has('hour')) atmos.hour = saved.hour
   }
+  // ?x=&z= (and ?yaw=): THE CAR STARTS THERE when you drive (it moved only the free camera — the user, 2026-12-02: "it's
+  // not teleporting me there"); ?at=plane: beside the Kestrel on Stillwater Field. Over a save's spot.
+  if (q.get('at') === 'plane') car.spawnAt = { x: 5150, z: -1668, heading: (70 * Math.PI) / 180 + Math.PI }
+  else if (q.get('drive') !== '0' && q.has('x') && q.has('z')) car.spawnAt = { x: num('x', 0), z: num('z', 0), heading: num('yaw', 0) }
   await car.setCar(q.get('car') ?? DEFAULT_VEHICLE)
   performance.mark('oth:car')
   // (the cars cost ◆ now — docs/PLAN_explore.md §6: the one a journey was already in is kept, bought or not)
@@ -338,6 +343,25 @@ async function boot() {
   const twos = [moto]
   /** On a two-wheeler (B the bicycle, H the motorbike) — the car parked where it was left; `two` the one ridden. */
   let riding = false
+  // THE KESTREL (Plane.ts — docs/PLANE.md, 2026-12-02): the four-seat bush plane, parked on Stillwater Field — F by its
+  // left door to fly it (the car stays where you left it); its flight model FlightSim.ts. ?plane=0: none.
+  const plane = new Plane(map, physics, atmos, shadow, tier, env.farGrid, {
+    burst: (k, x, y, z, vx, vy, vz, n) => damageFx?.burst(k, x, y, z, vx, vy, vz, n, 1.4),
+    puff: (x, y, z, r, n, col) => dust.puff(x, y, z, r, n, col),
+    explode: (x, y, z) => damageFx?.explode(x, y, z, null),
+    sound: (k, v) => audio.impact(k, v),
+    toast: (m, ms) => toast(m, ms),
+    trees: () => world.trees,
+    wind: () => { const w = atmos.uniforms.uWind.value as GFX.Vector2; return { x: w.x, z: w.y } },
+    wet: () => atmos.uniforms.uWet.value as number,
+  })
+  {
+    const a = q.get('flightaids')
+    if (a === 'off' || a === 'standard') plane.aids = a
+  }
+  if (q.get('plane') !== '0' && map.meta.id === 'valley') void plane.load().then(async () => { await renderer.compileAsync(plane.root, camera, scene); scene.add(plane.root); remotePlane.make = () => plane.copy() }).catch((e) => console.warn('the plane', e))
+  /** In the plane, its pilot (Plane.ts) — the car parked where it was left. */
+  let flying = false
   let two: Bike = moto
   /** (the thrown rider's body, for the camera) */
   const bailAt = new GFX.Vector3()
@@ -416,6 +440,17 @@ async function boot() {
       qYaw.setFromAxisAngle(UP, look.yaw + jy)
       qPitch.setFromAxisAngle(RIGHT, look.pitch + jp - FPP_TILT * 0.5)
       camera.quaternion.copy(root.quaternion).multiply(qYaw).multiply(qPitch)
+    } else if (flying) {
+      // THE PILOT'S EYES (Plane.ts — the model's eye_0): turned with the plane, the panel and the yoke in the bottom of
+      // the view, the windscreen's frame round it
+      // (his own head's — as the car's driver's: his arms to the yoke where they should be; the model's eye_0 if he isn't sat)
+      // (kept under the cabin's roof — the high wing sits on it: his head 6 cm higher put the eye in the wing — and never
+      //  further forward than the model's eye: the panel stays in front of it)
+      if (hero.seated) { hero.headWorld(eye); plane.clampEye(eye) } else plane.eye(eye)
+      qYaw.setFromAxisAngle(UP, look.yaw + jy)
+      // (tipped down as the car's driver's — the same lens: the panel and the yoke in the bottom of the view)
+      qPitch.setFromAxisAngle(RIGHT, look.pitch + jp - FPP_TILT)
+      camera.quaternion.copy(plane.root.quaternion).multiply(qYaw).multiply(qPitch)
     } else if (onFoot) {
       // (his eyes — with the stride's bob and sway steadied as GTA's: 25 % of the head's swing round its 0.6 s
       //  average; a run's head bobs 16 cm)
@@ -519,16 +554,18 @@ async function boot() {
   const ride = {
     // (thrown off the bike: the camera follows the rider's body, not the bike — GTA's)
     // (a PASSENGER in another's car: the car they sit in — Seats.ts)
-    get pos(): GFX.Vector3 { if (seatedNow()) return passengerCar; const bl = riding ? two.sim?.bail : null; return onFoot ? hero.pos : bl ? bailAt.set(bl.x, bl.y - 0.9, bl.z) : riding ? two.pos : car.pos },
-    get sim() { if (seatedNow()) return passengerSim; return onFoot ? hero.sim : riding ? two.sim : car.sim },
-    get heading(): number { if (seatedNow()) return passengerSim.heading; return onFoot ? hero.heading : riding ? two.heading : car.sim?.heading ?? 0 },
+    get pos(): GFX.Vector3 { if (seatedNow()) return passengerCar; if (flying) return plane.pos; const bl = riding ? two.sim?.bail : null; return onFoot ? hero.pos : bl ? bailAt.set(bl.x, bl.y - 0.9, bl.z) : riding ? two.pos : car.pos },
+    get sim() { if (seatedNow()) return passengerSim; if (flying) return plane.chaseSim; return onFoot ? hero.sim : riding ? two.sim : car.sim },
+    get heading(): number { if (seatedNow()) return passengerSim.heading; if (flying) return plane.heading; return onFoot ? hero.heading : riding ? two.heading : car.sim?.heading ?? 0 },
     /** (the chase camera) the car's heading as drawn this frame — interpolated; on foot, the bike, a passenger: theirs */
-    get yaw(): number | undefined { return seatedNow() || onFoot || riding || !car.sim ? undefined : car.smoothHeading },
-    get speedKmh(): number { if (seatedNow()) return passengerSim.speed * 3.6; return onFoot ? hero.speed * 3.6 : riding ? two.speedKmh : car.speedKmh },
-    get gear(): string { return onFoot ? '' : riding ? two.gear : car.gear },
+    get yaw(): number | undefined { if (flying) return plane.drawnHeading; return seatedNow() || onFoot || riding || !car.sim ? undefined : car.smoothHeading },
+    get speedKmh(): number { if (seatedNow()) return passengerSim.speed * 3.6; if (flying) return plane.speedKmh; return onFoot ? hero.speed * 3.6 : riding ? two.speedKmh : car.speedKmh },
+    get gear(): string { return onFoot || flying ? '' : riding ? two.gear : car.gear },
     // (a passenger: the car they sit in — the camera's rays leave it out, as the driver's leave out his own)
-    get body() { if (passenger && coop) return (coop.remotes.solidOf(passenger.to) ?? undefined) as typeof car.sim.body | undefined; return onFoot ? (hero.rigid as typeof car.sim.body | undefined) : riding ? two.sim?.body : car.sim?.body },
-    grounded: (): boolean => (onFoot ? hero.isGrounded() : riding ? two.grounded() : car.grounded()),
+    get body() { if (passenger && coop) return (coop.remotes.solidOf(passenger.to) ?? undefined) as typeof car.sim.body | undefined; if (flying) return (plane.body ?? undefined) as typeof car.sim.body | undefined; return onFoot ? (hero.rigid as typeof car.sim.body | undefined) : riding ? two.sim?.body : car.sim?.body },
+    /** (the chase camera follows a plane's pitch a little) */
+    get pitch(): number | undefined { return flying ? plane.drawnPitch : undefined },
+    grounded: (): boolean => (flying ? plane.grounded : onFoot ? hero.isGrounded() : riding ? two.grounded() : car.grounded()),
   }
   // (B in solo play: building is co-op's — a world on the server holds the land)
   addEventListener('keydown', (e: KeyboardEvent) => { if (e.code === 'KeyB' && !e.repeat && !coop && !pause && !document.querySelector('.oh-front')) toast('Building needs a co-op world — CO-OP on the title screen', 3500) })
@@ -548,7 +585,7 @@ async function boot() {
    *  in the others' cars) — once their poses are in. */
   let coopSpread = 0
   const spreadOut = () => {
-    if (!coop || !car.sim || onFoot || riding || cut || car.speedKmh > 3) return
+    if (!coop || !car.sim || onFoot || riding || flying || cut || car.speedKmh > 3) return
     const occ = coop.remotes.occupied(), half = car.half, me = Math.hypot(half.x, half.z)
     const clash = (x: number, z: number) => occ.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + me + 1)
     if (!clash(car.pos.x, car.pos.z)) return
@@ -594,7 +631,7 @@ async function boot() {
   const coopParked = { kind: Kind.Jeep as Kind, p: new GFX.Vector3(), q: new GFX.Quaternion() }
   const localNow = (): Local => {
     const L = coopLocal
-    const out = onFoot || riding
+    const out = onFoot || riding || flying
     // (which car is ours: the others draw that one — sent when it changes, and to each who joins: Session.ride)
     if (car.id) coop?.session.ride(car.id, car.paint ?? '')
     // (on foot with the gun up: the others raise it on our walker, at our aim's pitch — the rotation's)
@@ -605,6 +642,8 @@ async function boot() {
     else if (onFoot && climb?.onRungs) { L.kind = Kind.Climb; L.aim = false; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)) }
     else if (onFoot) { L.kind = Kind.Foot; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)); if (L.aim) L.q.multiply(coopQ2.setFromAxisAngle(coopX, arsenal.aimPitch)) }
     else if (riding) { L.kind = Kind.Moto; L.p.copy(two.root.position); L.q.copy(two.root.quaternion) }
+    // (flying: the plane — its CG, turned as it flies; the others draw the Kestrel there — Remotes.ts)
+    else if (flying) { L.kind = Kind.Plane; L.p.copy(plane.pos); L.q.copy(plane.root.quaternion) }
     else { L.kind = carKind(car.id); L.p.copy(car.root.position); L.q.copy(car.root.quaternion) }
     if (out && car.sim) { coopParked.kind = carKind(car.id); coopParked.p.copy(car.root.position); coopParked.q.copy(car.root.quaternion); L.parked = coopParked }
     else L.parked = null
@@ -624,7 +663,7 @@ async function boot() {
   const winch = new Winch({
     hero, car, map: () => world.map,
     onFoot: () => onFoot && !riding && !cut && !pause && driving,
-    inCar: () => driving && !onFoot && !riding && !cut && !!car.sim,
+    inCar: () => driving && !onFoot && !riding && !flying && !cut && !!car.sim,
     getOut: (then) => getOut(then),
     session: () => (coop && !coop.session.closed ? coop.session : null),
     carOf: (sid) => coopWinch?.carOf(sid) ?? null,
@@ -844,6 +883,7 @@ async function boot() {
   const footCam = () => { chase.frame(4.2, 1.45); chase.snap(); look.footYaw = hero.heading }
   /** F: OUT of the car (stopped — the driver's door opens, the character climbs out) or off the bike (parked there). */
   const getOut = (then?: () => void) => {
+    if (flying && !cut) { leavePlane(); return }
     if (cut || onFoot || !car.sim) return
     if (riding) {
       if (two.speedKmh > 8) { toast('Slow down to get off'); return }
@@ -894,12 +934,49 @@ async function boot() {
       hero.pos.y = y0 + (gy - y0) * smooth((p - 0.34) / 0.21)
     }
   }
+  /** F by the Kestrel's left door: into the pilot's seat (the door opened and shut behind you) — the car stays where
+   *  it is; the chase camera framed for a plane (further back). */
+  const boardPlane = () => {
+    cut = null
+    doorTo = car.doorOpen = 0
+    clearFallen()
+    winch.letGo()
+    onFoot = false
+    flying = true
+    winch.keysOn = false
+    hero.sitIn(plane.root, plane.seatHips(), () => plane.hands())
+    plane.board()
+    plane.doorTo = 1
+    setTimeout(() => { plane.doorTo = 0 }, 700)
+    look.yaw = look.pitch = 0
+    chase.frame(17, 1.0)
+    chase.snap()
+  }
+  /** F in the plane, stopped on the ground: out by the left door — or THROWN CLEAR of a wreck. */
+  const leavePlane = (thrown = false) => {
+    if (!thrown && !plane.canLeave) { toast(plane.grounded ? 'Stop the plane to get out' : "Land first — a door won't open in the slipstream", 2600); return }
+    const d = plane.doorOutside(new GFX.Vector3())
+    if (thrown) {
+      // (clear of the wreck: 7 m out to its left, on dry ground if there's any)
+      const h = plane.heading, x = plane.pos.x - Math.cos(h) * 7, z = plane.pos.z + Math.sin(h) * 7
+      d.set(x, map.height(x, z), z)
+    }
+    hero.unseat()
+    plane.leave()
+    flying = false
+    // (facing the plane — thrown clear, the wreck in front of the camera)
+    hero.appear(d.x, d.z, thrown ? Math.atan2(-(plane.pos.x - d.x), -(plane.pos.z - d.z)) : plane.heading + Math.PI / 2, undefined, d.y + 2)
+    onFoot = true
+    if (!thrown) { plane.doorTo = 1; setTimeout(() => { plane.doorTo = 0 }, 900) }
+    footCam()
+  }
   /** F on foot: onto a parked bike close by, else INTO the car from its driver's door (walk up to it). */
   const getIn = () => {
     if (cut || !onFoot || hero.state !== 'move' || !car.sim) return
     winch.letGo() // (the hook in your hand: let go, wound back in)
     const fb = fallenNear()
     if (fb) { pickUp(fb); return }
+    if (plane.canBoard(hero.pos)) { boardPlane(); return }
     for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) { clearFallen(); toggleRide(b); return }
     const d = car.driverDoor, h = car.sim.heading
     const doorAt = d ? toWorld(new GFX.Vector3(d.hinge.x - 0.4, d.hinge.y, d.hinge.z + d.length * 0.5)) : car.pos
@@ -1001,6 +1078,7 @@ async function boot() {
    *  two-wheeler (taken off the car beside you — on foot, beside you; the car parked where it is). */
   const applyRide = async (r: 'car' | 'moto', carId: string) => {
     if (cut || !car.sim) return
+    if (flying) { toast('Land and get out of the plane first'); return }
     clearFallen(r === 'moto' ? moto : undefined)
     if (r === 'car') {
       // (each car its own paint — settings `paints`; none: its factory colour)
@@ -1202,12 +1280,14 @@ async function boot() {
       { const t = towerNear(); if (t) return `Climb ${t.name}` }
       { const o = otherCarNear(); if (o && o.d < 6 && o.d < ownDoorD() + 1) return `Ride with ${o.name}` }
       if (fallenNear()) return 'Get on'
+      if (plane.canBoard(hero.pos)) return 'Fly the Kestrel'
       for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) return 'Get on'
       const d = car.driverDoor
       const at = d ? toWorld(new GFX.Vector3(d.hinge.x - 0.4, d.hinge.y, d.hinge.z + d.length * 0.5)) : car.pos
       return Math.hypot(at.x - hero.pos.x, at.z - hero.pos.z) < (d ? 3.2 : 4.5) ? 'Get in' : null
     }
     if (riding) return two.speedKmh < 8 ? 'Get off' : null
+    if (flying) return plane.canLeave ? 'Get out' : null
     return car.speedKmh < 5 ? 'Get out' : null
   }
   window.addEventListener('keydown', (e) => {
@@ -1215,6 +1295,7 @@ async function boot() {
     // (F — GTA's: out of / into what's nearest. Which vehicle you have is chosen in the GARAGE — 2026-11-05, the user)
     if (e.code === 'KeyF') pressF()
     if (e.code === 'KeyR' && riding) two.reset()
+    if (e.code === 'KeyR' && flying) plane.reset()
     // (H: call the companion — to you on foot, into your car when you're stopped; J / U: a punch / a kick — the enemy's game)
     if (e.code === 'KeyH') companion?.call()
     if (e.code === 'KeyJ' && onFoot && !cut && !arsenal.current) companion?.attack('punch')
@@ -1336,14 +1417,14 @@ async function boot() {
   car.onCrash = (c) => {
     const k = Math.min(1, c.dv / 14)
     // (his ram has given its own jolt)
-    if (!onFoot && !riding && !(companion && performance.now() / 1000 - companion.rammedAt < 0.15)) jolt(Math.max(0.25, k), c.x, c.y, c.z)
+    if (!onFoot && !riding && !flying && !(companion && performance.now() / 1000 - companion.rammedAt < 0.15)) jolt(Math.max(0.25, k), c.x, c.y, c.z)
     audio.impact('crash', k)
     const his = companion?.carBody
     if (companion && his && (c.other?.handle === his.handle || performance.now() / 1000 - companion.rammedAt < 0.15)) companion.carBlow(c.x, c.y, c.z, -c.dx, -c.dy, -c.dz, c.dv)
   }
   /** THROWN OUT of your car as it goes up: on the ground beside it, down. */
   const blownOut = () => {
-    if (onFoot || riding || cut || !car.sim) return
+    if (onFoot || riding || flying || cut || !car.sim) return
     car.park()
     winch.keysOn = false
     const p = car.pos, h = car.sim.heading, half = car.half
@@ -1886,7 +1967,7 @@ async function boot() {
   /** (the harness) the last repair's price and what was paid */
   let lastRepair: { cost: number; paid: number } | null = null
   const shopWatch = () => {
-    if (cut || camHold || !driving || onFoot || riding || !car.sim) { if (!camHold) shopLast = null; return }
+    if (cut || camHold || !driving || onFoot || riding || flying || !car.sim) { if (!camHold) shopLast = null; return }
     // (driven in at a crawl or up to 25 km/h: the shop takes it — the brakes on in the bay, as GTA's does)
     const s = car.speedKmh < 25 ? shops.bayAt(car.pos.x, car.pos.z) : null
     if (s === shopLast) return
@@ -2045,7 +2126,7 @@ async function boot() {
   })
   /** (the free camera) the car parked while it flies — and taken back after, only if it was parked for it */
   let flyParked = false
-  function flyPark(): void { if (!onFoot && !riding && !seatedNow() && car.sim && !car.parked) { car.park(); flyParked = true } }
+  function flyPark(): void { if (!onFoot && !riding && !flying && !seatedNow() && car.sim && !car.parked) { car.park(); flyParked = true } }
   function flyUnpark(): void { if (flyParked) { flyParked = false; car.unpark() } }
   const ui = driveUi(car, ride, twos, hero, () => onFoot, () => pressF(), () => useKit(), () => !!passenger)
   // (the autopilot's button: over the speed, while a destination is set — amber while it drives)
@@ -2178,7 +2259,7 @@ async function boot() {
     const S = coop.session, here = ride.pos
     const nameOf = (sid: number) => (sid === S.me.sid ? 'your' : `${S.remotes.get(sid)?.name ?? 'their'}'s`)
     const doing = (kind: number, inCar: number) => inCar ? `In ${nameOf(inCar)} car` : kind === Kind.Climb ? 'Climbing a tower' : kind === Kind.Foot ? 'On foot' : kind === Kind.Moto ? 'On the motorbike' : kind === Kind.Jeep || kind === Kind.E30 ? 'Driving' : 'Joining'
-    const myKind = passenger ? Kind.Seat : onFoot ? Kind.Foot : riding ? Kind.Moto : Kind.Jeep
+    const myKind = passenger ? Kind.Seat : onFoot ? Kind.Foot : riding ? Kind.Moto : flying ? Kind.Plane : Kind.Jeep
     const players = [
       { sid: S.me.sid, name: S.me.name, colour: colourOf(S.me.id), doing: doing(myKind, passenger?.to ?? 0), dist: 0, you: true, host: S.isHost, title: TITLE_NAMES[S.title] },
       ...coop.remotes.players().map((p) => ({ sid: p.sid, name: p.name, colour: p.colour, doing: doing(p.kind, p.in), dist: Number.isNaN(p.x) ? 0 : Math.hypot(p.x - here.x, p.z - here.z), you: false, host: p.sid === S.host, title: TITLE_NAMES[S.remotes.get(p.sid)?.title ?? ''] })),
@@ -2325,7 +2406,7 @@ async function boot() {
 
       { id: 'winch', label: () => winch.label(), icon: ICONS.winch, key: 'E', run: () => winch.button(), show: () => driving && !riding && !cut },
       { id: 'autopilot', label: () => (autopilot.on ? 'Autopilot off' : 'Autopilot'), icon: ICONS.pilot, key: 'O', run: toggleAutopilot, on: () => autopilot.on, show: () => driving && !riding && !onFoot },
-      { id: 'reset', label: 'Reset', icon: ICONS.reset, key: 'R', run: () => { if (riding) two.reset(); else car.reset() }, show: () => driving && !onFoot },
+      { id: 'reset', label: 'Reset', icon: ICONS.reset, key: 'R', run: () => { if (flying) plane.reset(); else if (riding) two.reset(); else car.reset() }, show: () => driving && !onFoot },
       // (car damage — Damage.ts: shown once there is something to mend)
       // (2026-11-28: mended at a REPAIR SHOP now — GTA's; the wheel calls the tow truck that takes you to the nearest)
       { id: 'kit', label: kitLabel, short: () => { const n = journal.kits ?? 0; return !car.damage || car.damage.whole ? `Buy kit (${n})` : n > 0 ? `Use kit (${n})` : `Buy kit · ${KIT.price} ◆` }, icon: ICONS.kit, run: () => useKit(true), show: () => driving && !riding && !onFoot && !passenger && !cut && !kitBusy && !!car.damage && (!car.damage.whole || (journal.kits ?? 0) < KIT.carry) },
@@ -2499,9 +2580,28 @@ async function boot() {
     // (the companion: solo play only — gone once a co-op world is joined)
     if (coop && companion) { companion.dispose(); companion = null }
     companion?.update(dt)
-    physics.pw.advance(dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); trailer?.fixed(fdt) })
+    physics.pw.advance(dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); plane.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); trailer?.fixed(fdt) })
     car.update(physics.pw.alpha)
     moto.update(physics.pw.alpha, dt)
+    plane.update(physics.pw.alpha, dt)
+    // (its sound — Audio.plane: the engine, the prop, the wind, the stall horn)
+    if (plane.ready) {
+      const ap = (audio.plane ??= { running: false, rpm: 0, throttle: 0, pos: plane.pos, airspeed: 0, horn: false, inside: false, flying: false })
+      const sm = plane.sim
+      ap.running = sm.engine && !sm.propBent && !sm.wrecked && !sm.inWater; ap.rpm = sm.rpm; ap.throttle = sm.ctl.throttle; ap.airspeed = sm.airspeed
+      ap.horn = sm.horn; ap.flying = flying; ap.inside = flying && fpp
+    }
+    // (the touch screen's pad flies it: its stick the yoke — up the nose down, as a stick — GAS more power, BRAKE less
+    //  and, on the ground, the wheels' brakes)
+    if (flying) {
+      const t = plane.touchIn, ht = hero.touch
+      t.active = Math.abs(ht.mx) + Math.abs(ht.my) > 0.02
+      t.roll = ht.mx; t.pitch = -ht.my
+      t.thr = car.touch.gas > 0 ? 1 : car.touch.brake > 0 ? -1 : 0
+      t.brake = car.touch.brake > 0 && plane.grounded
+    }
+    // (the wreck went up: the pilot thrown clear — on foot beside it)
+    if (flying && plane.thrown) leavePlane(true)
     hero.update(dt)
     arsenal.update(dt)
     winch.hands()
@@ -2537,13 +2637,13 @@ async function boot() {
     }
     trailer?.update(dt)
     // (towing: the chase camera further back and higher — the trailer in view behind the car, not filling it)
-    const towing = !!trailer?.hitched && !onFoot && !riding && driving
-    if (towing !== towCam) { towCam = towing; if (!onFoot && !riding) chase.frame(towing ? 12.5 : 9, towing ? 2.0 : 1.6) }
+    const towing = !!trailer?.hitched && !onFoot && !riding && !flying && driving
+    if (towing !== towCam) { towCam = towing; if (!onFoot && !riding && !flying) chase.frame(towing ? 12.5 : 9, towing ? 2.0 : 1.6) }
     gather?.update(dt)
     ground?.update(dt)
     guide.update(dt, ride.pos.x, ride.pos.z)
     // (the autopilot lets go when the 4×4 isn't what's driven: on foot, the bike, the free camera)
-    if (autopilot.on && (onFoot || riding || !driving)) autopilot.stop('Autopilot off')
+    if (autopilot.on && (onFoot || riding || flying || !driving)) autopilot.stop('Autopilot off')
     // the journey: distance driven (not the jumps of a reset / a car change), the last safe spot, the autosave
     playSeconds += dt
     const moved = Math.hypot(ride.pos.x - lastPos.x, ride.pos.z - lastPos.z)
@@ -2579,13 +2679,13 @@ async function boot() {
       damageFx.update(dt)
       // (the gas pressed in a car whose engine is gone: told why nothing happens — once every 8 s)
       // (the valley's edge — Vehicle.edge eases the car to a stop before it)
-      if ((edgeHint -= dt) <= 0 && ((car.edgeNear && !onFoot && !riding) || (riding && two.edgeNear))) { edgeHint = 7; toast(world.map.play > world.map.half + 100 ? 'The edge of the map — turn back' : 'The edge of the valley — turn back', 3000) }
-      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — menu › Tow to a repair shop' : 'The engine is dead — menu › Use a repair kit, or tow to a repair shop', 4200) }
+      if ((edgeHint -= dt) <= 0 && ((car.edgeNear && !onFoot && !riding && !flying) || (riding && two.edgeNear))) { edgeHint = 7; toast(world.map.play > world.map.half + 100 ? 'The edge of the map — turn back' : 'The edge of the valley — turn back', 3000) }
+      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && !flying && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — menu › Tow to a repair shop' : 'The engine is dead — menu › Use a repair kit, or tow to a repair shop', 4200) }
       // (badly hurt — the engine smoking, a wheel jammed, gone or two flat: told once what mends it)
       {
         const dm = car.damage
         if (dm?.whole) hurtSaid = false
-        else if (dm && !hurtSaid && !dm.dead && !onFoot && !riding && !cut && (dm.smoke >= 2 || dm.wheels.some((w) => w.jam || w.off) || dm.wheels.filter((w) => w.flat).length >= 2)) {
+        else if (dm && !hurtSaid && !dm.dead && !onFoot && !riding && !flying && !cut && (dm.smoke >= 2 || dm.wheels.some((w) => w.jam || w.off) || dm.wheels.filter((w) => w.flat).length >= 2)) {
           hurtSaid = true
           toast(`The car is badly damaged — menu › ${(journal.kits ?? 0) > 0 ? 'Use a repair kit' : `Repair kit (${KIT.price} ◆)`}, or a repair shop`, 5200)
         }
@@ -2603,7 +2703,7 @@ async function boot() {
     car.lights(atmos, dt)
     car.weather(atmos, dt)
     // (the driver in his seat whenever you're in the car — a new car, sat in again)
-    if (!onFoot && !riding && !cut && car.sim && (!hero.seated || seatedIn !== car.id)) seatDriver()
+    if (!onFoot && !riding && !flying && !cut && car.sim && (!hero.seated || seatedIn !== car.id)) seatDriver()
     // (on a bike the skinned character rides it — the bike's own segment rider not drawn)
     for (const b of twos) b.skinned = hero.loaded
     if (riding && !cut && two.sim && hero.loaded && !hero.ridingOn(two.root)) hero.rideOn(two)
@@ -2637,7 +2737,7 @@ async function boot() {
     // (first person: the head out of the way, the near plane close — the cabin's insides at arm's length)
     const inFpp = fpp && driving && (!cut || cut === seatedCut)
     hero.hideHead = inFpp && (onFoot || hero.seated || riding)
-    car.inside = inFpp && !onFoot && !riding
+    car.inside = inFpp && !onFoot && !riding && !flying
     if (car.inside !== fppClass) { fppClass = car.inside; document.body.classList.toggle('oth-fpp', fppClass) } // (the camp prompt off the dials)
     { const dc = camera.position.distanceTo(car.pos); car.near = car.inside || dc < 14; car.close = car.inside || dc < 6 }
     const nearWant = inFpp ? 0.05 : 0.3
@@ -2686,7 +2786,7 @@ async function boot() {
     shadow.update(atmos.uniforms.uSunDir.value, dt, atmos.sweeping ? atmos.lightAt(atmos.hourAsked, runSun) : null)
     // (the trees' see-through round what the camera follows — Trees.seeThrough: the car, the bike, the walker; off in
     //  first person, on the map, in the free camera)
-    world.trees.seeThrough(ride.pos, driving && !inFpp && !mapView.isOpen ? (onFoot ? 1.1 : riding ? 1.5 : 2.8) : 0)
+    world.trees.seeThrough(ride.pos, driving && !inFpp && !mapView.isOpen ? (onFoot ? 1.1 : riding ? 1.5 : flying ? 6 : 2.8) : 0)
     const t0 = performance.now()
     // (a harness's eye: this frame drawn from beside what's followed — the game's own camera put back after the render)
     if (specAt) {
@@ -2711,6 +2811,7 @@ async function boot() {
     view.setFromProjectionMatrix(viewPV, GFX.WebGLCoordinateSystem, camera.reversedDepth)
     car.cull(view, world.horizon)
     moto.cull(view, world.horizon)
+    if (!(flying && fpp)) plane.cull(view)
     hero.cull(view, world.horizon)
     if (charHidden) hero.root.visible = hero.shadowMesh.visible = false
     coop?.cull(view, world.horizon, camera)
@@ -2879,7 +2980,7 @@ async function boot() {
           ourBox.x = P.x + bb.cx * c + bb.cz * sn; ourBox.z = P.z - bb.cx * sn + bb.cz * c; ourBox.h = h; ourBox.hx = bb.hx; ourBox.hz = bb.hz
           cb = ourBox
         }
-        return { car: cb, me: onFoot ? hero.pos : riding ? two.pos : null }
+        return { car: cb, me: onFoot ? hero.pos : riding ? two.pos : flying ? plane.pos : null }
       }
       coopSpread = 2.5
       coop.build.onToggle = (on) => { chase.aerial = on }
@@ -2907,7 +3008,7 @@ async function boot() {
       // (each player 12 m on from the one before, along the start's track — back along it where it goes back, else on
       //  ahead (the valley's start is the track's first point) — never all on the one spot; facing along the track)
       const k = (session.me.sid - 1) % 16
-      if (k && car.sim && !onFoot && !riding) {
+      if (k && car.sim && !onFoot && !riding && !flying) {
         const L = map.meta.trails.lines[0]
         let i = 0
         for (let j = 1; j < L.length; j++) if ((L[j][0] - car.pos.x) ** 2 + (L[j][1] - car.pos.z) ** 2 < (L[i][0] - car.pos.x) ** 2 + (L[i][1] - car.pos.z) ** 2) i = j
@@ -3112,6 +3213,11 @@ async function boot() {
     youPos: () => ({ x: ride.pos.x, y: ride.pos.y, z: ride.pos.z }),
     youHeading: () => ride.heading,
     get riding() { return riding },
+    /** THE KESTREL (Plane.ts) — its sim, in it or not, boarded / left (scripts/harness/planetest.mjs) */
+    plane,
+    get flying() { return flying },
+    boardPlane: () => { if (!flying) { if (!onFoot) getOut(); boardPlane() } },
+    leavePlane: () => leavePlane(),
     /** (co-op) the session and the others as drawn (scripts/harness/coop.mjs) */
     get coop() { return coop },
     /** (co-op) a passenger in another's car: whose, which seat, getting in / sat / getting out (coopsession.mjs) */
@@ -3422,6 +3528,7 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
   const CAR_HELP = help.textContent ?? ''
   const MOTO_HELP = 'W throttle · S brake · A D steer · ↓ wheelie · ↑ stoppie · ↑ ↓ flips · Space jump · R back on · F off · Q menu · Esc pause'
   const FOOT_HELP = 'W A S D move · Shift sprint · Ctrl walk · Space jump · F get in · J quests · Alt cursor · Q menu · Esc pause'
+  const PLANE_HELP = 'W S power · A D roll · steer · ↑ ↓ nose down / up · Z C rudder · G B flaps · Space brakes · F get out · R reset · Tab map · Q menu · Esc pause'
   let onBike = -1, pad: HTMLElement | null = null, door: HTMLButtonElement | null = null
   // (a phone or a tablet — CrazyGames' word when it's there, else the browser's: not "has a touchscreen", or a
   //  touchscreen laptop got the phone's pads — CrazyGames' requirement)
@@ -3438,7 +3545,7 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
     pad.className = 'oth-touch'
     // (only what you drive with: the rest — winch, bike, reset, map, pause … — is in the action wheel, Wheel.ts)
     // (the manual gears: the HUD's gear box, .oth-gears — shown when the setting is Manual, even if changed in play)
-    pad.innerHTML = '<button data-k="left">◀</button><button data-k="right">▶</button><button data-k="brake">BRAKE</button><button data-k="gas">GAS</button><button data-k="hop" class="bk">HOP</button><button data-k="leanF" class="bk">▲</button><button data-k="leanB" class="bk">▼</button>'
+    pad.innerHTML = '<button data-k="left">◀</button><button data-k="right">▶</button><button data-k="brake">BRAKE</button><button data-k="gas">GAS</button><button data-k="hop" class="bk">HOP</button><button data-k="leanF" class="bk">▲</button><button data-k="leanB" class="bk">▼</button><button class="pl" data-key="KeyG">FLAP ▼</button><button class="pl" data-key="KeyB">FLAP ▲</button>'
     document.body.appendChild(pad)
     // THE STICK (on foot — 2026-11-05: "think as a game developer"): the left thumb steers the walk from the camera's
     // view; a little = walk, most = run, to the rim = sprint. It lives where the steering pads are (hidden on foot).
@@ -3518,10 +3625,10 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
       const gOn = car.driving.manual && !onFoot() && !twos.some((b) => !!b.sim)
       if (gOn !== gearsOn) { gearsOn = gOn; gears.classList.toggle('on', gOn) }
       if (gOn) { const g = ride.gear.replace(/^[MD]/, ''); if (g !== gearsTxt) { gearsTxt = g; gearNow.textContent = g || 'N' } }
-      const on = onFoot() ? 2 : twos.some((b) => !!b.sim) ? 1 : -1 // (1 the motorbike, 2 on foot, −1 the car)
+      const on = onFoot() ? 2 : document.body.classList.contains('oth-flying') ? 3 : twos.some((b) => !!b.sim) ? 1 : -1 // (1 the motorbike, 2 on foot, 3 the plane, −1 the car)
       if (on !== onBike) {
         onBike = on
-        help.textContent = on === 1 ? MOTO_HELP : on === 2 ? FOOT_HELP : CAR_HELP
+        help.textContent = on === 1 ? MOTO_HELP : on === 2 ? FOOT_HELP : on === 3 ? PLANE_HELP : CAR_HELP
         pad?.classList.toggle('bike', on === 1)
         pad?.classList.toggle('foot', on === 2)
       }
