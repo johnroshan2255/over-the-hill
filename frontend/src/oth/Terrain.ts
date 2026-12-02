@@ -781,18 +781,20 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   // THE FAR GROUND, CHEAP (2026-10-27, phones at full resolution): past 2 km the haze has taken half and the fine marks
   // are under a pixel — only the paint's two broad octaves are read there (2 fetches, not 5) and no shrub dots
   Paint p;
+  // (never stretched down a slope: read three ways where the ground is steep — paint.ts paintNoiseTri)
+  vec3 P3 = vec3(xz.x, h, xz.y), pw = paintW(Ns);
   if (farG) {
-    p.mid = texture(uNoise, xz * (1.0 / 71.0));
-    p.big = texture(uNoise, xz * (1.0 / 389.0) + vec2(0.37, 0.59));
+    p.mid = paintTri(P3, pw, 1.0 / 71.0, vec2(0.0));
+    p.big = paintTri(P3, pw, 1.0 / 389.0, vec2(0.37, 0.59));
     p.fine = p.grain = p.micro = vec4(0.5);
   } else if (foot > 1.6) {
     // (2026-10-27, the cost of the new look: an octave whose marks are under ~2 pixels reads its mip's average —
     //  ≈ 0.5, and every use of the grain / micro already fades by near there: skip the fetch, keep the look)
-    p.mid = texture(uNoise, xz * (1.0 / 71.0));
-    p.big = texture(uNoise, xz * (1.0 / 389.0) + vec2(0.37, 0.59));
-    p.fine = foot > 8.0 ? vec4(0.5) : texture(uNoise, xz * (1.0 / 13.0) + vec2(0.71, 0.13));
+    p.mid = paintTri(P3, pw, 1.0 / 71.0, vec2(0.0));
+    p.big = paintTri(P3, pw, 1.0 / 389.0, vec2(0.37, 0.59));
+    p.fine = foot > 8.0 ? vec4(0.5) : paintTri(P3, pw, 1.0 / 13.0, vec2(0.71, 0.13));
     p.grain = p.micro = vec4(0.5);
-  } else p = paintNoise(xz);
+  } else p = paintNoiseTri(P3, pw);
   float steep = 1.0 - Ns.y; // 0 flat … 0.3 ≈ 45°
 
   // the mask: baked inside the box; outside it, painted from slope, height and noise (the far ranges)

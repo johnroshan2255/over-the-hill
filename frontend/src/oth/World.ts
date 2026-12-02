@@ -8,6 +8,7 @@ import { Falls } from './Falls'
 import { CaveWorld, loadCaveMeta } from './CaveWorld'
 import { Glow } from './Glow'
 import { Grass } from './Grass'
+import { CROWN } from './treeGeometry'
 import { Horizon } from './Horizon'
 import { Landmarks, pavePatch } from './Landmarks'
 import { Wonders } from './Wonders'
@@ -226,6 +227,7 @@ export class World {
     //  with it every tree's eight numbers a second time, 12.9 MB)
     treeAll = new Float32Array(0); treeData.length = 0; bushData.length = 0
     const trees = await step('trees', () => new Trees(map, atmos, shadow, tier, rocks, true, dressed.trees))
+    grass.setCanopy(trees.shade, CROWN, map.half) // (the grass thinner under the trees that stand — not over the forest mask's whole zone)
     await step('impostors', () => trees.bakeImpostors(env.renderer))
     const bushes = await step('bushes', () => new Bushes(map, atmos, shadow, tier, rocks, trees.leafTexture, dressed.bushes))
     // OCCLUSION CULLING: what the hills hide (trees, rocks, bushes behind them are skipped)

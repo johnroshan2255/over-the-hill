@@ -50,14 +50,91 @@ The knobs (the A/B's — URL): `gladeseg` (near segments, 2), `gladefan` (× the
 carpet's tufts, 0.8). **The first glade the user saw: `?grass=glade&gladeseg=3&gladefan=1&gladeamt=1`.** Measurement
 switches: `?gladeoff=mound,sheen,droop,dome,cotton` (a part left out — a wrong picture, never a setting).
 
+## Round 2 (2026-12-01, the Windows laptop)
+
+- **The carpet was broken by the glade's commit** (6fb7436): the glade's `gladefan` 0.6 multiplied the CARPET's fan
+  too — a fractional fan at every tier (6 × 0.6 = 3.6 …), `tuftTile` overran its buffers and the game stopped at
+  "FAILED: OFFSET IS OUT OF BOUNDS" without `?grass=glade`. The knobs are the glade's alone now; the carpet is the
+  carpet before that commit (its shader changes are all under `#ifdef GLADE`).
+- **SETTINGS › GRAPHICS › Grass: Carpet / Glade** (built): `Settings.grass` (default `carpet`), carried as
+  `?grass=glade` by `gameParams` (the page's own `?grass=` wins, the harnesses' way); `gladeOn()` read when the grass
+  is built, so the title screen's choice counts; changed in pause it restarts the game, as Quality does. Checked:
+  the four ways of settings × URL build the right grass; the row in the menu; a click saves it.
+- **The mounds baked into the field** (was "not tried"): under the glade the field's B.g is the blade's tallness ×
+  its mound, `0.6 + 1.1 g` (0.68 … 1.62) — one noise fetch a vertex less; the picture the same.
+  `?gladeoff=fieldmound` reads it a vertex at a time again (the A/B).
+- **Three segments in the nearest ring** (was "not tried"): ring 0 (to 0.06 R — ~4 m at ULTRA, the blades under
+  the chase camera) has a segment more — a smoother bend on the biggest blades on the screen. `?gladeseg0=` (the
+  A/B; 2: as before).
+- **The cost on this laptop** (Windows, D3D11, `grasscost.mjs`, interleaved, 7 rounds): unlike the Mac, the glade
+  is NOT cheaper than the carpet here — LOW the same (glade 0.11–0.18 ms, carpet 0.13), ULTRA ~0.06 ms dearer (glade
+  0.16–0.21, carpet 0.10–0.14; without the cotton 0.10–0.15 — the cotton is the difference). The two changes above
+  are inside the noise (± 0.1 ms) either way. The settings' help says "about the same".
+- **THE THICK MEADOW BACK as the default** (the user, after playing: "why no thickness in grass, did you remove the
+  thick meadow feel?"): the budget above (0.6 of the fan, 0.8 of the tufts, two segments near) had thinned it — a
+  look cut for the cost, which the user doesn't want. The defaults are the first glade's now: every blade and tuft,
+  three segments in the near rings (`gladefan` 1, `gladeamt` 1, `gladeseg` 3); the far cotton kept. The thin, cheap
+  one: `?gladeseg=2&gladefan=0.6&gladeamt=0.8`. Its cost on the Mac was +0.36 ms at ULTRA (the carpet +0.04) — NOT
+  measured on this laptop at these defaults yet (the user was playing on the dev server): run `grasscost.mjs` with
+  the game closed. The costs in the line below are the thin glade's.
+- **THE HILLSIDES' SHORT GRASS — carpet and glade alike** (2026-12-02, the user, with a picture: "on hills, or a
+  bit slope place, grass not growing properly — common in the game, not just the new grass"): the blades shorten
+  toward rock and scree by the paint's EARLY fields (`paint.ts` `g.rockNear` / `g.screeNear` → the bake's
+  `approach`, height × 0.1 … 1). rockNear ran from rv 0.27 to 0.433 — but on a hillside the mask's rock rises slowly
+  with the slope, so "a few metres before the rock" was TENS of metres of ground still painted green, its blades a
+  tenth to a third of their height. Now 0.39 → 0.433 (scree 0.63 → 0.665, was 0.56): full height up to the last metre
+  or two before the rock. Only the grass reads those two fields; the ground's paint is unchanged. Seen at four
+  hillsides, 20–38°, and driven. **`?gcut=debug`** (new): every blade at full height, coloured by what cuts it — R
+  rock near, G scree near, B the forest's floor (× 0.4, unchanged: "thinner under the forest"). More, taller blades on
+  the hills: the cost not measured yet (the user was playing).
+- **… and THE FOREST'S FLOOR — the real cause at the user's own spot** (2026-12-02, "no fix is there, it's still the
+  same, no grass on slope"): the rock ramp above was one cause, not theirs. At their car (−504, −1195, a 26° hillside
+  by the birches — read off their save) `?gcut=debug` was BLUE from edge to edge: the map's FOREST mask (m.a, 4 m)
+  covers whole hillsides where only a few trees stand, and its floor cut every blade to 0.4 of its height — open
+  green slopes of stubble. Now **`Grass.setCanopy`** (called in `World.build` with `Trees.shade`, the box's trees):
+  each tree's crown (`CROWN` × its height, softened 2 m out) stamped on a 4 m grid (1 MB, R8), and the bake shortens
+  the blades by THAT in the box — under the trees that stand; the outland (its trees placed later, not in that list)
+  keeps the mask's. Checked: at their spot the debug view black but for rings at the trees' feet, the grass full
+  height; their spot driven with the keys from their saved position (headless, `?save=0`) — a full meadow.
+- **THE COTTON THROUGH THE ROCK** (2026-12-02, the user, circling dark grey lens shapes on bare rock: "only come when
+  you reach there, like culling — on all the rock textures"): the glade's cotton, where nothing grows, was sunk only
+  5 cm — its own grid (25 cm / 1 m) samples the height at other points than the terrain's mesh, and wherever the mesh
+  lay lower the sheet came up through the rock, in the rock's grey, round the camera only. Sunk half a metre now
+  where k < 0.3 (the grass's edge as before). Found only in the user's own tab (`?grass=glade` — every rock test before
+  was on the carpet); A/B `?gladeoff=cotton` at their view: the patches the cotton's, gone with the fix. (A wrong
+  guess on the way — the rain's pools on flat rock removed — was put back: the user asked for them on 2026-11-07.)
+- **THE GLADE'S TIPS AGAINST THE SUN** (2026-12-02, the user, toward a low sun: "ground colour and grass colour don't
+  match — grass looks more bright than ground"): the back-lit tips added a FIXED warm (0.3, 0.27, 0.1) × sun — several
+  times a dark blade's own colour. Now in the blade's own colour and as strong as the ground's sheen under it
+  (`albedo × sun × back × t² × 0.33` — t² ~⅓ up a blade: the ground's 0.11). Seen toward a 17:24 sun: the glade's tone
+  the far ground's, as the carpet's is.
+- **NOTHING STRETCHED — the gorges, the paint** (2026-12-02, the user: "the rock texture is too stretched — make it more
+  wide; never stretch anything … that's a rule"; not the grass — recorded here with this round):
+  - **`scripts/oth/widen_gorges.mjs`** (Node — no Python on the laptop; outland.py's gorge noise ported and checked: 12
+    of its 13 bridges' middles 1–4 m from the ported line): inside each gorge's band (120 m) the land only LOWERED, to
+    no higher than a neighbour + tan 52° × their distance (swept till still) — no pit, the floor kept — never more than
+    the gorge's own depth (a mountain beside one is not cut), and anything that stays put (out of the band, the bridges'
+    spans and ends — the user's "A" —, the roads, the places, the lakes) an anchor the land falls away from at 52° too.
+    The gorges' cells over 65°: 8.5 % → 4.7 %, over 55° 20.7 → 12.2 % (what's left: held land, terraces and flanks
+    beside a gorge); the roads' 17 398 points and the bridges' 26 ends moved 0.000 m. far.bin's original:
+    `scripts/oth/.cache/prewiden`. Then pack.mjs, events.mjs (up to date), cargo test (pass).
+  - **`paint.ts paintNoiseTri`**: the ground's paint read three ways on ground steeper than ~31° (|N|⁸ weights; flatter
+    ground: one read from above, as before) — in `surfaceAt`, so the ground cache (which paints every slope to ~57°)
+    and the live walls alike. The gorges' walls: blotches, not streaks. Left: faint vertical bands of light from the
+    8 m grid's columns on a wall (the geometry's, not the paint) — and its COST not measured yet (the user was playing):
+    run the ABBA on a mountain view with the game closed.
+- **The cotton's edge at water**: looked at by three ponds at ULTRA — the tufts and the cotton stop at the beach,
+  nothing over the water.
+
 ## What's left
 
-- **A real phone** (`docs/PLAN_phone_test.md`): the numbers above are the Mac's GPU. Run `grasscost.mjs` there.
-- **Default or not** — the user's: make the glade THE grass (`GLADE` true without the param), or keep it a choice
-  (SETTINGS › GRAPHICS › Grass: Carpet / Glade — not built).
-- **The cave's grass** has no cotton (`!cave`); the cave floor's blades are the glade's shape.
-- **The cotton's edge**: where the grass stops growing (a road's verge, a rock) the sheet sinks into the ground over a
-  metre or two of its grid — looked at by the roads, fine; not looked at on every kind of edge (water, the forests).
-- **Not tried**: the near segments at 3 only within ~4 m; the mounds' noise moved into the field's bake (one texture
-  read a vertex less).
+- **A real phone** (`docs/PLAN_phone_test.md`): the numbers above are the Mac's GPU and this laptop's. Run
+  `grasscost.mjs` there (no adb on this laptop).
+- **Default or not** — the user's: make the glade THE grass (`Settings.grass`'s default `glade`), or keep it a
+  choice (built: SETTINGS › GRAPHICS › Grass).
+- **The cotton at ULTRA on a PC**: the ~0.06 ms the glade costs over the carpet here — a lower near grid, or the far
+  sheet only, if it matters.
+- **The cave's grass** has no cotton (`!cave`); the cave floor's blades are the glade's shape. The cotton would need
+  the cave's light (`caveLit`) to sit there.
+- **The cotton's edge in the forests**: not looked at on its own (the ponds were).
 - `scripts/harness/grasscost.mjs` is noisy from page to page (± 0.1 ms): interleave the variants, three each.

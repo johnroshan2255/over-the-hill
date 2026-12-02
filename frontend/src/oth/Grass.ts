@@ -7,6 +7,7 @@ import type { Tier } from './quality'
 import { HEIGHT_GLSL, ROAD_GLSL, SHAPE_GLSL, rimDefines, shapeDefines, type Terrain } from './Terrain'
 import { SHADOW_GLSL } from './TerrainShadow'
 import { PAVE_FRAME_GLSL } from './paveTex'
+import { gameParams } from '../settings'
 
 /**
  * GRASS — the Over-the-Hill carpet: low-poly TUFTS of thick pointed blades (a quad + a tip, 5 vertices; the far ring a
@@ -83,6 +84,36 @@ export class Grass {
     return { tex, grid: this.floorGrid.value as GFX.Vector4 }
   }
 
+  /** THE TREES' CROWNS over the box (2026-12-02, the user: "on hills, or a bit slope place, grass not growing properly"
+   *  — at their car, ?gcut=debug blue from edge to edge: the FOREST mask's floor, its blades × 0.4, over a hillside of a
+   *  few trees and open grass between). The grass is shortened under the trees that stand, not over the forest's
+   *  whole zone: each tree's crown (radius CROWN × its height, softened 2 m out) stamped on a 4 m grid (1 MB), read by
+   *  the field's bake in place of the mask's forest. The outland — its trees placed after you're driving, not in this
+   *  list — keeps the mask's. (n 0: none yet — the mask's everywhere) */
+  private readonly canopy: GFX.IUniform = { value: new GFX.DataTexture(new Uint8Array(1), 1, 1, GFX.RedFormat, GFX.UnsignedByteType) }
+  private readonly canopyGrid: GFX.IUniform = { value: new GFX.Vector4(0, 4, 0, 0) }
+  /** trees: x, z, height, species a tree (Trees.shade — the box's); crown: crown radius / height */
+  setCanopy(trees: Float32Array, crown: number, half: number): void {
+    const step = 4, n = Math.round((2 * half) / step) + 1, d = new Uint8Array(n * n)
+    for (let k = 0; k + 3 < trees.length; k += 4) {
+      const x = trees[k], z = trees[k + 1], r = Math.max(1.5, crown * trees[k + 2]), reach = r + 2
+      const i0 = Math.max(0, Math.floor((x - reach + half) / step)), i1 = Math.min(n - 1, Math.ceil((x + reach + half) / step))
+      const j0 = Math.max(0, Math.floor((z - reach + half) / step)), j1 = Math.min(n - 1, Math.ceil((z + reach + half) / step))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const dist = Math.hypot(i * step - half - x, j * step - half - z)
+        const t = Math.min(1, Math.max(0, (reach - dist) / (reach - r + 1))), c = Math.round(255 * t * t * (3 - 2 * t))
+        const o = j * n + i
+        if (c > d[o]) d[o] = c
+      }
+    }
+    const tex = new GFX.DataTexture(d, n, n, GFX.RedFormat, GFX.UnsignedByteType)
+    tex.minFilter = tex.magFilter = GFX.LinearFilter; tex.generateMipmaps = false; tex.unpackAlignment = 1; tex.needsUpdate = true
+    ;(this.canopy.value as GFX.DataTexture).dispose?.()
+    this.canopy.value = tex
+    ;(this.canopyGrid.value as GFX.Vector4).set(n, step, -half, 0)
+    this.field.refresh()
+  }
+
   /** THE CAVE'S HILL (CaveWorld.ts — 2026-11-07, the user: "why no grass over the cave? there must be grass"): its top's
    *  height over the ground on a world-aligned grid (x0, z0, step, n — n 0: none); the blades stand on it. */
   private readonly hill: GFX.IUniform = { value: new GFX.DataTexture(new Float32Array(1), 1, 1, GFX.RedFormat, GFX.FloatType) }
@@ -114,7 +145,9 @@ export class Grass {
 
   constructor(private readonly map: MapData, atmos: Atmosphere, terrain: Terrain, tier: Tier, rockFootprint: GFX.Texture, renderer: GFX.WebGLRenderer, cave = false) {
     const caveDef: Record<string, string> = cave ? { CAVE_GRASS: '' } : {}
-    const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT * (GLADE ? Number(new URLSearchParams(location.search).get('gladeamt') ?? 0.8) || 0.8 : 1)
+    const GLADE = gladeOn()
+    this.glade = GLADE
+    const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT * (GLADE ? Number(new URLSearchParams(location.search).get('gladeamt') ?? 1) || 1 : 1)
     const mg = map.meta.mask
     const t = terrain.uniforms
     const uniforms: Record<string, GFX.IUniform> = {
@@ -139,11 +172,12 @@ export class Grass {
       uCarBox: this.carBox, uCarHalf: this.carHalf,
       uHill: this.hill, uHillGrid: this.hillGrid,
       uFloors: this.floors, uFloorGrid: this.floorGrid,
+      uCanopy: this.canopy, uCanopyGrid: this.canopyGrid,
       // (the places' paving — the field grows a tuft between its stones now and then: Terrain.ts PAVE_GLSL's own)
       uPave: t.uPave, uPave0: t.uPave0, uPave1: t.uPave1, uPave2: t.uPave2, uPave3: t.uPave3,
     }
     const paved = (terrain.mesh.material as GFX.ShaderMaterial).defines?.OTH_PAVE !== undefined && !cave
-    this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...caveDef, ...(paved ? { OTH_PAVE: '' } : {}) })
+    this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...caveDef, ...(paved ? { OTH_PAVE: '' } : {}), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}), ...gcut() })
     Object.assign(uniforms, this.field.uniforms)
     // (?grass=glade: the cotton the tufts grow out of — the near ring's reach)
     if (GLADE && !cave && !/cotton/.test(new URLSearchParams(location.search).get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
@@ -159,16 +193,22 @@ export class Grass {
     // (?gladeseg= the near rings' segments, ?gladefan= the blades a tuft × the tier's fan, ?gladeamt= the tufts × the
     //  carpet's — the glade's budget's knobs, the A/B's)
     const gq = (k: string, d: number) => { const v = Number(new URLSearchParams(location.search).get(k)); return Number.isFinite(v) && v > 0 ? v : d }
-    // (the defaults the budget chose, 2026-12-01 — grasscost.mjs: two segments near, 0.6 of the fan, 0.8 of the tufts,
-    //  the cotton out to the grass's edge: cheaper than the carpet at LOW and ULTRA; the first glade: gladeseg=3,
-    //  gladefan=1, gladeamt=1)
-    const F = tier.grassFan * gq('gladefan', 0.6), nearSeg = gq('gladeseg', 2)
+    // (THE THICK MEADOW, the defaults — 2026-12-01, the user: "why no thickness in grass, did you remove the thick meadow
+    //  feel?": the budget had cut it to 0.6 of the fan, 0.8 of the tufts, two segments near — cheaper than the carpet on
+    //  the Mac, thin to the eye. Every blade and tuft again, three segments near, as the first glade; the cheap one is
+    //  ?gladeseg=2&gladefan=0.6&gladeamt=0.8. The far cotton stays — it hides the ground's paint cheaply)
+    // (the knobs are the glade's alone — 2026-12-01: the fan's 0.6 had reached the carpet too, a fractional fan, and
+    //  its tile overran its buffers: the game didn't load without ?grass=glade)
+    const F = GLADE ? tier.grassFan * gq('gladefan', 1) : tier.grassFan, nearSeg = Math.max(1, Math.round(gq('gladeseg', 3)))
     const bounds = GLADE ? [0, 0.06, 0.12, 0.18, 0.25, 0.36, 0.5, 0.7, 1].map((k) => k * R) : [0, 0.12 * R, 0.25 * R, 0.55 * R, R]
     const tiles = GLADE ? [4, 4, 4, 4, 8, 8, 16, 16] : [4, 4, 8, 16]
     const blades = GLADE
       ? [1.35, 1.35, 1.1, 1.0, 0.8, 0.7, 0.55, 0.45].map((k) => Math.max(3, Math.round(F * k)))
       : [F, F, Math.max(4, Math.round(F * 0.7)), Math.max(3, Math.round(F * 0.45))]
-    const segs = GLADE ? [nearSeg, nearSeg, Math.min(2, nearSeg), Math.min(2, nearSeg), 1, 1, 1, 1] : [tier.grassSegments, 1, 1, 1]
+    // (the NEAREST ring — to 0.06 R, ~4 m at ULTRA, the blades under the chase camera, the biggest on the screen — at
+    //  least three segments: ?gladeseg0=, the A/B — docs/NEXT_grass.md)
+    const seg0 = Math.max(1, Math.round(gq('gladeseg0', Math.max(3, nearSeg))))
+    const segs = GLADE ? [seg0, nearSeg, Math.min(2, nearSeg), Math.min(2, nearSeg), 1, 1, 1, 1] : [tier.grassSegments, 1, 1, 1]
     for (let r = 0; r < bounds.length - 1; r++) {
       const density = densityAt(D0, bounds[r])
       const geo = tuftTile(tiles[r], density, blades[r], segs[r], 0x9e37 + r * 101)
@@ -195,6 +235,8 @@ export class Grass {
     }
   }
 
+  /** Built as the glade (?grass=glade / SETTINGS › GRAPHICS › Grass), or the carpet. */
+  readonly glade: boolean = false
   /** (?grass=glade) the lumpy undercoat round the camera */
   private readonly cotton: Cotton | null = null
   /** (the world goes: its field's target with it) */
@@ -327,7 +369,10 @@ uniform vec4 uField;
  *  as one soft mound (dome normals), the ground's colour deeper at the root and warmer at the tip, a velvet sheen and
  *  back-lit tips, taller in soft rounded MOUNDS, growing out of a lumpy COTTON undercoat in the ground's colour round the
  *  camera (`Cotton`). The colour is the ground's own here, as the carpet's is (the field). Without it: the carpet as ever. */
-export const GLADE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('grass') === 'glade'
+// (SETTINGS › GRAPHICS › Grass — 2026-12-01: Carpet / Glade, the settings' `grass` carried as ?grass=glade by
+//  gameParams, the page's own ?grass= over it; read when the grass is built — the title screen's choice counts, a
+//  change in pause restarts the game as Quality does)
+export function gladeOn(): boolean { return typeof location !== 'undefined' && gameParams().get('grass') === 'glade' }
 
 /** (the glade's A/B, a measurement: ?gladeoff=mound,sheen,droop,dome — that part of its blade left out) */
 function gladeOff(): Record<string, string> {
@@ -425,11 +470,16 @@ void main() {
   float grow = FA.a;
   float approach = FB.r * 1.15;
   float flower = step(fract(aTuft.w * 71.37 + aBlade.x * 5.71), FB.b * 0.22);
+#if defined(GLADE) && !defined(GLADE_NO_MOUND) && !defined(GLADE_NO_FIELDMOUND)
+  // (the glade: the tallness × its MOUNDS baked into the field's B.g — fieldTall below: one noise read a vertex less)
+  float tall = (0.6 + 1.1 * FB.g) * aBlade.z;
+#else
   float tall = mix(0.95, 1.45, smoothstep(0.2, 0.8, FB.g)) * aBlade.z;
+#endif
   float edge = 1.0 - smoothstep(uRadius * 0.8, uRadius, d);
   float height = tall * grow * edge * keep * mix(0.1, 1.0, approach) * (1.0 + 0.12 * flower);
-#if defined(GLADE) && !defined(GLADE_NO_MOUND)
-  // (the glade's MOUNDS: taller in soft rounded patches ~5 m across — the paint's noise, slow)
+#if defined(GLADE) && !defined(GLADE_NO_MOUND) && defined(GLADE_NO_FIELDMOUND)
+  // (the glade's MOUNDS read here, a vertex at a time — ?gladeoff=fieldmound, the A/B: the field bakes them now)
   height *= 0.72 + 0.4 * smoothstep(0.32, 0.68, textureLod(uNoise, root * (1.0 / 23.0) + 0.37, 0.0).g);
 #endif
 #ifdef OTH_SHAPE
@@ -599,7 +649,11 @@ void main() {
   float gh2 = t * t;
 #ifndef GLADE_NO_SHEEN
   c += albedo * pow(1.0 - abs(dot(Vv, N)), 2.0) * 0.1 * gh2;
-  c += vec3(0.3, 0.27, 0.1) * uSunColor * back * gh2 * 0.9 * vSun;
+  // (the tips lit through, IN THEIR OWN COLOUR and as strong as the ground under them is — Terrain.ts "the fields'
+  //  sheen", col × sun × back × 0.11; t² averages ~⅓ up a blade: × 0.33. 2026-12-02, the user, toward a low sun: "ground
+  //  colour and grass colour don't match — grass looks more bright than ground": it was a fixed warm 0.3, several
+  //  times a dark blade's own colour)
+  c += albedo * uSunColor * back * gh2 * 0.33 * vSun;
 #endif
 #else
   c += albedo * uSunColor * back * t * 0.16 * vSun; // (back-lit by a low sun, the tips glow: a soft rim)
@@ -616,6 +670,9 @@ void main() {
   vColor = c;
 #else
   vColor = applyAtmos(c, p);
+#endif
+#ifdef GCUT_DEBUG
+  vColor = col0; // (?gcut=debug: what cuts the grass, unlit — R rock near, G scree near, B the forest's floor)
 #endif
   // a flower's head, lit the same way (only the flower blades pay for the second light; elsewhere it is the grass)
   vFlower = vColor;
@@ -738,7 +795,12 @@ void main() {
   vec2 rl = vec2(rc.x * uCarBox.z - rc.y * uCarBox.w, rc.x * uCarBox.w + rc.y * uCarBox.z);
   k *= 1.0 - 0.9 * step(abs(rl.x), uCarHalf.x + 0.2) * step(abs(rl.y), uCarHalf.y + 0.2);
   float g = terrainHeight(p), L = lk > 0.0 ? lumps(p) : 0.11;
-  vec3 wp = vec3(p.x, g + k * mix(0.11 - 0.01 * (1.0 - uLumpy), L, lk) - 0.05 * (1.0 - k), p.y);
+  // (WHERE NOTHING GROWS — rock, a road, water — SUNK HALF A METRE, not 5 cm: 2026-12-02, the user: "on rocks we have
+  //  this dark grey, only come when you reach there — remove that" — the sheet's own grid (25 cm / 1 m) samples the
+  //  height at other points than the terrain's mesh, and wherever that mesh lay more than 5 cm under it the sunk
+  //  sheet came up through the rock: lens-shaped patches in the rock's grey, round the camera only. The grass's edge
+  //  as before: the extra sink only where k is under 0.3 — the sheet is under the ground there anyway)
+  vec3 wp = vec3(p.x, g + k * mix(0.11 - 0.01 * (1.0 - uLumpy), L, lk) - 0.05 * (1.0 - k) - 0.45 * (1.0 - smoothstep(0.0, 0.3, k)), p.y);
   // the ground's normal (the box's, the world's past it), bent by the lumps' slope
   vec3 N;
   float eb = uBoxHalf - uInGrid.y;
@@ -873,6 +935,8 @@ ${PAVE_FRAME_GLSL}
 #endif
 uniform highp sampler2D uFloors;
 uniform vec4 uFloorGrid; // cells a side (0: none), metres a cell, the grid's first corner
+uniform sampler2D uCanopy;
+uniform vec4 uCanopyGrid; // (Grass.setCanopy) texels a side (0: none yet), metres a texel, the first texel's corner
 layout(location = 0) out highp vec4 oA;
 layout(location = 1) out highp vec4 oB;
 
@@ -970,7 +1034,10 @@ void main() {
   float onTrack = 1.0 - smoothstep(uTrailHW - 0.35, uTrailHW + 0.15, tx); // (trackMask, its ragged distance kept)
   // (none on rock, snow, the water's gravel and the earth band along it; thinner under the forest)
   // (never on rock: none where the ground shows any rock or scree tint at all — the user: "never put grass on rock")
-  float grow = (1.0 - smoothstep(0.02, 0.1, g.rock)) * (1.0 - smoothstep(0.855, 0.875, m.b)) * (1.0 - 0.6 * g.forest) * (1.0 - g.snow) * (1.0 - smoothstep(0.02, 0.1, g.scree));
+  // (thinner UNDER THE TREES: their crowns' stamp in the box — Grass.setCanopy —, the forest mask's floor past it)
+  float shaded = g.forest;
+  if (uCanopyGrid.x > 0.5 && abs(root.x) < uBoxHalf && abs(root.y) < uBoxHalf) shaded = textureLod(uCanopy, ((root - uCanopyGrid.z) / uCanopyGrid.y + 0.5) / uCanopyGrid.x, 0.0).r;
+  float grow = (1.0 - smoothstep(0.02, 0.1, g.rock)) * (1.0 - smoothstep(0.855, 0.875, m.b)) * (1.0 - 0.6 * shaded) * (1.0 - g.snow) * (1.0 - smoothstep(0.02, 0.1, g.scree));
   grow *= (1.0 - smoothstep(0.3, 0.6, onTrack)); // (off the track)
   grow *= 1.0 - floorK; // (… and off a stone floor of the outland)
   // (and a little short of the scree: the terrain's far paint reads its noise blurred, which moves a patch's edge a
@@ -1023,6 +1090,18 @@ void main() {
   //  edge (paint.ts) — as the valley's do; they had a colour of their own over a red ground)
   vec3 col0 = g.col;
   oA = vec4(sqrt(max(col0, vec3(0.0))), clamp(grow, 0.0, 1.0));
+#ifdef GCUT_DEBUG
+  // (?gcut=debug — what cuts the grass, a blade everywhere at full height: R rock near, G scree near, B under the trees)
+  oA = vec4(sqrt(vec3(g.rockNear, g.screeNear, shaded)), 1.0); approach = 1.15;
+#endif
+#if defined(GLADE) && !defined(GLADE_NO_MOUND) && !defined(GLADE_NO_FIELDMOUND)
+  // (?grass=glade — 2026-12-01: B.g the blade's TALLNESS × its MOUNDS — taller in soft rounded patches ~5 m across,
+  //  the paint's noise, slow — 0.68 … 1.62 as (0.6 + 1.1 g): the grass's vertex reads it with the rest of the field,
+  //  the noise no longer fetched at every vertex)
+  float fieldTall = mix(0.95, 1.45, smoothstep(0.2, 0.8, m.g)) * (0.72 + 0.4 * smoothstep(0.32, 0.68, textureLod(uNoise, root * (1.0 / 23.0) + 0.37, 0.0).g));
+  oB = vec4(clamp(approach / 1.15, 0.0, 1.0), clamp((fieldTall - 0.6) / 1.1, 0.0, 1.0), mudB.g, clamp(groundRelief(root) * 0.25 + 0.5, 0.0, 1.0));
+#else
   oB = vec4(clamp(approach / 1.15, 0.0, 1.0), m.g, mudB.g, clamp(groundRelief(root) * 0.25 + 0.5, 0.0, 1.0)); // (A: the small shapes, ±2 m)
+#endif
 }
 `

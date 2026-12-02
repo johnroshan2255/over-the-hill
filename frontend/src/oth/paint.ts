@@ -70,6 +70,28 @@ Paint paintNoise(vec2 xz) {
   return p;
 }
 
+// NEVER STRETCHED (2026-12-02, the user, on a gorge's walls smeared top to bottom: "stretching is not allowed in this
+// game — that's a rule"): the paint read from straight above (xz) is pulled down a slope by 1 / cos — 1.4× at 45°,
+// 2× at 60°, 6× on the old gorge walls. On ground steeper than ~31° it is read THREE WAYS — from above, and from the
+// two sides (zy, xy) — blended by the surface's normal (sharpened: |N|⁸, a narrow blend, little contrast lost), as the
+// rock relief is (rockRelief.ts): each face takes the projection square to it, nothing stretched at any slope. Flatter
+// ground reads from above only, as before (its side weights under 2 %: the same fetches, the same picture).
+vec3 paintW(vec3 N) { vec3 w = pow(abs(N), vec3(8.0)); return w / (w.x + w.y + w.z); }
+vec4 paintTri(vec3 P, vec3 w, float k, vec2 o) {
+  if (w.x + w.z < 0.02) return PAINT_TEX(P.xz * k + o);
+  return PAINT_TEX(P.xz * k + o) * w.y + PAINT_TEX(P.zy * k + o) * w.x + PAINT_TEX(P.xy * k + o) * w.z;
+}
+Paint paintNoiseTri(vec3 P, vec3 w) {
+  if (w.x + w.z < 0.02) return paintNoise(P.xz);
+  Paint p;
+  p.micro = paintTri(P, w, 1.0 / 0.85, vec2(0.61, 0.37));
+  p.grain = paintTri(P, w, 1.0 / 3.7, vec2(0.23, 0.91));
+  p.fine = paintTri(P, w, 1.0 / 13.0, vec2(0.71, 0.13));
+  p.mid = paintTri(P, w, 1.0 / 71.0, vec2(0.0));
+  p.big = paintTri(P, w, 1.0 / 389.0, vec2(0.37, 0.59));
+  return p;
+}
+
 // Soft irregular DOTS from the paint texture's cell channel (A: distance to the nearest of 16 × 16 random points per
 // tile) — one fetch, no loops, the same in the terrain's fragment shader and the grass's vertex shader. cellM = the
 // cell size (m), fill ≈ the share of cells that hold a dot (picked by a second, smooth channel — dots come in
@@ -154,7 +176,12 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   //  cliff stretched down its face as gold stripes)
   rv = max(rv, smoothstep(0.5, 0.7, steep));
   g.rock = smoothstep(0.42, 0.58, rv);
-  g.rockNear = smoothstep(0.27, 0.433, rv); // (0.433: where g.rock reaches the grass's cut; ~2–6 m before it)
+  // (0.433: where g.rock reaches the grass's cut. THE HILLSIDES' SHORT GRASS — 2026-12-02, the user: "on hills, or a bit
+  //  slope place, grass not growing properly — common in the game": the ramp started at 0.27, and on a hillside rv
+  //  climbs slowly — the mask's rock rises with the slope — so the "few metres before the rock" ran over tens of metres
+  //  of ground still painted green, its blades a tenth to a third of their height (?gcut=debug: whole slopes red). It
+  //  starts just before the cut now: the blades shorten in the last metre or two, as at a boulder or a track)
+  g.rockNear = smoothstep(0.39, 0.433, rv);
   // forest floor (the pines will stand here)
   g.forest = smoothstep(0.25, 0.75, m.a + (p.mid.b - 0.5) * 0.3);
   vec3 col = vec3(0.0);
@@ -172,7 +199,7 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
     // blue-grey SCREE patches on the steeper open slopes (the hillsides' grey breakup, seen from afar; no grass on them)
     float sc = p.mid.b + (p.fine.r - 0.5) * 0.35 + (p.grain.b - 0.5) * 0.1 * near + smoothstep(0.08, 0.3, steep) * 0.5 - 0.25;
     g.scree = smoothstep(0.66, 0.7, sc) * (1.0 - smoothstep(0.5, 0.8, wet)) * smoothstep(0.06, 0.14, steep);
-    g.screeNear = smoothstep(0.56, 0.665, sc) * (1.0 - smoothstep(0.5, 0.8, wet)) * smoothstep(0.06, 0.14, steep);
+    g.screeNear = smoothstep(0.63, 0.665, sc) * (1.0 - smoothstep(0.5, 0.8, wet)) * smoothstep(0.06, 0.14, steep); // (0.56 before — the same hillsides' short grass, above)
     col = mix(col, SCREE * mix(1.0, 0.9 + 0.14 * p.fine.g + 0.08 * p.grain.r, paintK), g.scree);
     // THE FIELD'S CLUMPS (2026-11-06, the user: "why does our world feel empty, especially the valley"): past the blades
     // (ULTRA's 72 m, LOW's 38) a meadow was one flat colour. PATCHES a few metres across a step darker or lighter, and

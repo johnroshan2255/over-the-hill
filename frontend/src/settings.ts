@@ -32,6 +32,9 @@ export interface Settings {
   /** THE RAIN ON THE CAR (oth/Drops.ts): the drops on its glass and its shell. 'auto': at ULTRA on a PC and a high-end
    *  phone; 'on' / 'off': wherever / nowhere. (The mud's wash is every device's, whatever this says.) */
   rain: 'auto' | 'on' | 'off'
+  /** THE GRASS (oth/Grass.ts — docs/NEXT_grass.md): Overhill's carpet of thick pointed tufts, or the GLADE — long thin
+   *  drooping blades out of a cotton undercoat (?grass=glade); their costs: docs/NEXT_grass.md. */
+  grass: 'carpet' | 'glade'
   sound: boolean
   /** THE HELPER BOT (oth/Bot.ts): in a co-op world in the valley, a second player run from this tab who gathers,
    *  builds and moves on. */
@@ -60,6 +63,7 @@ export const DEFAULTS: Settings = {
   upscale: 'off',
   fpsOverlay: false,
   rain: 'auto',
+  grass: 'carpet',
   sound: true,
   bot: false,
   companion: 'off',
@@ -81,6 +85,7 @@ export function loadSettings(): Settings {
     if (!s.paints || typeof s.paints !== 'object') s.paints = {}
     if (s.companion !== 'friend' && (s.companion !== 'enemy' || !WEAPONS_ON)) s.companion = 'off' // (no fights: features.ts)
     if (s.rain !== 'on' && s.rain !== 'off') s.rain = 'auto'
+    if (s.grass !== 'glade') s.grass = 'carpet'
     return s
   } catch {
     return { ...DEFAULTS } // (private window / blocked storage: the defaults)
@@ -116,6 +121,7 @@ export function gameParams(): URLSearchParams {
   if (s.upscale !== 'off') p.set('fsr', { quality: '0.77', balanced: '0.67', performance: '0.5' }[s.upscale])
   if (s.fpsOverlay) p.set('stats', '1')
   if (s.rain !== 'auto') p.set('drops', s.rain === 'on' ? '1' : '0')
+  if (s.grass === 'glade') p.set('grass', 'glade')
   p.set('gearbox', s.gearbox)
   p.set('aids', s.aids)
   p.set('offroad', s.offroadAssist ? '1' : '0')
