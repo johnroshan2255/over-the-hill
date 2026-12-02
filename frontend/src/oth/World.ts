@@ -17,6 +17,7 @@ import { gameParams } from '../settings'
 import { placeThings } from './Places'
 import type { DeadEnd } from './roadjoin'
 import { NOTES, planSites, regrowPads } from './Sites'
+import { Airstrips, airstripKeep, airstripPlaces, LOOK_GRASS, STRIPS } from './Airstrips'
 import { Props } from './Props'
 import type { Tier } from './quality'
 import { Rocks } from './Rocks'
@@ -67,6 +68,8 @@ export class World {
   readonly group = new GFX.Group()
   /** How long each step took to build (ms) — the dev stats, the crossing's budget. */
   readonly timings: Record<string, number> = {}
+  /** The bush airstrips (Airstrips.ts — docs/AIRSTRIPS.md): their surfaces. */
+  airstrips: Airstrips | null = null
   /** The outland's wonders (Wonders.ts: the World Tree, the stone arch). */
   wonders: Wonders | null = null
   /** The ground's small things round the camera (Clutter.ts — the look, 2026-11-13). */
@@ -174,6 +177,8 @@ export class World {
     // (… and the LOOKOUTS at the roads' ends no join reached — roadjoin.ts, outland places the valley's own placement
     //  doesn't know: the cairn's ground, the deck's run out over the brink)
     for (const q of map.meta.outland?.places ?? []) if (q.id >= 500 && q.kind === 'view') (plan.keep as [number, number, number][]).push([q.x, q.z, 12], ...(q.deck ? [[q.x + Math.cos(q.rot ?? 0) * 14, q.z + Math.sin(q.rot ?? 0) * 14, 14] as [number, number, number]] : []))
+    // (… and THE AIRSTRIPS' ground — Airstrips.ts, docs/AIRSTRIPS.md: the strip, its sides, its run-outs and the way in)
+    if (id === 'valley') (plan.keep as [number, number, number][]).push(...airstripKeep(map))
     // THE WARDENS' COUNTRY (Wardens.ts): its ruins planned now, so the trees, bushes and stones keep off them
     const wplan = await step('wardens plan', () => planWardens(map, rocks))
     const wk = new Map<number, [number, number, number][]>()
@@ -224,6 +229,9 @@ export class World {
     const horizon = await step('horizon', () => new Horizon(map, Math.max(tier.treeReach, tier.rockReach)))
     horizon.enabled = env.occlusion
     trees.horizon = rocks.horizon = bushes.horizon = terrain.horizon = horizon
+    // THE AIRSTRIPS' SURFACES (Airstrips.ts), and the grass told where they are (none on a bare one, short on the mown)
+    const airstrips = id === 'valley' ? new Airstrips(map, atmos, terrain) : null
+    if (airstrips) { airstrips.horizon = horizon; grass.setStrips(STRIPS.map((s) => ({ ...s, kind: LOOK_GRASS[s.look] }))) }
     const bridges = await step('bridges', () => new Bridges(map, atmos, shadow, tier, env.farGrid))
     // without the post pass: the bloom and the god rays painted forward (Glow.ts)
     const glow = tier.bloom ? null : await step('glow', () => new Glow(map, atmos))
@@ -234,7 +242,8 @@ export class World {
     // the old landmarks' pads grown back to grass (a yard, a path to the road): Sites.regrowPads
     await step('pads', () => regrowPads(map, map.meta.landmarks ?? []))
     // the CAMPS and the NEW PLACES join the landmarks (built, found, on the map like them); the notes left at them
-    const places = (map.meta.landmarks = [...(map.meta.landmarks ?? []), ...placed.camps, ...plan.sites])
+    // (the airstrips last: after the new places were planned round what was there — none of them moves)
+    const places = (map.meta.landmarks = [...(map.meta.landmarks ?? []), ...placed.camps, ...plan.sites, ...(id === 'valley' ? airstripPlaces(map) : [])])
     for (const l of places) if (!l.note && NOTES[l.name]) l.note = NOTES[l.name]
     const landmarks = await step('landmarks', () => new Landmarks(map, atmos, shadow, tier, env.farGrid, rocks.footprint))
     // (and the meadows' small RUINS — Places.ts / Props.ts: a chimney among low walls, local x 0.4 … 6, z ±2.5 — paved
@@ -342,6 +351,7 @@ export class World {
     if (clutter) w.group.add(clutter.group)
     if (gameParams().get('wdraw') !== '0') w.group.add(wardens.group)
     w.group.add(props.group, landmarks.group, terrain.mesh, grass.group, rocks.group, trees.group, bushes.group, water.group, falls.group, bridges.group)
+    if (airstrips) { w.airstrips = airstrips; w.group.add(airstrips.group) }
     if (glow) w.group.add(glow.group)
     if (birds) w.group.add(birds.mesh)
     // WARM: its textures on the GPU (one a frame — ~35 MB went up in the first frame after a swap) and its shaders
@@ -395,6 +405,7 @@ export class World {
     this.wonders?.cull(camera.position)
     this.bridges.cull()
     this.falls.cull()
+    this.airstrips?.cull()
   }
 }
 

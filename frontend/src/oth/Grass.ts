@@ -1,3 +1,4 @@
+import { FADE_HW, STRIP_COVER_GLSL } from './Airstrips'
 import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere, LOOK } from './Atmosphere'
@@ -139,6 +140,18 @@ export class Grass {
     this.field.refresh()
   }
 
+  /** THE AIRSTRIPS (Airstrips.ts — docs/AIRSTRIPS.md): their rectangles for the field's bake — no blade on a bare
+   *  strip (gravel, earth, dust), SHORT and greener on a mown one. A: x, z, cos, sin of its heading; B: half length,
+   *  half width, kind (1 mown, 2 bare; 0 none). Four at most (single vec4s — the renderer's layer sets no arrays). */
+  private readonly strips: [GFX.IUniform, GFX.IUniform][] = [0, 1, 2, 3].map(() => [{ value: new GFX.Vector4() }, { value: new GFX.Vector4() }])
+  setStrips(list: { x: number; z: number; heading: number; length: number; width: number; kind: number }[]): void {
+    this.strips.forEach(([A, B], k) => {
+      const s = list[k], a = s ? (s.heading * Math.PI) / 180 : 0
+      ;(A.value as GFX.Vector4).set(s?.x ?? 0, s?.z ?? 0, Math.cos(a), Math.sin(a))
+      ;(B.value as GFX.Vector4).set((s?.length ?? 0) / 2, (s?.width ?? 0) / 2, s?.kind ?? 0, 0)
+    })
+    this.field.refresh()
+  }
   /** The footprint changed (Rocks.mark): the field re-baked at the next frame. */
   refresh(): void { this.field.refresh() }
 
@@ -170,6 +183,7 @@ export class Grass {
       uCarBox: this.carBox, uCarHalf: this.carHalf,
       uFloors: this.floors, uFloorGrid: this.floorGrid,
       uCanopy: this.canopy, uCanopyGrid: this.canopyGrid, uCanopyOutGrid: this.canopyOutGrid,
+      ...Object.fromEntries(this.strips.flatMap((u, k) => [[`uStripA${k}`, u[0]], [`uStripB${k}`, u[1]]])),
       // (the places' paving — the field grows a tuft between its stones now and then: Terrain.ts PAVE_GLSL's own)
       uPave: t.uPave, uPave0: t.uPave0, uPave1: t.uPave1, uPave2: t.uPave2, uPave3: t.uPave3,
     }
@@ -915,6 +929,20 @@ uniform vec4 uFloorGrid; // cells a side (0: none), metres a cell, the grid's fi
 uniform sampler2D uCanopy;
 uniform vec4 uCanopyGrid; // (Grass.setCanopy) the box's texels a side (0: none yet), metres a texel, the first texel's corner, the atlas's width
 uniform vec4 uCanopyOutGrid; // (Grass.setCanopyOut) the outland's, the same (0: not placed yet; beside the box's), the atlas's height
+uniform vec4 uStripA0; uniform vec4 uStripB0; uniform vec4 uStripA1; uniform vec4 uStripB1;
+uniform vec4 uStripA2; uniform vec4 uStripB2; uniform vec4 uStripA3; uniform vec4 uStripB3;
+${STRIP_COVER_GLSL}
+// (an airstrip's cover at p — Grass.setStrips; Airstrips.ts STRIP_COVER_GLSL, the surface's own: the same islands at its
+//  edge. kind out; e out: how far into its edge, the nearest strip's)
+float stripIn(vec2 p, vec4 A, vec4 B, inout float kind, inout float e) {
+  if (B.z < 0.5) return 0.0;
+  vec2 d = p - A.xy;
+  float u = d.x * A.w + d.y * A.z, v = d.x * A.z - d.y * A.w; // (along: sin, cos — across: cos, −sin)
+  if (abs(u) > B.x + 20.0 || abs(v) > ${FADE_HW + 6}.0) return 0.0;
+  kind = B.z;
+  e = min(e, stripE(vec2(u, v), B.x));
+  return stripCover(vec2(u, v), B.x);
+}
 layout(location = 0) out highp vec4 oA;
 layout(location = 1) out highp vec4 oB;
 
@@ -1058,9 +1086,19 @@ void main() {
   approach = max(approach * (1.0 - smoothstep(0.1, 0.3, mud)), smoothstep(0.08, 0.25, mud) * 1.15); // (REEDS: the marsh's edge tall)
   approach = max(approach, tuft * 0.5); // (a tuft between the stones: short, but there)
   approach *= 1.0 - 0.72 * floorK; // (a court's grass short — onFloor)
+  // THE AIRSTRIPS (Airstrips.ts — 2026-12-02): none on a bare strip, MOWN short and greener on the meadow's — and at
+  // their edges the grass comes back where the surface thins (its islands), short and sparse first, its full height
+  // ~10 m past the usable edge (the user: "a proper transition … not sudden")
+  float sKind = 0.0, sE = 9.0;
+  float sIn = max(max(stripIn(root, uStripA0, uStripB0, sKind, sE), stripIn(root, uStripA1, uStripB1, sKind, sE)), max(stripIn(root, uStripA2, uStripB2, sKind, sE), stripIn(root, uStripA3, uStripB3, sKind, sE)));
+  float mown = sKind > 0.5 && sKind < 1.5 ? sIn : 0.0;
+  if (sKind > 1.5) grow *= (1.0 - sIn) * mix(0.35, 1.0, smoothstep(0.0, 1.2, sE)); // (and sparser near it: thinning, not a line)
+  approach = mix(approach, min(approach, 0.16), mown);
+  if (sKind > 0.5) approach = min(approach, mix(sKind > 1.5 ? 0.3 : 0.45, 1.0, smoothstep(0.0, 1.5, sE)));
   // (the desert's too, 2026-11-04: its blades take the ground's colour — the oasis floor's green, olive and khaki at its
   //  edge (paint.ts) — as the valley's do; they had a colour of their own over a red ground)
   vec3 col0 = g.col;
+  col0 = mix(col0, vec3(0.13, 0.2, 0.06), mown * 0.65); // (the mown strip's green)
   oA = vec4(sqrt(max(col0, vec3(0.0))), clamp(grow, 0.0, 1.0));
 #ifdef GCUT_DEBUG
   // (?gcut=debug — what cuts the grass, a blade everywhere at full height: R rock near, G scree near, B under the trees)

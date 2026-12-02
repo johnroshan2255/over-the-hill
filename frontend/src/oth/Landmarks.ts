@@ -1,3 +1,4 @@
+import { airstripKit } from './AirstripKit'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
 import { Builder, type CullPart, cullHidden, type ModelSink, splitMeshes, SURF, woodMaterial } from './Bridges'
@@ -635,6 +636,7 @@ const PLACES: Partial<Record<Landmark['kind'], (c: Ctx, l: Landmark, map: MapDat
     if (story === 'trapper' || story === 'birch') l.smoke = [-4.7, 7.3, -0.8]
     if (story === 'pond') l.smoke = [-1.8, 6.5, -1.0]
   },
+  airstrip(c, l, map) { airstripKit(c, l, map) }, // (docs/AIRSTRIPS.md — AirstripKit.ts)
   shack(c, l, map) { fishingHut(c, map.meta.water.lake.level - l.y); l.lights = [[-1.1, 1.9, 2.1]]; l.smoke = [-1.4, 4.7, -0.8] },
   mine(c) { mineSite(c) },
   camp(c, l) {

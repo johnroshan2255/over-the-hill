@@ -1,0 +1,9 @@
+{
+  "_": "THE AIRSTRIPS (docs/AIRSTRIPS.md): x, z the strip's middle; heading (deg) the way along it (+u: sin, cos); length, width the graded strip (m); look: meadow | gravel | earth | rim. The ground: scripts/oth/airstrips.mjs; the game: Airstrips.ts.",
+  "strips": [
+    { "id": 460, "name": "Stillwater Field", "look": "meadow", "x": 5356, "z": -1564, "heading": 70, "length": 520, "width": 30 },
+    { "id": 461, "name": "Ptarmigan Strip", "look": "gravel", "x": 3516, "z": 5356, "heading": 75, "length": 520, "width": 30 },
+    { "id": 462, "name": "Blackwater Strip", "look": "earth", "x": -4924, "z": 2996, "heading": 150, "length": 520, "width": 30 },
+    { "id": 463, "name": "Skyfall Rim", "look": "rim", "x": -3524, "z": -3044, "heading": 30, "length": 520, "width": 30 }
+  ]
+}

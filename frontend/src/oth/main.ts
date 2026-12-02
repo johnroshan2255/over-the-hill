@@ -1653,8 +1653,8 @@ async function boot() {
   SKIP.className = 'oth-skip'
   SKIP.textContent = isMobileDevice() ? 'Tap — skip' : 'Hold Space — skip'
   document.body.appendChild(SKIP)
-  const KIND_NAME: Record<string, string> = { falls: 'Waterfall', mine: 'Mine', sawmill: 'Sawmill', hamlet: 'Hamlet', view: 'Viewpoint', ruin: 'Ruin', meteorite: 'Crater', cabin: 'Cabin', ghost: 'Old house', wreck: 'Wreck', dock: 'Dock', camp: 'Camp', shelter: 'Shelter', meadow: 'Meadow', ranger: 'Ranger post', research: 'Research hut', shack: 'Shack', shop: 'Repair shop', garage: 'Garage' }
-  const BIG = ['falls', 'mine', 'sawmill', 'hamlet', 'view', 'ruin', 'meteorite', 'ghost', 'wreck', 'cabin', 'shop', 'garage', 'dock', 'camp', 'shelter', 'meadow', 'ranger', 'research', 'shack']
+  const KIND_NAME: Record<string, string> = { falls: 'Waterfall', mine: 'Mine', sawmill: 'Sawmill', hamlet: 'Hamlet', airstrip: 'Airstrip', view: 'Viewpoint', ruin: 'Ruin', meteorite: 'Crater', cabin: 'Cabin', ghost: 'Old house', wreck: 'Wreck', dock: 'Dock', camp: 'Camp', shelter: 'Shelter', meadow: 'Meadow', ranger: 'Ranger post', research: 'Research hut', shack: 'Shack', shop: 'Repair shop', garage: 'Garage' }
+  const BIG = ['falls', 'mine', 'sawmill', 'hamlet', 'airstrip', 'view', 'ruin', 'meteorite', 'ghost', 'wreck', 'cabin', 'shop', 'garage', 'dock', 'camp', 'shelter', 'meadow', 'ranger', 'research', 'shack']
   /** (`by`: a co-op friend surveyed it and we stood near — the same reveal, theirs to have told) */
   const reveal3d = (l: Landmark, r: RegionDef, by?: string) => {
     const few = isMobileDevice() || !!tier.weakGpu

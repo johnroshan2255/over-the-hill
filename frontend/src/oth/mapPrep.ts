@@ -10,6 +10,7 @@ import { pathField, planPaths } from './paths'
 import { gradeJoins, planJoins } from './roadjoin'
 import { VALLEY_REGIONS } from './Regions'
 import { SHOPS } from './shopDefs'
+import AIRSTRIPS from './airstrips.json'
 
 /** Everything MapData and Terrain need, the arrays transferable. */
 export interface PreparedMap {
@@ -70,7 +71,20 @@ function outlandKeep(meta: MapMeta, pad: number): [number, number, number][] {
     ...(O.lakes ?? []).flatMap((L) => [[L.x, L.z, L.r + 90 + pad], ...(L.x1 !== undefined && L.z1 !== undefined ? [[L.x1, L.z1, L.r + 90 + pad], [(L.x + L.x1) / 2, (L.z + L.z1) / 2, L.r + 90 + pad]] : [])] as [number, number, number][]),
     ...(meta.landmarks ?? []).map((l) => [l.x, l.z, l.r + 90 + pad] as [number, number, number]),
     ...(O.zones ?? []).map((Z) => [Z.x, Z.z, Z.r + 70 + pad] as [number, number, number]),
+    ...stripKeep(pad),
   ]
+}
+/** THE AIRSTRIPS (docs/AIRSTRIPS.md — airstrips.json; their ground planed in far.bin by scripts/oth/airstrips.mjs): kept
+ *  from the load's own shaping — the lowlands' sculpt, the knolls, the bumps, the cliffs' strata, the vales and courts —
+ *  or a strip planed flat comes back with hills on it (2026-12-02: Cutbank's 11 m of knolls). Discs along each, 25 m
+ *  apart, over the strip, its ends and its eased sides. */
+function stripKeep(pad: number): [number, number, number][] {
+  const out: [number, number, number][] = []
+  for (const s of AIRSTRIPS.strips as { x: number; z: number; heading: number; length: number; width: number; side?: number }[]) {
+    const a = (s.heading * Math.PI) / 180, ux = Math.sin(a), uz = Math.cos(a), r = s.width / 2 + 21 + (s.side ?? 30) + pad
+    for (let u = -s.length / 2 - 22; u <= s.length / 2 + 22.01; u += 25) out.push([s.x + ux * u, s.z + uz * u, r])
+  }
+  return out
 }
 
 /**

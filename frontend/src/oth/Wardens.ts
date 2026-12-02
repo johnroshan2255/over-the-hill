@@ -1,3 +1,4 @@
+import { onAirstrip } from './Airstrips'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK, LOOK_REACH } from './Atmosphere'
 import { Builder, SURF, woodMaterial } from './Bridges'
@@ -1987,6 +1988,21 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
     plan.pieces.length = w
     for (const v of plan.vaults) { v.door = remap[v.door]; v.key = remap[v.key] }
     plan.cols = plan.cols.filter((q) => vaultCols.has(q) || q.ground || !inWay(q.x, q.z, q.rot, q.hx, q.hz))
+  }
+  // THE AIRSTRIPS (Airstrips.ts — docs/AIRSTRIPS.md): nothing of theirs on a strip or in its yard — a dry wall stood
+  // across Cutbank Strip (2026-12-02); a vault's door and keystone stay, as above
+  if (map.meta.id === 'valley') {
+    const vaultBits = new Set<number>(plan.vaults.flatMap((v) => [v.door, v.key])), vaultCols = new Set(plan.vaults.flatMap((v) => [v.standing, v.fallen]))
+    const remap = new Int32Array(plan.pieces.length)
+    let w = 0
+    plan.pieces.forEach((q, i) => {
+      const col = KIT[q.k].col, r = Math.hypot(col ? col[1] * q.sx : q.sx * 0.4, col ? col[3] * q.sz : q.sz * 0.4)
+      if (!vaultBits.has(i) && onAirstrip(map, q.x, q.z, r)) { remap[i] = -1; return }
+      remap[i] = w; plan.pieces[w++] = q
+    })
+    plan.pieces.length = w
+    for (const v of plan.vaults) { v.door = remap[v.door]; v.key = remap[v.key] }
+    plan.cols = plan.cols.filter((q) => vaultCols.has(q) || !onAirstrip(map, q.x, q.z, Math.hypot(q.hx, q.hz)))
   }
   return plan
 }

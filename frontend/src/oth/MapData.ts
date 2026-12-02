@@ -34,7 +34,7 @@ export interface Landmark {
   id: number
   kind: 'tower' | 'view' | 'cabin' | 'shack' | 'sawmill' | 'mine' | 'meteorite' | 'falls' | 'meadow' | 'camp' | 'oasis' | 'aqueduct' | 'arch' | 'spires' | 'gorge' | 'ksar' | 'dunes' | 'slickrock'
     // (2026-11-06, Sites.ts — the valley's new places)
-    | 'ghost' | 'ruin' | 'ranger' | 'garage' | 'shelter' | 'hamlet' | 'research' | 'dock' | 'wreck'
+    | 'airstrip' | 'ghost' | 'ruin' | 'ranger' | 'garage' | 'shelter' | 'hamlet' | 'research' | 'dock' | 'wreck'
     // (2026-11-28 — docs/PLAN_explore.md §5: the REPAIR SHOPS, GTA's Los Santos Customs — Locations.shop, Shops.ts)
     | 'shop'
     // (2026-11-12, Wardens.ts — the outland's ruins: a beacon, a giant, a temple, a ring … its style says which)
