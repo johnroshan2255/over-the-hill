@@ -248,7 +248,7 @@ export class Grass {
     }
   }
 
-  /** Built as the glade (?grass=glade / SETTINGS › GRAPHICS › Grass), or the carpet. */
+  /** Built as the glade (always — ?grass=carpet, a developer's A/B, the carpet). */
   readonly glade: boolean = false
   /** (?grass=glade) the lumpy undercoat round the camera */
   private readonly cotton: Cotton | null = null
@@ -382,12 +382,9 @@ uniform vec4 uField;
  *  as one soft mound (dome normals), the ground's colour deeper at the root and warmer at the tip, a velvet sheen and
  *  back-lit tips, taller in soft rounded MOUNDS, growing out of a lumpy COTTON undercoat in the ground's colour round the
  *  camera (`Cotton`). The colour is the ground's own here, as the carpet's is (the field). Without it: the carpet as ever. */
-// (SETTINGS › GRAPHICS › Grass — 2026-12-01: Carpet / Glade, the settings' `grass` carried as ?grass=glade by
-//  gameParams, the page's own ?grass= over it; read when the grass is built — the title screen's choice counts, a
-//  change in pause restarts the game as Quality does)
-// export function gladeOn(): boolean { return typeof location !== 'undefined' && gameParams().get('grass') === 'glade' }
-// (the glade THE grass since 2026-12-02 — the user: "make ?grass=glade the default"; ?grass=carpet, or SETTINGS ›
-//  GRAPHICS › Grass: Carpet, the old one)
+// (the glade THE grass since 2026-12-02 — the user: "make ?grass=glade the default"; 2026-12-03, the user: "remove the
+//  grass change in settings, our glade the default" — SETTINGS › GRAPHICS › Grass (Carpet / Glade) gone, the glade for
+//  everyone. ?grass=carpet in the page's address, the old carpet: a developer's A/B only — grasscost.mjs)
 export function gladeOn(): boolean { return typeof location !== 'undefined' && gameParams().get('grass') !== 'carpet' }
 
 /** (the glade's A/B, a measurement: ?gladeoff=mound,sheen,droop,dome — that part of its blade left out) */

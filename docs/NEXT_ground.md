@@ -8,7 +8,7 @@ What this round did, and everything still open from it, in order. The details of
 | what | where | checked |
 |---|---|---|
 | **The default game loads again**: the glade's `gladefan` 0.6 had reached the CARPET (a fractional fan at every tier: "FAILED: OFFSET IS OUT OF BOUNDS" without `?grass=glade` — commit 6fb7436) | `Grass.ts` (the knobs the glade's only) | the carpet as before 6fb7436; loaded and driven |
-| **SETTINGS › GRAPHICS › Grass: Carpet / Glade** (default Carpet), `?grass=` still wins; a change in pause restarts | `settings.ts`, `Menu.ts`, `main.ts`, `Grass.gladeOn()` | the four ways settings × URL; the row; a click saves |
+| **SETTINGS › GRAPHICS › Grass: Carpet / Glade** (default Carpet — REMOVED 2026-12-03: the glade for everyone, `?grass=carpet` a developer's A/B only), `?grass=` still wins; a change in pause restarts | `settings.ts`, `Menu.ts`, `main.ts`, `Grass.gladeOn()` | the four ways settings × URL; the row; a click saves |
 | **The thick glade back as its default** (the user: "did you remove the thick meadow feel?") — every blade and tuft, three segments near; the thin one: `?gladeseg=2&gladefan=0.6&gladeamt=0.8` | `Grass.ts` | the first glade's picture |
 | The glade's mounds baked into the field (one noise read a vertex less); 3 segments in the nearest ring | `Grass.ts` (`?gladeoff=fieldmound`, `?gladeseg0=`) | the same picture; the cost inside the noise |
 | **Hillsides' short grass** (1): the rock / scree "coming" ramps ran over tens of metres of green hillside | `paint.ts` `rockNear` 0.39→0.433, `screeNear` 0.63→0.665 | four hillsides 20–38° |

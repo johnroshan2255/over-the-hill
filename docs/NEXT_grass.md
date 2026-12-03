@@ -59,7 +59,9 @@ switches: `?gladeoff=mound,sheen,droop,dome,cotton` (a part left out — a wrong
 - **SETTINGS › GRAPHICS › Grass: Carpet / Glade** (built): `Settings.grass` (default `carpet`), carried as
   `?grass=glade` by `gameParams` (the page's own `?grass=` wins, the harnesses' way); `gladeOn()` read when the grass
   is built, so the title screen's choice counts; changed in pause it restarts the game, as Quality does. Checked:
-  the four ways of settings × URL build the right grass; the row in the menu; a click saves it.
+  the four ways of settings × URL build the right grass; the row in the menu; a click saves it. **REMOVED 2026-12-03**
+  (the user: "remove the grass change in settings, our glade the default"): no Grass row, the glade for everyone —
+  a Carpet chosen before is dropped on load (`settings.ts`); `?grass=carpet` stays, a developer's A/B only.
 - **The mounds baked into the field** (was "not tried"): under the glade the field's B.g is the blade's tallness ×
   its mound, `0.6 + 1.1 g` (0.68 … 1.62) — one noise fetch a vertex less; the picture the same.
   `?gladeoff=fieldmound` reads it a vertex at a time again (the A/B).
@@ -131,7 +133,7 @@ switches: `?gladeoff=mound,sheen,droop,dome,cotton` (a part left out — a wrong
 - **A real phone** (`docs/PLAN_phone_test.md`): the numbers above are the Mac's GPU and this laptop's. Run
   `grasscost.mjs` there (no adb on this laptop).
 - ~~Default or not~~ — the glade IS the default since 2026-12-02 (the user); the carpet: `?grass=carpet`, or
-  SETTINGS › GRAPHICS › Grass › Carpet.
+  nothing else (the settings' row removed 2026-12-03).
 - **The cotton at ULTRA on a PC**: the ~0.06 ms the glade costs over the carpet here — a lower near grid, or the far
   sheet only, if it matters.
 - ~~The cave's grass has no cotton~~ — the cave was removed whole (2026-12-02, `docs/NEXT_ground.md`).

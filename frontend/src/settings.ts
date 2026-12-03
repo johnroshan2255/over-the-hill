@@ -32,13 +32,6 @@ export interface Settings {
   /** THE RAIN ON THE CAR (oth/Drops.ts): the drops on its glass and its shell. 'auto': at ULTRA on a PC and a high-end
    *  phone; 'on' / 'off': wherever / nowhere. (The mud's wash is every device's, whatever this says.) */
   rain: 'auto' | 'on' | 'off'
-  /** THE GRASS (oth/Grass.ts — docs/NEXT_grass.md): the GLADE — long thin drooping blades out of a cotton undercoat —
-   *  the default since 2026-12-02 (the user), or Overhill's carpet of thick pointed tufts (?grass=carpet); their costs:
-   *  docs/NEXT_grass.md. */
-  grass: 'carpet' | 'glade'
-  /** (the glade made the default, 2026-12-02: a settings saved before it held the old default, 'carpet' — moved to the
-   *  glade once; true after, so a carpet chosen since stays) */
-  gladeDefault?: boolean
   sound: boolean
   /** THE ANNOUNCER (oth/Audio.ts say): the voice calling an event's count — three, two, one, GO — and how it went. */
   announcer: 'male' | 'female' | 'off'
@@ -73,9 +66,6 @@ export const DEFAULTS: Settings = {
   upscale: 'off',
   fpsOverlay: false,
   rain: 'auto',
-  // grass: 'carpet', (the default before 2026-12-02)
-  grass: 'glade',
-  gladeDefault: true,
   sound: true,
   announcer: 'male',
   bot: false,
@@ -102,9 +92,11 @@ export function loadSettings(): Settings {
     if (s.rain !== 'on' && s.rain !== 'off') s.rain = 'auto'
     if (s.announcer !== 'female' && s.announcer !== 'off') s.announcer = 'male'
     if (s.flightAids !== 'standard' && s.flightAids !== 'off') s.flightAids = 'full'
-    // if (s.grass !== 'glade') s.grass = 'carpet' (before 2026-12-02: the carpet the default)
-    if (s.grass !== 'carpet') s.grass = 'glade'
-    if (stored.grass !== undefined && !stored.gladeDefault) { s.grass = 'glade'; s.gladeDefault = true } // (once: a save from before — the glade the default now)
+    // (THE GRASS is the GLADE for everyone — 2026-12-03, the user: "remove the grass change in settings, our glade the
+    //  default"; SETTINGS › GRAPHICS › Grass, Carpet / Glade, is gone: a Carpet chosen before is dropped with it.
+    //  ?grass=carpet stays a developer's A/B only — scripts/harness/grasscost.mjs)
+    delete (s as unknown as { grass?: unknown }).grass
+    delete (s as unknown as { gladeDefault?: unknown }).gladeDefault
     return s
   } catch {
     return { ...DEFAULTS } // (private window / blocked storage: the defaults)
@@ -140,8 +132,6 @@ export function gameParams(): URLSearchParams {
   if (s.upscale !== 'off') p.set('fsr', { quality: '0.77', balanced: '0.67', performance: '0.5' }[s.upscale])
   if (s.fpsOverlay) p.set('stats', '1')
   if (s.rain !== 'auto') p.set('drops', s.rain === 'on' ? '1' : '0')
-  // if (s.grass === 'glade') p.set('grass', 'glade') (before 2026-12-02: the carpet the default)
-  if (s.grass === 'carpet') p.set('grass', 'carpet')
   p.set('gearbox', s.gearbox)
   p.set('aids', s.aids)
   p.set('offroad', s.offroadAssist ? '1' : '0')

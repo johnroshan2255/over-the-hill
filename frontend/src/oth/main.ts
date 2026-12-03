@@ -2606,7 +2606,7 @@ async function boot() {
       if (st.companion !== 'off' && (coop || coopWorld)) toast('The companion is for solo play — not in a co-op world', 3500)
       else if (!url.has('companion')) setCompanion(companionKind(st.companion))
     } else if (key === 'bot') { if (st.bot) { if (coop) startBot(); else toast('The bot joins in a co-op world — CO-OP on the title screen', 3500) } else stopBot() }
-    else if (key === 'quality' || key === 'antialias' || key === 'damage' || key === 'rain' || key === 'grass') restartPending = true
+    else if (key === 'quality' || key === 'antialias' || key === 'damage' || key === 'rain') restartPending = true
   }
   // MOUSE LOOK (mouseLook.ts): the lock lost to Esc pauses — the browser keeps that Esc, the keydown below never sees it
   initMouseLook(renderer.domElement, () => { if (!pause) setPaused(true) })
