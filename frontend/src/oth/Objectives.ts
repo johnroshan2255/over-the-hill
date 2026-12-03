@@ -9,7 +9,7 @@ import type { Survey } from './Survey'
  * the world on where to go (its distance; on the screen's edge with an arrow when it's out of view), and the GPS's
  * route to it. Worked out ~2.5 times a second; the marker placed each frame (one projection).
  *
- * FIRST GAME — THE TIPS (a tutorial played in the game, its steps the game's own): drive (the keys / the pads) → to the
+ * FIRST GAME — THE TIPS (a tutorial played in the game, its steps the game's own — the keys are the tour's, Tour.ts): to the
  * first tower → fill its region's notes (a marker on one of its places — the first region only: what "visit" means) →
  * climb → the next tower from the map. ✕ on the line skips them (`oth.tutorial` kept). After them (or skipped), the
  * line goes on with whatever's next: explore the region you're in, climb its tower when the notes are done, head for
@@ -33,9 +33,11 @@ export interface ObjectiveHost {
   openQuests(): void
 }
 
-type Stage = 'drive' | 'goto' | 'notes' | 'climb' | 'next' | 'off'
+type Stage = 'goto' | 'notes' | 'climb' | 'next' | 'off'
 interface Target { x: number; y: number; z: number; label: string; kind: 'tower' | 'place' }
 const KEY = 'oth.tutorial'
+/** how long the line's detail shows after what to do changes (s) */
+const FRESH_S = 8
 
 export class Objectives {
   private readonly line: HTMLDivElement
@@ -43,7 +45,6 @@ export class Objectives {
   private stage: Stage
   private t = 0
   private stageT = 0
-  private start: { x: number; z: number } | null = null
   /** the region the tips are teaching on (the first tower's) */
   private tr: number | null = null
   private target: Target | null = null
@@ -66,11 +67,13 @@ export class Objectives {
   private lineT = 0
   /** (the minimap and its tab watched: shown, tucked, the route's plate — the line moved at once, not on the next read) */
   private ro: ResizeObserver | null = null
+  private whatWas = ''
+  private freshT = 0
 
   constructor(private readonly h: ObjectiveHost, tips = true) {
     let done = false
     try { done = localStorage.getItem(KEY) === 'done' } catch { /* (none) */ }
-    this.stage = !tips || done || h.regions.unlocked.size > 0 ? 'off' : 'drive'
+    this.stage = !tips || done || h.regions.unlocked.size > 0 ? 'off' : 'goto'
     this.line = document.createElement('div')
     this.line.className = 'oth-obj'
     this.line.innerHTML = '<small></small><b></b><span></span><button class="skip" title="Skip the tips">✕</button>'
@@ -98,7 +101,7 @@ export class Objectives {
     this.t = 0
   }
   /** The tour played through (Tour.ts): driving's been taught — the tips start at the tower. */
-  taught(): void { if (this.stage === 'drive') this.go('goto') }
+  taught(): void { /* (2026-12-03: the tips start on the way, tour or not) */ }
   /** ✕ — no more tips (the line stays: what's next) */
   skip(): void { this.end() }
   private end(): void {
@@ -114,6 +117,7 @@ export class Objectives {
     if (this.line.classList.contains('on') === hidden) { this.line.classList.toggle('on', !hidden); this.lineT = 0; if (!hidden) this.placeLine() }
     // (the tips' clock stands while they're hidden — how to play up, a scene, the map)
     if (!hidden) this.stageT += dt
+    if (this.freshT > 0 && !hidden && (this.freshT -= dt) <= 0) this.line.classList.remove('fresh')
     if ((this.t -= dt) > 0) return
     this.t = 0.4
     const o = this.objective()
@@ -123,6 +127,10 @@ export class Objectives {
     const gk = o.target?.kind === 'tower' ? `${Math.round(o.target.x)},${Math.round(o.target.z)}` : ''
     if (gk !== this.gpsKey) { this.gpsKey = gk; this.h.gps(o.target && gk ? { x: o.target.x, z: o.target.z, name: o.target.label } : null) }
     const key = `${o.head}|${o.text}|${o.sub}|${this.tutorial}`
+    // (2026-12-03, the user: "the screen is filled with things" — the line is ONE line: what to do; its detail shows
+    //  for a while when that changes, then folds away — hover or the quest log for it after)
+    const what = `${o.head}|${o.text}`
+    if (what !== this.whatWas) { this.whatWas = what; this.freshT = FRESH_S; this.line.classList.add('fresh') }
     if (key !== this.shown) {
       this.shown = key
       ;(this.line.querySelector('small') as HTMLElement).textContent = o.head
@@ -159,7 +167,6 @@ export class Objectives {
       return best
     }
     const progress = (id: number) => { const s = h.survey.state(id); return { s, sub: `${Math.min(s.found.length, s.need.places)}/${s.need.places} places · ${Math.min(100, Math.round(s.explored * 100))}/${Math.round(s.need.explore * 100)}% land` } }
-    const notesHint = h.touch ? 'tap here: details' : 'J: quest details'
     // ---- THE TIPS
     if (this.stage !== 'off') {
       if (this.tr === null) { const n = nearestLocked(); if (n < 0) { this.end(); return this.objective() } this.tr = n }
@@ -167,14 +174,10 @@ export class Objectives {
       // (the region opened another way — co-op, a skip: the tips move on)
       if (R.unlocked.has(id) && this.stage !== 'next') this.go('next')
       switch (this.stage) {
-        case 'drive': {
-          this.start ??= { x: p.x, z: p.z }
-          if (Math.hypot(p.x - this.start.x, p.z - this.start.z) > 25 || this.stageT > 14) this.go('goto')
-          return { head: 'Tip 1 / 5', text: h.touch ? 'Drive — GAS, BRAKE, ◀ ▶' : 'Drive — W A S D', sub: h.touch ? 'Drag the screen to look around' : 'Move the mouse to look around', region: id }
-        }
+        // (2026-12-03: no "Tip: drive — W A S D" — the tour teaches the keys by doing them; the tips start on the way)
         case 'goto':
           if (dT < 70) this.go('notes')
-          return { head: 'Tip 2 / 5', text: `Drive to ${tower?.name ?? 'the tower'}`, sub: 'Follow the route on the minimap', target: tgtTower(id), region: id }
+          return { head: 'Tip 1 / 4', text: `Drive to ${tower?.name ?? 'the tower'}`, sub: 'Follow the route on the minimap', target: tgtTower(id), region: id }
         case 'notes': {
           const { s, sub } = progress(id)
           if (s.done) this.go('climb')
@@ -188,14 +191,14 @@ export class Objectives {
               if (d < bd) { bd = d; place = { x: l.x, y: (l.y ?? h.height(l.x, l.z)) + 6, z: l.z, label: '?', kind: 'place' } }
             }
           }
-          return { head: 'Tip 3 / 5', text: `Fill ${s.name}'s survey notes`, sub: `${sub} — ${notesHint}`, target: place, region: id }
+          return { head: 'Tip 2 / 4', text: `Fill ${s.name}'s survey notes`, sub, target: place, region: id }
         }
         case 'climb':
           if (R.unlocked.has(id)) this.go('next')
-          return { head: 'Tip 4 / 5', text: `Climb ${tower?.name ?? 'the tower'}`, sub: h.onFoot() ? 'Walk to the ladder — F' : 'Drive there, get out — F, then the ladder', target: tgtTower(id), region: id }
+          return { head: 'Tip 3 / 4', text: `Climb ${tower?.name ?? 'the tower'}`, sub: h.onFoot() ? 'Walk to the ladder — F' : 'Drive there, get out — F, then the ladder', target: tgtTower(id), region: id }
         case 'next':
           if (this.stageT > 10) { this.end(); return this.objective() }
-          return { head: 'Tip 5 / 5', text: 'Region surveyed — well done!', sub: h.touch ? 'Open the map and pick the next tower' : 'Open the map (Tab) and pick the next tower', region: id }
+          return { head: 'Tip 4 / 4', text: 'Region surveyed — well done!', sub: h.touch ? 'Open the map and pick the next tower' : 'Open the map (Tab) and pick the next tower', region: id }
       }
     }
     // ---- WHAT'S NEXT: the region tracked in the quest log, else the one you're in while it's under fog, else the
@@ -207,7 +210,7 @@ export class Objectives {
     if (focus >= 0 && focus === here.id) {
       const { s, sub } = progress(focus)
       if (s.done) return { head, text: `Climb ${s.tower}`, sub: 'Your notes are done — survey the region', target: tgtTower(focus), region: focus }
-      return { head, text: `Explore ${here.name}`, sub: `${sub} — ${notesHint}`, region: focus }
+      return { head, text: `Explore ${here.name}`, sub, region: focus }
     }
     if (focus >= 0) {
       const s = h.survey.state(focus)

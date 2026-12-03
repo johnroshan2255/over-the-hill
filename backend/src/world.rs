@@ -56,13 +56,34 @@ const MAX_EDIT: f32 = 8.0;
 /// Messages a second (and the burst).
 const MSG_RATE: f32 = 30.0;
 const MSG_BURST: f32 = 60.0;
-/// Poses: players within NEAR m of each other every tick (20 Hz); beyond, every FAR_EVERY ticks (5 Hz).
+/// Poses: players within NEAR m of each other at every flush (as they come — 30 a second from the game); beyond, every
+/// FAR_EVERY ticks (5 Hz).
 const NEAR: f32 = 300.0;
+/// THE POSES' FLUSH (2026-12-03, before going live — the user: "smooth … faster"): the poses go out FLUSHES times a game
+/// tick (60 a second), not once (20): a pose waited for its room's tick 25 ms on average and up to 50 — that wait was
+/// most of a pose's way through the server (the load test) and, being uneven, the others were drawn that much further
+/// behind to hide it (Session.ts). A frame is still only the players who moved since: a flush with nothing new sends
+/// nothing. The game's own clock (events, the sky, getting up) stays at 20 ticks a second.
+const FLUSHES: u32 = 3;
+/// (the A/B: `OVERHILL_FLUSHES=1` the old once a tick — syncplay.mjs against the game's `?net=old`)
+fn flushes() -> u32 {
+    static F: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *F.get_or_init(|| std::env::var("OVERHILL_FLUSHES").ok().and_then(|v| v.parse().ok()).filter(|n: &u32| (1..=6).contains(n)).unwrap_or(FLUSHES))
+}
+/// Typed chat: a line's length (chars), the lines a player's report carries, the same line again refused within.
+pub const CHAT_LEN: usize = 140;
+const CHAT_KEEP: usize = 6;
+const CHAT_AGAIN: Duration = Duration::from_secs(15);
 /// The blows to a player's car kept for whoever joins after (a wreck is a few dozen; the hard landings count too).
 const DENTS: usize = 160;
 /// How long a player's health is kept after they leave.
 const LOST_FOR: Duration = Duration::from_secs(600);
 const FAR_EVERY: u32 = 4;
+/// Over UDP (udp.rs), a pose that has stopped changing is sent this many times more, AGAIN_TICKS apart (100 ms): the
+/// last pose of a car that stopped arrives even if a frame or two is lost (it would wait for the game's once-a-second
+/// pose otherwise).
+const AGAIN: u8 = 2;
+const AGAIN_TICKS: u32 = 2;
 /// Getting into another's car: this near it (m) — the door's walk is the game's.
 const SEAT_REACH: f32 = 20.0;
 /// TEN A ROOM (2026-11-30 — docs/MULTIPLAYER.md §11, docs/NEXT_coop.md §1): every kind of session holds at most this
@@ -469,6 +490,9 @@ pub enum Cmd {
     /// (`at`: when the socket read it — its wait for the room is measured, stats.rs `queue`)
     Msg { sid: u32, env: Envelope, at: Instant },
     Pose { sid: u32, t: u16, ents: Vec<Entity>, at: Instant },
+    /// Their poses now come over UDP (`on`) or back on their WebSocket (udp.rs): over UDP a lost frame is gone for good,
+    /// so a pose that stops changing is sent AGAIN (`AGAIN` times) — the last pose of a car that stopped must arrive.
+    Udp { sid: u32, on: bool },
     /// The server's word to the room (`Ev::Notice`) — a restart on its way.
     Notice { text: String },
     /// Everyone let go (the server stops): their games come back on their own.
@@ -477,7 +501,7 @@ pub enum Cmd {
     Hold,
     /// (tests, the harness's own server) the next event due in `ticks` — a drop race's offer, with `drop`.
     #[allow(dead_code)]
-    EventIn { ticks: u32, drop: bool },
+    EventIn { ticks: u32, drop: bool, kind: Option<crate::events::Kind>, course: Option<usize> },
     /// (tests) everything the world holds, as JSON.
     #[allow(dead_code)]
     Dump { reply: oneshot::Sender<serde_json::Value> },
@@ -517,8 +541,15 @@ struct Member {
     /// What they may still say (chat, quick phrases: one every 2 s, three at once) and when it was last counted.
     say: f32,
     say_at: Instant,
+    /// Their last lines of typed chat as typed (CHAT_KEEP, the newest last) and when the last was: a report carries them
+    /// (whoever reads the reports sees what was said), the same line again soon is refused.
+    said: std::collections::VecDeque<(String, Instant)>,
     /// What the events have earned them, and what they wear of it (their account's — kept as it changes).
     feats: Feats,
+    /// Their poses come over UDP (udp.rs): what's sent to them may be lost — each other player's pose sent again, up to
+    /// AGAIN times, AGAIN_TICKS apart, once it stops changing (that player → (the tick it was last sent, sends left)).
+    udp: bool,
+    again: HashMap<u32, (u32, u8)>,
 }
 
 type R = Result<(), String>;
@@ -537,6 +568,9 @@ pub struct World {
     members: HashMap<u32, Member>,
     next_sid: u32,
     tick: u32,
+    /// Flushes of the poses so far (FLUSHES a tick), and whether this one is a far one's (FAR_EVERY ticks).
+    flushes: u32,
+    far_due: bool,
     claims: HashMap<String, Claim>,
     cells: HashMap<String, Cells>,
     paint: HashMap<String, Vec<Stroke>>,
@@ -594,6 +628,8 @@ impl World {
             members: HashMap::new(),
             next_sid: 1,
             tick: 0,
+            flushes: 0,
+            far_due: false,
             sky: Sky::new(now_ms() as u32),
             claims: HashMap::new(),
             cells: HashMap::new(),
@@ -651,7 +687,7 @@ impl World {
     }
 
     pub async fn run(mut self, mut rx: mpsc::Receiver<Cmd>) {
-        let mut poses = tokio::time::interval(Duration::from_millis(50));
+        let mut poses = tokio::time::interval(Duration::from_micros(50_000 / flushes() as u64));
         poses.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut slow = tokio::time::interval(Duration::from_secs(5));
         loop {
@@ -664,7 +700,11 @@ impl World {
                     // (how late the tick ran, how long its work took: the health page's p99s)
                     let t0 = Instant::now();
                     self.stats.late.add(t0.saturating_duration_since(due.into_std()));
-                    self.send_poses();
+                    self.flushes = self.flushes.wrapping_add(1);
+                    if self.flushes.is_multiple_of(flushes()) {
+                        self.game_tick();
+                    }
+                    self.flush_poses();
                     self.stats.tick.add(t0.elapsed());
                 }
                 _ = slow.tick() => self.regrow(now_ms()),
@@ -711,7 +751,7 @@ impl World {
                     }
                     None => Fight::new(),
                 };
-                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), since: self.joins, dents: vec![], rope: None, seat: None, pdmg: 0, say: 3.0, say_at: now, feats });
+                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), since: self.joins, dents: vec![], rope: None, seat: None, pdmg: 0, say: 3.0, say_at: now, said: Default::default(), feats, udp: false, again: HashMap::new() });
                 self.joins += 1;
                 self.stats.joins.fetch_add(1, Ordering::Relaxed);
                 self.online.store(self.members.len() as u32, Ordering::Relaxed);
@@ -727,8 +767,11 @@ impl World {
                 self.to(sid, &self.sky_ev());
                 // (what the crew has explored together: theirs too)
                 self.to(sid, &self.crew_ev());
-                // (an event on: where it stands)
-                if self.events.now.is_some() {
+                // (an event on: where it stands — and back in it, if they left it a moment ago: a reconnect)
+                let back = self.events.rejoined(&self.members[&sid].pid.clone(), sid);
+                if back {
+                    self.all(&self.event_ev());
+                } else if self.events.now.is_some() {
                     self.to(sid, &self.event_ev());
                 }
                 // (their own health, if they came back hurt or down)
@@ -795,6 +838,12 @@ impl World {
                 self.stats.queue.add(at.elapsed());
                 self.pose(sid, t, ents)
             }
+            Cmd::Udp { sid, on } => {
+                if let Some(m) = self.members.get_mut(&sid) {
+                    m.udp = on;
+                    m.again.clear();
+                }
+            }
             Cmd::Msg { sid, env, at } => {
                 self.stats.queue.add(at.elapsed());
                 if !self.spend_budget(sid) {
@@ -812,8 +861,11 @@ impl World {
             }
             Cmd::Notice { text } => self.all(&Ev::Notice { text: &text }),
             Cmd::Hold => self.events.hold = true,
-            Cmd::EventIn { ticks, drop: false } => self.events.due_in(self.tick, ticks),
-            Cmd::EventIn { ticks, drop: true } => self.events.drop_in(self.tick, ticks),
+            Cmd::EventIn { ticks, drop: false, kind, course } => {
+                self.events.due_in(self.tick, ticks);
+                self.events.due_kind(kind, course);
+            }
+            Cmd::EventIn { ticks, drop: true, .. } => self.events.drop_in(self.tick, ticks),
             Cmd::Close { why } => {
                 let sids: Vec<u32> = self.members.keys().copied().collect();
                 for sid in sids {
@@ -838,6 +890,7 @@ impl World {
             // (its session id may be given again: nobody remembers this one's poses)
             for m in self.members.values_mut() {
                 m.seen.remove(&sid);
+                m.again.remove(&sid);
             }
             self.all(&Ev::Left { sid });
             // (the ropes hooked to their car: off it — the hook back in the hand of whoever hooked it)
@@ -845,7 +898,7 @@ impl World {
             // (their passengers: out of a car that's gone)
             self.unseat(sid);
             // (out of an event they were in: its entrants told)
-            if self.events.left_room(sid) {
+            if self.events.left_room(sid, self.tick) {
                 self.all(&self.event_ev());
             }
             // (the votes about them, and theirs about others)
@@ -858,7 +911,7 @@ impl World {
         }
     }
 
-    /// A PUBLIC session: found by matchmaking — strangers together (a vote puts a player out; chat is quick phrases).
+    /// A PUBLIC session: found by matchmaking — strangers together (a vote puts a player out).
     fn public(&self) -> bool {
         self.info.visibility == "public"
     }
@@ -1034,7 +1087,7 @@ impl World {
     fn event_ev(&self) -> Ev<'static> {
         let (left, head) = self.events.left(self.tick);
         match &self.events.now {
-            Some(r) => Ev::Event { id: r.id, kind: r.kind, phase: r.phase, course: r.course as u32, left, head, entrants: r.entrants.iter().filter(|e| e.state != events::OUT).map(|e| e.sid).collect(), hider: r.hider, why: events::Why::None },
+            Some(r) => Ev::Event { id: r.id, kind: r.kind, phase: r.phase, course: r.course as u32, left, head, entrants: r.entrants.iter().filter(|e| e.state != events::OUT && e.gone.is_none()).map(|e| e.sid).collect(), hider: r.hider, why: events::Why::None },
             None => Ev::Event { id: 0, kind: events::Kind::Race, phase: events::Phase::Off, course: 0, left: 0, head: 0, entrants: vec![], hider: 0, why: self.events.why },
         }
     }
@@ -1052,7 +1105,8 @@ impl World {
                 Tell::State => self.all(&self.event_ev()),
                 Tell::Standing => {
                     if let Some(r) = &self.events.now {
-                        let rows = r.entrants.iter().map(|e| StandRow { sid: e.sid, score: e.score, state: e.state }).collect();
+                        // (one gone a moment — a reconnect: shown as left till they're back)
+                        let rows = r.entrants.iter().map(|e| StandRow { sid: e.sid, score: e.score, state: if e.gone.is_some() && e.state == events::IN { events::OUT } else { e.state } }).collect();
                         self.all(&Ev::Standing { id: r.id, left: self.events.left(self.tick).0, rows });
                     }
                 }
@@ -1158,10 +1212,15 @@ impl World {
         }
     }
 
-    /// 20 a second, each player their own frame: every OTHER player whose pose changed since this one last heard of
-    /// it — every tick within NEAR m, every FAR_EVERY ticks beyond (a far car is a few pixels; it still arrives where
-    /// it stopped: what was last sent is remembered per player, `seen`). Nobody moved: no frame at all.
+    /// A tick and its poses (the tests' — the room runs `game_tick` every FLUSHES flushes of `flush_poses`).
+    #[cfg(test)]
     fn send_poses(&mut self) {
+        self.game_tick();
+        self.flush_poses();
+    }
+
+    /// The game's clock on by a tick (20 a second): who gets up, the events, the sky.
+    fn game_tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
         self.get_up();
         self.events_step();
@@ -1169,7 +1228,14 @@ impl World {
         if self.sky.tick(0.05) || self.tick.is_multiple_of(sky::SKY_EVERY) {
             self.all(&self.sky_ev());
         }
-        let far_tick = self.tick.is_multiple_of(FAR_EVERY);
+        self.far_due = self.tick.is_multiple_of(FAR_EVERY);
+    }
+
+    /// FLUSHES times a tick, each player their own frame: every OTHER player whose pose changed since this one last heard
+    /// of it — at once within NEAR m, every FAR_EVERY ticks beyond (a far car is a few pixels; it still arrives where it
+    /// stopped: what was last sent is remembered per player, `seen`). Nobody moved: no frame at all.
+    fn flush_poses(&mut self) {
+        let far_tick = std::mem::take(&mut self.far_due);
         let mut b: Vec<u8> = Vec::with_capacity(512);
         let sids: Vec<u32> = self.members.keys().copied().collect();
         for r in &sids {
@@ -1180,11 +1246,20 @@ impl World {
             b.push(0);
             let mut n = 0u8;
             let mut sent: Vec<(u32, u32)> = vec![];
+            let mut again: Vec<u32> = vec![];
             {
                 let rm = &self.members[r];
                 for (sid, m) in &self.members {
-                    if sid == r || m.ver == 0 || rm.seen.get(sid) == Some(&m.ver) || n == 255 {
+                    if sid == r || m.ver == 0 || n == 255 {
                         continue;
+                    }
+                    if rm.seen.get(sid) == Some(&m.ver) {
+                        // (over UDP: the same pose once more, a while after — in case the last went missing)
+                        let due = rm.udp && rm.again.get(sid).is_some_and(|(at, left)| *left > 0 && self.tick.wrapping_sub(*at) >= AGAIN_TICKS);
+                        if !due {
+                            continue;
+                        }
+                        again.push(*sid);
                     }
                     let near = match (me, m.ents.iter().find(|e| e.slot == 0)) {
                         (Some(a), Some(e)) => (a[0] - e.p[0]).hypot(a[2] - e.p[2]) < NEAR,
@@ -1209,6 +1284,12 @@ impl World {
             b[5] = n;
             self.send(*r, Out::Bin(Bytes::copy_from_slice(&b)));
             if let Some(rm) = self.members.get_mut(r) {
+                if rm.udp {
+                    for (sid, _) in &sent {
+                        let a = rm.again.entry(*sid).or_insert((0, 0));
+                        *a = (self.tick, if again.contains(sid) { a.1.saturating_sub(1) } else { AGAIN });
+                    }
+                }
                 rm.seen.extend(sent);
             }
         }
@@ -1315,6 +1396,12 @@ impl World {
 
     fn pose(&mut self, sid: u32, t: u16, ents: Vec<Entity>) {
         let Some(m) = self.members.get_mut(&sid) else { return };
+        // (OLDER than the one we have — over UDP frames can pass each other: never put a player back where they were.
+        //  Their clock is ms mod 65 536; more than 2 s back is a game that started its clock again, taken)
+        let back = t.wrapping_sub(m.t) as i16;
+        if m.ver > 0 && back < 0 && back > -2000 {
+            return;
+        }
         let now = Instant::now();
         if let Some(e) = ents.iter().find(|e| e.slot == 0) {
             if let Some((t, p)) = m.last {
@@ -1366,14 +1453,30 @@ impl World {
     fn on_msg(&mut self, sid: u32, msg: ClientMsg) -> R {
         match msg {
             ClientMsg::Chat { text } => {
-                // (strangers together speak in quick phrases only — `say`; typed chat is for a session of your own,
-                //  and its words are read: filter.rs)
-                if self.public() {
-                    return Err("typed chat is off in a public session — quick phrases only".into());
+                // TYPED CHAT, in every session (2026-12-03 — the user's choice: "everyone, filtered"; till then strangers
+                // had the quick phrases only): its words read (filter.rs — a bad word starred out), a link starred out
+                // (nobody is sent elsewhere from here), the same line again within CHAT_AGAIN refused, as fast as the
+                // quick phrases (`may_say`); a game that has chat disabled (CrazyGames) shows none of it.
+                let text: String = text.trim().chars().filter(|c| !c.is_control()).collect();
+                if text.is_empty() {
+                    return Err("say something".into());
                 }
-                let Some(text) = crate::util::clean_name(&text, 200) else { return Err("say something".into()) };
+                if text.chars().count() > CHAT_LEN {
+                    return Err("too long".into());
+                }
+                if let Some(m) = self.members.get(&sid)
+                    && m.said.back().is_some_and(|(l, at)| l.eq_ignore_ascii_case(&text) && at.elapsed() < CHAT_AGAIN)
+                {
+                    return Err("you just said that".into());
+                }
                 self.may_say(sid)?;
-                let text = crate::filter::mask(&text);
+                if let Some(m) = self.members.get_mut(&sid) {
+                    m.said.push_back((text.clone(), Instant::now()));
+                    if m.said.len() > CHAT_KEEP {
+                        m.said.pop_front();
+                    }
+                }
+                let text = crate::filter::mask(&crate::filter::unlink(&text));
                 let name = self.members.get(&sid).map(|m| m.name.as_str()).unwrap_or("");
                 self.all(&Ev::Chat { sid, name, text: &text });
                 Ok(())
@@ -1447,7 +1550,8 @@ impl World {
                 if !self.reported.insert((me.pid.clone(), t.pid.clone())) {
                     return Err("you've reported them already".into());
                 }
-                self.db.report(&self.info.id, &me.pid, &me.name, &t.pid, &t.name, why.as_str());
+                let said = t.said.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>().join("\n");
+                self.db.report(&self.info.id, &me.pid, &me.name, &t.pid, &t.name, why.as_str(), &said);
                 Ok(())
             }
             ClientMsg::CutTree { tree, x, z, h } => self.cut_tree(sid, tree, x, z, h),
@@ -2919,6 +3023,57 @@ mod tests {
         let jump = vec![Entity::new(0, 1, 0, [900.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])];
         w.handle(Cmd::Pose { sid: a, t: 0, ents: jump, at: Instant::now() });
         assert_eq!(w.ent(a, 0).unwrap().p[0], 0.0, "a 900 m jump in a frame is ignored");
+    }
+
+    #[test]
+    fn an_older_pose_is_ignored() {
+        // (over UDP frames can pass each other: the one taken later on the sender's clock wins)
+        let mut w = world();
+        let (a, _ra) = join(&mut w, "a");
+        let p = |x: f32| vec![Entity::new(0, 1, 0, [x, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])];
+        w.handle(Cmd::Pose { sid: a, t: 1000, ents: p(1.0), at: Instant::now() });
+        w.handle(Cmd::Pose { sid: a, t: 967, ents: p(0.5), at: Instant::now() });
+        assert_eq!(w.ent(a, 0).unwrap().p[0], 1.0, "33 ms older: ignored");
+        w.handle(Cmd::Pose { sid: a, t: 1033, ents: p(1.5), at: Instant::now() });
+        assert_eq!(w.ent(a, 0).unwrap().p[0], 1.5);
+        // (far back — a game that started its clock again: taken)
+        w.handle(Cmd::Pose { sid: a, t: 40_000, ents: p(2.0), at: Instant::now() });
+        assert_eq!(w.ent(a, 0).unwrap().p[0], 2.0);
+        // (across the clock's wrap, 65 535 → 30: newer; 30 → 65 500 older)
+        w.handle(Cmd::Pose { sid: a, t: 65_535, ents: p(2.5), at: Instant::now() });
+        w.handle(Cmd::Pose { sid: a, t: 30, ents: p(3.0), at: Instant::now() });
+        w.handle(Cmd::Pose { sid: a, t: 65_500, ents: p(3.5), at: Instant::now() });
+        assert_eq!(w.ent(a, 0).unwrap().p[0], 3.0, "past the wrap: newer, and the one before it older");
+    }
+
+    #[test]
+    fn over_udp_a_still_pose_is_sent_again() {
+        let mut w = world();
+        let (a, _ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let (c, mut rc) = join(&mut w, "c");
+        at(&mut w, b, 10.0, 0.0, false);
+        at(&mut w, c, 20.0, 0.0, false);
+        w.handle(Cmd::Udp { sid: b, on: true });
+        at(&mut w, a, 0.0, 0.0, false);
+        frames(&mut rb);
+        frames(&mut rc);
+        // a moves once, then stands still: c (on its WebSocket) hears it once, b (UDP) once and AGAIN more, apart
+        w.handle(Cmd::Pose { sid: a, t: 500, ents: vec![Entity::new(0, 1, 0, [1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])], at: Instant::now() });
+        let (mut to_b, mut to_c) = (vec![], vec![]);
+        for _ in 0..12 {
+            w.send_poses();
+            to_b.push(frames(&mut rb).iter().flatten().filter(|(s, _)| *s == a as u16).count());
+            to_c.push(frames(&mut rc).iter().flatten().filter(|(s, _)| *s == a as u16).count());
+        }
+        assert_eq!(to_c.iter().sum::<usize>(), 1, "on the socket: once {to_c:?}");
+        assert_eq!(to_b.iter().sum::<usize>(), 1 + AGAIN as usize, "over UDP: once and {AGAIN} more {to_b:?}");
+        assert_eq!(to_b, vec![1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0], "AGAIN_TICKS apart");
+        // back on its socket: no more
+        w.handle(Cmd::Udp { sid: b, on: false });
+        w.handle(Cmd::Pose { sid: a, t: 600, ents: vec![Entity::new(0, 1, 0, [2.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])], at: Instant::now() });
+        let n: usize = (0..8).map(|_| { w.send_poses(); frames(&mut rb).iter().flatten().filter(|(s, _)| *s == a as u16).count() }).sum();
+        assert_eq!(n, 1);
     }
 
     /// The poses frames `rx` got since last asked: [(sid, x of its player entity)] each.

@@ -40,6 +40,8 @@ export interface Settings {
    *  glade once; true after, so a carpet chosen since stays) */
   gladeDefault?: boolean
   sound: boolean
+  /** THE ANNOUNCER (oth/Audio.ts say): the voice calling an event's count — three, two, one, GO — and how it went. */
+  announcer: 'male' | 'female' | 'off'
   /** THE HELPER BOT (oth/Bot.ts): in a co-op world in the valley, a second player run from this tab who gathers,
    *  builds and moves on. */
   bot: boolean
@@ -75,6 +77,7 @@ export const DEFAULTS: Settings = {
   grass: 'glade',
   gladeDefault: true,
   sound: true,
+  announcer: 'male',
   bot: false,
   companion: 'off',
   events: true,
@@ -97,6 +100,7 @@ export function loadSettings(): Settings {
     if (!s.paints || typeof s.paints !== 'object') s.paints = {}
     if (s.companion !== 'friend' && (s.companion !== 'enemy' || !WEAPONS_ON)) s.companion = 'off' // (no fights: features.ts)
     if (s.rain !== 'on' && s.rain !== 'off') s.rain = 'auto'
+    if (s.announcer !== 'female' && s.announcer !== 'off') s.announcer = 'male'
     if (s.flightAids !== 'standard' && s.flightAids !== 'off') s.flightAids = 'full'
     // if (s.grass !== 'glade') s.grass = 'carpet' (before 2026-12-02: the carpet the default)
     if (s.grass !== 'carpet') s.grass = 'glade'
@@ -142,6 +146,7 @@ export function gameParams(): URLSearchParams {
   p.set('aids', s.aids)
   p.set('offroad', s.offroadAssist ? '1' : '0')
   if (!s.sound) p.set('sound', '0')
+  if (s.announcer !== 'male') p.set('voice', s.announcer)
   if (s.bot) p.set('bot', '1')
   if (s.companion !== 'off') p.set('companion', s.companion)
   if (s.damage === false) p.set('damage', '0')

@@ -393,8 +393,14 @@ async fn ready_for_strangers() {
     let mut d = Client::connect(&addr, &room, &td).await;
     assert_eq!(a.welcome["world"]["visibility"], "public");
 
-    // ---- chat: typed chat is off among strangers; a quick phrase reaches the others; said too fast: "slow down"
-    assert!(a.ask(json!({ "t": "chat", "text": "hello" })).await.unwrap_err().contains("quick phrases"));
+    // ---- chat (2026-12-03: typed chat among strangers too): read — a bad word and a link starred out; the same line
+    //      again refused; a quick phrase reaches the others; said too fast: "slow down"
+    d.ask(json!({ "t": "chat", "text": "go to free-skins.com you ass" })).await.unwrap();
+    let ch = b.until("chat").await;
+    assert_eq!((ch["sid"].as_u64(), ch["name"].as_str(), ch["text"].as_str()), (Some(d.sid as u64), Some("Dev"), Some("go to *** you ***")));
+    assert!(d.ask(json!({ "t": "chat", "text": "GO TO FREE-SKINS.COM YOU ASS" })).await.unwrap_err().contains("just said"));
+    assert!(d.ask(json!({ "t": "chat", "text": "x".repeat(141) })).await.unwrap_err().contains("too long"));
+    assert!(d.ask(json!({ "t": "chat", "text": "   " })).await.is_err());
     a.ask(json!({ "t": "say", "phrase": 2 })).await.unwrap();
     let said = b.until("said").await;
     assert_eq!((said["sid"].as_u64(), said["phrase"].as_u64()), (Some(a.sid as u64), Some(2)));
@@ -442,6 +448,8 @@ async fn ready_for_strangers() {
     assert_eq!(rs.len(), 2, "{reports}");
     assert!(rs.iter().all(|r| r["player"] == json!(id) && r["name"] == "Dev" && r["reporters"] == 2));
     assert!(rs.iter().any(|r| r["by"] == json!(ib) && r["why"] == "griefing") && rs.iter().any(|r| r["by"] == json!(ic) && r["why"] == "cheating"));
+    // (each carries what Dev last typed, as typed — whoever reads them sees what was said)
+    assert!(rs.iter().all(|r| r["said"] == "go to free-skins.com you ass"), "{reports}");
     let (s, _) = http.post("/v1/admin/ban", Some("an-admin-token-of-some-length"), json!({ "player": id })).await;
     assert_eq!(s, 200);
     assert_eq!(http.get("/v1/me", &td).await.0, 403, "a banned player's requests are refused");
@@ -532,4 +540,168 @@ async fn ready_for_strangers() {
     srv.stop().await;
     let _ = std::fs::remove_file(&db);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- THE POSES OVER UDP (src/udp.rs — docs/MULTIPLAYER.md §14): a browser's data channel, str0m standing in for it,
+// over a real UDP socket
+
+struct Channel {
+    rtc: str0m::Rtc,
+    sock: tokio::net::UdpSocket,
+    local: std::net::SocketAddr,
+    cid: str0m::channel::ChannelId,
+    open: bool,
+    got: Vec<Vec<u8>>,
+}
+
+impl Channel {
+    /// Offered as Udp.ts offers it (unordered, never resent) → the server's answer → (the channel, the status).
+    async fn offer(http: &Http, world: &str, token: &str, xff: Option<&str>) -> Result<Channel, u16> {
+        use str0m::{Candidate, RtcConfig, change::SdpAnswer, channel::{ChannelConfig, Reliability}};
+        let sock = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let local = sock.local_addr().unwrap();
+        let mut rtc = RtcConfig::new().build(std::time::Instant::now());
+        rtc.add_local_candidate(Candidate::host(local, "udp").unwrap()).unwrap();
+        let mut change = rtc.sdp_api();
+        let cid = change.add_channel_with_config(ChannelConfig { label: "poses".into(), ordered: false, reliability: Reliability::MaxRetransmits { retransmits: 0 }, ..Default::default() });
+        let (offer, pending) = change.apply().unwrap();
+        let mut r = http.c.post(format!("{}/v1/worlds/{world}/rtc", http.base)).bearer_auth(token).header("content-type", "application/sdp").body(offer.to_sdp_string());
+        if let Some(ip) = xff {
+            r = r.header("x-forwarded-for", ip);
+        }
+        let res = r.send().await.unwrap();
+        let status = res.status().as_u16();
+        if status != 200 {
+            return Err(status);
+        }
+        let answer = SdpAnswer::from_sdp_string(&res.text().await.unwrap()).unwrap();
+        rtc.sdp_api().accept_answer(pending, answer).unwrap();
+        Ok(Channel { rtc, sock, local, cid, open: false, got: vec![] })
+    }
+
+    /// Its clock and its datagrams, for `ms`.
+    async fn run(&mut self, ms: u64) {
+        use str0m::{Event, Input, Output, net::{Protocol, Receive}};
+        let end = tokio::time::Instant::now() + Duration::from_millis(ms);
+        let mut buf = vec![0u8; 2048];
+        loop {
+            let at = loop {
+                match self.rtc.poll_output().unwrap() {
+                    Output::Transmit(t) => {
+                        let _ = self.sock.send_to(&t.contents, t.destination).await;
+                    }
+                    Output::Timeout(t) => break t,
+                    Output::Event(Event::ChannelOpen(..)) => self.open = true,
+                    Output::Event(Event::ChannelData(d)) => self.got.push(d.data),
+                    Output::Event(_) => {}
+                }
+            };
+            let now = tokio::time::Instant::now();
+            if now >= end {
+                return;
+            }
+            let wait = tokio::time::Instant::from_std(at).min(end).max(now);
+            tokio::select! {
+                r = self.sock.recv_from(&mut buf) => {
+                    let (n, from) = r.unwrap();
+                    let input = Input::Receive(std::time::Instant::now(), Receive { proto: Protocol::Udp, source: from, destination: self.local, contents: buf[..n].try_into().unwrap() });
+                    self.rtc.handle_input(input).unwrap();
+                }
+                _ = tokio::time::sleep_until(wait) => self.rtc.handle_input(Input::Timeout(std::time::Instant::now())).unwrap(),
+            }
+        }
+    }
+
+    fn send(&mut self, b: &[u8]) {
+        assert!(self.rtc.channel(self.cid).expect("open").write(true, b).unwrap());
+    }
+
+    /// The poses frames that came on it (taken).
+    fn poses(&mut self) -> Vec<(u16, Vec<Entity>)> {
+        let got = std::mem::take(&mut self.got);
+        got.iter().filter(|b| b.first() == Some(&proto::TAG_POSES)).flat_map(|b| proto::parse_poses(b).unwrap().1).collect()
+    }
+}
+
+async fn udp_players(http: &Http) -> u64 {
+    http.get("/v1/status", "-").await.1["udp"]["players"].as_u64().unwrap()
+}
+
+/// THE POSES OVER UDP: the offer answered only for a player in the session (and a loopback port only to a caller on the
+/// machine); the channel opens; the beats answered; live once the game says it hears; a pose over it reaches the others
+/// (on their sockets), theirs reach it over it — not on its socket; the beats stopped: back on the socket.
+#[tokio::test]
+async fn poses_over_udp() {
+    let db = std::env::temp_dir().join(format!("overhill-flow-{}.db", overhill_server::util::rand_id(8)));
+    let srv = server(&db).await;
+    let addr = srv.addr.to_string();
+    let http = Http { base: format!("http://{addr}"), c: reqwest::Client::new() };
+    let (_, at) = sign_up(&http, "Asha").await;
+    let (_, bt) = sign_up(&http, "Ravi").await;
+    let (_, w) = http.post("/v1/worlds", Some(&at), json!({ "name": "Wire", "map": "flat" })).await;
+    let (wid, code) = (w["id"].as_str().unwrap().to_string(), w["code"].as_str().unwrap().to_string());
+    assert_eq!(http.post("/v1/worlds/join", Some(&bt), json!({ "code": code })).await.0, 200);
+    assert!(http.get("/v1/status", "-").await.1["udp"]["on"].as_bool().unwrap(), "a loopback server has its port");
+
+    // not in the session now: no channel
+    assert_eq!(Channel::offer(&http, &wid, &at, None).await.err(), Some(409));
+    let mut ca = Client::connect(&addr, &wid, &at).await;
+    let mut cb = Client::connect(&addr, &wid, &bt).await;
+    // a caller elsewhere (behind the proxy) isn't given a loopback port
+    assert_eq!(Channel::offer(&http, &wid, &at, Some("203.0.113.7")).await.err(), Some(404));
+
+    let mut ch = Channel::offer(&http, &wid, &at, None).await.expect("answered");
+    for _ in 0..50 {
+        ch.run(100).await;
+        if ch.open {
+            break;
+        }
+    }
+    assert!(ch.open, "the channel opens");
+    // a beat — "I don't hear you yet": answered, not live
+    ch.send(&[9, 1, 0]);
+    ch.run(200).await;
+    assert!(ch.got.iter().any(|b| b[..] == [9, 1]), "the beat answered: {:?}", ch.got);
+    assert_eq!(udp_players(&http).await, 0, "not live till the game says it hears");
+    ch.send(&[9, 2, 1]);
+    ch.run(200).await;
+    assert_eq!(udp_players(&http).await, 1, "live");
+
+    // Asha's pose over UDP → Ravi, on his socket
+    cb.at(0.0, 0.0, false).await;
+    let e = vec![Entity::new(0, 1, proto::FLAG_TELEPORT, [12.0, 0.0, 5.0], [0.0, 0.0, 0.0, 1.0])];
+    ch.send(&proto::pose_frame_t(100, &e));
+    ch.run(100).await;
+    let seen = cb.poses().await;
+    assert!(seen.iter().any(|(s, en)| *s as u32 == ca.sid && en[0].p[0] == 12.0), "Ravi sees Asha's pose that came over UDP: {seen:?}");
+    // an older one after it: passed over
+    let old = vec![Entity::new(0, 1, 0, [11.0, 0.0, 5.0], [0.0, 0.0, 0.0, 1.0])];
+    ch.send(&proto::pose_frame_t(70, &old));
+    // Ravi's pose (his socket) → Asha over UDP, not on her socket
+    let e = vec![Entity::new(0, 1, 0, [3.0, 0.0, 4.0], [0.0, 0.0, 0.0, 1.0])];
+    cb.ws.send(Message::Binary(proto::pose_frame_t(40, &e).into())).await.unwrap();
+    ch.send(&[9, 3, 1]);
+    ch.run(300).await;
+    let got = ch.poses();
+    assert!(got.iter().any(|(s, en)| *s as u32 == cb.sid && en[0].p[0] == 3.0), "Asha gets Ravi's pose over UDP: {got:?}");
+    assert!(got.iter().filter(|(s, _)| *s as u32 == cb.sid).count() >= 2, "and it again, in case (AGAIN)");
+    let on_socket = tokio::time::timeout(Duration::from_millis(300), ca.poses()).await;
+    assert!(on_socket.is_err(), "nothing on her socket the while");
+    let (_, st) = http.get("/v1/status", "-").await;
+    assert!(st["udp"]["in"].as_u64().unwrap() > 0 && st["udp"]["out"].as_u64().unwrap() > 0, "{st}");
+    // the older pose after it passed over: Ravi isn't sent it (nothing new of hers — no frame at all, or one without it)
+    if let Ok(still) = tokio::time::timeout(Duration::from_millis(300), cb.poses()).await {
+        assert!(still.iter().all(|(s, en)| *s as u32 != ca.sid || en[0].p[0] == 12.0), "the older pose passed over: {still:?}");
+    }
+
+    // her beats stop (a line gone bad): back on her socket within QUIET
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    ch.run(10).await;
+    let e = vec![Entity::new(0, 1, 0, [4.0, 0.0, 4.0], [0.0, 0.0, 0.0, 1.0])];
+    cb.ws.send(Message::Binary(proto::pose_frame_t(80, &e).into())).await.unwrap();
+    let back = ca.poses().await;
+    assert!(back.iter().any(|(s, en)| *s as u32 == cb.sid && en[0].p[0] == 4.0), "on her socket again: {back:?}");
+    assert_eq!(udp_players(&http).await, 0);
+    drop_clients(ca, cb).await;
+    srv.stop().await;
 }

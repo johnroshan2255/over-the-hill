@@ -5,6 +5,8 @@ import { DropGates, type Gate } from './DropGates'
 import type { MapData } from './MapData'
 import type { Session } from '../net/Session'
 import type { Ev, EventKind } from '../net/wire'
+import type { VoiceLine } from './Audio'
+import { RulesCard } from './EventRules'
 
 /**
  * THE EVENTS, as a game shows them (2026-11-30 — docs/EVENTS.md, each event's spec in docs/events/*.md; the numbers
@@ -64,6 +66,8 @@ export interface EventHost {
   toast(m: string, ms?: number): void
   chime(): void
   tick(): void
+  /** THE ANNOUNCER (Audio.ts say): three, two, one, GO … — called off the server's clock, so heard together */
+  say(line: VoiceLine): void
   /** ◆ into the purse (an event's pay) */
   pay(n: number): void
   /** our car held on its brakes (the count; a seeker's wait) */
@@ -129,6 +133,11 @@ export class CoopEvents {
   private enterT = 0
   private held = false
   private countWas = -1
+  /** THE RULES at the start (EventRules.ts): through the count, ours to skip — (public: the harness reads `last`) */
+  readonly rules = new RulesCard()
+  private rulesFor = -1
+  /** (the event "hurry up" was said in) */
+  private hurryFor = -1
   private readonly v = new GFX.Vector3()
   /** (the harness) the last result's rows */
   lastResult: Row[] | null = null
@@ -222,6 +231,7 @@ export class CoopEvents {
       this.cur = null
       this.stand = []
       this.release()
+      this.rules.hide('go')
       return
     }
     const fresh = !was || was.id !== e.id
@@ -231,8 +241,8 @@ export class CoopEvents {
     if (!this.h.enabled()) return
     const me = this.h.session.me.sid
     if (fresh && e.phase === 'call') {
-      if (e.kind === 'drop') this.h.chime()   // (the offer's card says the rest)
-      else { this.h.toast(`${EVENT_NAMES[e.kind]} · ${this.courseName()} — drive into the ring to join`, 5200); this.h.chime() }
+      // (the card top right says what it is and where — 2026-12-03: no banner across the screen saying it again)
+      this.h.chime()
     }
     // A DROP RACE CLOSED with us in it: to our slot on the grid (once), our box count from the start line
     if (e.kind === 'drop' && e.phase === 'count' && e.entrants.includes(me) && this.gridFor !== e.id) {
@@ -242,10 +252,20 @@ export class CoopEvents {
       // (the title once the fade lifts: the race's name, where it goes, how many are on the grid)
       setTimeout(() => { if (this.cur?.id === e.id) this.title2(EVENT_NAMES.drop, `to ${dc.to} · ${(dc.len / 1000).toFixed(1)} km · ${e.entrants.length} racing`, 2600) }, 1100)
     }
+    // THE RULES as the count starts (we're in it): three pictures, gone at GO — a drop race's after its title
+    if (e.phase === 'count' && e.entrants.includes(me) && this.rulesFor !== e.id) {
+      this.rulesFor = e.id
+      const left = e.left * TICK, opts = { hider: e.hider === me, to: e.kind === 'drop' ? C.drop[e.course]?.to : undefined }
+      if (e.kind === 'drop') setTimeout(() => { if (this.cur?.id === e.id && this.cur.phase === 'count') this.rules.show('drop', opts, left - 3800 + 600) }, 3800)
+      else this.rules.show(e.kind, opts, left + 600)
+    }
+    if (e.phase === 'run' || e.phase === 'done') this.rules.hide('go')
     if (e.kind === 'drop' && this.boxFor !== e.id && (e.phase === 'count' || e.phase === 'run')) { this.boxFor = e.id; this.box = 0; this.last = null; this.missed = false }
     if (e.kind === 'convoy' && this.wpFor !== e.id) { this.wpFor = e.id; this.wp = 0; this.together = false; this.togetherWas = -1 }
     if (was && was.phase !== e.phase && e.phase === 'run' && this.mine) {
-      this.h.chime()
+      // GO — the server's word that it runs (every player's within their ping): a hider's "go, go, go!", a seeker
+      // waits in silence
+      if (e.kind === 'hide') { if (e.hider === me) this.h.say('gogogo') } else this.h.say('go')
       if (e.kind === 'hide') this.h.toast(e.hider === this.h.session.me.sid ? 'You hide — get away, out of sight' : `${this.name(e.hider)} hides — wait for the count`, 4200)
     }
     this.hudT = 0
@@ -277,7 +297,11 @@ export class CoopEvents {
       }),
     )
     setTimeout(() => this.result.classList.add('on'), late)
-    if (me) this.h.chime()
+    // how it went, said: a win (shared at the top: a tie), a place, or out of time
+    if (me) {
+      const tie = me.place === 1 && rows.filter((r) => r.place === 1).length > 1
+      this.h.say(tie ? 'its_a_tie' : me.place === 1 ? 'you_win' : me.place ? 'congratulations' : 'time_over')
+    }
     setTimeout(() => this.result.classList.remove('on'), late + R.resultTicks * TICK)
   }
 
@@ -409,11 +433,20 @@ export class CoopEvents {
     const hold = mine && (c.phase === 'count' || (seeking && now < c.headAt))
     if (hold !== this.held) { this.held = hold; this.h.hold(hold) }
     this.h.hide(c.kind === 'hide' && c.phase !== 'done' && mine && c.hider !== me && c.hider ? c.hider : 0)
+    // HURRY UP, once, 15 s from the end — for who still has to get somewhere (not king / hide: there, lasting is it)
+    if (c.phase === 'run' && mine && this.hurryFor !== c.id && c.kind !== 'king' && c.kind !== 'hide' && c.endAt - now < 15_000 && c.endAt - now > 11_000 && this.stand.find((r) => r.sid === me)?.state !== 1) {
+      this.hurryFor = c.id
+      this.h.say('hurry_up')
+    }
     // the count: 5 … 1 (a drop race: first the cars to the grid — no number till the last five)
     const left = Math.ceil((c.endAt - now) / 1000)
     if (c.phase === 'count' && mine && left <= R.countTicks / R.tickHz) {
       const n = Math.max(1, left)
-      if (n !== this.countWas) { this.countWas = n; this.count.textContent = String(n); this.count.classList.add('on'); this.h.tick() }
+      if (n !== this.countWas) {
+        this.countWas = n; this.count.textContent = String(n); this.count.classList.add('on')
+        // (the announcer the last three — "three, two, one" — the ticks before; one of them, never both)
+        if (n <= 3) this.h.say(String(n) as '3' | '2' | '1'); else this.h.tick()
+      }
     } else if (this.countWas !== -1 && !(c.phase === 'count' && mine)) {
       this.countWas = -1
       if (c.phase === 'run' && mine) { this.count.textContent = c.kind === 'hide' && c.hider !== me ? 'Wait' : 'Go'; setTimeout(() => this.count.classList.remove('on'), 900) } else this.count.classList.remove('on')
@@ -507,6 +540,7 @@ export class CoopEvents {
     this.h.scene.remove(this.ring.mesh)
     if (this.ring.fill) this.h.scene.remove(this.ring.fill)
     for (const e of [this.card, this.count, this.board, this.result, this.mark, this.splash]) e.remove()
+    this.rules.dispose()
     clearTimeout(this.splashT)
     document.body.classList.remove('oth-event-on')
   }

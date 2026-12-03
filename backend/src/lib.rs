@@ -8,6 +8,7 @@ pub mod http;
 pub mod map;
 pub mod proto;
 pub mod sky;
+pub mod udp;
 pub mod stats;
 pub mod util;
 pub mod weapons;
@@ -25,6 +26,21 @@ pub struct Config {
     pub backups: Option<PathBuf>,
     pub backup_keep: usize,
     pub limits: Limits,
+    /// THE POSES OVER UDP (udp.rs).
+    pub udp: UdpCfg,
+}
+
+/// Where the poses' UDP port is (udp.rs) — `OVERHILL_UDP` / `OVERHILL_UDP_PUBLIC`.
+#[derive(Clone, Debug)]
+pub enum UdpCfg {
+    /// None: every game plays on its WebSocket alone.
+    Off,
+    /// Beside the server's own address: on the same IP, a port of the system's choosing, given to the browsers as it is
+    /// (the developer's and the harnesses' — a loopback). Bound to every address (0.0.0.0): off — there's no one
+    /// address to give the browsers; name it (`On`).
+    Auto,
+    /// Bound on `bind`; the browsers told `public` (the box's public address — `bind`'s own when None).
+    On { bind: SocketAddr, public: Option<SocketAddr> },
 }
 
 /// What strangers may do, and who runs the place (docs/NEXT_coop.md §3).
@@ -48,7 +64,7 @@ impl Default for Limits {
 impl Config {
     /// The server at `addr` on database `db` with the maps in `maps` — no backups, the default limits.
     pub fn new(addr: SocketAddr, db: PathBuf, maps: PathBuf) -> Config {
-        Config { addr, db, maps, backups: None, backup_keep: 7, limits: Limits::default() }
+        Config { addr, db, maps, backups: None, backup_keep: 7, limits: Limits::default(), udp: UdpCfg::Auto }
     }
 }
 
@@ -64,6 +80,8 @@ pub struct App {
     pub limits: Limits,
     /// How often an address may ask (http.rs).
     pub gate: http::Gate,
+    /// The poses' UDP port (None: off — the WebSockets carry them).
+    pub udp: Option<Arc<udp::Udp>>,
 }
 
 pub struct Server {
@@ -77,9 +95,33 @@ pub struct Server {
 /// Opens the db, binds, and serves in the background.
 pub async fn start(cfg: Config) -> anyhow::Result<Server> {
     let stats = Arc::new(stats::Stats::default());
-    let app = Arc::new(App { db: db::Db::open(&cfg.db)?, maps: Arc::new(map::Maps::new(cfg.maps)), hub: world::Hub::new(stats.clone()), stats, started: std::time::Instant::now(), draining: Default::default(), limits: cfg.limits.clone(), gate: Default::default() });
     let listener = tokio::net::TcpListener::bind(cfg.addr).await?;
     let addr = listener.local_addr()?;
+    let udp = match &cfg.udp {
+        UdpCfg::Off => None,
+        UdpCfg::Auto if addr.ip().is_unspecified() => {
+            tracing::info!("no poses over UDP: bound to every address — name the one to give the browsers (OVERHILL_UDP, OVERHILL_UDP_PUBLIC)");
+            None
+        }
+        UdpCfg::Auto => Some((SocketAddr::new(addr.ip(), 0), None)),
+        UdpCfg::On { bind, public } => Some((*bind, *public)),
+    };
+    let udp = match udp {
+        None => None,
+        Some((bind, public)) if bind.ip().is_unspecified() && public.is_none() => {
+            tracing::warn!("no poses over UDP: {bind} is every address — OVERHILL_UDP_PUBLIC names the one to give the browsers");
+            None
+        }
+        Some((bind, public)) => match udp::Udp::start(bind, public).await {
+            Ok(u) => Some(u),
+            // (the WebSockets carry on alone: never a reason not to start)
+            Err(e) => {
+                tracing::error!("no poses over UDP: {e:#}");
+                None
+            }
+        },
+    };
+    let app = Arc::new(App { db: db::Db::open(&cfg.db)?, maps: Arc::new(map::Maps::new(cfg.maps)), hub: world::Hub::new(stats.clone()), stats, started: std::time::Instant::now(), draining: Default::default(), limits: cfg.limits.clone(), gate: Default::default(), udp });
     let router = http::router(app.clone());
     // (TCP_NODELAY: a 60-byte pose frame goes now, not held ~40 ms by Nagle waiting for more)
     let listener = axum::serve::ListenerExt::tap_io(listener, |tcp: &mut tokio::net::TcpStream| {

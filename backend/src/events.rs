@@ -450,7 +450,14 @@ pub struct Entrant {
     outside: u32,
     /// Where they were at the last tick (a drop race: a box is passed by crossing its line between two).
     prev: Option<[f32; 2]>,
+    /// GONE from the room while it ran — the tick they went (2026-12-03, before going live: a phone's connection drops
+    /// for a second and its game reconnects with a new session id). Still IN for `REJOIN_TICKS`: back by then (the
+    /// same player, `rejoined`), they carry on as they were; not, they're out.
+    pub gone: Option<u32>,
 }
+
+/// How long a player gone from the room mid-event keeps their place in it (15 s: a reconnect takes one or two).
+pub const REJOIN_TICKS: u32 = 300;
 
 #[derive(Debug, Clone)]
 pub struct Running {
@@ -505,6 +512,10 @@ pub struct Events {
     /// THE DROP RACE's own clock (docs/events/DROP.md): the next offer due; the course it ran last.
     drop_at: Option<u32>,
     last_drop: Option<usize>,
+    /// (the server's admin, a harness: the next one called by itself is this kind — `due_kind`)
+    next_kind: Option<Kind>,
+    /// (… and on this course)
+    next_course: Option<usize>,
 }
 
 /// THROUGH A BOX (a drop race): within `pass` of its middle, or across its line — from behind it to past it, along
@@ -531,7 +542,7 @@ fn flat(a: [f32; 3], x: f32, z: f32) -> f32 {
 
 impl Events {
     pub fn new(auto: bool, seed: u32) -> Events {
-        Events { auto, hold: false, next_at: None, last: None, now: None, why: Why::None, seq: 0, seed: seed | 1, drop_at: None, last_drop: None }
+        Events { auto, hold: false, next_at: None, last: None, now: None, why: Why::None, seq: 0, seed: seed | 1, drop_at: None, last_drop: None, next_kind: None, next_course: None }
     }
 
     fn rnd(&mut self) -> u32 {
@@ -544,6 +555,12 @@ impl Events {
     /// (the tests, a harness's own server) the next event due `ticks` from `tick`.
     pub fn due_in(&mut self, tick: u32, ticks: u32) {
         self.next_at = Some(tick + ticks);
+    }
+
+    /// (the server's admin, a harness) … and of this kind — a public room's own call, played kind by kind.
+    pub fn due_kind(&mut self, kind: Option<Kind>, course: Option<usize>) {
+        self.next_kind = kind;
+        self.next_course = course;
     }
 
     /// (the tests, a harness's own server) the next drop race offered `ticks` from `tick`.
@@ -633,25 +650,41 @@ impl Events {
             return Err("drive into the ring".into());
         }
         if !r.entrants.iter().any(|e| e.sid == sid) {
-            r.entrants.push(Entrant { sid, pid: pid.into(), name: name.into(), state: IN, score: 0.0, cp: 0, at: 0, outside: 0, prev: None });
+            r.entrants.push(Entrant { sid, pid: pid.into(), name: name.into(), state: IN, score: 0.0, cp: 0, at: 0, outside: 0, prev: None, gone: None });
         }
         Ok(())
     }
 
     /// A player left the room: out of the event (before it starts: as if they'd never come).
-    pub fn left_room(&mut self, sid: u32) -> bool {
+    pub fn left_room(&mut self, sid: u32, tick: u32) -> bool {
         let Some(r) = self.now.as_mut() else { return false };
         let Some(i) = r.entrants.iter().position(|e| e.sid == sid) else { return false };
         match r.phase {
             Phase::Call | Phase::Count => {
                 r.entrants.remove(i);
             }
-            Phase::Run => {
-                if r.entrants[i].state == IN {
-                    r.entrants[i].state = OUT;
-                }
-            }
+            // (running: kept for REJOIN_TICKS — a reconnect — then out: `step`)
+            Phase::Run => r.entrants[i].gone = Some(tick),
             _ => {}
+        }
+        true
+    }
+
+    /// BACK IN THE ROOM (a reconnect: the same player, `pid`, a new session id) while it runs, within
+    /// `REJOIN_TICKS` of going: their place kept — the new id theirs (the hider's, the tagger's too). → whether they were
+    /// in it (the room is told the event again).
+    pub fn rejoined(&mut self, pid: &str, sid: u32) -> bool {
+        let Some(r) = self.now.as_mut().filter(|r| r.phase == Phase::Run) else { return false };
+        let Some(e) = r.entrants.iter_mut().find(|e| e.pid == pid && e.gone.is_some()) else { return false };
+        let old = e.sid;
+        e.sid = sid;
+        e.gone = None;
+        e.prev = None;
+        if r.hider == old {
+            r.hider = sid;
+        }
+        if r.tagger == old {
+            r.tagger = sid;
         }
         true
     }
@@ -705,7 +738,13 @@ impl Events {
                 }
                 return tells;
             }
-            if tick >= due && self.call(tick, None, mid).is_ok() {
+            if tick >= due && self.call(tick, self.next_kind, mid).is_ok() {
+                if let (Some(c), Some(r)) = (self.next_course.take(), self.now.as_mut())
+                    && c < specs().courses_of(r.kind)
+                {
+                    r.course = c;
+                }
+                self.next_kind = None;
                 tells.push(Tell::State);
             }
             return tells;
@@ -756,6 +795,17 @@ impl Events {
                 }
             }
             Phase::Run => {
+                // (gone from the room and not back in time: out)
+                for e in r.entrants.iter_mut() {
+                    if let Some(t) = e.gone
+                        && tick >= t + REJOIN_TICKS
+                    {
+                        e.gone = None;
+                        if e.state == IN {
+                            e.state = OUT;
+                        }
+                    }
+                }
                 let mut over = false;
                 match r.kind {
                     Kind::Race => {
@@ -1308,7 +1358,7 @@ mod tests {
             if since < 60 {
                 players.push(at(4, since));
             } else if since == 60 {
-                assert!(ev.left_room(4));
+                assert!(ev.left_room(4, tick));
             }
             for tell in ev.step(tick, &players, players.len(), FLAT) {
                 match tell {
@@ -1333,8 +1383,9 @@ mod tests {
         assert_eq!((of(3).place, of(1).place, of(2).place, of(4).place), (1, 2, 3, 0));
         assert_eq!(rows.iter().map(|r| r.sid).collect::<Vec<_>>()[..3], [3, 1, 2], "listed in that order");
         assert_eq!((of(3).pay, of(1).pay, of(2).pay, of(4).pay), (40 + 120, 40 + 60, 40 + 30, 0));
-        // it ended when the last of the three was up — not at the 4 minutes
-        assert_eq!(tick - t0, pace(2) * n as u32);
+        // it ended when the last of the three was up — not at the 4 minutes (4, gone at 3 s, held its place 15 s more:
+        // a reconnect's grace — over by then)
+        assert_eq!(tick - t0, (pace(2) * n as u32).max(60 + REJOIN_TICKS));
         assert_eq!(ev.now.as_ref().unwrap().phase, Phase::Done);
         // the card is up 10 s; then nothing, the next due 8 minutes (± 1) on
         let end = tick + s.rules.result_ticks;
@@ -1507,9 +1558,36 @@ mod tests {
         assert!(rows.iter().all(|r| r.place == 0));
         let (mut ev, tick) = started(Kind::Hide, &[1, 2]);
         let hider = ev.now.as_ref().unwrap().hider;
-        ev.left_room(hider);
-        let told = ev.step(tick + 1, &[], 1, FLAT);
-        assert!(matches!(told.first(), Some(Tell::Result(..))), "the hider gone: over");
+        ev.left_room(hider, tick);
+        // (a moment to come back — a reconnect — then over)
+        let seeker = if hider == 1 { 2 } else { 1 };
+        let c = &specs().courses.hide[ev.now.as_ref().unwrap().course];
+        assert!(ev.step(tick + 1, &[car(seeker, c.start[0], c.start[1])], 1, FLAT).iter().all(|t| !matches!(t, Tell::Result(..))), "gone a moment: still on");
+        let told = ev.step(tick + REJOIN_TICKS, &[car(seeker, c.start[0], c.start[1])], 1, FLAT);
+        assert!(told.iter().any(|t| matches!(t, Tell::Result(..))), "the hider gone for good: over");
+    }
+
+    /// A RECONNECT MID-EVENT (2026-12-03): a player's connection drops — gone from the room — and their game is back a
+    /// second later with a new session id: their place kept (the hider still the hider); gone longer, out.
+    #[test]
+    fn back_after_a_reconnect() {
+        let (mut ev, tick) = started(Kind::Hide, &[1, 2]);
+        let hider = ev.now.as_ref().unwrap().hider;
+        let pid = ev.now.as_ref().unwrap().entrants.iter().find(|e| e.sid == hider).unwrap().pid.clone();
+        assert!(ev.left_room(hider, tick));
+        assert!(!ev.rejoined("somebody else", 9));
+        assert!(ev.rejoined(&pid, 7), "back within the grace");
+        let r = ev.now.as_ref().unwrap();
+        assert_eq!(r.hider, 7);
+        assert!(r.entrants.iter().any(|e| e.sid == 7 && e.state == IN && e.gone.is_none()));
+        assert!(!r.entrants.iter().any(|e| e.sid == hider));
+        // gone again, and not back in time: out — over
+        let seeker = if hider == 1 { 2 } else { 1 };
+        let c = &specs().courses.hide[r.course];
+        ev.left_room(7, tick + 10);
+        let told = ev.step(tick + 10 + REJOIN_TICKS, &[car(seeker, c.start[0], c.start[1])], 1, FLAT);
+        assert!(told.iter().any(|t| matches!(t, Tell::Result(..))));
+        assert!(!ev.rejoined(&pid, 8), "too late");
     }
 
     /// (a drop race's box: `k` m before it (−) or past it (+) along the way through, `side` m off its middle)

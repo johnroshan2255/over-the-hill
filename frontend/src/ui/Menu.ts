@@ -54,7 +54,7 @@ export interface MenuHandlers {
   /** Pause › ONLINE: a GPS route to player `sid`; a new public session; leave the session; `kick` — the host's word or
    *  our vote to put `sid` out; `report` them (`why`); `invite` — the way in copied (→ what was copied). What comes
    *  back (if anything) is shown as the screen's note. */
-  onSession?: (what: 'gps' | 'public' | 'leave' | 'kick' | 'report' | 'invite' | 'event' | 'drop', sid?: number, why?: 'name' | 'cheating' | 'griefing') => void | Promise<string>
+  onSession?: (what: 'gps' | 'public' | 'leave' | 'kick' | 'report' | 'invite' | 'event' | 'drop' | 'mute', sid?: number, why?: 'name' | 'abuse' | 'cheating' | 'griefing') => void | Promise<string>
   /** (in a co-op session) a title and gear put on: the room is told, everyone sees — else the server's HTTP is asked. */
   onWear?: (title: string, gear: string[]) => Promise<void>
   /** A title and gear put on (once the server took them): the game puts the gear on our car. */
@@ -72,7 +72,7 @@ export interface OnlineInfo {
   /** Why it's offline (reconnecting, or lost) — empty while connected. */
   offline: string
   /** (host: the session's — they alone set the time and the weather) */
-  players: { sid: number; name: string; colour: string; doing: string; dist: number; you: boolean; host: boolean; title?: string }[]
+  players: { sid: number; name: string; colour: string; doing: string; dist: number; you: boolean; host: boolean; title?: string; muted?: boolean }[]
   /** What putting a player out is here: the host's word (`host`: ours to give), a vote (`vote` — a public session),
    *  or nothing we can do (`none`: a guest in a session of someone's own). */
   kick: 'host' | 'vote' | 'none'
@@ -110,6 +110,7 @@ const GRAPHICS: Choice[] = [
 
 const AUDIO: Choice[] = [
   { key: 'sound', label: 'Sound', help: 'The engine, the tyres, the valley and the music (also M in game).', options: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
+  { key: 'announcer', label: 'Announcer', help: 'The voice that calls a co-op event: three, two, one, GO — hurry up near the end, and how it went. Everyone in the session hears it at the same moment.', options: [{ v: 'male', label: 'Male' }, { v: 'female', label: 'Female' }, { v: 'off', label: 'Off' }] },
 ] as Choice[]
 
 const PLAY: Choice[] = [
@@ -834,19 +835,23 @@ export class Menu {
     else if (i === 5 && o.canCall) this.onlineAsk('drop')
   }
   /** Something asked of the session (a vote, a report, the invite copied): its answer shown as the note. */
-  private onlineAsk(what: 'kick' | 'report' | 'invite' | 'event' | 'drop', sid?: number, why?: 'name' | 'cheating' | 'griefing'): void {
+  private onlineAsk(what: 'kick' | 'report' | 'invite' | 'event' | 'drop' | 'mute', sid?: number, why?: 'name' | 'abuse' | 'cheating' | 'griefing'): void {
     const r = this.h.onSession?.(what, sid, why)
     if (!r) return
     void r.then((note) => { this.onlineNote = note; if (this.screen === 'online') this.render() })
   }
   /** What can be done about the player chosen (PLAYERS): [key, label, do]. */
-  private playerActs(o: OnlineInfo, p: OnlineInfo['players'][number]): [string, string, () => void][] {
+  /** (each: its key, its label, what it does, and on a phone its SHORT label — '' not shown there: a tap on the row
+   *  routes to them already. Seven to a phone's panel ran off its foot — 2026-12-03, cooptouch.mjs) */
+  private playerActs(o: OnlineInfo, p: OnlineInfo['players'][number]): [string, string, () => void, string][] {
     return [
-      ['Enter', 'Route to them', () => this.h.onSession?.('gps', p.sid)],
-      ...(o.kick === 'none' ? [] : [['K', o.kick === 'host' ? 'Kick from the session' : 'Vote to kick', () => this.onlineAsk('kick', p.sid)] as [string, string, () => void]]),
-      ['1', 'Report: their name', () => this.onlineAsk('report', p.sid, 'name')],
-      ['2', 'Report: cheating', () => this.onlineAsk('report', p.sid, 'cheating')],
-      ['3', 'Report: ruining the game', () => this.onlineAsk('report', p.sid, 'griefing')],
+      ['Enter', 'Route to them', () => this.h.onSession?.('gps', p.sid), ''],
+      ...(o.kick === 'none' ? [] : [['K', o.kick === 'host' ? 'Kick from the session' : 'Vote to kick', () => this.onlineAsk('kick', p.sid), o.kick === 'host' ? 'Kick' : 'Vote kick'] as [string, string, () => void, string]]),
+      ['M', p.muted ? 'Unmute their chat' : 'Mute their chat', () => this.onlineAsk('mute', p.sid), p.muted ? 'Unmute' : 'Mute'],
+      ['1', 'Report: their name', () => this.onlineAsk('report', p.sid, 'name'), 'Report name'],
+      ['2', 'Report: cheating', () => this.onlineAsk('report', p.sid, 'cheating'), 'Report cheat'],
+      ['3', 'Report: ruining the game', () => this.onlineAsk('report', p.sid, 'griefing'), 'Report griefing'],
+      ['4', 'Report: what they said', () => this.onlineAsk('report', p.sid, 'abuse'), 'Report chat'],
     ]
   }
   private onlineNote = ''
@@ -864,7 +869,7 @@ export class Menu {
         const dot = el('i', 'oh-dot', [])
         dot.style.background = p.colour
         return pick(i, el('button', 'oh-row oh-player' + (this.sel === i ? ' sel' : ''), [
-          el('span', '', [dot, p.name, ...(p.title ? [el('small', 'oh-title', [` ${p.title}`])] : []), ...(p.host ? [el('small', '', [' · host'])] : []), ...(p.you ? [el('small', '', [' · you'])] : [])]),
+          el('span', '', [dot, p.name, ...(p.title ? [el('small', 'oh-title', [` ${p.title}`])] : []), ...(p.host ? [el('small', '', [' · host'])] : []), ...(p.you ? [el('small', '', [' · you'])] : []), ...(p.muted ? [el('small', '', [' · muted'])] : [])]),
           el('span', 'oh-val', [el('em', '', [p.doing]), el('b', '', [p.you ? `${o.ping} ms` : p.dist < 1000 ? `${Math.round(p.dist)} m` : `${(p.dist / 1000).toFixed(1)} km`])]),
         ]))
       })
@@ -875,7 +880,7 @@ export class Menu {
         el('p', '', [o.name === (KIND_NAME[o.kind] ?? '') ? o.name : `${o.name} · ${KIND_NAME[o.kind] ?? o.kind}`]),
         ...((h) => (h ? [el('p', 'oh-note', [h.you ? 'You host this session: you set the time and the weather.' : `${h.name} hosts this session: only they set the time and the weather.`])] : []))(o.players.find((q) => q.host)),
         ...(p && !p.you ? [el('p', '', [`${p.name}: ${p.doing.toLowerCase()}, ${Math.round(p.dist)} m from you.`]),
-          el('div', 'oh-acts', this.playerActs(o, p).map(([k, label, go]) => { const b = el('button', 'oh-act', [el('kbd', '', [k]), label]); b.addEventListener('click', (ev) => { ev.stopPropagation(); go() }); return b })),
+          el('div', 'oh-acts', this.playerActs(o, p).map(([k, label, go, short]) => { const b = el('button', 'oh-act' + (short ? '' : ' oh-act-desk'), [el('kbd', '', [k]), el('span', 'oh-long', [label]), el('span', 'oh-short', [short])]); b.addEventListener('click', (ev) => { ev.stopPropagation(); go() }); return b })),
           ...(o.kick === 'vote' ? [el('p', 'oh-note', ['A vote: over half of the others must agree.'])] : [])] : []),
         ...(this.onlineNote ? [el('p', 'oh-note', [this.onlineNote])] : []),
       ])
@@ -898,10 +903,10 @@ export class Menu {
     const c = e.code, n = Math.max(1, this.onlineRows())
     if (c === 'Escape' || c === 'Backspace') { clearInterval(this.onlineTimer); this.screen = 'main'; this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === 'Online')); this.render(); e.preventDefault(); return }
     if (c === 'KeyQ' || c === 'KeyE') { this.tab = (this.tab + 1) % 2; this.sel = 0; this.onlineNote = ''; this.render(); return }
-    // (PLAYERS: K — kick / vote; 1 2 3 — report)
-    if (this.tab === 0 && ['KeyK', 'Digit1', 'Digit2', 'Digit3'].includes(c) && !e.repeat) {
+    // (PLAYERS: K — kick / vote; M — mute; 1 2 3 4 — report)
+    if (this.tab === 0 && ['KeyK', 'KeyM', 'Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(c) && !e.repeat) {
       const o = this.h.online?.(), p = o?.players[this.sel]
-      if (o && p && !p.you) { const act = this.playerActs(o, p).find(([k]) => k === (c === 'KeyK' ? 'K' : c.slice(5))); act?.[2]() }
+      if (o && p && !p.you) { const act = this.playerActs(o, p).find(([k]) => k === (c.startsWith('Key') ? c.slice(3) : c.slice(5))); act?.[2]() }
       e.preventDefault()
       return
     }

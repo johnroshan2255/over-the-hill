@@ -29,6 +29,11 @@ import type { Bike } from './Bike'
  * oasis, no owls; frogs only by the lagoon (as by any water). A SANDSTORM howls everywhere, a hiss of sand with it.
  */
 const BASE = asset('oth/audio/')
+/** What the announcer says (public/oth/audio/voice/{m,f}_<line>.mp3). */
+export const VOICE_LINES = ['3', '2', '1', 'go', 'gogogo', 'hurry_up', 'you_win', 'congratulations', 'its_a_tie', 'time_over', 'objective_achieved'] as const
+export type VoiceLine = (typeof VOICE_LINES)[number]
+/** (the announcer's level: its clips are normalised to −15 LUFS — a touch under, so it sits on the world, not over it) */
+const ANN = 0.85
 const MUSIC = ['music_etirwer.ogg', 'music_middle_of_nowhere.mp3']
 /** The calls' clips (CC0, docs/ASSETS.md): a few of each, one picked at random, its pitch varied a little. */
 const CALLS = {
@@ -117,6 +122,56 @@ export class OthAudio {
       o.start(t0)
       o.stop(t0 + 0.5)
     })
+  }
+
+  /** THE ANNOUNCER (2026-12-03, the user: "in a race or when it starts we need a proper voice, 'let's go', like any
+   *  game — realistic, and synced across the co-op"): a man's or a woman's voice (SETTINGS › AUDIO › Announcer —
+   *  Kenney's Voiceover Pack, CC0: docs/ASSETS.md) calling an event's count — three, two, one, GO — hurry up, and how
+   *  it went. Synced because what calls it is: the count's numbers come off the event's end the SERVER gave
+   *  (Events.ts), GO off the server's own word that it runs — every player hears each within their ping of the others.
+   *  The world dips under it (the master −5 dB for the line) as a broadcast does; it isn't ducked itself. Loaded when
+   *  the sound starts (24 short clips, ~110 KB a voice), decoded once. 'off': silent. */
+  announcer: 'm' | 'f' | null = 'm'
+  private readonly lines = new Map<string, AudioBuffer>()
+  private annBus: GainNode | null = null
+  private saying: AudioBufferSourceNode | null = null
+  /** (the harness: each line asked for, when — Date.now() — whether it was heard) */
+  readonly said: { line: VoiceLine; at: number; played: boolean }[] = []
+  /** The announcer says `line` now (cutting off the one before). */
+  say(line: VoiceLine): void {
+    const set = this.announcer, ctx = this.ctx
+    const buf = set ? this.lines.get(`${set}_${line}`) : undefined
+    const play = !!(set && ctx && buf && !this.muted && this.annBus)
+    if (set) { this.said.push({ line, at: Date.now(), played: play }); if (this.said.length > 50) this.said.shift() }
+    if (!play) { if (set && ctx && !buf) this.loadLines(); return }
+    try { this.saying?.stop() } catch { /* done */ }
+    const s = ctx!.createBufferSource()
+    s.buffer = buf!
+    s.connect(this.annBus!)
+    const t = ctx!.currentTime
+    s.start(t)
+    this.saying = s
+    const g = this.master.gain
+    g.cancelScheduledValues(t)
+    g.setTargetAtTime(0.9 * 0.56, t, 0.03)
+    g.setTargetAtTime(0.9, t + buf!.duration, 0.25)
+  }
+  private linesFor: string | null = null
+  /** The voice's lines fetched and decoded (once a voice). */
+  private loadLines(): void {
+    const ctx = this.ctx, set = this.announcer
+    if (!ctx || !set || this.linesFor === set) return
+    this.linesFor = set
+    for (const l of VOICE_LINES) {
+      const f = `${set}_${l}`
+      if (this.lines.has(f)) continue
+      void fetch(BASE + 'voice/' + f + '.mp3').then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((b) => this.lines.set(f, b)).catch(() => {})
+    }
+  }
+  /** SETTINGS › AUDIO › Announcer. */
+  setAnnouncer(v: 'male' | 'female' | 'off'): void {
+    this.announcer = v === 'off' ? null : v === 'female' ? 'f' : 'm'
+    this.loadLines()
   }
 
   private noise: AudioBuffer | null = null
@@ -254,7 +309,12 @@ export class OthAudio {
   get muted(): boolean { return this.mutedNow }
   set muted(m: boolean) {
     this.mutedNow = m
-    if (this.ctx && this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.08)
+    if (this.ctx && this.master) {
+      // (a duck under the announcer — say — scheduled its way back up: cancelled, so it can't undo the mute)
+      this.master.gain.cancelScheduledValues(this.ctx.currentTime)
+      this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.08)
+      this.annBus?.gain.setTargetAtTime(m ? 0 : ANN, this.ctx.currentTime, 0.03)
+    }
   }
   private mutedNow = false
   /** (the game loading behind the title — main.ts) no sound till PLAY: `release` */
@@ -368,6 +428,11 @@ export class OthAudio {
     this.master = ctx.createGain()
     this.master.gain.value = this.muted ? 0 : 0.9
     this.master.connect(ctx.destination)
+    // the announcer: straight out, never under the world's duck (its own mute — the muted setter)
+    this.annBus = ctx.createGain()
+    this.annBus.gain.value = this.muted ? 0 : ANN
+    this.annBus.connect(ctx.destination)
+    this.loadLines()
     const amb = (this.amb = ctx.createGain())
     amb.gain.value = 1
     amb.connect(this.master)
@@ -739,6 +804,7 @@ export class OthAudio {
       near: { stream: Math.round(this.near.stream), fall: Math.round(this.near.fall), forest: r(this.near.forest), fire: Math.round(this.near.fire), pond: Math.round(this.near.pond), ridge: r(this.near.ridge) },
       voices: this.voices.map((v) => v.kind), clips: [...this.clips].filter(([, b]) => b).map(([f]) => f),
       wind: this.windGain ? r(this.windGain.gain.value) : null, sfx: this.sfx.size,
+      announcer: { voice: this.announcer, lines: this.lines.size, said: this.said.slice(-12) },
     }
   }
 

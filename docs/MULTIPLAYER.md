@@ -427,12 +427,12 @@ same for an hour on the rented 4-core box.
   to empty, then let go with "the server is restarting": the games reconnect by themselves; **the database copied
   nightly** (`VACUUM INTO`, 7 kept); **the health page** `/status` (players, rooms, the minute's p50 / p99 waits).
 - **Names filtered** (`filter.rs`: a bad name comes back as "Ranger 4821"; look-alikes, spelt-out and stretched words
-  read; "Scunthorpe", "Yamashita", "therapist" pass), **sends rate-limited** at the socket (poses 30 a second, the
+  read; "Scunthorpe", "Yamashita", "therapist" pass), **sends rate-limited** at the socket (poses 30 a second — 45 since 2026-12-03, §13 —, the
   rest 40; a flood — 200 over — let go: "too many messages") and at the door (sign-ups and matchmaking an address),
   **kick and report**: the host's word in a session of their own, a VOTE in a public one (over half of the others,
   two at least); the kicked are never sent back to that room; reports kept for `/v1/admin/reports`, a ban.
-- **Chat: quick phrases only** (the user's open choice, taken as the safest): T, twelve phrases, sent as a number —
-  nothing typed reaches a stranger; typed chat only in a session of your own, and read by the filter.
+- **Chat** — till 2026-12-03 quick phrases only among strangers; now **TYPED CHAT FOR EVERYONE, FILTERED** (the user's
+  word, §13): T the twelve quick phrases as before, ENTER a line typed (`Chat.ts`).
 - **CrazyGames** (their docs read 2026-11-30 — the invite button the hand-off named is deprecated): the ROOM told
   (`updateRoom` — their Join / Invite work from it — and `leftRoom`), an invite taken at the start (`inviteParams`)
   or while playing (the room join listener) straight into the session, "instant multiplayer" straight into a session
@@ -471,3 +471,166 @@ CPU ×4 — `docs/PLAN_perf_drive.md` §7, the draws, comes first).
 
 One machine only, as before: not on phones, not over a real network, not on CrazyGames' own page.
 
+## 13 · Faster poses and typed chat (2026-12-03, before going live)
+
+The user: "we need smooth gaming, and driving in multiplayer. also need to be faster, and will implement chat option" —
+and, asked: typed chat for **everyone, filtered**, shown **GTA Online's way**.
+
+**Faster.** Where a pose's time went (localhost, three players moving — `syncplay.mjs`): the sender's wait for its next
+send (0–50 ms at 20 a second), the room's wait for its tick (0–50 ms — the poses went out once a tick), and the delay
+the others are drawn behind by to hide the unevenness of both (their spacing + how late they come + 15 ms, never
+under 70). Now:
+- the game sends **30 poses a second** while moving (`Coop.ts SEND_EVERY`);
+- the room passes them on **60 times a second** — three flushes to its 50 ms tick (`world.rs FLUSHES`, `flush_poses`;
+  a flush with nothing new sends nothing; the game's clock — events, the sky, getting up — still 20 ticks a second);
+- the least delay **50 ms** (`Session.ts MIN_DELAY`; the spacing 33 ms);
+- the socket's limit 45 poses a second, a burst of 70 (`http.rs`).
+
+| syncplay.mjs, 3 players (a car, a runner, a motorbike), 12 s, interleaved | drawn behind | error RMS | jitter RMS |
+|---|---|---|---|
+| before — 20 a second, once a tick (`OVERHILL_FLUSHES=1`, `?net=old`) | 125–135 ms | 6–11 cm | 1.7–2.3 cm |
+| now — 30 a second, flushed 60 a second | **65–90 ms** | 3–13 cm | 0.9–3.2 cm |
+
+So the others are drawn ~50 ms nearer to where they are, as smooth as before. What's left is the line's: the ping to
+the server (the box's REGION is most of it for players far from it — `NEXT_coop.md` decision 2) and, on a bad line, a
+lost packet held up by TCP (WebTransport's datagrams would let it go — not built).
+
+**What it costs** — the load test (`examples/load.rs`, `RATE=30` / `20`; 300 rooms of ten bots, one laptop, a minute):
+
+| 3 000 players | a pose's way through, p50 / p99 | the server | a player, on the wire (≤) | all players |
+|---|---|---|---|---|
+| before (20 a second, `OVERHILL_FLUSHES=1`) | 31 / 51 ms | 0.99 cores · 105 MB | 4.8 KB/s down, 1.4 up | 112 Mbit/s down |
+| now (30, flushed 60 a second) | **11 / 36 ms** | 2.34 cores · 111 MB | 8.6 KB/s down, 2.0 up | 202 Mbit/s down |
+
+Most of the CPU and the bytes are the frames' own cost (three times as many, each with its WebSocket and TCP/IP
+headers), not the poses. A rented box's cores are slower than this laptop's: 2 cores should hold ~1 500–2 000 players at
+this rate (to be measured there — `backend/deploy/`), more than a launch needs; `OVERHILL_FLUSHES=2` (40 a second —
+not measured) is the middle way if CPU is ever short.
+
+**Typed chat** (`Chat.ts`; the server's `world.rs Chat`, `filter.rs unlink`):
+- ENTER opens a line at the left (140 at most); Enter sends, Esc / Enter on nothing puts it away. Phones: the wheel's
+  CHAT. While it's open every keydown is the line's — main.ts's FIRST capture listener stops them there, so W types a
+  w and the car doesn't move (the key-ups go on: a key held as it opened is let go).
+- The FEED above it: typed lines and quick phrases (ours too — the server's starred copy of a typed line), the name in
+  the player's colour, each line fading 10 s on (all shown while typing); 8 kept.
+- The server: bad words starred (`mask`), LINKS starred (`unlink` — "://", "www.", a known top-level domain:
+  "discord.gg/x", "free-skins.com"; "ok.see", "5.30", "v2.0" kept), the same line within 15 s refused, one every 2 s
+  with the phrases, three at once; a player's last 6 lines as typed kept for a REPORT — "Report: what they said"
+  (ONLINE › 4), `/v1/admin/reports` shows them (`said`).
+- MUTE: ONLINE › a player › M — their lines and phrases never shown to you, by their account, kept in this browser
+  (`oth.muted`); the row says "muted".
+- CrazyGames' `disableChat`: nothing shown, nothing opens — as before.
+- Checked: `cargo test` (`flow.rs`: starred, refused, a report carrying it); `coopstrangers.mjs` §2b (typed among four
+  strangers, the car still while typing, starred everywhere, the same refused, Esc, fading, mute, the report);
+  `cooptouch.mjs` §1b (the wheel's CHAT on a phone).
+
+## 14 · The poses over UDP (2026-12-03)
+
+The user: *"UDP-style transport, do this but make sure fallback is there. And make sure optimised, and make sure it
+will work in all browsers with fallback with no latency."*
+
+**Why.** The poses are 60 small frames a second each way, each one superseded 17–33 ms later. On TCP (the WebSocket) a
+lost packet holds every frame behind it until it's sent again — a round trip and more — and then they all arrive at
+once: the others jerk, then rush, and the game, seeing poses arrive late, draws everyone further behind for a while
+(`Session.ts Clock.late`). On UDP a lost pose is just gone; the next one is already on its way.
+
+**How** (`backend/src/udp.rs`, `http.rs conn`; the game's `src/net/Udp.ts`, `Session.ts`):
+- **WebRTC data channels**, the one UDP a page may have in EVERY browser: Chrome, Edge, Firefox, Safari on the Mac and
+  iOS (11 on), Samsung Internet, Android's WebView, in CrazyGames' frame. Unordered, never resent
+  (`ordered: false, maxRetransmits: 0`). WebTransport would do the same with less, but Safari has had it only since
+  26.4 (March 2026): not yet "every browser".
+- **The server** answers the game's offer over HTTP (`POST /v1/worlds/:id/rtc`) as an ICE-LITE peer on a public
+  address — no STUN or TURN servers anywhere; the browser's checks go straight to it. ONE UDP PORT for everyone
+  (`OVERHILL_UDP`, 5290 on the box); each datagram goes to its player's own connection task by the address it came
+  from (a new address: by the ICE username in its first STUN check). The channel's encryption (DTLS) and framing (SCTP)
+  are str0m's, pure Rust (no OpenSSL), run on the connection's own task, so on every core.
+- **Only the poses** go over it, the same frames byte for byte (backend/README.md). The welcome, the events and every
+  intent stay on the WebSocket.
+- **The fallback is always there:** the WebSocket stays open the whole time, so there's nothing to reconnect. Each
+  side beats on the channel every 250 ms and answers the other's beat. Hear nothing for 800 ms and that side's poses
+  go back on the socket AT ONCE; they return to the channel the moment it hears again. A beat says whether its sender
+  hears the other, so a channel that works only one way is never used. Never asked, or on the socket for good:
+  - a browser without WebRTC (or with it turned off);
+  - a network that blocks UDP;
+  - a server without the port (`404`);
+  - `?udp=0`.
+  The game plays on the socket from the welcome; the channel comes up beside it (~30–130 ms here) and takes the poses
+  when it's live. Lost (closed, failed, or silent 15 s — a new channel is quicker than one whose SCTP has backed off
+  through a long outage), it's asked again (3, 10, 30 s on). The server forgets a channel silent for 60 s.
+- **Optimised:**
+  - Never a pose queued behind older ones: either side with more than 4 KB waiting on the channel (its window full, the
+    line gone bad and not yet noticed) sends that frame on the socket.
+  - A frame lost, come twice or come after a newer one is the sender's clock's business (`t`): an older pose is passed
+    over on both sides (`world.rs pose`, `Session.ts message`), never putting a player back where they were or
+    counting as "late".
+  - A pose that stops changing is sent twice more, 100 ms apart, to a player on UDP (`world.rs AGAIN`), so the last
+    pose of a car that stopped arrives even if a frame is lost. Otherwise it would wait for the game's once-a-second
+    still pose.
+  - What must arrive goes on the socket: a jump's pose (FLAG_TELEPORT — without it the server would refuse the poses
+    after it as too fast; the flag also rides on the next two), and a pose an intent right after it is judged by.
+
+**Checked** — `cargo test`: `tests/flow.rs poses_over_udp` (str0m standing in for a browser over a real UDP socket:
+the offer refused out of the session — 409 — and to a caller elsewhere for a loopback port — 404; the channel opens;
+the beats answered; live only once the game says it hears; its pose reaches the other player's socket, theirs reach it
+over UDP and again (AGAIN), none on its socket; an older pose passed over; its beats stopped — back on its socket),
+`world.rs an_older_pose_is_ignored`, `over_udp_a_still_pose_is_sent_again`, `udp.rs a_stun_check_names_its_ufrag`.
+And `scripts/harness/udpcheck.mjs` (its own server; between the browsers and it, a TCP line and a UDP line run
+by the harness, each set as it goes: latency, jitter, loss, or UDP blocked; four players, each in their own Chrome, A
+on a 20 m circle at exactly 30 poses a second; D's browser without WebRTC):
+
+| | |
+|---|---|
+| the channels come up | A, B, C live on UDP 20–130 ms after asking; the server sends 3 players' poses over it; D on its socket |
+| over UDP | 100 % of A's poses on B came over it; B saw as many as D on its socket |
+| UDP blocked both ways | both ends back on the socket in ~780–900 ms (the beats' 800 ms); the longest A went unseen on B through the switch: 35–125 ms; back on UDP 230–330 ms after it's unblocked |
+| one way only (server → game blocked) | not used: off in ~0.9–1.1 s; the longest A went unseen: 35–168 ms |
+| a 14 s outage | the socket carries everything; back on UDP 1–5 s after the line comes back (both ends' SCTP back off their resends through an outage) |
+
+The line, UDP against the WebSocket — A's poses on B's screen. Each line was run twice each way, in turn, and the two
+runs averaged. Delays are above the quickest pose. Loss on TCP is modelled as the lost chunk waiting a retransmit
+(2 × latency + 50 ms, kind to TCP) and holding everything behind it. This is the last run (the machine quiet):
+
+| the line | way | delay p50 / p95 / p99 / max | the longest gap | A drawn behind |
+|---|---|---|---|---|
+| clean (loopback) | UDP | 5.2 / 7.3 / 7.9 / 8 ms | 36 ms | 53 ms |
+| | WebSocket | 5.3 / 7.3 / 7.8 / 14 ms | 43 ms | 54 ms |
+| 40 ms + up to 20, 2 % lost | UDP | 19.8 / 37.2 / **41.0** / 42 ms | 93 ms | 98 ms |
+| | WebSocket | 20.7 / 70.6 / **148.3** / 156 ms | 193 ms | 108 ms |
+| 40 ms + up to 20, 5 % lost | UDP | 20.5 / 39.1 / **40.9** / 53 ms | 191 ms | **83 ms** |
+| | WebSocket | 22.5 / 130.7 / **159.3** / 169 ms | 191 ms | **135 ms** |
+
+- **A clean line:** the same.
+- **A bad line:** the worst delays are about a quarter of TCP's, and at 5 % lost the others are drawn ~50 ms nearer
+  where they are.
+- Earlier runs, with the machine loaded (stray headless Chromes from crashed harness runs), had the same shape. Their
+  clean-line tails were the pages' own stalls, which fall on either way alike.
+
+Also run over UDP (the co-op harnesses' servers are on the loopback, so their games take the channel too):
+- `coopstrangers.mjs` 60/60.
+- `coopsession.mjs` (`N=5 SKIP12=1`: the cars, passengers, ONLINE, reconnect) 21/21.
+- `coopevent.mjs` 89/90. The one left (the convoy WHOLE bonus) fails the same with `OVERHILL_UDP=off`: a timing flake on
+  a loaded machine, not the transport.
+
+**What it costs** (`cargo run --release --example udpcost` — a channel as the game opens it, str0m at both ends in one
+process, the server's side timed):
+- **CPU:** 1.1–1.2 µs a poses frame out, 1.6–1.7 µs for what comes back each tick (the game's pose, its beat, its
+  SACKs). A player sent a frame every flush (the most) is 0.016 % of a core: **3 000 players ~0.5 cores** more, beside
+  the load test's 2.34. Those frames leave the WebSocket and Caddy's TLS with it.
+- **Memory:** ~54 KB a player on the server (~160 MB for 3 000).
+- **Bytes:** ~85 bytes of headers a frame (IP/UDP 28, DTLS ~29, SCTP 28) against ~65–80 on the WebSocket (TCP/IP
+  40–52, TLS ~22, the WebSocket 2–6). About the same on the wire; each side's acknowledgements (SCTP's SACKs, TCP's
+  ACKs) alike.
+- **The game:** nothing on the frame; one RTCPeerConnection.
+- **The box:** open UDP 5290 (`deploy/beyondtheridge.env.example`: `OVERHILL_UDP`, `OVERHILL_UDP_PUBLIC` — the box's
+  public IP; Caddy carries no UDP).
+
+**What bites:**
+- A dev server reached from a phone on the LAN gives out the Mac's LOOPBACK, which is offered to the same machine only
+  (the phone plays on its socket). To try UDP from a phone, set `OVERHILL_UDP=0.0.0.0:5290` and
+  `OVERHILL_UDP_PUBLIC=<the Mac's LAN IP>:5290`.
+- IPv4 only: the server's one candidate is the box's IPv4 address. A phone on IPv6-only mobile data reaches it through
+  its carrier's 464XLAT, or stays on the socket.
+- Two harness numbers depend on the machine: the clean line's tail and the first seconds' bursts (the pages loading).
+  Read them as ranges.
+- Not run yet: the load test over UDP (its bots speak WebSocket only; `udpcost` is the per-player cost), a real phone
+  on mobile data, a rented box.

@@ -1,6 +1,6 @@
 //! LOAD TEST (docs/NEXT_coop.md §2 — before a server is bought): R ROOMS OF TEN bots against a running server, put
 //! there as players are — each signs up, asks matchmaking for a public session (`POST /v1/sessions/public`) and comes
-//! in by its socket. Each bot drives a circle (poses 20 a second, all of a room within 300 m of each other — the worst
+//! in by its socket. Each bot drives a circle (poses 30 a second — RATE — all of a room within 300 m of each other — the worst
 //! case: everyone hears everyone at the full rate) and pings once a second; through the run bots LEAVE AND COME BACK
 //! (`hop` % of them a minute: out, a second or two away, matchmaking again), so rooms empty, fill and are found anew.
 //!
@@ -198,11 +198,13 @@ async fn bot(k: usize, addr: String, c: reqwest::Client, st: Arc<Stats>, epoch: 
         // (how long this stay lasts: hops come at `hop_per_min` % a minute, spread as a player's whim is)
         let stay = if hop_per_min > 0.0 { Duration::from_secs_f64(-(1.0 - rnd()).max(1e-9).ln() * 6000.0 / hop_per_min) } else { Duration::from_secs(86400) };
         let leave = Instant::now() + stay;
-        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        // (the game's rate: 30 poses a second since 2026-12-03 — RATE=20 the old)
+        let rate: u32 = std::env::var("RATE").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
+        let mut tick = tokio::time::interval(Duration::from_micros(1_000_000 / rate as u64));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        // (ten to a ring 30–75 m across, every room's the same place: all within 300 m — everyone at 20 a second)
+        // (ten to a ring 30–75 m across, every room's the same place: all within 300 m — everyone at the full rate)
         let (r, ph) = (15.0 + (k % ROOM) as f32 * 2.5, (k % ROOM) as f32 * 0.63);
-        let mut n = (rnd() * 20.0) as u32;
+        let mut n = (rnd() * rate as f64) as u32;
         let mut gone = false;
         loop {
             tick.tick().await;
@@ -227,7 +229,7 @@ async fn bot(k: usize, addr: String, c: reqwest::Client, st: Arc<Stats>, epoch: 
                 break;
             }
             n += 1;
-            if n.is_multiple_of(20) {
+            if n.is_multiple_of(rate) {
                 // (the send time in tenths of a ms on the shared clock)
                 let ping = wire::encode_intent(&json!({ "t": "ping", "req": null, "n": (epoch.elapsed().as_secs_f64() * 10_000.0) as u64 & 0xffff_ffff })).unwrap();
                 if live {

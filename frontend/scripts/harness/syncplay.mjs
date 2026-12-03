@@ -11,6 +11,7 @@
 // weapon in A's hands, C's health, A's dented car, B's land, the felled tree; B reloads and comes back.
 //   node scripts/harness/syncplay.mjs <outdir>   env: PORT (5200), TIER (low), SECONDS (8), ONLY=motion (skip the checks),
 //        SLOW=<player letter>:<rate> (that player's CPU throttled, e.g. SLOW=B:4 — a slow machine's frame rate),
+//        EXTRA=&net=old (the game's poses as they were till 2026-12-03 — with the server's OVERHILL_FLUSHES=1),
 //        LAGGY=B,C (those players through a bad line: LAGPORT, a second dev server whose server is lagproxy.mjs — 5201)
 // Needs: `npm run dev` and the server (`cd backend && cargo run --release`).
 import puppeteer from 'puppeteer-core'
@@ -48,7 +49,7 @@ const open = async (who) => {
   await page.evaluateOnNewDocument((acct) => localStorage.setItem('overhill.player.v1', JSON.stringify(acct)), { id: who.id, name: who.name, token: who.token })
   const laggy = (process.env.LAGGY || '').split(',').includes('ABCD'[names.indexOf(who.name)])
   const base = laggy ? `http://localhost:${process.env.LAGPORT || 5201}` : BASE
-  await page.goto(`${base}/?coop=${world.id}&tier=${process.env.TIER || 'low'}&hour=12&time=0&save=0&dpr=fixed&weapons=all&weaponsites=0`, { waitUntil: 'load', timeout: 120_000 })
+  await page.goto(`${base}/?coop=${world.id}&tier=${process.env.TIER || 'low'}&hour=12&time=0&save=0&dpr=fixed&weapons=all&weaponsites=0${process.env.EXTRA ?? ''}`, { waitUntil: 'load', timeout: 120_000 })
   await page.waitForFunction(() => window.__oth?.ready && window.__oth.coop, { timeout: 180_000, polling: 250 })
   return page
 }
@@ -162,7 +163,9 @@ for (const [k, r] of Object.entries(recs)) {
 }
 const worstJ = Math.max(...results.map((r) => r.jitter))
 check(results.length === 6, `every player sees the other two (${results.length} of 6 pairs)`)
-for (const [k, r] of Object.entries(recs)) check(rate(r.sends) > 18.5, `${k} sends ~20 poses a second (${rate(r.sends).toFixed(1)})`)
+// (30 a second since 2026-12-03 — EXTRA=&net=old: the 20 before)
+const WANT = /net=old/.test(process.env.EXTRA ?? '') ? 20 : 30
+for (const [k, r] of Object.entries(recs)) check(rate(r.sends) > WANT * 0.92, `${k} sends ~${WANT} poses a second (${rate(r.sends).toFixed(1)})`)
 check(worstJ < 0.05, `no stutter: the worst jitter ${worstJ.toFixed(3)} m RMS`)
 // (the lag is measurable only on who moved: a player who crept a few metres fits any shift)
 const movers = results.filter((r) => r.moved > 25), worstDm = movers.length ? Math.max(...movers.map((r) => r.delay)) : 0

@@ -1,6 +1,6 @@
 /**
  * THE POSES on the wire (the server's backend/src/proto.rs — the same layout, little-endian):
- *   ours, 20 a second:  [1u8] [n u8] [t u16] n × ENTITY
+ *   ours, 30 a second:  [1u8] [n u8] [t u16] n × ENTITY
  *   the server's:       [2u8] [tick u32] [p u8] p × ([sid u16] [t u16] [n u8] n × ENTITY)  — the players who moved since
  *                       we last heard of them (near ones every tick, far ones every 4th); n entities replace what we knew
  *   t: the sender's clock when it took the pose (ms, mod 65 536), relayed as it came — each player is played back on

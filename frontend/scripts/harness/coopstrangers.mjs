@@ -1,7 +1,11 @@
 // coopstrangers.mjs [outDir] — READY FOR STRANGERS (docs/NEXT_coop.md §3), played in browsers, every step checked:
 //   1 FOUR STRANGERS put in one public session by matchmaking; the chip and ONLINE say "4 / 10"
-//   2 A QUICK PHRASE (T, then its number) reaches the others as a toast; a page whose platform has chat disabled
-//     (?disableChat=true — CrazyGames' own switch) neither shows it nor may say one; typed chat is refused
+//   2 A QUICK PHRASE (T, then its number) reaches the others in the chat's feed; a page whose platform has chat
+//     disabled (?disableChat=true — CrazyGames' own switch) neither shows it nor may say one
+//   2b TYPED CHAT (2026-12-03, Chat.ts — strangers too): Enter, a line typed — the car doesn't drive on its letters —,
+//     Enter: on the others' feeds in the sender's colour; a bad word and a link starred out on every screen; the same
+//     line again refused; Esc puts the line away without pausing; MUTE (ONLINE › M): a muted player's lines not shown
+//     there, kept in the browser; a report "what they said" carries their last lines
 //   3 A REPORT from the pause menu's ONLINE › PLAYERS (its key, its note)
 //   4 A VOTE: one vote is told to all ("1 of 2"), the second puts the player out — their game says why and doesn't
 //     come back; matchmaking sends them to another room
@@ -74,6 +78,9 @@ const inGame = (p, ms = 180000) => p.waitForFunction(() => window.__oth?.ready &
 const toasts = (p) => p.evaluate(() => window.__toasts.slice())
 const sawToast = async (p, re, ms = 6000) => { for (let t = 0; t < ms; t += 200) { if ((await toasts(p)).some((x) => re.test(x))) return true; await sleep(200) } return false }
 const sidOf = (p) => p.evaluate(() => window.__oth.coop.session.me.sid)
+/** The chat's feed: each row's name and text (Chat.ts). */
+const feed = (p) => p.evaluate(() => [...document.querySelectorAll('.oth-chat-row')].map((r) => `${r.querySelector('b')?.textContent ?? ''}|${r.querySelector('span')?.textContent ?? ''}`))
+const sawFeed = async (p, re, ms = 6000) => { for (let t = 0; t < ms; t += 200) { if ((await feed(p)).some((x) => re.test(x))) return true; await sleep(200) } return false }
 const clickText = (p, sel, text) => p.evaluate((sel, text) => { const b = [...document.querySelectorAll(sel)].find((e) => e.textContent.toLowerCase().includes(text)); b?.click(); return !!b }, sel, text)
 /** The pause menu's ONLINE › PLAYERS open on `p`, the row of the player named `name` chosen. */
 const onlineAt = async (p, name) => {
@@ -108,7 +115,7 @@ await sleep(3000)
 const [A, B, C, D] = pages
 {
   const chip = await A.evaluate(() => document.querySelector('.oth-coop')?.textContent ?? '')
-  check(/4 \/ 10 players/i.test(chip), `the chip: "${chip.replace(/\s+/g, ' ').trim()}"`)
+  check(/4\/10/.test(chip), `the chip: "${chip.replace(/\s+/g, ' ').trim()}"`)
   const o = await A.evaluate(() => window.__oth.online())
   check(o.kind === 'public' && o.max === 10 && o.kick === 'vote', `ONLINE: ${o.kind}, ${o.players.length} / ${o.max}, kicking is a ${o.kick}`)
 }
@@ -121,17 +128,83 @@ console.log('\n— 2 · quick phrases —')
   check(await A.evaluate(() => document.querySelector('.oth-say')?.classList.contains('on') ?? false), 'T opens SAY')
   await A.screenshot({ path: `${out}/2a_say.png` })
   await A.keyboard.press('Digit2')
-  check(await sawToast(B, /^Asha: Follow me$/), 'Ravi is told "Asha: Follow me"')
-  check(await sawToast(D, /^Asha: Follow me$/), 'Dev too')
-  check(await sawToast(A, /^You: Follow me$/), 'Asha sees her own')
+  check(await sawFeed(B, /^Asha\|Follow me$/), 'Ravi is told "Asha: Follow me" (the feed)')
+  check(await sawFeed(D, /^Asha\|Follow me$/), 'Dev too')
+  check(await sawFeed(A, /^Asha\|Follow me$/), 'Asha sees her own')
   await sleep(600)
-  check(!(await toasts(C)).some((t) => /Follow me/.test(t)), 'Meera, chat disabled, is shown nothing')
+  check(!(await feed(C)).length && !(await toasts(C)).some((t) => /Follow me/.test(t)), 'Meera, chat disabled, is shown nothing')
   await C.bringToFront()
   await C.keyboard.press('KeyT'); await sleep(400)
   check(!(await C.evaluate(() => document.querySelector('.oth-say')?.classList.contains('on') ?? false)) && (await sawToast(C, /Chat is turned off/)), 'and may say nothing ("Chat is turned off")')
-  // (typed chat among strangers: the server refuses it)
-  const typed = await B.evaluate(() => window.__oth.coop.session.ask({ t: 'chat', text: 'hello all' }).then(() => 'sent', (e) => e.message))
-  check(/quick phrases/.test(typed), `typed chat refused: "${typed}"`)
+  await C.keyboard.press('Enter'); await sleep(400)
+  check(!(await C.evaluate(() => document.querySelector('.oth-chat')?.classList.contains('on') ?? false)), 'nor type (Enter opens nothing)')
+}
+
+// ================================================================================================ 2b typed chat
+console.log('\n— 2b · typed chat —')
+{
+  await B.bringToFront()
+  const at0 = await B.evaluate(() => { const P = window.__oth.car.root.position; return [P.x, P.z] })
+  await B.keyboard.press('Enter'); await sleep(300)
+  check(await B.evaluate(() => document.querySelector('.oth-chat')?.classList.contains('on') && document.activeElement === document.querySelector('.oth-chat input')), 'Enter opens the line, the cursor in it')
+  // (letters the car drives on — W A S D, Space — typed, not driven; held a while as a typist's are)
+  for (const ch of 'wait, we drive west') { await B.keyboard.down(ch === ' ' ? 'Space' : ch); await sleep(60); await B.keyboard.up(ch === ' ' ? 'Space' : ch) }
+  await B.screenshot({ path: `${out}/2b_typing.png` })
+  const typedIn = await B.evaluate(() => document.querySelector('.oth-chat input').value)
+  check(typedIn === 'wait, we drive west', `the letters in the line: "${typedIn}"`)
+  const at1 = await B.evaluate(() => { const P = window.__oth.car.root.position; return [P.x, P.z] })
+  check(Math.hypot(at1[0] - at0[0], at1[1] - at0[1]) < 0.3, `the car stayed put while typing (${Math.hypot(at1[0] - at0[0], at1[1] - at0[1]).toFixed(2)} m)`)
+  await B.keyboard.press('Enter')
+  check(await sawFeed(A, /^Ravi\|wait, we drive west$/), 'Asha sees "Ravi: wait, we drive west"')
+  check(await sawFeed(D, /^Ravi\|wait, we drive west$/), 'Dev too')
+  check(await sawFeed(B, /^Ravi\|wait, we drive west$/), 'Ravi sees his own (the server\'s copy)')
+  check(!(await B.evaluate(() => document.querySelector('.oth-chat').classList.contains('on'))), 'Enter sent it and put the line away')
+  const colour = await A.evaluate(() => getComputedStyle([...document.querySelectorAll('.oth-chat-row b')].find((b) => b.textContent === 'Ravi')).color)
+  const want = await A.evaluate(() => { const r = [...window.__oth.coop.session.remotes.values()].find((q) => q.name === 'Ravi'); const d = document.createElement('i'); d.style.color = r.colour; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c })
+  check(colour === want, `in Ravi's colour (${colour})`)
+  check(!(await feed(C)).length, 'Meera, chat disabled: nothing')
+  // (a bad word and a link: starred on every screen, the sender's too)
+  await sleep(2100)
+  await B.keyboard.press('Enter'); await sleep(200)
+  await B.keyboard.type('free skins at free-skins.com you ass'); await B.keyboard.press('Enter')
+  check(await sawFeed(A, /^Ravi\|free skins at \*\*\* you \*\*\*$/), 'a link and a bad word starred out: "free skins at *** you ***"')
+  check(await sawFeed(B, /^Ravi\|free skins at \*\*\* you \*\*\*$/), 'on his own screen too')
+  await sleep(2100)
+  await B.keyboard.press('Enter'); await sleep(200)
+  await B.keyboard.type('free skins at free-skins.com you ass'); await B.keyboard.press('Enter')
+  check(await sawFeed(B, /^\|You just said that$/), 'the same line again: "You just said that"')
+  // (Esc: the line away — the game not paused)
+  await B.keyboard.press('Enter'); await sleep(200); await B.keyboard.type('never mind'); await B.keyboard.press('Escape'); await sleep(400)
+  check(await B.evaluate(() => !document.querySelector('.oth-chat').classList.contains('on') && !document.querySelector('.oh-front')), 'Esc puts the line away, nothing sent, no pause menu')
+  check(!(await sawFeed(A, /never mind/, 1500)), 'and the others saw nothing of it')
+  // (the feed fades on its own: 10 s on, its rows .old)
+  await sleep(10500)
+  check(await A.evaluate(() => [...document.querySelectorAll('.oth-chat-row')].every((r) => r.classList.contains('old'))), 'ten seconds on, the feed has faded')
+  await A.screenshot({ path: `${out}/2b_faded.png` })
+  // MUTE: Asha mutes Ravi — his next line isn't shown to her; Dev still sees it
+  check(await onlineAt(A, 'Ravi'), 'Asha: ONLINE › PLAYERS, Ravi chosen')
+  const acts = await A.$$eval('.oh-act', (es) => es.map((e) => e.textContent))
+  check(acts.some((t) => /mute their chat/i.test(t)) && acts.some((t) => /what they said/i.test(t)), `Mute and "Report: what they said" offered: ${acts.join(' · ')}`)
+  await A.keyboard.press('KeyM'); await sleep(700)
+  const note = await A.evaluate(() => [...document.querySelectorAll('.oh-side .oh-note')].map((e) => e.textContent).join(' | '))
+  check(/Ravi muted/.test(note), `its note: "${note}"`)
+  check(await A.evaluate(() => document.querySelector('.oh-player.sel')?.textContent.includes('muted') ?? false), 'his row says "muted"')
+  check(await A.evaluate(() => !window.__oth.audio().muted), 'the sound is NOT muted by that M (the menu kept the key)')
+  await closeMenu(A)
+  await sleep(1500)
+  await B.bringToFront(); await B.keyboard.press('Enter'); await sleep(200); await B.keyboard.type('can anyone hear me'); await B.keyboard.press('Enter')
+  check(await sawFeed(D, /can anyone hear me/), 'Dev sees Ravi\'s next line')
+  check(!(await sawFeed(A, /can anyone hear me/, 1500)), 'Asha, who muted him, does not')
+  check(await A.evaluate(() => (localStorage.getItem('oth.muted') ?? '').length > 4), 'kept in her browser')
+  // (back as it was: unmuted)
+  await onlineAt(A, 'Ravi'); await A.keyboard.press('KeyM'); await sleep(600)
+  check(/Ravi unmuted/.test(await A.evaluate(() => document.querySelector('.oh-side')?.textContent ?? '')), 'M again: unmuted')
+  // (a report of what he said: it carries his lines as typed)
+  await A.keyboard.press('Digit4'); await sleep(900)
+  await closeMenu(A)
+  const reports = await (await fetch('http://127.0.0.1:5280/v1/admin/reports', { headers: { authorization: 'Bearer the-harness-admin-token' } })).json()
+  const r = reports.find((q) => q.name === 'Ravi')
+  check(r && r.why === 'abuse' && r.said.includes('free-skins.com you ass') && r.said.includes('can anyone hear me'), `the report carries what he typed: ${JSON.stringify(r?.said)}`)
 }
 
 // ================================================================================================ 3 a report
@@ -139,13 +212,13 @@ console.log('\n— 3 · a report —')
 {
   check(await onlineAt(A, 'Dev'), 'ONLINE › PLAYERS, Dev chosen')
   const acts = await A.$$eval('.oh-act', (es) => es.map((e) => e.textContent))
-  check(acts.some((t) => /vote to kick/i.test(t)) && acts.filter((t) => /report/i.test(t)).length === 3, `what can be done: ${acts.join(' · ')}`)
+  check(acts.some((t) => /vote to kick/i.test(t)) && acts.filter((t) => /report/i.test(t)).length === 4, `what can be done: ${acts.join(' · ')}`)
   await A.screenshot({ path: `${out}/3a_online_player.png` })
   await A.keyboard.press('Digit3'); await sleep(900)
   const note = await A.evaluate(() => [...document.querySelectorAll('.oh-side .oh-note')].map((e) => e.textContent).join(' | '))
   check(/Dev reported/i.test(note), `its note: "${note}"`)
   const reports = await (await fetch('http://127.0.0.1:5280/v1/admin/reports', { headers: { authorization: 'Bearer the-harness-admin-token' } })).json()
-  check(reports.length === 1 && reports[0].name === 'Dev' && reports[0].why === 'griefing' && reports[0].by_name === 'Asha', `kept for whoever runs the server: ${JSON.stringify(reports[0])}`)
+  check(reports.length === 2 && reports[0].name === 'Dev' && reports[0].why === 'griefing' && reports[0].by_name === 'Asha', `kept for whoever runs the server: ${JSON.stringify(reports[0])}`)
 }
 
 // ================================================================================================ 4 a vote

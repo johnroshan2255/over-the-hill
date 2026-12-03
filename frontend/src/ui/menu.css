@@ -215,5 +215,10 @@ body.touch .oh-player { min-height: 44px; }
 /* (… and on a phone's 390 px height the five of them in one column ran out of the panel: two to a row, the keys'
    letters off — a thumb has no K) */
 body.touch .oh-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+/* (a phone: the short labels, and no ROUTE — a tap on the row routes to them) */
+.oh-act .oh-short { display: none; }
+body.touch .oh-act .oh-long { display: none; }
+body.touch .oh-act .oh-short { display: inline; }
+body.touch .oh-act-desk { display: none; }
 body.touch .oh-act kbd { display: none; }
 body.touch .oh-side { overflow-y: auto; }

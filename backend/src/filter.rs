@@ -160,6 +160,50 @@ pub fn mask(s: &str) -> String {
     if hit { out } else { "***".into() }
 }
 
+/// What's typed in chat, any LINK in it starred out (2026-12-03 — typed chat among strangers: nobody is sent off
+/// somewhere from the game): a word with "://", one starting "www.", or a name.ending in a known top-level domain
+/// ("discord.gg/abc", "free-skins.com"). A full stop between words ("ok.see you") is no link: its end isn't one.
+pub fn unlink(s: &str) -> String {
+    const TLD: &[&str] = &[
+        "com", "net", "org", "io", "gg", "xyz", "ru", "in", "co", "me", "ly", "link", "app", "tv", "info", "biz", "us", "uk", "de", "site", "online",
+        "top", "club", "shop", "store", "live", "fun", "pro", "dev", "cc", "to", "su", "tk", "ml", "ga", "cf", "gq", "pw", "ws", "be", "it", "fr", "es", "nl",
+        "ai", "game", "games", "lol", "win", "bet", "vip", "cn", "jp", "kr", "br", "id", "ph", "pk", "bd", "eu", "ca", "au",
+    ];
+    let link = |w: &str| -> bool {
+        let l = w.to_lowercase();
+        if l.contains("://") || l.starts_with("www.") {
+            return true;
+        }
+        // (the host: up to the first '/', its trailing punctuation off)
+        let host = l.split('/').next().unwrap_or("").trim_end_matches(|c: char| !c.is_alphanumeric());
+        let mut parts = host.rsplitn(2, '.');
+        let (Some(end), Some(name)) = (parts.next(), parts.next()) else { return false };
+        !name.is_empty() && name.chars().last().is_some_and(|c| c.is_alphanumeric()) && TLD.contains(&end)
+    };
+    if !s.split_whitespace().any(link) {
+        return s.to_string();
+    }
+    // (rebuilt word by word, the spacing kept)
+    let mut out = String::with_capacity(s.len());
+    let mut word = String::new();
+    let flush = |w: &mut String, out: &mut String| {
+        if !w.is_empty() {
+            out.push_str(if link(w) { "***" } else { w });
+            w.clear();
+        }
+    };
+    for c in s.chars() {
+        if c.is_whitespace() {
+            flush(&mut word, &mut out);
+            out.push(c);
+        } else {
+            word.push(c);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
 /// A name for a player whose own can't be shown: "Ranger 4821".
 pub fn fallback_name() -> String {
     format!("Ranger {}", 1000 + rand::random::<u32>() % 9000)
@@ -191,6 +235,14 @@ mod tests {
         assert_eq!(mask("what the FUCK!"), "what the ***!");
         assert_eq!(mask("f u c k"), "***");
         assert!(fallback_name().starts_with("Ranger "));
+        // (links starred out; full stops between words, numbers and times kept)
+        assert_eq!(unlink("join discord.gg/abc now"), "join *** now");
+        assert_eq!(unlink("free skins at www.skins4u.net!"), "free skins at ***");
+        assert_eq!(unlink("see https://x.y/z ok"), "see *** ok");
+        assert_eq!(unlink("FREE-SKINS.COM"), "***");
+        assert_eq!(unlink("ok.see you at 5.30, v2.0 is out"), "ok.see you at 5.30, v2.0 is out");
+        assert_eq!(unlink("wait.  i'm   here"), "wait.  i'm   here");
+        assert_eq!(unlink("lol."), "lol.");
         assert!(!bad(&fallback_name()));
     }
 }

@@ -1,15 +1,19 @@
 /**
- * THE TOUR — the first game's tutorial (2026-11-29, the user: "instead of how-to-play at the start: like a new website
- * after you make an account — this menu is for this, next, next, or skip; and when it asks you to press W, A, S or D,
- * nothing else works until you do it or skip — like Genshin Impact's start").
+ * THE TOUR — the first game's tutorial (2026-11-29, the user: "like a new website after you make an account — next,
+ * next, or skip; and when it asks you to press W, A, S or D, nothing else works until you do it or skip — like Genshin
+ * Impact's start").
  *
- * Two kinds of step:
- *  - SHOW: one part of the screen lit (the rest dimmed, nothing under it clickable) and what it's for — NEXT (Enter,
- *    Space, a click) or SKIP TUTORIAL;
- *  - DO: Genshin's prompt — the keys to press (lit while held, a bar filling for a hold) — and ONLY those keys reach
- *    the game (`gate`, asked before anything else: main.ts) until it's done; on a phone the pad it's about is the one
- *    hole in the cover. Esc still pauses (the browser keeps it); a key let go always goes through.
- * Kept once played or skipped (`oth.tour`); the pause menu plays it again.
+ * 2026-12-03 (the user: "helpers need to be clear and concise, not just some text in a box — players won't read most
+ * of the time"): LEARNED BY DOING, nothing to read —
+ *  - a GLANCE first (3.5 s, on its own): the HUD's parts each outlined with a word on it — MAP, QUEST, ◆ MONEY …;
+ *    the game's own screen under it, not dimmed;
+ *  - then the DO steps, Genshin's prompt low in the middle: the KEYS big (lit while held, a bar filling for a hold),
+ *    ONE word for what they do, a hint of three words at most — and ONLY those keys reach the game (`gate`, asked
+ *    before anything else: main.ts) till it's done; on a phone the pad it's about is the one hole in the cover. Esc
+ *    still pauses (the browser keeps it); a key let go always goes through;
+ *  - the last: FOLLOW ♜ over the quest, gone by itself.
+ * Dots say how far along; SKIP ✕ ends it, any time. Kept once played or skipped (`oth.tour`); the pause menu plays it
+ * again.
  */
 export interface TourHost {
   touch: boolean
@@ -21,10 +25,12 @@ export interface TourHost {
 }
 
 interface Step {
-  /** what's lit: the first of these on screen (none: nothing — the middle of the screen) */
+  /** what's lit: the first of these on screen (none: nothing) */
   at?: string[]
-  title: string
-  text: string
+  /** the ONE word (or two) for what this step teaches */
+  word: string
+  /** a hint under it — three words at most */
+  hint?: string
   /** DO: the keys that reach the game (the rest held back) — or, on a phone, the pads that matter (data-k) */
   keys?: string[]
   pads?: string[]
@@ -38,6 +44,10 @@ interface Step {
   any?: string[]
   /** done: the game says so (the map open, the quests closed …) */
   until?: (h: TourHost) => boolean
+  /** done by itself after this long (s) — and nothing held back meanwhile: the GLANCE, the last word */
+  auto?: number
+  /** THE GLANCE: these parts of the HUD outlined, each with its word */
+  tags?: [sel: string[], word: string][]
 }
 
 const SEEN = 'oth.tour'
@@ -47,6 +57,8 @@ export class Tour {
   private readonly blocks: HTMLDivElement[] = []
   private readonly ring: HTMLDivElement
   private readonly card: HTMLDivElement
+  /** (the glance's outlines and words) */
+  private readonly tagEls: HTMLDivElement[] = []
   private steps: Step[] = []
   private i = -1
   private readonly held = new Set<string>()
@@ -69,8 +81,10 @@ export class Tour {
     this.card.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       const t = e.target as HTMLElement
-      if (t.closest('.tr-next')) { e.preventDefault(); this.next() }
-      else if (t.closest('.tr-skip')) { e.preventDefault(); this.end(false) }
+      e.preventDefault()
+      if (t.closest('.tr-skip')) this.end(false)
+      // (the glance, the last word: a tap on the card moves on)
+      else if (this.steps[this.i]?.auto) this.next()
     })
     // (a phone's pads pressed through the hole: what a DO step watches)
     const padOf = (e: Event) => ((e.target as HTMLElement | null)?.closest?.('[data-k]') as HTMLElement | null)?.dataset.k
@@ -82,6 +96,11 @@ export class Tour {
 
   get isOpen(): boolean { return this.i >= 0 }
   static get due(): boolean { try { return localStorage.getItem(SEEN) !== 'done' } catch { return false } }
+  /** (the harness) the step on now: its word, and how many there are */
+  get step(): { i: number; n: number; word: string; auto: boolean } | null {
+    const s = this.steps[this.i]
+    return s ? { i: this.i, n: this.steps.length, word: s.word, auto: !!s.auto } : null
+  }
 
   start(): void {
     this.steps = this.h.touch ? TOUCH : DESK
@@ -98,13 +117,13 @@ export class Tour {
     if (e.type === 'keyup') { this.held.delete(e.code); return true }
     if (this.h.paused() || e.code === 'Escape') return true
     const s = this.steps[this.i]
-    if (!s.keys) {
-      if (!e.repeat && ['Enter', 'NumpadEnter', 'Space'].includes(e.code)) this.next()
-      else if (!e.repeat && !s.pads) this.nudge()
-      return false
+    // (the glance, the last word: Enter / Space move on; anything else goes to the game — nothing's taught yet)
+    if (s.auto) {
+      if (!e.repeat && ['Enter', 'NumpadEnter', 'Space'].includes(e.code)) { this.next(); return false }
+      return true
     }
-    if (s.keys.includes(e.code)) { this.held.add(e.code); this.hit.add(e.code); return true }
-    if (!e.repeat) this.nudge()
+    if (s.keys?.includes(e.code)) { this.held.add(e.code); this.hit.add(e.code); return true }
+    if (!e.repeat && s.keys) this.nudge()
     return false
   }
 
@@ -115,13 +134,15 @@ export class Tour {
     const s = this.steps[this.i]
     if (this.h.paused()) return
     let done = false
-    if (s.hold) { if (s.hold[0].some((k) => this.held.has(k))) this.acc += dt; done = this.acc >= s.hold[1] }
+    if (s.auto) { this.acc += dt; done = this.acc >= s.auto }
+    else if (s.hold) { if (s.hold[0].some((k) => this.held.has(k))) this.acc += dt; done = this.acc >= s.hold[1] }
     else if (s.all) done = s.all.every((k) => this.hit.has(k))
     else if (s.any) done = s.any.some((k) => this.hit.has(k))
     else if (s.until) done = s.until(this.h)
     if (done) { this.next(); return }
     for (const c of this.card.querySelectorAll<HTMLElement>('.tr-caps kbd')) { const k = c.dataset.k ?? ''; c.classList.toggle('on', this.held.has(k) || (!!s.all && this.hit.has(k))) }
-    if (s.hold) { const bar = this.card.querySelector('.tr-bar i') as HTMLElement | null; if (bar) bar.style.width = `${Math.min(100, (this.acc / s.hold[1]) * 100).toFixed(0)}%` }
+    const bar = this.card.querySelector('.tr-bar i') as HTMLElement | null
+    if (bar) bar.style.width = `${Math.min(100, (this.acc / (s.auto ?? s.hold?.[1] ?? 1)) * 100).toFixed(0)}%`
   }
 
   private next(): void {
@@ -141,6 +162,7 @@ export class Tour {
     this.i = -1
     this.held.clear()
     this.cover.classList.remove('on')
+    for (const t of this.tagEls) t.style.display = 'none'
     document.body.classList.remove('oth-touring')
     try { localStorage.setItem(SEEN, 'done') } catch { /* (not kept) */ }
     this.h.onEnd(completed)
@@ -158,19 +180,33 @@ export class Tour {
   }
 
   private render(): void {
-    const s = this.steps[this.i], n = this.steps.length, doing = !!(s.keys || s.pads)
+    const s = this.steps[this.i], doing = !!(s.keys || s.pads)
     const caps = (s.caps ?? []).map((c) => { const [k, label] = c.split('|'); return `<kbd data-k="${k}">${label ?? k}</kbd>` }).join('')
-    this.card.className = `tr-card${doing ? ' do' : ''}`
-    this.card.innerHTML = `<small>Tutorial · ${this.i + 1} / ${n}</small><b>${s.title}</b><p>${s.text}</p>${caps ? `<div class="tr-caps">${caps}</div>` : ''}${s.hold ? '<div class="tr-bar"><i></i></div>' : ''}
-      <div class="tr-btns"><button class="tr-skip">Skip tutorial</button>${doing ? '' : `<button class="tr-next">${this.i === n - 1 ? 'Start exploring' : 'Next'}${this.h.touch ? '' : ' <kbd>Enter</kbd>'}</button>`}</div>`
+    // (the steps are ours, written here — no player's text goes into this markup)
+    const dots = this.steps.map((_, k) => `<i${k < this.i ? ' class="done"' : k === this.i ? ' class="on"' : ''}></i>`).join('')
+    this.card.className = `tr-card${doing ? ' do' : ''}${s.auto ? ' auto' : ''}${s.tags ? ' glance' : ''}`
+    this.card.innerHTML = `${caps ? `<div class="tr-caps">${caps}</div>` : ''}<b>${s.word}</b>${s.hint ? `<p>${s.hint}</p>` : ''}${s.hold || s.auto ? '<div class="tr-bar"><i></i></div>' : ''}<div class="tr-foot"><span class="tr-dots">${dots}</span><button class="tr-skip">Skip ✕</button></div>`
+    // THE GLANCE's outlines (made once, as many as it needs)
+    const tags = s.tags ?? []
+    while (this.tagEls.length < tags.length) { const t = document.createElement('div'); t.className = 'tr-tag'; t.appendChild(document.createElement('b')); this.cover.appendChild(t); this.tagEls.push(t) }
+    this.tagEls.forEach((t, k) => { (t.firstChild as HTMLElement).textContent = tags[k]?.[1] ?? '' })
   }
 
-  /** The light on the step's part of the screen, the cover around it, the card beside it. */
+  /** The light on the step's part of the screen, the cover around it, the card beside it; the glance's outlines. */
   private place(): void {
     const s = this.steps[this.i]
     if (!s) return
-    const el = s.at ? this.find(s.at) : null
     const W = innerWidth, H = innerHeight, pad = 6
+    // the glance: each part found outlined, its word on its inner edge (the parts not on this screen left out)
+    const tags = s.tags ?? []
+    this.tagEls.forEach((t, k) => {
+      const e = tags[k] ? this.find(tags[k][0]) : null
+      if (!e) { t.style.display = 'none'; return }
+      const b = e.getBoundingClientRect()
+      t.style.cssText = `display:block;left:${b.left - 3}px;top:${b.top - 3}px;width:${b.width + 6}px;height:${b.height + 6}px`
+      t.classList.toggle('low', b.top > H / 2)
+    })
+    const el = s.at ? this.find(s.at) : null
     let r: { l: number; t: number; r: number; b: number } | null = null
     if (el) {
       const b = el.getBoundingClientRect()
@@ -181,27 +217,33 @@ export class Tour {
         if (o) { r.l = Math.min(r.l, o.left - pad); r.r = Math.min(W, Math.max(r.r, o.right + pad)); r.t = Math.min(r.t, o.top - pad); r.b = Math.max(r.b, o.bottom + pad) }
       }
     }
-    // the cover: four blocks round the lit part, dimmed — the ring over the part takes its clicks too, except on a
-    // phone's DO step (its pads pressed through it); nothing lit: one block over all (dimmed for a SHOW step)
+    // the cover: four blocks round the lit part, lightly dimmed — the ring over the part takes its clicks too, except
+    // on a phone's DO step (its pads pressed through it); nothing lit: the game's screen as it is (a DO step's keys
+    // held back all the same — the gate; a phone's whole screen covered but its pads)
     const bl = this.blocks, doing = !!(s.keys || s.pads)
     const set = (e: HTMLDivElement, l: number, t: number, w: number, hh: number) => { e.style.cssText = `left:${l}px;top:${t}px;width:${Math.max(0, w)}px;height:${Math.max(0, hh)}px` }
     if (r) {
       set(bl[0], 0, 0, W, r.t); set(bl[1], 0, r.b, W, H - r.b)
       set(bl[2], 0, r.t, r.l, r.b - r.t); set(bl[3], r.r, r.t, W - r.r, r.b - r.t)
-    } else { set(bl[0], 0, 0, W, H); for (const e of bl.slice(1)) set(e, 0, 0, 0, 0) }
+    } else for (const e of bl) set(e, 0, 0, 0, 0)
     this.ring.style.cssText = r ? `display:block;left:${r.l}px;top:${r.t}px;width:${r.r - r.l}px;height:${r.b - r.t}px;pointer-events:${s.pads ? 'none' : 'auto'}` : 'display:none'
-    this.cover.classList.toggle('dim', !doing)
+    this.cover.classList.remove('dim')
     this.cover.classList.toggle('half', doing && !!r)
-    // the card: a DO step's low in the middle (Genshin's prompt) unless it lights something; a SHOW step's beside its part
-    const cw = this.card.offsetWidth || 320, ch = this.card.offsetHeight || 160
-    let x: number, y: number
-    if (!r && doing && this.h.mapOpen()) { x = W - cw - 12; y = H - ch - 60 } // (the map open: out of its middle)
-    else if (!r) { x = (W - cw) / 2; y = doing ? H - ch - Math.max(80, H * 0.16) : (H - ch) / 2 }
-    else {
+    // the card: low in the middle (Genshin's prompt) — above the phone's pads, out of the map's middle when it's open;
+    // beside the part it lights when low would cover it
+    const cw = this.card.offsetWidth || 240, ch = this.card.offsetHeight || 120
+    let x = (W - cw) / 2, y = H - ch - (this.h.touch ? Math.max(70, H * 0.3) : 40)
+    if (!r && doing && this.h.mapOpen()) { x = W - cw - 12; y = H - ch - 60 }
+    // (a phone's pad: the prompt just over it, pointing at what to press — not over the car in the middle)
+    else if (r && s.pads && r.t > H / 2) {
+      y = Math.max(8, r.t - ch - 10); x = Math.max(8, Math.min(W - cw - 8, (r.l + r.r) / 2 - cw / 2))
+      // (not over GET OUT, above the right-hand pads: beside it instead)
+      const d = document.querySelector('.oth-door')?.getBoundingClientRect()
+      if (d && d.width && x < d.right && x + cw > d.left && y < d.bottom && y + ch > d.top) x = Math.max(8, d.left - cw - 8)
+    }
+    else if (r && y < r.b && y + ch > r.t) {
       const below = r.b + 12, above = r.t - 12 - ch
-      y = below + ch <= H - 8 ? below : above >= 8 ? above : Math.max(8, Math.min(H - ch - 8, (r.t + r.b) / 2 - ch / 2))
-      x = Math.max(8, Math.min(W - cw - 8, (r.l + r.r) / 2 - cw / 2))
-      // (beside it when above / below would cover it)
+      y = below + ch <= H - 8 ? below : above >= 8 ? above : y
       if (y < r.b && y + ch > r.t) x = r.r + 12 + cw <= W - 8 ? r.r + 12 : Math.max(8, r.l - 12 - cw)
     }
     this.card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
@@ -209,38 +251,28 @@ export class Tour {
 }
 
 // ---- THE STEPS
-const show = (at: string[] | undefined, title: string, text: string): Step => ({ at, title, text })
 const RADAR = ['.oth-radar', '.oth-radar-tab'], COMPASS = ['.oth-compass'], QUEST = ['.oth-obj.on'], COINS = ['.oth-coins'], SPEED = ['#drive .spd']
 const DRIVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD']
+const GLANCE = (touch: boolean): Step => ({ word: 'Your screen', auto: 3.5, tags: [[RADAR, 'Map'], [COMPASS, 'Heading'], [QUEST, 'Quest'], [COINS, '◆ Money'], [SPEED, 'Speed'], ...(touch ? [[['.oth-menubtn'], 'Menu'] as [string[], string]] : [])] })
+const FOLLOW: Step = { at: QUEST, word: 'Follow ♜', hint: 'to the first tower', auto: 3 }
 
 const DESK: Step[] = [
-  show(undefined, 'Welcome to Beyond the Ridge', 'A valley under fog, and you with a 4×4. A minute to learn the basics — or skip it.'),
-  show(RADAR, 'Minimap', 'Where you are (the arrow), the route (purple) and what\'s near. Click it — or press Tab — for the full map.'),
-  show(COMPASS, 'Compass', 'Your heading — and the way to your target, with how far it is.'),
-  show(QUEST, 'Your quest', 'What to do now. Click it — or press J — for the details: the steps, hints and the reward.'),
-  show(COINS, 'Money & repair kits', 'Every place you find pays ◆. Spend it on repairs, repair kits and new cars.'),
-  show(SPEED, 'Speedometer', 'Speed, gear and the time of day. A spanner here means the car is damaged.'),
-  { title: 'Drive', text: 'Hold <kbd>W</kbd> to drive forward.', keys: ['KeyW'], caps: ['KeyW|W'], hold: [['KeyW'], 1.2] },
-  { title: 'Steer', text: 'Press <kbd>A</kbd> and <kbd>D</kbd> to steer left and right.', keys: ['KeyW', 'KeyA', 'KeyD'], caps: ['KeyA|A', 'KeyD|D'], all: ['KeyA', 'KeyD'] },
-  { title: 'Brake', text: 'Hold <kbd>S</kbd> to brake — keep holding to reverse.', keys: DRIVE, caps: ['KeyS|S'], hold: [['KeyS'], 0.8] },
-  { title: 'The mouse', text: 'In the game the mouse turns the camera. Hold <kbd>Alt</kbd> to show the cursor and click anything on screen; let go to look around again.', keys: [...DRIVE, 'AltLeft', 'AltRight'], caps: ['AltLeft|Alt'], any: ['AltLeft', 'AltRight'] },
-  { at: RADAR, title: 'The map', text: 'Press <kbd>Tab</kbd> to open the full map.', keys: ['Tab'], caps: ['Tab|Tab'], until: (h) => h.mapOpen() },
-  { title: 'The map', text: 'Press <kbd>Tab</kbd> again to close it.', keys: ['Tab'], caps: ['Tab|Tab'], until: (h) => !h.mapOpen() },
-  { at: QUEST, title: 'Quests', text: 'Press <kbd>J</kbd> to open your quests.', keys: ['KeyJ'], caps: ['KeyJ|J'], until: (h) => h.questOpen() },
-  { title: 'Quests', text: 'Every region is a quest — its steps, hints and reward. TRACK one to head for it. Press <kbd>J</kbd> to close.', keys: ['KeyJ', 'ArrowUp', 'ArrowDown', 'Enter'], caps: ['KeyJ|J'], until: (h) => !h.questOpen() },
-  show(undefined, 'You\'re ready', 'Follow your quest (top left): the ♜ marker and the purple route lead to the first tower. Esc pauses — How to play and this tutorial are in the pause menu.'),
+  GLANCE(false),
+  { word: 'Drive', hint: 'mouse: look around', keys: ['KeyW'], caps: ['KeyW|W'], hold: [['KeyW'], 1.0] },
+  { word: 'Steer', keys: ['KeyW', 'KeyA', 'KeyD'], caps: ['KeyA|A', 'KeyD|D'], all: ['KeyA', 'KeyD'] },
+  { word: 'Brake · reverse', keys: DRIVE, caps: ['KeyS|S'], hold: [['KeyS'], 0.6] },
+  { at: RADAR, word: 'Map', keys: ['Tab'], caps: ['Tab|Tab'], until: (h) => h.mapOpen() },
+  { word: 'Close map', keys: ['Tab'], caps: ['Tab|Tab'], until: (h) => !h.mapOpen() },
+  { at: QUEST, word: 'Quests', keys: ['KeyJ'], caps: ['KeyJ|J'], until: (h) => h.questOpen() },
+  { word: 'Close', hint: 'Track one to head there', keys: ['KeyJ', 'ArrowUp', 'ArrowDown', 'Enter'], caps: ['KeyJ|J'], until: (h) => !h.questOpen() },
+  FOLLOW,
 ]
 const TOUCH: Step[] = [
-  show(undefined, 'Welcome to Beyond the Ridge', 'A valley under fog, and you with a 4×4. A minute to learn the basics — or skip it.'),
-  show(RADAR, 'Minimap', 'Where you are (the arrow), the route (purple) and what\'s near. Tap it for the full map.'),
-  show(COMPASS, 'Compass', 'Your heading — and the way to your target, with how far it is.'),
-  show(QUEST, 'Your quest', 'What to do now. Tap it for the details: the steps, hints and the reward.'),
-  show(COINS, 'Money & repair kits', 'Every place you find pays ◆. Spend it on repairs, repair kits and new cars.'),
-  show(['.oth-menubtn'], 'Menu', 'The map, the winch, repairs, the camera, pause — everything else is here.'),
-  { at: ['.oth-touch [data-k="gas"]'], title: 'Drive', text: 'Hold GAS to drive forward.', pads: ['gas'], hold: [['pad:gas'], 1.2] },
-  { at: ['.oth-touch [data-k="left"]'], title: 'Steer', text: 'Tap ◀ and ▶ to steer left and right.', pads: ['left', 'right'], all: ['pad:left', 'pad:right'] },
-  { at: ['.oth-touch [data-k="brake"]'], title: 'Brake', text: 'Hold BRAKE to slow down — keep holding to reverse.', pads: ['brake'], hold: [['pad:brake'], 0.8] },
-  { at: QUEST, title: 'Quests', text: 'Tap your quest to open its details.', pads: ['quest'], until: (h) => h.questOpen() },
-  { at: ['.oth-quest .q-close'], title: 'Quests', text: 'Every region is a quest — its steps, hints and reward. TRACK one to head for it. Tap CLOSE.', pads: ['close'], until: (h) => !h.questOpen() },
-  show(undefined, 'You\'re ready', 'Follow your quest (top left): the ♜ marker and the purple route lead to the first tower.'),
+  GLANCE(true),
+  { at: ['.oth-touch [data-k="gas"]'], word: 'Hold gas', hint: 'drag: look around', pads: ['gas'], hold: [['pad:gas'], 1.0] },
+  { at: ['.oth-touch [data-k="left"]'], word: 'Steer ◀ ▶', pads: ['left', 'right'], all: ['pad:left', 'pad:right'] },
+  { at: ['.oth-touch [data-k="brake"]'], word: 'Brake · reverse', pads: ['brake'], hold: [['pad:brake'], 0.6] },
+  { at: QUEST, word: 'Tap: quests', pads: ['quest'], until: (h) => h.questOpen() },
+  { at: ['.oth-quest .q-close'], word: 'Close', hint: 'Track one to head there', pads: ['close'], until: (h) => !h.questOpen() },
+  FOLLOW,
 ]

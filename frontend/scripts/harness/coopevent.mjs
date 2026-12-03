@@ -118,7 +118,8 @@ const course = EV.courses.race[e0?.course ?? 0]
     check(!!c && c.title === `Race to the tower · ${course.name}` && /Drive into the ring to join · [\d.]+ k?m/.test(c.line) && /^0:\d\d$/.test(c.clock), `${NAMES[i]}'s card: "${c?.title}" / "${c?.line}" / ${c?.clock}`)
     if (i === 0) check(Math.abs(e.target.x - course.start[0]) < 0.2 && e.target.r === EV.rules.startRadius && e.target.label === 'Start', 'the ring is the start\'s, 14 m')
   }
-  check(await sawToast(B, /Race to the tower · .* — drive into the ring to join/), 'and a line to say so')
+  // (2026-12-03: the card says it — no banner across the screen saying it again)
+  check(!(await sawToast(B, /drive into the ring to join/i, 1500)), 'no banner across the screen saying it again')
   const mark = await B.evaluate(() => { const m = document.querySelector('.oth-event-mark'); return m?.classList.contains('on') ? m.textContent : '' })
   check(/\d/.test(mark), `the mark on Ravi's screen points to it (${mark})`)
   await B.bringToFront(); await sleep(500)
@@ -146,11 +147,28 @@ console.log('\n— 2 · into the ring, the count —')
   await A.bringToFront(); await sleep(1200)
   const big = await A.evaluate(() => { const c = document.querySelector('.oth-event-count'); return c?.classList.contains('on') ? c.textContent : '' })
   check(/^[1-5]$/.test(big), `the count on the screen: ${big}`)
+  // THE RULES (EventRules.ts): three pictures and a few words on every entrant's screen through the count; Meera skips
+  // hers with a tap
+  const rules = await Promise.all(all.map((p) => p.evaluate(() => { const r = document.querySelector('.oth-event-rules'); return r?.classList.contains('on') ? { head: r.querySelector('b').textContent, tiles: [...r.querySelectorAll('span')].map((t) => (t.querySelector('svg') ? '▣ ' : '') + t.textContent) } : null })))
+  check(rules.every((r) => r?.head === 'Race to the tower' && r.tiles.length === 3 && r.tiles.every((t) => t.startsWith('▣ ') && t.split(' ').length <= 6)), `the rules on every screen: ${JSON.stringify(rules[0])}`)
+  await C.evaluate(() => document.querySelector('.oth-event-rules').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+  check(await C.evaluate(() => !document.querySelector('.oth-event-rules').classList.contains('on') && window.__oth.events.rules.last?.how === 'skip'), 'Meera taps them away')
+  await A.keyboard.down('KeyW'); await sleep(100); await A.keyboard.up('KeyW')
+  check(await A.evaluate(() => document.querySelector('.oth-event-rules').classList.contains('on')), 'W (held to drive off) leaves them up')
   check((await Promise.all(all.map((p) => p.evaluate(() => window.__oth.car.held)))).every(Boolean), 'every car held on its brakes')
   await A.screenshot({ path: `${out}/2a_count.png` })
   check(await phase(A, 'run', 8000), 'GO')
   await sleep(300)
   check(!(await A.evaluate(() => window.__oth.car.held)), 'the cars let go')
+  check(await A.evaluate(() => !document.querySelector('.oth-event-rules').classList.contains('on') && window.__oth.events.rules.last?.how === 'go'), 'the rules gone at GO')
+  // THE ANNOUNCER (Audio.ts say): "three, two, one, GO" on every screen, each line within a ping of the others' —
+  // the numbers off the end the server gave, GO off its word that it runs (one clock here: the pages are one machine's)
+  const said = await Promise.all(all.map((p) => p.evaluate(() => window.__oth.audio().announcer.said.filter((s) => Date.now() - s.at < 15000))))
+  check(said.every((l) => l.map((s) => s.line).join() === '3,2,1,go'), `said on each screen: ${said.map((l) => l.map((s) => s.line).join(' ')).join(' | ')}`)
+  for (const line of ['3', '1', 'go']) {
+    const at = said.map((l) => l.find((s) => s.line === line)?.at ?? NaN), spread = Math.max(...at) - Math.min(...at)
+    check(spread < 150, `"${line}" heard together: ${spread} ms between the first screen and the last`)
+  }
 }
 
 // ================================================================================================ 3 the race
@@ -199,6 +217,9 @@ console.log('\n— 4 · the result —')
   const rows = await A.evaluate(() => window.__oth.events.lastResult)
   const placeOf = (i) => rows?.find((r) => r.sid === sids[i])
   check(placeOf(1)?.place === 1 && placeOf(0)?.place === 2 && placeOf(2)?.place === 3, `the order of arrival: ${rows?.filter((r) => r.place).map((r) => `${r.place} ${r.name}`).join(' · ')}`)
+  // (the announcer: the winner's "you win", the others' "congratulations" — and a "hurry up" only to who was still out)
+  const last = await Promise.all(all.map((p) => p.evaluate(() => window.__oth.audio().announcer.said.at(-1)?.line)))
+  check(last[1] === 'you_win' && last[0] === 'congratulations' && last[2] === 'congratulations', `said at the end: ${last.join(' / ')}`)
   check(placeOf(1)?.pay === 160 && placeOf(0)?.pay === 100 && placeOf(2)?.pay === 40, `the pay: ${rows?.map((r) => `${r.name} +${r.pay}`).join(', ')} ◆ (three took part: a share each, the first two a bonus)`)
   // (what else came into a purse on the way — a place found by the road, shared by the crew — is its own line's)
   const found = await Promise.all(all.map((p) => p.evaluate(() => window.__toasts.filter((t) => /Discovered|found /.test(t)).reduce((n, t) => n + Number(/\+(\d+) ◆/.exec(t)?.[1] ?? 0), 0))))

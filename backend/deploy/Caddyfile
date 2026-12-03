@@ -7,6 +7,8 @@ play.example.com {
 	encode zstd gzip
 
 	# (the API, the sockets, the health page: the server on its own port, on the loopback only — beyondtheridge.env)
+	# (the poses over UDP don't come through here: the browsers go straight to the server's UDP port — beyondtheridge.env
+	#  OVERHILL_UDP; the offer for it, POST /v1/worlds/{id}/rtc, does)
 	@server path /v1/* /health /status
 	handle @server {
 		reverse_proxy 127.0.0.1:5280 {

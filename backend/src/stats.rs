@@ -106,6 +106,10 @@ pub struct Stats {
     /// Sockets open now; joins since the start.
     pub conns: AtomicU64,
     pub joins: AtomicU64,
+    /// THE POSES OVER UDP (udp.rs): players whose poses go over it now; datagrams in, pose frames out on it.
+    pub udp_players: AtomicU64,
+    pub udp_in: AtomicU64,
+    pub udp_out: AtomicU64,
     /// Rooms closed for standing empty; requests refused for coming too fast (HTTP).
     pub closed: AtomicU64,
     pub refused: AtomicU64,

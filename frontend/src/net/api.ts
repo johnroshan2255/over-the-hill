@@ -196,6 +196,14 @@ export const myRewards = (a: Account) => call<Feats>('GET', '/v1/me/rewards', un
 export const putLook = (a: Account, title: string, gear: string[] = []) => call<Feats>('PUT', '/v1/me/look', { title, gear }, a.token)
 
 /** The world's WebSocket address (ws / wss as the page is). */
+/** THE POSES OVER UDP (Udp.ts): our data channel's offer (SDP) → the server's answer (SDP). 404: the server has no UDP. */
+export async function rtcAnswer(a: Account, world: string, offer: string, signal?: AbortSignal): Promise<string> {
+  const res = await fetch(`${SERVER}/v1/worlds/${encodeURIComponent(world)}/rtc`, { method: 'POST', headers: { 'content-type': 'application/sdp', authorization: `Bearer ${a.token}` }, body: offer, signal })
+  const text = await res.text()
+  if (!res.ok) throw new ApiError(res.status, text || `Error ${res.status}`)
+  return text
+}
+
 export function socketUrl(world: string, a: Account): string {
   // (the server's own address when the build names one — SERVER: https → wss)
   const base = SERVER ? SERVER.replace(/^http/, 'ws') : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`

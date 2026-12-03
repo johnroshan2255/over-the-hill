@@ -56,6 +56,7 @@ import { Vehicle } from './Vehicle'
 import { type TowCar, Winch } from './Winch'
 import { ActionWheel, ICONS } from './Wheel'
 import { Say } from './Say'
+import { Chat } from './Chat'
 import { CoopEvents } from './Events'
 import { TITLE_NAMES, remotePlane, type PlaneGone } from './Remotes'
 import EVENTS from '../../../proto/events.json'
@@ -116,6 +117,10 @@ if (behindTitle) {
   window.addEventListener('keydown', block, true)
   window.addEventListener('keyup', block, true)
 }
+/** CHAT'S KEYS (Chat.ts): while its line is open every keydown is its own — the first listener the game has, so none
+ *  of the game's own (W, the camp's C, the tour's gate) ever sees a letter typed */
+let chatKeys: ((e: KeyboardEvent) => boolean) | null = null
+window.addEventListener('keydown', (e) => { chatKeys?.(e) }, true)
 /** THE TOUR'S GATE (Tour.ts — the first game's tutorial): every key asked first; while it teaches, only the keys it
  *  asks for reach the game */
 let keyGate: ((e: KeyboardEvent) => boolean) | null = null
@@ -604,6 +609,7 @@ async function boot() {
   let coop: Coop | null = null
   /** THE ROOM'S EVENTS (Events.ts — docs/EVENTS.md): shown and joined; made with the session. */
   let coopEvents: CoopEvents | null = null
+  const eventPays: number[] = []
   /** WHAT HOLDS OUR CAR ON ITS BRAKES — an event's count, a seeker's wait, the repair kit, a shop's bay: each its own
    *  hold, the car held while any is (one flag shared, the first to let go let go for all — a kit used in a count) */
   const carHolds = new Set<string>()
@@ -2052,6 +2058,7 @@ async function boot() {
     journal.coins += REWARD.tower
     keepJournal()
     readouts.coins(journal.coins, REWARD.tower)
+    if (!quietUnlock) audio.say('objective_achieved') // (the announcer: a region surveyed — ours or the crew's)
     if (!quietUnlock) toast(`${r.name} unlocked · ${regions.unlocked.size} / ${regions.list.length} regions   +${REWARD.tower} ◆`, 5000)
   }
   /** A SHORT CARD on the HUD (co-op: a friend surveyed a region and we were far off, or busy at the wheel): its name,
@@ -2336,6 +2343,7 @@ async function boot() {
   // SOUND: the engine, the tyres, the music and the valley's ambience (starts on the first key / tap — Audio.ts)
   const audio = new OthAudio(map, car, atmos)
   audio.hold = behindTitle // (no sound under the title — PLAY releases it)
+  audio.setAnnouncer((q.get('voice') as 'male' | 'female' | 'off' | null) ?? 'male')
   audio.moto = moto
   audio.fires = world.props.fires
   const readouts = gameHud(journal.coins)
@@ -2410,10 +2418,31 @@ async function boot() {
 
   // SAY (Say.ts — docs/NEXT_coop.md §3): co-op's quick phrases — T, or the wheel's SAY. Ours shown as a toast too.
   const canSay = () => !!coop && !coop.session.closed && coop.session.world.visibility !== 'solo' && !platform.disableChat
+  // CHAT (Chat.ts — 2026-12-03): Enter, a line typed — in every session with others in, read by the server's filter
+  const chat = new Chat((text) => {
+    const S = coop?.session
+    return !S || S.closed ? Promise.reject(new Error('not now')) : S.chat(text)
+  })
+  chatKeys = (e) => chat.key(e)
   const say = new Say((i) => {
     const S = coop?.session
     if (!S || S.closed) return
-    S.say(i).then(() => toast(`You: ${PHRASES[i]}`, 2600), (e) => toast(e instanceof Error && /slow/.test(e.message) ? 'Not so fast — wait a moment' : 'Not sent', 2200))
+    // (ours in the feed as the others see it — the server tells the others only)
+    S.say(i).then(() => chat.push({ name: S.me.name, colour: colourOf(S.me.id), text: PHRASES[i], phrase: true }), (e) => chat.note(e instanceof Error && /slow/.test(e.message) ? 'Not so fast — wait a moment' : 'Not sent'))
+  })
+  const openChat = () => {
+    if (!coop || coop.session.closed) return
+    if (platform.disableChat) { toast('Chat is turned off', 2500); return }
+    if (coop.session.world.visibility === 'solo') return
+    if (pause || mapView.isOpen || behindTitle) return
+    say.close()
+    chat.open()
+  }
+  // (Enter: the line — not while building (Enter places), nor when something else took the key)
+  window.addEventListener('keydown', (e) => {
+    if ((e.code !== 'Enter' && e.code !== 'NumpadEnter') || e.repeat || e.defaultPrevented || chat.isOpen || !canSay() || coop?.build.on) return
+    e.preventDefault()
+    openChat()
   })
   const openSay = () => {
     if (!coop || coop.session.closed) return
@@ -2422,7 +2451,7 @@ async function boot() {
     if (pause || mapView.isOpen || behindTitle) return
     say.toggle()
   }
-  platform.onChat = (off) => { if (off) say.close() }
+  platform.onChat = (off) => { if (off) { say.close(); chat.close(); chat.clear() } }
   // A FRIEND'S INVITE TAKEN WHILE WE PLAY (CrazyGames' room join listener — platform.ts): into their session by its
   // code — saved, then the game again in it (as FIND A NEW PUBLIC SESSION does). Set once we're in play: under the
   // title, the title screen's own takes it (src/main.ts)
@@ -2446,7 +2475,7 @@ async function boot() {
     const myKind = passenger ? Kind.Seat : onFoot ? Kind.Foot : riding ? Kind.Moto : flying ? Kind.Plane : Kind.Jeep
     const players = [
       { sid: S.me.sid, name: S.me.name, colour: colourOf(S.me.id), doing: doing(myKind, passenger?.to ?? 0), dist: 0, you: true, host: S.isHost, title: TITLE_NAMES[S.title] },
-      ...coop.remotes.players().map((p) => ({ sid: p.sid, name: p.name, colour: p.colour, doing: doing(p.kind, p.in), dist: Number.isNaN(p.x) ? 0 : Math.hypot(p.x - here.x, p.z - here.z), you: false, host: p.sid === S.host, title: TITLE_NAMES[S.remotes.get(p.sid)?.title ?? ''] })),
+      ...coop.remotes.players().map((p) => ({ sid: p.sid, name: p.name, colour: p.colour, doing: doing(p.kind, p.in), dist: Number.isNaN(p.x) ? 0 : Math.hypot(p.x - here.x, p.z - here.z), you: false, host: p.sid === S.host, title: TITLE_NAMES[S.remotes.get(p.sid)?.title ?? ''], muted: chat.isMuted(S.remotes.get(p.sid)?.id ?? '') })),
     ]
     const kind = S.world.visibility
     return { name: S.world.name, kind, code: S.world.code, max: S.world.rules.max_players, ping: Math.round(S.rtt), players,
@@ -2454,9 +2483,17 @@ async function boot() {
       kick: kind === 'public' ? 'vote' : kind !== 'solo' && S.isHost ? 'host' : 'none',
       offline: S.closed ? 'Offline — the connection to the server is gone. Leave the session and join again.' : S.reconnecting ? `Reconnecting… (${S.reconnecting})` : '' }
   }
-  const onlineDo = (what: 'gps' | 'public' | 'leave' | 'kick' | 'report' | 'invite' | 'event' | 'drop', sid?: number, why?: 'name' | 'cheating' | 'griefing'): void | Promise<string> => {
+  const onlineDo = (what: 'gps' | 'public' | 'leave' | 'kick' | 'report' | 'invite' | 'event' | 'drop' | 'mute', sid?: number, why?: 'name' | 'abuse' | 'cheating' | 'griefing'): void | Promise<string> => {
     if (!coop) return
     const S = coop.session, nameOf = () => S.remotes.get(sid ?? -1)?.name ?? 'them'
+    // (MUTE: their lines never shown here — by their account, kept in this browser)
+    if (what === 'mute') {
+      const id = S.remotes.get(sid ?? -1)?.id
+      if (!id) return Promise.resolve('They\'ve left')
+      const on = !chat.isMuted(id)
+      chat.setMuted(id, on)
+      return Promise.resolve(on ? `${nameOf()} muted — nothing they say is shown` : `${nameOf()} unmuted`)
+    }
     // (the answers come back as the ONLINE screen's note)
     const said = (e: unknown) => { const m = e instanceof Error ? e.message : 'not now'; return m.charAt(0).toUpperCase() + m.slice(1) }
     if (what === 'kick') return S.kick(sid ?? 0).then(() => (S.world.visibility === 'public' ? `Your vote to kick ${nameOf()} is in` : `${nameOf()} kicked`), said)
@@ -2492,6 +2529,7 @@ async function boot() {
     // (CrazyGames: out of gameplay while the menu's up)
     if (on) gameplayStop(); else gameplayStart()
     if (on) {
+      chat.close()
       save()
       releaseMouse()
       pause = new Menu('pause', {
@@ -2550,6 +2588,7 @@ async function boot() {
     if (key === 'gearbox' || key === 'aids' || key === 'offroadAssist') car.setDriving({ manual: st.gearbox === 'manual', aids: st.aids, offroadAssist: st.offroadAssist })
     else if (key === 'paints') car.setPaint(st.paints[car.id] ?? null)
     else if (key === 'sound') audio.muted = !st.sound || platform.muteAudio
+    else if (key === 'announcer' && !url.has('voice')) audio.setAnnouncer(st.announcer)
     else if (key === 'events') eventsOn = st.events !== false
     else if (key === 'flightAids' && !url.has('flightaids')) { plane.aids = st.flightAids; if (flying) plane.sim.aids = st.flightAids }
     else if (key === 'fpsOverlay') { showStats = st.fpsOverlay; renderer.showStats(showStats) }
@@ -2605,6 +2644,8 @@ async function boot() {
       { id: 'wipers', label: () => (car.wipers ? 'Wipers off' : 'Wipers'), icon: ICONS.wipers, key: 'P', run: press('KeyP'), on: () => car.wipers, show: () => driving && !riding && !onFoot && !flying },
       // (co-op's quick phrases — Say.ts: with others in, and the platform's chat not disabled)
       { id: 'say', label: 'Say', icon: ICONS.say, key: 'T', run: () => openSay(), show: () => canSay() },
+      // (typed chat — a phone's keyboard comes up with the line)
+      { id: 'chat', label: 'Chat', icon: ICONS.chat, key: 'Enter', run: () => openChat(), show: () => canSay() },
       { id: 'build', label: 'Build', icon: ICONS.flag, key: 'B', run: () => { if (coop) coop.build.toggle(); else toast('Building needs a co-op world — CO-OP on the title screen', 3500) }, on: () => !!coop?.build.on },
       { id: 'time', label: 'Time', icon: ICONS.time, key: 'G', run: press('KeyG') },
       { id: 'weather', label: 'Weather', icon: ICONS.weather, key: 'Shift G', run: press('KeyG', true) },
@@ -3058,6 +3099,8 @@ async function boot() {
         session = await Session.connect(acct, w.id)
       }
       coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, rope: ropeUrl, climb: climbUrl, plane: planeClipsUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
+      coop.onChat = (l) => chat.push(l)
+      coop.muted = (id) => chat.isMuted(id)
       // (PASSENGERS — Seats.ts: the others who sit in OUR car are drawn in it, its doors opened for them)
       // (our plane in a bay of its own on the field — everyone's was parked on one spot, inside each other)
       plane.park(session.me.sid)
@@ -3089,8 +3132,8 @@ async function boot() {
         session, map: () => world.map, scene, camera,
         pos: () => ride.pos,
         enabled: () => eventsOn && !behindTitle,
-        toast, chime: () => audio.chime(), tick: () => audio.tick(),
-        pay: (n) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
+        toast, chime: () => audio.chime(), tick: () => audio.tick(), say: (l) => { if (audio.announcer) audio.say(l); else if (/^[123]$/.test(l)) audio.tick(); else if (l !== 'hurry_up') audio.chime() },
+        pay: (n) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n); eventPays.push(n) },
         hold: (on) => holdCar('event', on),
         hide: (sid) => { if (coop) coop.remotes.hide = sid },
         // A DROP RACE (docs/events/DROP.md): who accepted is brought to the grid — behind a fade, into our own car
@@ -3324,7 +3367,7 @@ async function boot() {
     // (the time under the title isn't the journey's)
     playSeconds = saved?.playSeconds ?? 0
     travelled = saved?.travelled ?? 0
-    for (const k of ['gearbox', 'aids', 'offroadAssist', 'paints', 'sound', 'fpsOverlay', 'resolution', 'upscale', 'companion', 'bot', 'events', 'flightAids'] as const) {
+    for (const k of ['gearbox', 'aids', 'offroadAssist', 'paints', 'sound', 'announcer', 'fpsOverlay', 'resolution', 'upscale', 'companion', 'bot', 'events', 'flightAids'] as const) {
       if (JSON.stringify(st[k]) !== JSON.stringify(was[k])) applySettings(st, k)
     }
     if (coopWorld) setCompanion(null)
@@ -3449,6 +3492,8 @@ async function boot() {
     regions, shops,
     get climb() { return climb },
     get coins() { return journal.coins },
+    // (what the events have paid, each pay as it came — coopall.mjs: the pay in once, whatever else was found meanwhile)
+    eventPays,
     get camHeld() { return !!camHold },
     get mapOpen() { return mapView.isOpen },
     get lastRepair() { return lastRepair },
@@ -3744,6 +3789,8 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
   const RIDER_HELP = 'Riding along · F get out (stopped) · V first / third person · mouse look round · Tab map · Q menu · Esc pause'
   const PLANE_HELP = 'W S power · A D roll · steer · ↑ ↓ nose down / up · Z C rudder · G B flaps · Space brakes · F get out · R reset · Tab map · Q menu · Esc pause'
   let onBike = -1, pad: HTMLElement | null = null, door: HTMLButtonElement | null = null
+  let helpT = 0
+  const HELP_MS = 12_000
   // (a phone or a tablet — CrazyGames' word when it's there, else the browser's: not "has a touchscreen", or a
   //  touchscreen laptop got the phone's pads — CrazyGames' requirement)
   const touch = isMobileDevice()
@@ -3843,6 +3890,9 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
       if (on !== onBike) {
         onBike = on
         help.textContent = on === 1 ? MOTO_HELP : on === 2 ? FOOT_HELP : on === 3 ? PLANE_HELP : on === 4 ? RIDER_HELP : CAR_HELP
+        // (2026-12-03, the user: "the screen is filled with things": the keys' strip shows for a while when what we're
+        //  in changes — the car, the bike, on foot, the plane — then goes; the pause menu's CONTROLS keep them all)
+        if (!touch) { help.classList.add('on'); clearTimeout(helpT); helpT = window.setTimeout(() => help.classList.remove('on'), HELP_MS) }
         pad?.classList.toggle('bike', on === 1)
         pad?.classList.toggle('foot', on === 2)
         pad?.classList.toggle('rider', on === 4) // (a passenger: no pads — the door button gets out)

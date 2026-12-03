@@ -12,7 +12,8 @@ import type { Tier } from './quality'
 import type { Bag } from '../net/wire'
 import type { TerrainShadow } from './TerrainShadow'
 import { type Ent, FLAG_AIM, FLAG_HITCHED, FLAG_TELEPORT, Kind, Slot } from '../net/pose'
-import type { Session } from '../net/Session'
+import { colourOf, OLD_NET, type Session } from '../net/Session'
+import type { ChatLine } from './Chat'
 import { PHRASES } from '../net/phrases'
 import { inRoom, leftRoom, platform } from '../platform'
 
@@ -38,7 +39,10 @@ export interface Local {
   plane?: { p: GFX.Vector3; q: GFX.Quaternion } | null
 }
 
-const SEND_EVERY = 0.05
+/** OUR POSES, 30 a second (2026-12-03, before going live — the user: "smooth … faster"; 20 till then): a car is
+ *  drawn on the others' screens from poses a third closer together — its curve through a bend truer, the delay it's
+ *  drawn behind by (Session.ts) shorter by the spacing saved. ~0.6 KB/s up on the wire more. */
+const SEND_EVERY = OLD_NET ? 0.05 : 1 / 30
 const STILL_EVERY = 1
 
 export class Coop {
@@ -58,6 +62,9 @@ export class Coop {
   private hudT = 0
   private readonly names = new Map<number, string>()
   private readonly off: () => void
+  /** WHAT'S SAID — typed or a quick phrase (Chat.ts — main.ts sets it; unset: a toast); `muted(account id)`: not shown. */
+  onChat: ((l: ChatLine) => void) | null = null
+  muted: (id: string) => boolean = () => false
 
   constructor(
     readonly session: Session,
@@ -93,8 +100,17 @@ export class Coop {
       else if (e.t === 'left') { if (!quiet) this.toast(`${this.names.get(e.sid) ?? 'Someone'} left`, 3000); this.names.delete(e.sid) }
       else if (quiet) return
       // (what's said: not shown when the platform has chat disabled — CrazyGames' setting, platform.ts)
-      else if (e.t === 'chat') { if (!platform.disableChat) this.toast(`${e.name}: ${e.text}`, 5000) }
-      else if (e.t === 'said') { const p = PHRASES[e.phrase]; if (p && !platform.disableChat) this.toast(`${this.names.get(e.sid) ?? 'Someone'}: ${p}`, 4500) }
+      else if (e.t === 'chat' || e.t === 'said') {
+        if (platform.disableChat) return
+        const me = e.sid === session.me.sid, r = session.remotes.get(e.sid)
+        if (!me && r && this.muted(r.id)) return
+        const text = e.t === 'chat' ? e.text : PHRASES[e.phrase]
+        if (!text) return
+        const name = e.t === 'chat' ? e.name : me ? session.me.name : (this.names.get(e.sid) ?? 'Someone')
+        const colour = me ? colourOf(session.me.id) : (r?.colour ?? '#f4efe6')
+        if (this.onChat) this.onChat({ name, colour, text, phrase: e.t === 'said' })
+        else this.toast(`${name}: ${text}`, 5000)
+      }
       // (the server's word: a restart on its way, a player put out)
       else if (e.t === 'notice') this.toast(e.text, 6500)
       else if (e.t === 'vote') {
@@ -133,6 +149,8 @@ export class Coop {
    *  till the pose of where we now stand has gone, so a jump (a reset, a rest at camp) is never judged by where we
    *  were. Standing still, the last pose is where we are: said at once. */
   private readonly afterPose: (() => void)[] = []
+  /** (the poses still to carry a jump's FLAG_TELEPORT) */
+  private jumpLeft = 0
   tell(f: () => void): void { this.afterPose.push(f) }
 
   /** (the harness) the others' CPU each frame, smoothed (ms): posing them, culling them + their tags */
@@ -148,18 +166,23 @@ export class Coop {
       const moved = me.p.distanceToSquared(this.last.p) > 0.0004 || Math.abs(me.q.dot(this.last.q)) < 0.99999 || me.kind !== this.last.kind || (me.parked?.kind ?? -1) !== this.last.parked || aim !== this.last.aim
         || (!!me.trailer && (me.trailer.p.distanceToSquared(this.last.tp) > 0.0004 || me.trailer.hitched !== this.last.th))
         || (!!me.plane !== Number.isFinite(this.last.pp.x)) || (!!me.plane && (me.plane.p.distanceToSquared(this.last.pp) > 0.0004 || Math.abs(me.plane.q.dot(this.last.pq)) < 0.99999))
-      // (20 a second: the time left over carried to the next — reset to 0, three frames at 60 fps came to a hair under
+      // (30 a second: the time left over carried to the next — reset to 0, three frames at 60 fps came to a hair under
       //  50 ms and it went every 4th: 13–16 a second, measured — scripts/harness/syncplay.mjs)
       if ((moved && this.sinceSend >= SEND_EVERY - 1e-4) || this.sinceSend >= STILL_EVERY) {
         // (a jump: far at once, or onto / off what they ride — the walker beside the car or the bike, not slid there)
-        const jump = me.p.distanceTo(this.last.p) > 40 || (this.last.kind !== -1 && me.kind !== this.last.kind)
+        const jumped = me.p.distanceTo(this.last.p) > 40 || (this.last.kind !== -1 && me.kind !== this.last.kind)
+        // (over UDP a pose may be lost: the jump said on the socket, where it must arrive, and again on the next two —
+        //  a screen that lost it still draws them there at once, not slid across)
+        if (jumped) this.jumpLeft = 3
+        const jump = this.jumpLeft > 0
+        if (jump) this.jumpLeft--
         const ents: Ent[] = [{ slot: Slot.Player, kind: me.kind, flags: (jump ? FLAG_TELEPORT : 0) | (aim ? FLAG_AIM : 0), p: [me.p.x, me.p.y, me.p.z], q: [me.q.x, me.q.y, me.q.z, me.q.w] }]
         if (me.parked) ents.push({ slot: Slot.ParkedCar, kind: me.parked.kind, flags: 0, p: [me.parked.p.x, me.parked.p.y, me.parked.p.z], q: [me.parked.q.x, me.parked.q.y, me.parked.q.z, me.parked.q.w] })
         const tr = me.trailer
         if (tr) ents.push({ slot: Slot.Trailer, kind: Kind.Trailer, flags: (tr.hitched ? FLAG_HITCHED : 0) | (jump ? FLAG_TELEPORT : 0), p: [tr.p.x, tr.p.y, tr.p.z], q: [tr.q.x, tr.q.y, tr.q.z, tr.q.w] })
         const pl = me.plane
         if (pl) ents.push({ slot: Slot.Plane, kind: Kind.Plane, flags: 0, p: [pl.p.x, pl.p.y, pl.p.z], q: [pl.q.x, pl.q.y, pl.q.z, pl.q.w] })
-        S.sendPose(ents)
+        S.sendPose(ents, jumped || this.afterPose.length > 0)
         if (pl) { this.last.pp.copy(pl.p); this.last.pq.copy(pl.q) } else this.last.pp.x = Infinity
         this.last.p.copy(me.p); this.last.q.copy(me.q); this.last.kind = me.kind; this.last.parked = me.parked?.kind ?? -1; this.last.aim = aim
         if (tr) { this.last.tp.copy(tr.p); this.last.th = tr.hitched }
@@ -181,7 +204,7 @@ export class Coop {
   cull(view: GFX.Frustum, horizon: Horizon, camera: GFX.PerspectiveCamera): void {
     this.claims.cull(view, horizon)
     const t0 = performance.now()
-    this.remotes.cull(view, horizon, camera, innerWidth, innerHeight)
+    this.remotes.cull(view, horizon, camera, innerWidth, innerHeight, this.me?.p)
     this.cullMs += (performance.now() - t0 - this.cullMs) * 0.05
   }
 
@@ -194,15 +217,15 @@ export class Coop {
     //  Join / Invite work from it)
     if (!S.closed) inRoom(S.world.id, S.world.code, this.kind !== 'solo' && n < S.world.rules.max_players)
     const land = this.claims.here, landText = land ? (land.owner === S.me.id ? 'On your land' : `On ${land.owner_name}'s land · ${S.guards.get(land.id) ? 'guarded' : 'open'}`) : ''
-    const key = S.closed ? 'off' : S.reconnecting ? 're' : `${S.world.name}|${S.world.code}|${n}|${Math.round(S.rtt / 5) * 5}|${landText}`
+    const key = S.closed ? 'off' : S.reconnecting ? 're' : `${n}|${Math.round(S.rtt / 5) * 5}|${landText}`
     if (key === this.chipKey) return
     this.chipKey = key
     this.chip.classList.toggle('off', S.closed || !!S.reconnecting)
     this.chip.replaceChildren(
+      // (2026-12-03, the user: "compact — let players see the game": who's in and the line, no more — the session's
+      //  name and code are the pause menu's ONLINE, the invite's)
       el('b', S.closed ? 'Offline' : S.reconnecting ? 'Reconnecting' : 'Co-op'),
-      el('span', S.world.name),
-      ...(this.kind === 'solo' ? [] : [el('span', `Code ${S.world.code}`)]),
-      ...(S.closed || S.reconnecting ? [] : [el('span', `${n} / ${S.world.rules.max_players} players`), el('small', `${Math.round(S.rtt)} ms`)]),
+      ...(S.closed || S.reconnecting ? [] : [el('span', `${n}/${S.world.rules.max_players}`), el('small', `${Math.round(S.rtt)} ms`)]),
       ...(landText ? [el('i', landText)] : []),
     )
   }

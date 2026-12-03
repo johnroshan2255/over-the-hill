@@ -85,13 +85,16 @@
       .oth-obj.on { display: block; }
       .oth-obj.pop { animation: oth-obj-in .35s ease-out; }
       @keyframes oth-obj-in { from { opacity: .2; transform: translateX(-8px); } }
-      .oth-obj small { display: block; font-size: 11px; letter-spacing: .18em; color: #f2a93b; }
-      .oth-obj b { display: block; font-size: 17px; font-weight: 700; letter-spacing: .05em; line-height: 1.15; }
-      .oth-obj span { display: block; font-size: 13px; color: rgba(244, 239, 230, .72); text-transform: none; letter-spacing: .03em; }
+      /* one line (2026-12-03): the label inline, what to do; the detail only while fresh (Objectives FRESH_S) or hovered */
+      .oth-obj small { display: inline; margin-right: 7px; font-size: 11px; letter-spacing: .16em; color: #f2a93b; }
+      .oth-obj b { display: inline; font-size: 16px; font-weight: 700; letter-spacing: .05em; line-height: 1.2; }
+      .oth-obj span { display: block; max-height: 0; overflow: hidden; opacity: 0; font-size: 13px; color: rgba(244, 239, 230, .72); text-transform: none; letter-spacing: .03em; transition: max-height .3s, opacity .3s; }
+      .oth-obj.fresh span, .oth-obj:hover span { max-height: 2.6em; opacity: 1; }
       .oth-obj .skip { display: none; position: absolute; right: 4px; top: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 0; background: rgba(244, 239, 230, .12); color: #f4efe6; font: 700 12px/22px system-ui; cursor: pointer; }
       .oth-obj.tips .skip { display: block; }
       body.touch .oth-obj { left: calc(12px + env(safe-area-inset-left)); max-width: min(300px, 70vw); font-size: 12px; }
-      body.touch .oth-obj b { font-size: 15px; }
+      body.touch .oth-obj b { font-size: 14px; }
+      body.touch .oth-obj small { font-size: 10px; }
       body.oth-cine-on .oth-obj, body.oth-map-open .oth-obj, body.oth-howto-open .oth-obj { visibility: hidden; }
       .oth-goal { position: fixed; left: 0; top: 0; z-index: 3; display: none; pointer-events: none; will-change: transform; }
       .oth-goal.on { display: block; }
@@ -194,28 +197,42 @@
       .oth-tour.on { display: block; }
       .oth-tour .tr-block { position: fixed; pointer-events: auto; }
       .oth-tour.dim .tr-block { background: rgba(6, 6, 8, .58); }
-      .oth-tour.half .tr-block { background: rgba(6, 6, 8, .3); }
+      .oth-tour.half .tr-block { background: transparent; } /* (2026-12-03: the game seen as it is — the ring says where; the gate holds the keys) */
       .oth-tour .tr-ring { position: fixed; display: none; border: 2px solid #f2a93b; box-sizing: border-box; animation: oth-tr-pulse 1.4s ease-in-out infinite; }
       @keyframes oth-tr-pulse { 50% { border-color: rgba(242, 169, 59, .35); } }
-      .oth-tour .tr-card { position: fixed; left: 0; top: 0; width: min(340px, 86vw); padding: 12px 14px 12px; background: rgba(12, 12, 14, .96); border-left: 4px solid #f2a93b; pointer-events: auto; box-sizing: border-box; }
-      .oth-tour .tr-card.do { width: min(420px, 90vw); text-align: center; border-left: 0; border-top: 3px solid #f2a93b; background: rgba(10, 10, 12, .88); }
+      /* the prompt (2026-12-03 — learned by doing: big keys, one word, a hint, dots; nothing to read) */
+      .oth-tour .tr-card { position: fixed; left: 0; top: 0; min-width: 200px; max-width: min(300px, 86vw); padding: 10px 14px 8px; background: rgba(10, 10, 12, .84); border-top: 3px solid #f2a93b; pointer-events: auto; box-sizing: border-box; text-align: center; }
+      .oth-tour .tr-card.glance { background: rgba(10, 10, 12, .7); }
+      /* a DO step: the keys on the left, the word and its hint beside them — one low strip, under the car */
+      .oth-tour .tr-card.do { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; text-align: left; padding: 9px 12px 6px; }
+      .oth-tour .tr-card.do .tr-caps { grid-row: 1 / span 2; margin: 0; }
+      .oth-tour .tr-card.do b, .oth-tour .tr-card.do p { grid-column: 2; }
+      .oth-tour .tr-card.do .tr-bar, .oth-tour .tr-card.do .tr-foot { grid-column: 1 / span 2; }
+      .oth-tour .tr-card.do .tr-bar { margin: 7px 0 0; }
+      .oth-tour .tr-card.do .tr-foot { margin-top: 5px; }
       .oth-tour .tr-card.shake { animation: oth-tr-shake .32s ease-in-out; }
       @keyframes oth-tr-shake { 25% { margin-left: -7px; } 75% { margin-left: 7px; } }
-      .oth-tour .tr-card small { display: block; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: rgba(244, 239, 230, .55); }
-      .oth-tour .tr-card b { display: block; margin: 2px 0 0; font: 400 24px/1.1 'Anton', 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: .03em; color: #f2a93b; }
-      .oth-tour .tr-card p { margin: 6px 0 0; font: 500 16px/1.35 'Barlow Condensed', system-ui; }
-      .oth-tour .tr-card p kbd { padding: 0 6px; background: #f4efe6; color: #0b0b0d; font: 700 14px 'Barlow Condensed', system-ui; }
-      .oth-tour .tr-caps { display: flex; justify-content: center; gap: 10px; margin: 12px 0 2px; }
-      .oth-tour .tr-caps kbd { min-width: 46px; height: 46px; padding: 0 10px; border: 2px solid rgba(244, 239, 230, .7); background: rgba(244, 239, 230, .08); color: #f4efe6; font: 700 22px/42px 'Barlow Condensed', system-ui; transition: background .1s, color .1s, transform .1s; box-sizing: border-box; }
-      .oth-tour .tr-caps kbd.on { background: #f2a93b; border-color: #f2a93b; color: #0b0b0d; transform: translateY(2px); }
-      .oth-tour .tr-bar { height: 5px; margin: 10px 24px 0; background: rgba(244, 239, 230, .16); }
+      .oth-tour .tr-card b { display: block; font: 400 26px/1.1 'Anton', 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: .04em; color: #f4efe6; }
+      .oth-tour .tr-card.do b { color: #f2a93b; }
+      .oth-tour .tr-card p { margin: 2px 0 0; font: 600 13px/1.2 'Barlow Condensed', system-ui; letter-spacing: .1em; text-transform: uppercase; color: rgba(244, 239, 230, .6); }
+      .oth-tour .tr-caps { display: flex; justify-content: center; gap: 10px; margin: 2px 0 8px; }
+      .oth-tour .tr-caps kbd { min-width: 52px; height: 52px; padding: 0 10px; border: 2px solid rgba(244, 239, 230, .75); border-bottom-width: 5px; background: rgba(244, 239, 230, .08); color: #f4efe6; font: 700 24px/45px 'Barlow Condensed', system-ui; transition: background .1s, color .1s, transform .1s; box-sizing: border-box; }
+      .oth-tour .tr-caps kbd.on { background: #f2a93b; border-color: #f2a93b; color: #0b0b0d; transform: translateY(3px); border-bottom-width: 2px; }
+      .oth-tour .tr-bar { height: 4px; margin: 8px 10px 0; background: rgba(244, 239, 230, .16); }
       .oth-tour .tr-bar i { display: block; height: 100%; width: 0; background: #f2a93b; }
-      .oth-tour .tr-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-      .oth-tour .tr-card.do .tr-btns { justify-content: center; }
-      .oth-tour .tr-btns button { padding: 7px 16px 6px; border: 0; border-radius: 0; font: 700 15px 'Barlow Condensed', system-ui; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; }
-      .oth-tour .tr-skip { background: rgba(244, 239, 230, .1); color: rgba(244, 239, 230, .8); }
-      .oth-tour .tr-next { background: #f2a93b; color: #0b0b0d; }
-      .oth-tour .tr-next kbd { margin-left: 6px; padding: 0 4px; background: rgba(11, 11, 13, .2); font: 700 11px 'Barlow Condensed', system-ui; }
+      .oth-tour .tr-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 8px; }
+      .oth-tour .tr-dots { display: flex; gap: 4px; }
+      .oth-tour .tr-dots i { width: 7px; height: 7px; background: rgba(244, 239, 230, .22); }
+      .oth-tour .tr-dots i.done { background: rgba(242, 169, 59, .55); }
+      .oth-tour .tr-dots i.on { background: #f2a93b; }
+      .oth-tour .tr-skip { padding: 4px 8px 3px; border: 0; border-radius: 0; background: transparent; color: rgba(244, 239, 230, .6); font: 700 12px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-transform: uppercase; cursor: pointer; }
+      .oth-tour .tr-skip:hover { color: #f4efe6; }
+      /* the glance: each HUD part outlined, its word on its edge */
+      .oth-tour .tr-tag { position: fixed; display: none; border: 2px solid #f2a93b; box-sizing: border-box; pointer-events: none; animation: oth-tr-pulse 1.4s ease-in-out infinite; }
+      .oth-tour .tr-tag b { position: absolute; left: -2px; top: 100%; padding: 2px 7px 1px; background: #f2a93b; color: #0b0b0d; font: 700 13px/1.2 'Barlow Condensed', system-ui; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
+      .oth-tour .tr-tag.low b { top: auto; bottom: 100%; }
+      body.touch .oth-tour .tr-card b { font-size: 22px; }
+      body.touch .oth-tour .tr-caps kbd { min-width: 44px; height: 44px; line-height: 37px; font-size: 20px; }
       body.oth-touring .oth-howto { display: none; }
       /* THE REVEAL'S BEAM (2026-11-29 — main.ts reveal3d): an amber column rising at a place, its name at the top */
       .oth-beam { position: fixed; left: 0; top: 0; z-index: 9; display: block; opacity: 0; visibility: hidden; pointer-events: none; will-change: transform, opacity; transition: opacity .4s ease-out; }
@@ -263,7 +280,9 @@
       body.touch .oth-gears button { width: 54px; height: 40px; font-size: 18px; }
       body.touch .oth-gears b { font-size: 20px; }
       body.touch .oth-gears kbd { display: none; }
-      #drive .help { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 660px); padding: 3px 10px; background: rgba(8, 8, 10, .5); font-size: 12px; font-weight: 600; letter-spacing: .1em; line-height: 1.4; text-align: center; text-transform: uppercase; opacity: .85; }
+      #drive .help { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 660px); padding: 3px 10px; background: rgba(8, 8, 10, .5); font-size: 12px; font-weight: 600; letter-spacing: .1em; line-height: 1.4; text-align: center; text-transform: uppercase; opacity: 0; transition: opacity .6s; pointer-events: none; }
+      #drive .help.on { opacity: .85; }
+      body.oth-touring #drive .help { opacity: 0; } /* (the tour teaches them — its prompt where the strip is) */
       @media (max-width: 1080px) { #drive .help { display: none; } }
       /* the CONTROLS: round, light, see-through — easy to hit, easy to see past (the menus stay square) */
       .oth-fs, .oth-menubtn, .oth-touch button {
@@ -361,7 +380,7 @@
       body.touch #drive .spd b { font-size: 30px; }
       body.touch #drive .spd span { font-size: 12px; }
       body.touch #drive .spd i, body.touch #drive .spd em { display: inline; margin-left: 8px; font-size: 12px; }
-      body.touch .oth-compass { top: calc(8px + env(safe-area-inset-top)); width: 420px; min-width: 0; max-width: calc(100vw - 224px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+      body.touch .oth-compass { top: calc(8px + env(safe-area-inset-top)); width: 300px; min-width: 0; max-width: calc(100vw - 224px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
       body.touch.oth-radar-shown .oth-compass { max-width: calc(100vw - 352px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
       /* PORTRAIT: no room between the thumbs — smaller pads, the speed above them, the compass a row of its own
          under the corner buttons, the coins top left */
@@ -475,7 +494,7 @@
       /* the radar: top left beside the round buttons, shown by the map button (Radar.ts) — the canvas turns and slides
          under a fixed frame; tapping it opens the full map. The compass narrows to stay clear of it. */
       .oth-radar { position: fixed; left: 16px; top: 14px; z-index: 4; pointer-events: none; }
-      .oth-radar-box { position: relative; width: 240px; height: 160px; overflow: hidden; background: #3b3a31; border: 3px solid rgba(8, 8, 10, .72); box-shadow: 0 0 0 1px rgba(244, 239, 230, .2); pointer-events: auto; cursor: pointer; }
+      .oth-radar-box { position: relative; width: 204px; height: 136px; overflow: hidden; background: #3b3a31; border: 3px solid rgba(8, 8, 10, .72); box-shadow: 0 0 0 1px rgba(244, 239, 230, .2); pointer-events: auto; cursor: pointer; }
       body.oth-radar-shown .oth-compass { max-width: calc(100vw - 560px); min-width: 200px; }
       body.touch:not(.oth-radar-shown) .oth-sign { left: calc(12px + env(safe-area-inset-left)); }
       .oth-radar-box canvas { position: absolute; will-change: transform; }
@@ -489,7 +508,7 @@
       .oth-radar-plate small { color: rgba(244, 239, 230, .62); font-size: 12px; }
       .oth-radar-plate span { margin-left: auto; padding-left: 10px; color: #f2a93b; }
       body.touch .oth-radar { left: calc(12px + env(safe-area-inset-left)); top: calc(10px + env(safe-area-inset-top)); bottom: auto; }
-      body.touch .oth-radar-box { width: 150px; height: 100px; border-width: 2px; }
+      body.touch .oth-radar-box { width: 124px; height: 84px; border-width: 2px; }
       /* (2026-11-29) the minimap's — (tucks it away) and the tab left in its place (brings it back) */
       .oth-radar-min { position: absolute; right: 0; top: 0; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 0; background: rgba(8, 8, 10, .82); color: #f4efe6; cursor: pointer; z-index: 2; }
       .oth-radar-min::before { content: ''; position: absolute; left: 7px; right: 7px; top: 10px; height: 2px; background: currentColor; }
@@ -553,6 +572,25 @@
       .oth-tag::after { content: ''; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 7px solid var(--c, #f2a93b); }
       .oth-coop i { font-style: normal; padding-left: 10px; border-left: 1px solid rgba(244, 239, 230, .25); color: #f2a93b; }
       /* SAY (oth/Say.ts — co-op's quick phrases): a list at the left, the game going on under it */
+      /* CHAT (Chat.ts): the feed at the left above the stick, the line under it while typing — GTA Online's */
+      .oth-chat { position: fixed; left: calc(16px + env(safe-area-inset-left)); bottom: calc(110px + env(safe-area-inset-bottom)); z-index: 9; width: min(400px, 62vw); display: flex; flex-direction: column; gap: 6px; pointer-events: none; color: #f4efe6; font: 600 16px/1.25 'Barlow Condensed', system-ui; }
+      /* (body.touch: the feed two lines above the pads and under the objective; the line being typed at the TOP — a
+         phone's keyboard held landscape covers the lower half of the screen) */
+      body.touch .oth-chat { bottom: calc(165px + env(safe-area-inset-bottom)); }
+      body.touch .oth-chat-feed { max-height: 52px; }
+      body.touch .oth-chat-line { position: fixed; left: 50%; top: calc(62px + env(safe-area-inset-top)); width: min(460px, 70vw); transform: translateX(-50%); box-sizing: border-box; }
+      /* (the newest at the bottom; on a short screen only the last few — clear of the objective panel above) */
+      .oth-chat-feed { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 2px; max-height: max(48px, calc(100vh - 470px)); overflow: hidden; }
+      .oth-chat-row { max-width: 100%; padding: 2px 8px 3px; background: rgba(8, 8, 10, .55); text-shadow: 0 1px 2px rgba(0, 0, 0, .8); overflow-wrap: anywhere; transition: opacity .6s; }
+      .oth-chat-row b { margin-right: 7px; font-weight: 700; letter-spacing: .03em; }
+      .oth-chat-row.phrase span { color: rgba(244, 239, 230, .82); font-style: italic; }
+      .oth-chat-row.note span { color: #f2a93b; }
+      .oth-chat-row.old { opacity: 0; }
+      .oth-chat.on .oth-chat-row.old { opacity: .8; }
+      .oth-chat-line { display: none; align-items: center; gap: 9px; padding: 5px 9px; background: rgba(10, 10, 12, .9); border-left: 4px solid #f2a93b; pointer-events: auto; }
+      .oth-chat.on .oth-chat-line { display: flex; }
+      .oth-chat-line b { color: #f2a93b; font: 400 16px/1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .05em; text-transform: uppercase; }
+      .oth-chat-line input { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; color: #f4efe6; caret-color: #f2a93b; font: 600 17px 'Barlow Condensed', system-ui; }
       .oth-say { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: 50%; transform: translateY(-50%); z-index: 9; display: none; flex-direction: column; width: 250px; background: rgba(10, 10, 12, .9); border-top: 3px solid #f2a93b; color: #f4efe6; font: 600 16px 'Barlow Condensed', system-ui; letter-spacing: .06em; text-transform: uppercase; }
       .oth-say.on { display: flex; }
       .oth-say header { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 10px 5px; border-bottom: 1px solid rgba(244, 239, 230, .14); }
@@ -583,6 +621,25 @@
       .oth-event.mine span { color: #f2a93b; }
       .oth-event-count { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 8; display: none; color: #f4efe6; font: 400 clamp(90px, 22vh, 200px)/1 'Anton', 'Barlow Condensed', sans-serif; text-transform: uppercase; text-shadow: 0 4px 0 rgba(8, 8, 10, .55), 0 0 28px rgba(8, 8, 10, .5); pointer-events: none; }
       .oth-event-count.on { display: block; }
+      /* THE RULES at an event's start (EventRules.ts): a strip under the compass — the name, three pictures, a few words */
+      .oth-event-rules { position: fixed; left: 50%; top: calc(62px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 9; display: none; grid-template-columns: 1fr auto; width: min(560px, calc(100vw - 28px)); background: rgba(8, 8, 10, .84); border-top: 3px solid #f2a93b; color: #f4efe6; font: 600 15px/1.15 'Barlow Condensed', system-ui; letter-spacing: .07em; text-transform: uppercase; cursor: pointer; animation: oth-rules-in .22s ease-out; }
+      .oth-event-rules.on { display: grid; }
+      .oth-event-rules > b { padding: 7px 12px 2px; font: 400 19px/1.1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .05em; color: #f2a93b; }
+      .oth-event-rules > i { align-self: center; padding: 6px 12px 0; font-style: normal; font-size: 12px; color: rgba(244, 239, 230, .5); }
+      .oth-event-rules > div { grid-column: 1 / span 2; display: grid; grid-template-columns: repeat(3, 1fr); }
+      .oth-event-rules span { display: flex; align-items: center; gap: 9px; padding: 8px 12px 10px; }
+      .oth-event-rules span + span { border-left: 1px solid rgba(244, 239, 230, .12); }
+      .oth-event-rules svg { flex: 0 0 26px; color: #f2a93b; }
+      .oth-event-rules em { font-style: normal; }
+      @keyframes oth-rules-in { from { opacity: 0; transform: translate(-50%, -8px); } }
+      body.touch .oth-event-rules { top: calc(50px + env(safe-area-inset-top)); width: min(480px, calc(100vw - 300px)); font-size: 12px; }
+      body.touch .oth-event-rules > b { font-size: 15px; padding: 5px 9px 1px; }
+      body.touch .oth-event-rules span { gap: 6px; padding: 5px 8px 7px; }
+      body.touch .oth-event-rules svg { width: 20px; height: 20px; flex-basis: 20px; }
+      /* while the rules are up, they're what to read: the objective and the target's pill out of their way; a phone's
+         event card too (the big count says how long) */
+      body.oth-rules-on .oth-obj, body.oth-rules-on .oth-sign, body.oth-rules-on .oth-compass-near, body.touch.oth-rules-on .oth-event { visibility: hidden; }
+      body.touch .oth-event-count { top: 52%; font-size: clamp(70px, 20vh, 150px); }
       .oth-event-stand { position: fixed; right: calc(14px + env(safe-area-inset-right)); top: calc(222px + env(safe-area-inset-top)); z-index: 4; display: none; flex-direction: column; width: 326px; background: rgba(8, 8, 10, .62); color: #f4efe6; font: 600 15px 'Barlow Condensed', system-ui; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; }
       .oth-event-stand.on { display: flex; }
       .oth-event-stand div, .oth-event-result div { display: flex; align-items: baseline; gap: 9px; padding: 3px 10px 2px 0; border-bottom: 1px solid rgba(244, 239, 230, .08); }

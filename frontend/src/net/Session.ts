@@ -1,5 +1,6 @@
 import { type Account, ApiError, enterWorld, socketUrl } from './api'
 import { type Ent, FLAG_TELEPORT, Kind, poseFrame, readPoses } from './pose'
+import { Udp } from './Udp'
 import { type Claim, decodeEv, encodeIntent, type Ev, type Intent, type Inv, type Loose, type Piece, type PlayerView, type Pond, type Stroke, type WireWeapon, type WireZone, type WorldInfo, type DentKind, type SkySet, type RopeState, type Why } from './wire'
 
 /**
@@ -12,7 +13,7 @@ import { type Claim, decodeEv, encodeIntent, type Ev, type Intent, type Inv, typ
  * so a late frame or a far player's 5 Hz never shows as a jump; past its last pose it carries on a little (≤ 3 ticks),
  * then holds. Their clock is ours less the smallest delay seen (creeping back up slowly, so one lucky frame or a
  * drifting clock doesn't hold it wrong); how far behind is THEIR poses' spacing and how late they've been arriving
- * (`Clock`): 20 a second near — ~110 ms —, 5 a second far — ~400 ms.
+ * (`Clock`): 30 a second near — ~75 ms (2026-12-03; 20 and ~110 ms before) —, 5 a second far — ~400 ms.
  * (Till 2026-11-24 the poses were placed on the server's tick they were passed on in: at 20 a second each way,
  * unsynchronised, two of a player's poses fell in one tick — the first lost — and none in the next, a stutter at the
  * rate itself; far players were mostly extrapolated and held — scripts/harness/syncplay.mjs.)
@@ -103,7 +104,14 @@ function slerp(a: number[], b: number[], t: number, out: number[]): void {
  *  theirs, the smallest seen (`off`); their poses' spacing (`gap`) and how much later than the quickest they've been
  *  arriving (`late`, a decaying worst); how far behind they're drawn (`delay`, eased to gap + late). */
 export interface Clock { base: number; last16: number; off: number; gap: number; late: number; delay: number }
-const newClock = (): Clock => ({ base: 0, last16: -1, off: NaN, gap: TICK_MS, late: TICK_MS, delay: TICK_MS * INTERP })
+/** `?net=old` (the A/B — syncplay.mjs, the server with OVERHILL_FLUSHES=1): the poses as they were till 2026-12-03 */
+export const OLD_NET = typeof location !== 'undefined' && new URLSearchParams(location.search).get('net') === 'old'
+/** A player's poses' spacing as sent (Coop.ts SEND_EVERY — 30 a second) */
+const POSE_MS = OLD_NET ? 50 : 1000 / 30
+/** THE LEAST any player is drawn behind (ms): their poses' spacing + how late they come + 15 is the delay; never under
+ *  this. 70 till 2026-12-03 (poses 20 a second, the server passing them on 20 times a second); now 30 and 60. */
+const MIN_DELAY = OLD_NET ? 70 : 50
+const newClock = (): Clock => ({ base: 0, last16: -1, off: NaN, gap: POSE_MS, late: POSE_MS, delay: TICK_MS * INTERP })
 
 /** (`car`: the garage car they drive — the `ride` event; '' until they've said: the main car is drawn; `clock`: their
  *  poses' own time)
@@ -195,8 +203,13 @@ export class Session {
     this.cells.set(claim, m)
   }
 
+  /** THE POSES OVER UDP (Udp.ts): a data channel beside the socket — the poses on it while it's live, on the socket
+   *  the moment it isn't. Only pose frames are taken from it. */
+  readonly udp: Udp
+
   private constructor(ws: WebSocket, w: Extract<Ev, { t: 'welcome' }>, private readonly account: Account) {
     this.ws = ws
+    this.udp = new Udp(account, w.world.id, (b) => { if (b[0] === 2) this.message(b) })
     this.world = w.world
     this.me = w.you
     this.inv = w.inv
@@ -242,6 +255,7 @@ export class Session {
     const { ws, w, early } = await Session.open(a, world)
     const s = new Session(ws, w, a)
     for (const b of early) s.message(b)
+    s.udp.start()
     return s
   }
 
@@ -260,9 +274,13 @@ export class Session {
     })
   }
 
-  /** Our pose (pose.ts) — main.ts's co-op step, 20 a second while moving — with our clock now. */
-  sendPose(ents: Ent[]): void {
-    this.send(new Uint8Array(poseFrame(ents, performance.now())))
+  /** Our pose (pose.ts) — main.ts's co-op step, 30 a second while moving — with our clock now: over UDP while its
+   *  channel is live, else on the socket. `sure`: one that must arrive, and before what we say next (a jump — the
+   *  server would take the poses after it for a car going too fast; one an intent is judged by): the socket. */
+  sendPose(ents: Ent[], sure = false): void {
+    const b = new Uint8Array(poseFrame(ents, performance.now()))
+    if (!sure && this.udp.send(b)) { this.bytesOut += b.length; return }
+    this.send(b)
   }
 
   private send(b: Uint8Array<ArrayBuffer>): void {
@@ -288,12 +306,13 @@ export class Session {
 
   /** Once a frame: the pings; each player's clock crept and their delay eased. */
   update(dt: number): void {
+    this.udp.update(dt)
     for (const r of this.remotes.values()) {
       const c = r.clock
       if (Number.isNaN(c.off)) continue
       c.off += dt * 6 // (6 ms a second: the smallest delay seen let go of slowly)
       c.late *= Math.exp(-dt * 0.5)
-      const want = Math.max(70, Math.min(420, c.gap + c.late + 15))
+      const want = Math.max(MIN_DELAY, Math.min(420, c.gap + c.late + 15))
       // (eased at 5 % of play speed: a change in delay is the others played a little slower or quicker, never a jump)
       c.delay += Math.max(-dt * 50, Math.min(dt * 50, want - c.delay))
     }
@@ -306,6 +325,7 @@ export class Session {
   close(): void {
     this.closed = true
     this.reconnecting = ''
+    this.udp.dispose()
     this.ws.onclose = null
     this.ws.close()
   }
@@ -328,6 +348,9 @@ export class Session {
   kick(sid: number): Promise<void> { return this.ask({ t: 'kick', sid }) }
   /** Player `sid` reported to whoever runs the server (once each). */
   report(sid: number, why: Why): Promise<void> { return this.ask({ t: 'report', sid, why }) }
+  /** A line of typed CHAT (Chat.ts) — everyone is told the server's copy, its bad words and links starred out (ours
+   *  too). Rejects: said too fast, the same again, too long. */
+  chat(text: string): Promise<void> { return this.ask({ t: 'chat', text }) }
   /** A quick phrase said (net/phrases.ts) — the others are told. Rejects: said too fast. */
   say(phrase: number): Promise<void> { return this.ask({ t: 'say', phrase }) }
   /** WHAT WE WEAR of what the events have earned us (told by the server as it has it on joining — `look`). */
@@ -393,6 +416,8 @@ export class Session {
 
   private ended(why: string): void {
     if (this.closed) return
+    // (the channel belonged to that connection: gone with it — a new one with the next)
+    this.udp.reset(false)
     for (const p of this.pending.values()) p.fail('Disconnected')
     this.pending.clear()
     // (another tab took over, the session's full, it's gone: for good; else tried again — 1, 2, 4, 8 s … for a minute)
@@ -417,6 +442,7 @@ export class Session {
       this.listen(ws)
       for (const b of early) this.message(b)
       this.reconnecting = ''
+      this.udp.reset()
       this.onRejoined?.()
     } catch (e) {
       let why = e instanceof Error ? e.message : 'The connection to the server was lost'
@@ -522,8 +548,11 @@ export class Session {
         if (d < -32768) d += 65536
         else if (d > 32768) d -= 65536
         const fresh = c.last16 < 0 || Math.abs(d) > 5000
+        // (OVER UDP a frame can come twice — the server sends a still pose again, in case — or after a newer one: one
+        //  not newer than the last taken is passed over whole, its arrival counting for nothing in their clock)
+        if (!fresh && d <= 0) continue
         if (fresh) { Object.assign(c, newClock()); c.base = p.t; r.tracks.clear() }
-        // (the spacing of their MOVING poses only — 20 a second near, 5 far: one still sends one a second, and counted, that
+        // (the spacing of their MOVING poses only — 30 a second near, 5 far: one still sends one a second, and counted, that
         //  drew them 420 ms behind for the 7 s it took to ease back once they moved — 2026-11-24, syncplay.mjs: the lag
         //  190–320 ms; nothing to draw late of a player standing still)
         else { if (d > 0 && d < 300) c.gap += (d - c.gap) * 0.15; c.base += d }

@@ -741,7 +741,7 @@ export class Remotes {
   }
 
   /** Drawn only what's in view and not behind the hills; the name tags placed. */
-  cull(view: GFX.Frustum, horizon: Horizon, camera: GFX.PerspectiveCamera, w: number, h: number): void {
+  cull(view: GFX.Frustum, horizon: Horizon, camera: GFX.PerspectiveCamera, w: number, h: number, you?: GFX.Vector3): void {
     if (this.off) {
       for (const a of this.avatars.values()) {
         a.car.root.visible = a.car.shadow.visible = false
@@ -765,7 +765,10 @@ export class Remotes {
       // (the events' gear they wear, on their car — as last told, `look`)
       a.car.setGear(a.r.gear)
       a.inView = !!(a.hero?.root.visible || a.moto?.root.visible)
-      if (d > (a.r.sid === this.hide ? HIDE_NAME : TAG_FAR)) { if (a.tag.style.display !== 'none') a.tag.style.display = 'none'; continue }
+      // (the hider's name: within 30 m of YOU, the seeker — not of the camera, a chase camera's 6–9 m behind: 2026-12-03,
+      //  at 21 m a seeker's camera stood 30 m off and the name never showed)
+      const far = a.r.sid === this.hide ? (you && a.shown ? you.distanceTo(a.pos) : d) > HIDE_NAME : d > TAG_FAR
+      if (far) { if (a.tag.style.display !== 'none') a.tag.style.display = 'none'; continue }
       this.v.copy(a.pos)
       this.v.y += a.kind === Kind.Foot ? 2.3 : a.kind === Kind.Moto ? 2.2 : 2.9
       this.v.project(camera)

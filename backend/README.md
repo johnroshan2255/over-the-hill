@@ -23,6 +23,8 @@ cargo build --release
 | `OVERHILL_DRAIN_SECS` | `300` | a restart (SIGTERM): how long the rooms are given to empty |
 | `OVERHILL_SIGNUPS_PER_MIN` | `60` | new accounts one address may make a minute |
 | `OVERHILL_FINDS_PER_MIN` | `120` | matchmaking asks one address may make a minute |
+| `OVERHILL_UDP` | — (beside a loopback `OVERHILL_ADDR`: on the same IP, a port of the system's choosing) | THE POSES OVER UDP (`udp.rs`): the address to bind its port on (`0.0.0.0:5290`); `off` — none. Bound to every address it needs `OVERHILL_UDP_PUBLIC`, else it's off |
+| `OVERHILL_UDP_PUBLIC` | the bound address | the address the browsers are told (the box's public IP and the port — open it in the firewall); a loopback one is offered only to a game on the same machine |
 | `RUST_LOG` | `info` | |
 
 **Putting it on a box** (wss behind Caddy, a systemd service that restarts it, the nightly copies, a draining
@@ -46,7 +48,7 @@ the server's address with `VITE_SERVER=https://… npm run build` (`frontend/src
 | `POST /v1/worlds/join` | `{ code }` | joins (any case); a solo session's code only lets its owner in |
 | `POST /v1/worlds/:id/enter` | | into a session by its id: a public one — anyone; a closed friend session — the host's friends; invite-only / solo — who's in it already |
 | `POST /v1/sessions/public` | | FIND A PUBLIC SESSION (GTA Online's matchmaking): the public room with the most players — in it or on their way — that still has room; none with anyone in — the newest empty one; all full, or none — a new one. Joined, a seat HELD for you 20 s; → the world. Never a room you were kicked from. `429` over `OVERHILL_FINDS_PER_MIN` |
-| `GET /v1/admin/reports` | `Authorization: Bearer <OVERHILL_ADMIN>` | the newest 200 reports (who, by whom, why, how many different players have reported them, banned?) |
+| `GET /v1/admin/reports` | `Authorization: Bearer <OVERHILL_ADMIN>` | the newest 200 reports (who, by whom, why, how many different players have reported them, banned?, `said`: their last lines of chat as typed, one a line) |
 | `POST /v1/admin/ban` | `{ player, on? }` | a player banned (their every request refused: 403) or let back |
 | `GET /v1/sessions/friends` | | the closed friend sessions you may drop into (hosted by a friend: a player you've shared a world with that wasn't public) |
 
@@ -62,6 +64,7 @@ plays on and may reconnect.
 and what every world made before was), `solo` (one player: `max_players` 1). Every world row has `visibility` and
 `owner_name`.
 | `GET /v1/worlds/:id/ws?token=` | | the world's WebSocket (members only) |
+| `POST /v1/worlds/:id/rtc` | the game's SDP offer (`application/sdp`) | THE POSES OVER UDP: → the server's SDP answer — a WebRTC data channel joined to your live connection in that world (`409` not in it now). `404`: this server has no UDP port (or only a loopback one, and you're elsewhere) — stay on the socket. Under `OVERHILL_FINDS_PER_MIN` an address |
 
 ## The world's WebSocket — all binary
 
@@ -84,12 +87,27 @@ ENTITY (17 B)  [meta u8] [x y z f32] [rotation u32]
   rotation  the quaternion's "smallest three": bits 30–31 the dropped (largest) one, 10 bits each for the rest
 ```
 
-Each player gets their own poses frame, every 50 ms: the OTHER players whose pose changed since that player last heard
-— within 300 m every tick (20 Hz), beyond every 4th (5 Hz); what was last sent is remembered per player, so a far car
+**Over UDP** (2026-12-03 — `udp.rs`, the game's `net/Udp.ts`; docs/MULTIPLAYER.md §14): the same `pose` and `poses`
+frames, byte for byte, on a WebRTC data channel beside the socket (unordered, never resent), while it's live; the
+socket carries everything else, and the poses again the moment the channel isn't. On it too, the BEAT: the game's
+`[9u8] [n u8] [hears u8]` every 250 ms (`hears`: it has heard the server within 800 ms), the server's `[9u8] [n u8]`
+back at once. The server sends a player's poses on it while that player's beats come and say they hear it; the game
+sends its own while it hears the server's answers — either way, after 800 ms of nothing, back on the socket. Over UDP
+frames can be lost, come twice or pass each other: a pose older than the one taken (by the sender's `t`, within 2 s)
+is passed over on both sides; and the server sends a pose that stopped changing twice more, 100 ms apart
+(`world.rs AGAIN`), so the last pose of a car that stopped arrives. A pose with the teleport flag, or one an intent
+right after it is judged by, goes on the socket (the flag is set on the two after it too).
+
+Each player gets their own poses frame, **60 times a second** (2026-12-03 — `world.rs FLUSHES`, three to a 50 ms tick;
+20 before): the OTHER players whose pose changed since that player last heard — within 300 m at once (as they come:
+the game sends **30 a second** while moving, 20 before), beyond every 4th tick (5 Hz); a flush with nothing new sends
+nothing; what was last sent is remembered per player, so a far car
 still arrives where it stopped. Nobody moved: no frame. A newcomer gets everyone. A pose faster than 90 m/s without
 the teleport flag is ignored. The server relays each entity's 17 bytes as they came, and the sender's `t` with them:
 **the game plays each player back on their own clock** (net/Session.ts), drawn a little behind — their poses' spacing
-and how late they've been arriving: ~110 ms near, ~400 ms far. (Till 2026-11-24 the poses were placed on the tick
+and how late they've been arriving: ~75 ms near (~120 before the 2026-12-03 change — the wait for the room's tick, 0–50
+ms, was most of a pose's way through and all of its unevenness), ~400 ms far. The A/B: `OVERHILL_FLUSHES=1` and the
+game's `?net=old` are the old rates (`syncplay.mjs EXTRA=&net=old`). (Till 2026-11-24 the poses were placed on the tick
 the server passed them on in; at 20 a second each way, unsynchronised, two of a player's poses fell in one tick and
 none in the next — a stutter at the rate itself: 4 cm RMS on a runner, measured by `scripts/harness/syncplay.mjs`;
 on their own clock, 0.8–3.8 cm. And the game sent 13–16 poses a second at 60 fps, not 20: its timer was reset to 0,
@@ -105,7 +123,7 @@ within 10 minutes is as they were (and told so) — a reload healed you, and got
 
 | intent | fields | rule |
 |---|---|---|
-| `chat` | `text` | ≤ 200; a session of your own only (a public one: `typed chat is off` — quick phrases, `say`); its words read, a bad one starred out (`filter.rs`); one every 2 s |
+| `chat` | `text` | ≤ 140 (`too long`); in EVERY session (2026-12-03 — strangers too; till then quick phrases only there); its words read, a bad one starred out, a link starred out (`filter.rs mask`, `unlink`); the same line again within 15 s refused (`you just said that`); with the quick phrases one every 2 s, three at once (`slow down`); told to everyone, the sender too, as `chat` — the starred copy. The player's last 6 lines as typed are kept for a report |
 | `cut_tree` | `tree` (index in the map's tree list), `x`, `z`, `h` | within 8 m; a pile of 2–6 wood falls there; regrows in 2 h unless it stood in a claim |
 | `mine` | `node` (`"rock:<i>"`, `"scrap:<place>"`), `x`, `z`, `size` (1–12) | one stone (metal for scrap) into your hands; worked out → back in 1 h |
 | `pick` | `drop`, `to`: `carry` \| `trailer` | as much as fits (hands 4, trailer 40) |
@@ -121,9 +139,9 @@ within 10 minutes is as they were (and told so) — a reload healed you, and got
 | `ride` | `car`: the garage's id of the car the player drives (≤ 24 letters / digits / `_` `-`), `paint`: its colour as their garage has it (`#rrggbb`; `""` the car's own) — relayed to everyone as the `ride` event (`sid`, `car`, `paint`): every screen paints it alike; kept and told to newcomers | `bad paint` |
 | `pond` | `x`, `z`, `r` (3–15), `depth` (0.5–3) | inside your claim; 4 each |
 | `ping` | `n` | answered at once with `pong {n}` (the round trip) |
-| `say` | `phrase` (0–11: the game's quick phrases, `frontend/src/net/phrases.ts`) | told to the others as `said` (`sid`, `phrase`): the only chat a PUBLIC session has — one every 2 s, three at once (`slow down`) |
+| `say` | `phrase` (0–11: the game's quick phrases, `frontend/src/net/phrases.ts`) | told to the others as `said` (`sid`, `phrase`) — with typed chat one every 2 s, three at once (`slow down`) |
 | `kick` | `sid` | that player OUT: in a session of your own the HOST's word; in a public one your VOTE — more than half of the others, two at least, within 90 s (`vote` `{sid, by, votes, need}` told to all). Out: their socket closed `kicked from the session`, a `notice` to the rest, never let back into that room |
-| `report` | `sid`, `why`: `name` \| `abuse` \| `cheating` \| `griefing` | kept for whoever runs the server (`/v1/admin/reports`); once a player about another in a session |
+| `report` | `sid`, `why`: `name` \| `abuse` (what they said) \| `cheating` \| `griefing` | kept for whoever runs the server (`/v1/admin/reports`) with the reported player's last lines of chat; once a player about another in a session |
 | `enter` | `event` | "I'M IN" (the events, below): your player stands in that event's start ring while its call is up — checked (within the ring + 6 m). A DROP RACE's offer ACCEPTED: from anywhere, while the offer is up and the grid has room (10) | `drive into the ring`, `the grid is full` |
 | `call` | `kind`: `race` \| `climb` \| `king` \| `hide` \| `any` \| `drop` | THE HOST starts an event in a session of their own, two or more in (a public session calls its own); `drop` offers a drop race, from near where the room's players are | `only the host can start an event` |
 | `wear` | `title` (a reward's id; `""`: none), `gear` | what you wear of what the events have earned you — each must be unlocked on your account; told to everyone as `look` | `that title isn't yours yet` |
@@ -163,8 +181,8 @@ the accepters go to the start grid (each game puts its car on its slot: its plac
 only who gets there is paid (300 / 100 / 50, 25 a finisher). On its own clock in a public room: the first 5 minutes after
 the second player, then every 6–10 minutes, never within 2 minutes of another event. `feats.won` is five long (an
 account kept before it, four long, is read padded).
-`POST /v1/admin/event` `{world, in, drop}` (the admin's): that room's next event — its next drop race's offer, with
-`drop: true` — due in `in` seconds.
+`POST /v1/admin/event` `{world, in, drop, kind}` (the admin's): that room's next event — its next drop race's offer, with
+`drop: true` — due in `in` seconds; `kind` (`race` … `convoy`, optional — the harness's `coopall.mjs`): of that kind.
 
 **The crew's one survey note** (2026-11-30 — docs/MULTIPLAYER.md §12): what a room has explored TOGETHER is the room's
 — the land (a bit a cell of the survey's grid: the 4 km box in 64 m cells, 64 × 64), the places found, the regions
@@ -172,7 +190,7 @@ surveyed (`world.rs Crew`; kept as the room's `crew` rows). A newcomer is told a
 (`survey`: the cells as runs — so many unexplored, so many explored, … —, the places, the regions); after that `seen`
 and `unlock` carry the news.
 
-**A socket's sends are rate-limited** (`http.rs Limits`): poses 30 a second (a burst of 45), everything else 40 (a
+**A socket's sends are rate-limited** (`http.rs Limits`): poses 45 a second (a burst of 70 — the game sends 30), everything else 40 (a
 burst of 80; the room itself answers `slow down` past 30) — what comes over is dropped at the socket, before the room's
 queue; 200 dropped (the count drains at 20 a second) and the connection is let go: `too many messages`. A frame is
 32 KB at most, read into 8 KB.
@@ -199,6 +217,10 @@ A player who leaves hurt or down and comes back within 10 minutes (a reload, a d
 Buildings are never taken or destroyed.
 
 ## Fast — the load test (2026-11-30: `cargo run --release --example load -- <addr> <rooms> <seconds> <hop %> <ramp s>`)
+
+**2026-12-03: the poses 30 a second, flushed 60 a second** (`docs/MULTIPLAYER.md` §13): at 3 000 players a pose's way
+through 11 / 36 ms (p50 / p99, was 31 / 51), the server 2.34 cores · 111 MB, a player ≤ 8.6 KB/s down on the wire,
+202 Mbit/s for all. `RATE=20` and the server's `OVERHILL_FLUSHES=1` give the table below again (0.99 cores that day).
 
 Rooms of TEN bots, put there as players are — each signs up, asks matchmaking for a public session and comes in by its
 socket; each drives (poses 20 a second, all ten within 300 m of each other: everyone hears everyone at the full rate)
@@ -239,7 +261,10 @@ keep only when worlds spread over several machines.
 ## Inside
 
 - `world.rs` — a live world: its members, poses, things and rules (every intent's checks are here).
-- `http.rs` — the HTTP routes and the WebSocket connection (its rate limits; an address's; the admin's pages).
+- `http.rs` — the HTTP routes and the WebSocket connection (its rate limits; an address's; the admin's pages) — and
+  beside it the player's data channel (the poses over UDP, the fall back to the socket).
+- `udp.rs` — THE POSES OVER UDP: the one UDP port, each datagram to its player (by its address, a new one by the ICE
+  username in its first STUN check), a player's channel (`Link` — str0m, ICE-lite, pure-Rust crypto), the beats.
 - `db.rs` — SQLite: players, saves, worlds, members; a world's things as rows `(world, kind, id) → JSON`, written
   behind by a thread (the last write of a row in 250 ms wins).
 - `weapons.rs` — the weapons' numbers (`proto/weapons.json`), a hit's damage, each player's health and fire interval.
@@ -249,7 +274,8 @@ keep only when worlds spread over several machines.
   tell; its tests play whole events by moving players about).
 - `stats.rs` — the server's own measures (the health page, the load test); `filter.rs` — names and chat read for the
   words a public game can't show; `status.html` — the health page.
-- `examples/load.rs` — the load test; `tests/flow.rs` — players over real sockets (two build and raid; ten a room and
+- `examples/load.rs` — the load test; `examples/udpcost.rs` — a data channel's cost on the server (CPU a frame, memory
+  a player); `tests/flow.rs` — players over real sockets (two build and raid; ten a room and
   rooms that close; ready for strangers: names, limits, a vote, a report, a ban, a flood, the backup, a draining
   stop); `tests/golden.rs` — the wire.
 - `deploy/` — Caddy (wss), the systemd service, the settings, the deploy script.

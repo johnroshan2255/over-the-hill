@@ -18,7 +18,7 @@ enum Write {
     Put { world: String, kind: &'static str, id: String, data: String },
     Del { world: String, kind: &'static str, id: String },
     /// A player reported (world, who by, who, why).
-    Report([String; 6]),
+    Report([String; 7]),
     /// A player's feats (their id, the JSON).
     Feats(String, String),
     Flush(mpsc::Sender<()>),
@@ -78,6 +78,12 @@ impl Db {
         }
         // (2026-11-30: a player BANNED by whoever runs the server)
         if let Err(e) = conn.execute("ALTER TABLE players ADD COLUMN banned INTEGER NOT NULL DEFAULT 0", []) {
+            if !e.to_string().contains("duplicate column") {
+                return Err(e.into());
+            }
+        }
+        // (2026-12-03: typed chat among strangers — a report keeps what the reported player last SAID, for whoever reads it)
+        if let Err(e) = conn.execute("ALTER TABLE reports ADD COLUMN said TEXT NOT NULL DEFAULT ''", []) {
             if !e.to_string().contains("duplicate column") {
                 return Err(e.into());
             }
@@ -280,9 +286,10 @@ impl Db {
         .await
     }
 
-    /// A player reported (written behind, with the rooms' things).
-    pub fn report(&self, world: &str, reporter: &str, reporter_name: &str, reported: &str, reported_name: &str, why: &str) {
-        let _ = self.tx.send(Write::Report([world, reporter, reporter_name, reported, reported_name, why].map(String::from)));
+    /// A player reported (written behind, with the rooms' things); `said`: their last lines of chat, one a line.
+    #[allow(clippy::too_many_arguments)]
+    pub fn report(&self, world: &str, reporter: &str, reporter_name: &str, reported: &str, reported_name: &str, why: &str, said: &str) {
+        let _ = self.tx.send(Write::Report([world, reporter, reporter_name, reported, reported_name, why, said].map(String::from)));
     }
 
     /// The newest reports, and how many there are of each player reported (for whoever runs the server).
@@ -290,14 +297,14 @@ impl Db {
         self.call(move |c| {
             let mut st = c.prepare(
                 "SELECT r.at, r.world, r.reporter, r.reporter_name, r.reported, r.reported_name, r.why,
-                        (SELECT COUNT(DISTINCT x.reporter) FROM reports x WHERE x.reported = r.reported), COALESCE(p.banned, 0)
+                        (SELECT COUNT(DISTINCT x.reporter) FROM reports x WHERE x.reported = r.reported), COALESCE(p.banned, 0), r.said
                  FROM reports r LEFT JOIN players p ON p.id = r.reported ORDER BY r.id DESC LIMIT ?1",
             )?;
             let rows = st.query_map([limit], |r| {
                 Ok(serde_json::json!({
                     "at": r.get::<_, i64>(0)?, "world": r.get::<_, String>(1)?, "by": r.get::<_, String>(2)?, "by_name": r.get::<_, String>(3)?,
                     "player": r.get::<_, String>(4)?, "name": r.get::<_, String>(5)?, "why": r.get::<_, String>(6)?,
-                    "reporters": r.get::<_, i64>(7)?, "banned": r.get::<_, i64>(8)? != 0,
+                    "reporters": r.get::<_, i64>(7)?, "banned": r.get::<_, i64>(8)? != 0, "said": r.get::<_, String>(9)?,
                 }))
             })?;
             Ok(serde_json::Value::Array(rows.collect::<rusqlite::Result<Vec<_>>>()?))
@@ -460,8 +467,8 @@ fn writer(conn: Arc<Mutex<Connection>>, rx: mpsc::Receiver<Write>) {
             Ok(Write::Report(r)) => {
                 let c = conn.lock().unwrap();
                 if let Err(e) = c.execute(
-                    "INSERT INTO reports (at, world, reporter, reporter_name, reported, reported_name, why) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    params![now_ms() as i64, r[0], r[1], r[2], r[3], r[4], r[5]],
+                    "INSERT INTO reports (at, world, reporter, reporter_name, reported, reported_name, why, said) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![now_ms() as i64, r[0], r[1], r[2], r[3], r[4], r[5], r[6]],
                 ) {
                     tracing::error!("a report not kept: {e}");
                 }

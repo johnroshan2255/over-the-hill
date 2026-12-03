@@ -3,6 +3,7 @@
 // sized for `body.touch` (never looked at on a device) is opened and checked: every control a thumb's size (40 CSS px
 // or more each way) and wholly on the screen, nothing of it under the touch pads, and it WORKS BY A TAP —
 //   1 SAY: the quick phrases' panel — a phrase tapped reaches the other player
+//   1b CHAT (2026-12-03): the wheel's CHAT tapped opens the line, on the screen, clear of the pads; sent, it's read
 //   2 A DROP RACE's CARD: its Accept / Decline — Accept tapped: in the race
 //   3 AN EVENT's CARD (a race called): clear of the pads, the menu button, the compass
 //   4 ONLINE › PLAYERS: the other player's row, its KICK / REPORT buttons
@@ -79,11 +80,33 @@ console.log('\n— 1 · SAY —')
   await A.keyboard.press('KeyT'); await sleep(500)
   const c = await sized(A, 'SAY', '.oth-say.on button', '.oth-say.on')
   await A.screenshot({ path: `${out}/1_say.jpg`, quality: 75 })
-  const before = (await B.evaluate(() => window.__toasts.slice())).length
   await tap(A, c.items[0])
   await sleep(1500)
-  const told = (await B.evaluate(() => window.__toasts.slice())).slice(before)
+  // (what's said comes up in the chat's feed — Chat.ts, 2026-12-03)
+  const told = await B.evaluate(() => [...document.querySelectorAll('.oth-chat-row')].map((r) => r.textContent))
   check(told.some((t) => t.includes(c.items[0].t.replace(/^\d/, '').trim().slice(0, 10))), `a phrase TAPPED reaches Ravi: "${told.join(' | ')}"`)
+}
+
+console.log('\n— 1b · CHAT from the wheel —')
+{
+  await sleep(2100)
+  const btn = (await boxes(A, '.oth-menubtn')).items[0]
+  await tap(A, btn)
+  await sleep(500)
+  const slice = await A.evaluate(() => { const g = [...document.querySelectorAll('.oth-wheel .sec')].find((e) => /chat/i.test(e.textContent)); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })
+  check(!!slice, 'the wheel has CHAT')
+  await A.screenshot({ path: `${out}/1b_wheel.jpg`, quality: 75 })
+  if (slice) await tap(A, slice)
+  await sleep(500)
+  check(await A.evaluate(() => document.querySelector('.oth-chat')?.classList.contains('on') && document.activeElement === document.querySelector('.oth-chat input')), 'CHAT tapped: the line open, the cursor in it (a phone\'s keyboard comes up)')
+  const line = await boxes(A, '.oth-chat.on .oth-chat-line')
+  check(line.items.length === 1 && onScreen(line.items[0], line.W, line.H) && !line.pads.some((b) => overlap(line.items[0], b)), `the line on the screen, clear of the pads (${line.items.map((r) => `${r.x.toFixed(0)},${r.y.toFixed(0)} ${r.w.toFixed(0)}×${r.h.toFixed(0)}`).join('')})`)
+  await A.keyboard.type('on my way')
+  await A.screenshot({ path: `${out}/1b_chat.jpg`, quality: 75 })
+  await A.keyboard.press('Enter')
+  await sleep(1500)
+  const got = await B.evaluate(() => [...document.querySelectorAll('.oth-chat-row')].map((r) => r.textContent))
+  check(got.some((t) => /Asha\s*on my way/.test(t)), `sent: Ravi sees it ("${got.join(' | ')}")`)
 }
 
 console.log('\n— 2 · a drop race\'s card: Accept —')

@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex, atomic::Ordering::Relaxed},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -30,6 +30,7 @@ use crate::{
     map::MAPS,
     proto,
     stats::Stats,
+    udp::{Attach, Got, Link, Pkt, Udp},
     wire,
     util::{clean_name, hex, rand_code, rand_hex32, rand_id},
     world::{Cmd, MAX_ROOM, Out, Rules, WorldHandle, WorldInfo},
@@ -138,9 +139,11 @@ impl Gate {
 
 const GATE_SIGNUP: u8 = 0;
 const GATE_FIND: u8 = 1;
+const GATE_RTC: u8 = 2;
 
 fn gate(app: &Shared, ip: IpAddr, kind: u8) -> Res<()> {
     let per_min = if kind == GATE_SIGNUP { app.limits.signups_per_min } else { app.limits.finds_per_min };
+    // (a game asks again only when its channel is lost: as many as matchmaking's)
     if app.gate.pass(ip, kind, per_min, Instant::now()) {
         Ok(())
     } else {
@@ -215,6 +218,7 @@ pub fn router(app: Shared) -> Router {
         .route("/v1/sessions/public", post(find_public))
         .route("/v1/sessions/friends", get(friends_sessions))
         .route("/v1/worlds/{id}/ws", get(ws))
+        .route("/v1/worlds/{id}/rtc", post(rtc))
         .route("/v1/admin/reports", get(admin_reports))
         .route("/v1/admin/ban", post(admin_ban))
         .route("/v1/admin/event", post(admin_event))
@@ -481,15 +485,35 @@ async fn ws(State(app): State<Shared>, Path(id): Path<String>, Query(q): Query<W
     // (what the events have earned them: the room keeps it while they're in)
     let feats = app.db.feats(p.id.clone()).await?;
     let stats = app.stats.clone();
+    let udp = app.udp.clone().map(|u| (u, format!("{id}/{}", p.id)));
     // (the game's largest message is a few hundred bytes: 32 KB is far more than it ever sends)
     // (and it reads them into 8 KB, not the 128 KB the library keeps by default: 120 KB a player less — 2 000 players'
     //  worth is 240 MB)
-    Ok(up.max_message_size(32 * 1024).read_buffer_size(8 * 1024).on_upgrade(move |s| conn(s, world, p, feats, stats)))
+    Ok(up.max_message_size(32 * 1024).read_buffer_size(8 * 1024).on_upgrade(move |s| conn(s, world, p, feats, stats, udp)))
 }
 
-/// A socket's SENDS, RATE-LIMITED (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): the game sends 20 poses a
-/// second and a handful of intents; a client that sends more is not the game. Each kind has a bucket — poses 30 a
-/// second (a burst of 45), everything else 40 (a burst of 80: the room's own "slow down" answers at 30) — and what
+/// THE POSES OVER UDP (udp.rs): the game's offer for a data channel (its SDP, the body) → the server's answer (its SDP).
+/// The player must be in the session now — the channel joins their live connection. 404: the server has no UDP port
+/// (the game stays on its WebSocket).
+async fn rtc(State(app): State<Shared>, Caller(ip): Caller, Player(p): Player, Path(id): Path<String>, body: String) -> Res<Response> {
+    let Some(udp) = app.udp.clone() else { return Err(AppError(StatusCode::NOT_FOUND, "no UDP here".into())) };
+    // (a loopback address — the developer's, or a box not told its public one — is no use to a game elsewhere)
+    if udp.public().ip().is_loopback() && !ip.is_loopback() {
+        return Err(AppError(StatusCode::NOT_FOUND, "no UDP here".into()));
+    }
+    gate(&app, ip, GATE_RTC)?;
+    if body.len() > 16 * 1024 {
+        return Err(bad("a bad offer"));
+    }
+    match udp.offer(&format!("{id}/{}", p.id), &body).await {
+        Ok(answer) => Ok(([(axum::http::header::CONTENT_TYPE, "application/sdp")], answer).into_response()),
+        Err(why) => Err(AppError(StatusCode::CONFLICT, why)),
+    }
+}
+
+/// A socket's SENDS, RATE-LIMITED (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): the game sends 30 poses a
+/// second (20 till 2026-12-03) and a handful of intents; a client that sends more is not the game. Each kind has a
+/// bucket — poses 45 a second (a burst of 70), everything else 40 (a burst of 80: the room's own "slow down" answers at 30) — and what
 /// comes over is DROPPED here, before it can fill the room's queue, which every player in the room shares. A flood —
 /// FLOOD frames dropped, the count draining at 20 a second — and the connection is let go ("too many messages").
 struct Limits {
@@ -499,8 +523,8 @@ struct Limits {
     at: Instant,
 }
 
-const POSE_RATE: f32 = 30.0;
-const POSE_BURST: f32 = 45.0;
+const POSE_RATE: f32 = 45.0;
+const POSE_BURST: f32 = 70.0;
 const INTENT_RATE: f32 = 40.0;
 const INTENT_BURST: f32 = 80.0;
 const FLOOD: f32 = 200.0;
@@ -549,30 +573,91 @@ async fn goodbye(sink: &mut futures_util::stream::SplitSink<WebSocket, Message>,
 }
 
 /// One player's connection: their messages in, the world's out.
-async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow, feats: crate::events::Feats, stats: Arc<Stats>) {
+async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow, feats: crate::events::Feats, stats: Arc<Stats>, udp: Option<(Arc<Udp>, String)>) {
     let (out_tx, mut out_rx) = mpsc::channel::<Out>(512);
     let (reply, joined) = oneshot::channel();
     let (mut sink, mut stream) = socket.split();
+    // THE POSES OVER UDP (udp.rs): ready for the game's offer before it's welcomed — it asks the moment it is
+    let reg = udp.as_ref().map(|(u, key)| u.register(key));
+    let unreg = |ufrags: &[String]| {
+        if let (Some((u, key)), Some((id, _))) = (&udp, &reg) {
+            u.unregister(key, *id, ufrags);
+        }
+    };
     if world.tx.send(Cmd::Join { pid: p.id.clone(), name: p.name.clone(), feats, tx: out_tx, reply }).await.is_err() {
+        unreg(&[]);
         return;
     }
     let sid = match joined.await {
         Ok(Ok(sid)) => sid,
         Ok(Err(why)) => {
+            unreg(&[]);
             goodbye(&mut sink, &mut stream, 4000, &why).await;
             return;
         }
-        Err(_) => return,
+        Err(_) => {
+            unreg(&[]);
+            return;
+        }
     };
     stats.conns.fetch_add(1, Relaxed);
     let mut limits = Limits::new(Instant::now());
+    // (a channel the game may open beside this socket — the poses go on it while it's live, on the socket the moment
+    //  it isn't)
+    let (mut attach_rx, reg_id) = match reg {
+        Some((id, rx)) => (Some(rx), id),
+        None => (None, 0),
+    };
+    let mut link: Option<Link> = None;
+    let mut link_rx: Option<mpsc::Receiver<Pkt>> = None;
+    let mut ufrags: Vec<String> = vec![];
+    // (what the room was last told: whether this player's poses go over UDP)
+    let mut on_udp = false;
+    let mut check = Instant::now();
     'conn: loop {
+        // (the channel's clock — str0m's next timeout —, and a look every 250 ms whether it has gone quiet)
+        let wake = match &link {
+            Some(l) => l.at.min(check + Duration::from_millis(250)),
+            None => Instant::now() + Duration::from_secs(3600),
+        };
+        let mut got: Option<Got> = None;
         tokio::select! {
+            a = async { match attach_rx.as_mut() { Some(r) => r.recv().await, None => std::future::pending().await } } => match a {
+                Some(Attach { link: l, rx }) => {
+                    // (a new channel — the game reconnected it: the old one forgotten)
+                    if let (Some((u, _)), Some(old)) = (&udp, link.take()) {
+                        u.unregister_link(&old.ufrag);
+                    }
+                    ufrags.push(l.ufrag.clone());
+                    link = Some(l);
+                    link_rx = Some(rx);
+                }
+                None => attach_rx = None,
+            },
+            pkt = async { match link_rx.as_mut() { Some(r) => r.recv().await, None => std::future::pending().await } } => match (pkt, link.as_mut()) {
+                (Some(pkt), Some(l)) => {
+                    stats.udp_in.fetch_add(1, Relaxed);
+                    got = Some(l.input(pkt, Instant::now()));
+                }
+                _ => got = Some(Got { dead: true, ..Default::default() }),
+            },
+            _ = tokio::time::sleep_until(wake.into()) => {
+                let now = Instant::now();
+                check = now;
+                if let Some(l) = link.as_mut() {
+                    got = Some(if now >= l.at { l.tick(now) } else { Got::default() });
+                }
+            },
             out = out_rx.recv() => {
                 // (everything queued goes out in one write: feed them all, flush once)
                 let mut next = out;
                 loop {
                     match next {
+                        Some(Out::Bin(b)) if on_udp && link.as_mut().is_some_and(|l| l.send(&b, Instant::now())) => {
+                            stats.udp_out.fetch_add(1, Relaxed);
+                            stats.frames_out.fetch_add(1, Relaxed);
+                            stats.bytes_out.fetch_add(b.len() as u64, Relaxed);
+                        }
                         Some(Out::Event(b) | Out::Bin(b)) => {
                             stats.frames_out.fetch_add(1, Relaxed);
                             stats.bytes_out.fetch_add(b.len() as u64, Relaxed);
@@ -623,6 +708,49 @@ async fn conn(socket: WebSocket, world: WorldHandle, p: PlayerRow, feats: crate:
                 Some(Ok(_)) => {}
             },
         }
+        // WHAT THE CHANNEL BROUGHT: its poses into the room as the socket's are (the same limits); over for good, or
+        // quiet, or heard again: the room told where this player's poses go now
+        if let Some(g) = got {
+            let now = Instant::now();
+            for f in g.frames {
+                stats.frames_in.fetch_add(1, Relaxed);
+                stats.bytes_in.fetch_add(f.len() as u64, Relaxed);
+                // (only poses come this way: an intent must arrive, and it comes on the socket)
+                if f.first() != Some(&proto::TAG_POSE) {
+                    continue;
+                }
+                if !limits.take(true, now) {
+                    stats.dropped.fetch_add(1, Relaxed);
+                    if limits.flooding() {
+                        stats.flooders.fetch_add(1, Relaxed);
+                        tracing::warn!("player {} let go: flooding", p.id);
+                        goodbye(&mut sink, &mut stream, 4002, "too many messages").await;
+                        break 'conn;
+                    }
+                    continue;
+                }
+                if let Some((t, ents)) = proto::parse_pose_t(&f)
+                    && world.tx.send(Cmd::Pose { sid, t, ents, at: now }).await.is_err() { break 'conn }
+            }
+            if g.dead {
+                if let (Some((u, _)), Some(old)) = (&udp, link.take()) {
+                    u.unregister_link(&old.ufrag);
+                }
+                link_rx = None;
+            }
+            let live = link.as_mut().is_some_and(|l| !l.quiet(now));
+            if live != on_udp {
+                on_udp = live;
+                stats.udp_players.fetch_add(if live { 1 } else { u64::MAX }, Relaxed);
+                if world.tx.send(Cmd::Udp { sid, on: live }).await.is_err() { break 'conn }
+            }
+        }
+    }
+    if on_udp {
+        stats.udp_players.fetch_sub(1, Relaxed);
+    }
+    if let Some((u, key)) = &udp {
+        u.unregister(key, reg_id, &ufrags);
     }
     stats.conns.fetch_sub(1, Relaxed);
     let _ = world.tx.send(Cmd::Leave { sid }).await;
@@ -656,6 +784,7 @@ async fn status(State(app): State<Shared>) -> Json<Value> {
         "room_size": MAX_ROOM,
         "worlds_loaded": loaded,
         "sockets": st.conns.load(Relaxed),
+        "udp": json!({ "on": app.udp.is_some(), "players": st.udp_players.load(Relaxed), "in": st.udp_in.load(Relaxed), "out": st.udp_out.load(Relaxed) }),
         "rss_mb": rss_mb(),
         "minute": st.minute(),
         "running": st.running(Instant::now()),
@@ -703,13 +832,19 @@ struct EventBody {
     /// A drop race's offer (docs/events/DROP.md — on its own clock), not the next of the others.
     #[serde(default)]
     drop: bool,
+    /// (a harness) the kind it will be — a public room's own call, played kind by kind; else any but the last.
+    #[serde(default)]
+    kind: Option<crate::events::Pick>,
+    /// (… and on this course — its index in proto/events.json)
+    #[serde(default)]
+    course: Option<usize>,
 }
 
 /// A room's NEXT EVENT due in `in` seconds (whoever runs the server: an event now, for a room that's waiting; the
 /// harness). The room calls it as it would have by itself — a public room with two in it.
 async fn admin_event(State(app): State<Shared>, _: Admin, Json(b): Json<EventBody>) -> Res<Json<Value>> {
     let world = app.hub.get(&app.db, &app.maps, &b.world).await?.ok_or(AppError(StatusCode::NOT_FOUND, "no such world".into()))?;
-    let _ = world.tx.send(Cmd::EventIn { ticks: b.r#in.min(3600) * 20, drop: b.drop }).await;
+    let _ = world.tx.send(Cmd::EventIn { ticks: b.r#in.min(3600) * 20, drop: b.drop, kind: b.kind.and_then(|k| k.kind()), course: b.course }).await;
     Ok(Json(json!({ "world": b.world, "in": b.r#in, "drop": b.drop })))
 }
 
@@ -751,10 +886,11 @@ mod tests {
     fn a_socket_is_held_to_its_rate() {
         let t0 = Instant::now();
         let mut l = Limits::new(t0);
-        // the game's own pace — 20 poses a second for a minute, an intent with every fifth — never drops one
+        // the game's own pace — 30 poses a second for a minute (two of them in one frame now and then: a hitch), an
+        // intent with every fifth — never drops one
         let mut dropped = 0;
-        for k in 0..1200u32 {
-            let now = t0 + std::time::Duration::from_millis(50 * k as u64);
+        for k in 0..1800u32 {
+            let now = t0 + std::time::Duration::from_micros(33_333 * (k as u64 / 2 * 2) + if k % 2 == 1 && k % 40 == 1 { 0 } else { 33_333 * (k as u64 % 2) });
             dropped += !l.take(true, now) as u32;
             if k % 5 == 0 {
                 dropped += !l.take(false, now) as u32;

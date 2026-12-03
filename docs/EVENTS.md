@@ -50,7 +50,11 @@ server drains for a restart, none is called.
 **Fewer than two in the ring when the call ends: cancelled** (`off`, `few`) — the next is called 4 minutes on.
 
 **Leaving.** A player who leaves the room mid-event drops out of it; the event goes on with whoever is left, and ends
-when nobody is.
+when nobody is. **A dropped connection is not leaving** (2026-12-03, before going live): gone from the room while it
+runs, a player keeps their place for **15 s** (`REJOIN_TICKS`) — their game reconnects by itself, with a new session
+id, and the server gives them their place back by their player id (`Events::rejoined`): their score, their checkpoint,
+the hider still the hider. Not back by then: out, as before. While gone they score nothing and aren't listed as in it.
+(Before, a phone losing its signal for a second was out of the event — and the hider's drop ended hide & seek.)
 
 **The pay** (the user's open choice — taken as "everyone in it a share, and a bonus for the places"): every entrant
 who stays to the end gets **40 ◆**; the places get **120 / 60 / 30 ◆** more — second place pays only when three or
@@ -90,6 +94,52 @@ themselves vary by (± 0.5 ms a window): nothing that shows. With no event on, o
   cancelled at the minute's end; hide & seek (off the seekers' maps, the name gone, the seekers held 45 s, no tag in
   the head start, then found); a player who leaves mid-event drops out and the other plays on; a public room's own
   call, and a player with events off shown none of it and never entered.
+
+## Checked for going live (2026-12-03)
+
+The user: *"check each in co-op and make sure all works perfectly smooth … I'm going to make it live"; "test private
+and public event as well".*
+
+- **`scripts/harness/eventaudit.mjs`** — every course's GROUND, in the game: for each of the 195 courses a car set
+  down where players stop (the start ring's road at −12 … +12 m and 5 m to either side; a race's tower foot; a king's
+  top; a drop race's ten grid slots), let settle and watched: none may be pushed out (a rock, a house, a tree), slide
+  off a ledge, sit in water or roll over. **195 / 195 hold** (race 21, climb 13, king 10, hide 15, convoy 52, drop 84).
+  It found Lookout Peak's hide ground on a road ledge — 41–46° either side, the cars slid out of the ring — now laid
+  on roomy ground (`events/HIDE.md`).
+- **`scripts/harness/coopall.mjs`** — EVERY EVENT PLAYED TO ITS RESULT in a PRIVATE session (the host calls each; a
+  guest can't) and a PUBLIC one (nobody can — the room calls its own: `/v1/admin/event {kind, course}` brings it
+  forward), three players each in a browser of their own; the public room in the outland. Each: the same event and
+  card on every screen, all in, the count with the cars held, GO, played so its places are known — race (the ladder
+  climbed), climb (halfway / the summit — it ends there), king (contested; a walker in the ring neither holds nor
+  contests), hide (found in private; not found in public), convoy (whole), drop (Y on the offer, the grid slots,
+  through the boxes) — then the same result rows everywhere, the places, the pay and the purses, the result card, the
+  winner's title, nothing left running, every car free; each player's record (played, won, titles, the paint and the
+  rack unlocked). **A CONNECTION DROPPED MID-EVENT** (the socket closed — the game reconnects, a new session id): the
+  king's B, still in it, holds the hill after; the public hider, still the hider, wins. **284 / 286 the first full
+  run; the two fixed (the hider's name measured from the camera, not the seeker — `Remotes.cull`; the harness's own
+  sum of a crew's finds), then all good.**
+- **Again after the faster poses and typed chat** (`docs/MULTIPLAYER.md` §13 — the poses 30 a second, flushed 60):
+  **283 / 286**; the three were one: the public convoy's third car never counted at a waypoint late in a two-hour run
+  with the machine at its busiest (258 frames over 100 ms on one page, ~55 usual). Its path replayed alone passes every
+  waypoint within 7.4 m (the radius 25), and the public convoy played again by itself: 3 / 3 whole. The harness's
+  money check is now the event's pay counted IN ONCE (`__oth.eventPays`) — places found on the way pay besides; a
+  race checkpoint a teleport went by unseen is driven through again (logged).
+- The frames while each ran (three browsers on one machine — a guide): the longest 0.3–0.5 s at a teleport, none
+  in play; one earlier run saw 2.5 s gaps on all three at once in the valley — not seen again in six runs.
+- What it found besides: the harness's hops up a peak wreck a car (it lands hard 40 m at a time: the engine burns
+  and goes up) — a wrecked car's driver is on foot, and on foot doesn't hold a hill: as designed; the harness mends
+  the cars between events, as a player would at a repair shop.
+
+## The rules on screen, the announcer (2026-12-03 — `docs/NEXT_hud.md`)
+
+- **At the call:** the card top right and a chime; no banner across the screen saying it again.
+- **Through the count:** THE RULES (`EventRules.ts`): the event's name and three pictures with four words at most,
+  out of `proto/events.json`'s numbers (hide & seek: the hider's card and the seekers'). It goes at GO, or by a tap or
+  any key that isn't driving.
+- **THE ANNOUNCER** (`Audio.say`, SETTINGS › AUDIO › Announcer): "three, two, one" and "Go!" ("go, go, go!" for a
+  hider), "hurry up" 15 s from the end, "you win" / "it's a tie" / "congratulations" / "time over" at the result.
+  It's timed off the server's word (the count's end the server gave; GO when the server says it runs), so every
+  player hears each line within their ping of the others (`coopevent.mjs`).
 
 ## What's left
 

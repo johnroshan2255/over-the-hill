@@ -93,7 +93,7 @@ are still "who you've shared a session with"); spectating an event; an event's r
 3. **FOG HUNT's replacement** — taken: HIDE & SEEK (`events/HIDE.md`). CONVOY (the room drives a route together,
    scored on staying within a gap of each other) is not built; it would be a fifth spec and a fifth arm of
    `events.rs step`.
-4. **Chat** — taken: quick phrases only among strangers (typed chat only in a session of your own, filtered). "None"
-   is `disableChat` forced on; "typed and filtered" for strangers is one check in `world.rs` (`Chat`) and a text box.
+4. **Chat** — DECIDED by the user 2026-12-03: **typed chat for everyone, filtered**, GTA Online's way (Enter; links
+   starred too, mute, reports carry what was said — `docs/MULTIPLAYER.md` §13). Quick phrases (T) stay.
 5. **Events on or off by default** (new): on — SETTINGS › CO-OP › EVENTS. (New gameplay has gone in OFF till now;
    an event only happens in a public session, or when a host calls one.)
