@@ -1,7 +1,9 @@
 // Z-FIGHTING IN A MODEL (2026-12-03 — the user: "almost all houses' colour is vibrating, inside my car too"): every
 // pair of triangles that lie in one plane (a few mm apart), face the same way and overlap — two surfaces the depth
 // buffer can't tell apart, flickering as the camera moves. Across a model's meshes and within one.
-//   node scripts/oth/zfight.mjs <file.glb> [eps m = 0.004] [--list]
+//   node scripts/oth/zfight.mjs <file.glb> [eps m = 0.004] [--list] [--each]
+// --each: each mesh (by its node's name, every material of it) on its own — a file that holds many things side by side at
+// its origin (places.glb, kit.glb, gear.glb, debris.glb) is read as the game places them: each alone.
 // Reads plain and Draco-compressed .glb (draco3d). Prints the pairs by mesh pair and material, with their area.
 
 export async function readGlb(file) {
@@ -77,8 +79,11 @@ export function zfights(prims, eps = 0.004, minArea = 2e-5) {
       T.push({ p: pi, A, B, C, n, d: n[0] * A[0] + n[1] * A[1] + n[2] * A[2], area: l / 2, lo: [Math.min(A[0], B[0], C[0]), Math.min(A[1], B[1], C[1]), Math.min(A[2], B[2], C[2])], hi: [Math.max(A[0], B[0], C[0]), Math.max(A[1], B[1], C[1]), Math.max(A[2], B[2], C[2])] })
     }
   }
-  // a grid over the boxes
-  const cell = 0.5, grid = new Map(), key = (x, y, z) => `${x},${y},${z}`
+  // a grid over the boxes (its cell at least a quarter of the largest triangle's span: a mesh of a few huge triangles —
+  //  a ground sheet kilometres wide — would fill millions of cells)
+  let big = 0
+  for (const t of T) big = Math.max(big, t.hi[0] - t.lo[0], t.hi[1] - t.lo[1], t.hi[2] - t.lo[2])
+  const cell = Math.max(0.5, big / 4), grid = new Map(), key = (x, y, z) => `${x},${y},${z}`
   T.forEach((t, i) => {
     for (let x = Math.floor(t.lo[0] / cell); x <= Math.floor(t.hi[0] / cell); x++) for (let y = Math.floor(t.lo[1] / cell); y <= Math.floor(t.hi[1] / cell); y++) for (let z = Math.floor(t.lo[2] / cell); z <= Math.floor(t.hi[2] / cell); z++) {
       const k = key(x, y, z); let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(i)
@@ -124,8 +129,27 @@ export function zfights(prims, eps = 0.004, minArea = 2e-5) {
 }
 
 if (typeof process !== 'undefined' && process.argv?.[1]?.endsWith('zfight.mjs')) {
-  const file = process.argv[2], eps = Number(process.argv[3] ?? 0.004)
+  const file = process.argv[2], eps = Number(process.argv[3]?.startsWith('--') ? 0.004 : process.argv[3] ?? 0.004)
   const prims = await readGlb(file)
+  if (process.argv.includes('--each')) {
+    const groups = new Map()
+    for (const p of prims) { const k = p.node; let g = groups.get(k); if (!g) groups.set(k, (g = [])); g.push(p) }
+    const rows = []
+    for (const [k, g] of groups) {
+      const z = zfights(g, eps)
+      if (!z.length) continue
+      const by = new Map()
+      for (const q of z) { const m = `${g[q.s.p].mat} × ${g[q.t.p].mat}`; const e = by.get(m) ?? { n: 0, area: 0, at: q.s.A.map((v) => +v.toFixed(2)) }; e.n++; e.area += q.area; by.set(m, e) }
+      rows.push({ k, area: z.reduce((a, q) => a + q.area, 0), n: z.length, by })
+    }
+    rows.sort((a, b) => b.area - a.area)
+    console.log(`${file}: ${groups.size} meshes, ${rows.length} with pairs within ${eps * 1000} mm — ${(rows.reduce((a, r) => a + r.area, 0) * 1e4).toFixed(0)} cm² in all`)
+    for (const r of rows.slice(0, process.argv.includes('--list') ? 500 : 40)) {
+      console.log(`  ${(r.area * 1e4).toFixed(0).padStart(7)} cm²  ${String(r.n).padStart(5)} tris  ${r.k}`)
+      if (process.argv.includes('--list')) for (const [m, e] of [...r.by].sort((a, b) => b[1].area - a[1].area).slice(0, 4)) console.log(`             ${(e.area * 1e4).toFixed(0).padStart(6)} cm²  ${m}  e.g. at ${e.at}`)
+    }
+    process.exit(0)
+  }
   const pairs = zfights(prims, eps)
   const by = new Map()
   for (const z of pairs) {

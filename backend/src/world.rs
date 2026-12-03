@@ -363,6 +363,9 @@ pub enum Ev<'a> {
     Earned { items: &'a [String], played: u32, wins: u32 },
     /// What's broken on player `sid`'s plane (proto `Pdmg`) — told on change and to whoever joins.
     Pdmg { sid: u32, parts: u32 },
+    /// Player `sid` now in GARAGE `shop` (a repair shop's landmark id) — 0: in none (proto `Garage`). Told to everyone
+    /// on a change and, for each player in one, to whoever joins.
+    Garage { shop: u32, sid: u32 },
 }
 
 #[derive(Serialize)]
@@ -604,6 +607,9 @@ pub struct World {
     crew: Crew,
     /// The room's events (events.rs — docs/EVENTS.md): called by itself in a public room, by the host elsewhere.
     events: Events,
+    /// WHO IS IN A GARAGE (docs/GARAGE.md): a player → the repair shop they're in. Any number a garage (2026-12-04 — the
+    /// user: "all can use it"): each player's garage is their own room; their car, in its bay, is drawn by nobody else.
+    garages: HashMap<u32, u32>,
 }
 
 impl World {
@@ -620,6 +626,7 @@ impl World {
         let mut w = World {
             crew,
             events,
+            garages: HashMap::new(),
             info,
             db,
             ground,
@@ -783,6 +790,10 @@ impl World {
                         self.to(sid, &Ev::Health { sid, hp: f.hp, by: 0, weapon: Weapon::Fists, zone: Zone::Body });
                     }
                 }
+                // (who is in a garage, and which)
+                for (&by, &shop) in &self.garages {
+                    self.to(sid, &Ev::Garage { shop, sid: by });
+                }
                 // (what the welcome's state doesn't hold, the newcomer told now: each one's car, its dents, the weapon
                 //  in their hands, their health, who is down)
                 for (o, om) in &self.members {
@@ -897,6 +908,8 @@ impl World {
             self.unhook(sid);
             // (their passengers: out of a car that's gone)
             self.unseat(sid);
+            // (the garage they were in: free)
+            self.leave_garage(sid, None);
             // (out of an event they were in: its entrants told)
             if self.events.left_room(sid, self.tick) {
                 self.all(&self.event_ev());
@@ -908,6 +921,14 @@ impl World {
             }
             self.refresh_guards(None);
             self.tell_host();
+        }
+    }
+
+    /// Player `sid` out of the garage they're in (`shop`: only if it's that one) — everyone told (`shop` 0: in none).
+    fn leave_garage(&mut self, sid: u32, shop: Option<u32>) {
+        if self.garages.get(&sid).is_some_and(|&g| shop.is_none_or(|s| s == g)) {
+            self.garages.remove(&sid);
+            self.all(&Ev::Garage { shop: 0, sid });
         }
     }
 
@@ -1590,6 +1611,23 @@ impl World {
                 Ok(())
             }
             ClientMsg::Seat { to, seat } => self.seat(sid, to, seat),
+            ClientMsg::Garage { shop, going_in } => {
+                if shop > 1_000_000 {
+                    return Err("no such garage".into());
+                }
+                if !going_in {
+                    self.leave_garage(sid, Some(shop));
+                    return Ok(());
+                }
+                // (anyone into any garage, others in it or not; already in it: nothing to tell; one garage a player — in
+                //  another one: that one's left, the new one told)
+                if self.garages.get(&sid) == Some(&shop) {
+                    return Ok(());
+                }
+                self.garages.insert(sid, shop);
+                self.all(&Ev::Garage { shop, sid });
+                Ok(())
+            }
             ClientMsg::Fix { to } => {
                 if to == sid || !self.members.contains_key(&to) {
                     return Err("no such car".into());
@@ -2584,6 +2622,48 @@ mod tests {
         w.handle(Cmd::Leave { sid: b });
         assert_eq!(host_of(&events(&mut rc)), Some(c));
         act(&mut w, c, ClientMsg::Sky { hour: None, weather: proto::SkySet::Rain, wait: false }).unwrap();
+    }
+
+    #[test]
+    fn everyone_in_any_garage() {
+        // A drives into garage 410: everyone told; B too, into the same one (2026-12-04 — anyone in any garage at once);
+        // A again into theirs: nothing told; a newcomer told both; A out: told (shop 0); B into another: told that one;
+        // B gone from the room: out of it — told
+        let mut w = world();
+        let (a, mut ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let _ = (names(&mut ra), names(&mut rb));
+        act(&mut w, a, ClientMsg::Garage { shop: 410, going_in: true }).unwrap();
+        let got = events(&mut rb);
+        assert!(got.iter().any(|e| e["t"] == "garage" && e["shop"] == 410 && e["sid"] == a), "{got:?}");
+        let _ = names(&mut ra);
+        act(&mut w, b, ClientMsg::Garage { shop: 410, going_in: true }).unwrap();
+        let got = events(&mut ra);
+        assert!(got.iter().any(|e| e["t"] == "garage" && e["shop"] == 410 && e["sid"] == b), "{got:?}");
+        let _ = names(&mut rb);
+        // (B's word to leave a garage they aren't in changes nothing)
+        act(&mut w, b, ClientMsg::Garage { shop: 411, going_in: false }).unwrap();
+        assert!(!names(&mut ra).iter().any(|g| g == "garage"));
+        // (A again into theirs: fine, nothing told)
+        act(&mut w, a, ClientMsg::Garage { shop: 410, going_in: true }).unwrap();
+        assert!(!names(&mut rb).iter().any(|g| g == "garage"));
+        // a newcomer is told both
+        let (_c, mut rc) = join(&mut w, "c");
+        let got = events(&mut rc);
+        assert_eq!(got.iter().filter(|e| e["t"] == "garage" && e["shop"] == 410).count(), 2, "{got:?}");
+        // A done: out
+        act(&mut w, a, ClientMsg::Garage { shop: 410, going_in: false }).unwrap();
+        let got = events(&mut rb);
+        assert!(got.iter().any(|e| e["t"] == "garage" && e["shop"] == 0 && e["sid"] == a), "{got:?}");
+        // B into 411: in that one now
+        act(&mut w, b, ClientMsg::Garage { shop: 411, going_in: true }).unwrap();
+        let got = events(&mut ra);
+        assert!(got.iter().any(|e| e["t"] == "garage" && e["shop"] == 411 && e["sid"] == b), "{got:?}");
+        // B gone: out
+        w.handle(Cmd::Leave { sid: b });
+        let got = events(&mut ra);
+        assert!(got.iter().any(|e| e["t"] == "garage" && e["shop"] == 0 && e["sid"] == b), "{got:?}");
+        assert!(act(&mut w, a, ClientMsg::Garage { shop: 2_000_000, going_in: true }).is_err());
     }
 
     #[test]

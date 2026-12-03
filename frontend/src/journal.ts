@@ -1,3 +1,5 @@
+import { cleanUpgrades, type Upgrades } from './gameplay/vehicle/upgrades'
+
 /**
  * THE JOURNAL — what the player has found and earned, kept in this browser (localStorage) like the journey (save.ts):
  * COINS (places discovered, camps, the Wardens' secrets). (The SUPPLY CRATES — ~70 to drive into, 25 ◆ each — were
@@ -18,7 +20,13 @@ export interface Journal {
   /** REPAIR KITS carried (2026-11-29 — the user: "when the car is damaged too much the user can buy a repair kit and
    *  use it"): bought and used from the action wheel, anywhere — KIT */
   kits?: number
+  /** THE GARAGE'S UPGRADES (2026-12-03 — docs/GARAGE.md): each car's parts, fitted and bought (gameplay/vehicle/upgrades.ts). */
+  upgrades?: Record<string, Upgrades>
 }
+
+/** A NEW PAINT at the garage (2026-12-03 — the user: "colour change … each needs money"; free from 2026-11-16 till
+ *  then): what a respray costs. An event's paint, once earned, is free. */
+export const PAINT_PRICE = 150
 
 /** A REPAIR KIT: its price (◆) and how many can be carried. A shop mends for what the damage costs — cheaper for a
  *  scrape; a kit is a flat price, anywhere: worth it when the car is badly hurt or far from a shop. */
@@ -42,7 +50,11 @@ export function loadJournal(): Journal {
     // (totals were the valley's alone before the desert: { places } — then with `crates` beside it)
     const t = j?.totals as Journal['totals'] | { places: number } | undefined
     const totals = t && typeof (t as { places?: unknown }).places === 'number' ? { valley: { places: (t as { places: number }).places } } : (t as Journal['totals'])
-    if (j && j.v === 1) return { v: 1, coins: j.coins | 0, paints: j.paints ?? [], totals, cars: j.cars ?? [], kits: Math.max(0, Math.min(KIT.carry, j.kits ?? 0) | 0) }
+    if (j && j.v === 1) {
+      const upgrades: Record<string, Upgrades> = {}
+      for (const [car, u] of Object.entries(j.upgrades ?? {})) { const c = cleanUpgrades(u); if (Object.keys(c).length) upgrades[car] = c }
+      return { v: 1, coins: j.coins | 0, paints: j.paints ?? [], totals, cars: j.cars ?? [], kits: Math.max(0, Math.min(KIT.carry, j.kits ?? 0) | 0), upgrades }
+    }
   } catch {
     /* (fresh) */
   }

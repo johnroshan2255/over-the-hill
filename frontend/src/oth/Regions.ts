@@ -128,7 +128,8 @@ export class Regions {
   ofTower(id: number): RegionDef | null { return this.list.find((r) => r.tower === id) ?? null }
   towerAt(r: RegionDef): { x: number; z: number } { return this.at[r.id] }
   /** A place is hidden on the map, the minimap and the compass while its region is fogged — but a region's tower. */
-  hides(l: Landmark): boolean { return !this.ofTower(l.id) && !this.open(l.x, l.z) }
+  /** (the GARAGES — the repair shops — never: on the map from the start, wherever they are — docs/GARAGE.md) */
+  hides(l: Landmark): boolean { return l.kind !== 'shop' && !this.ofTower(l.id) && !this.open(l.x, l.z) }
   get all(): boolean { return this.unlocked.size === this.list.length }
 
   /** Region `id` unlocked (false: it was already); `animate`: the map's burn-away is played for it. */

@@ -102,7 +102,12 @@ class Bed {
 
 export class OthAudio {
   private ctx: AudioContext | null = null
+  /** the WORLD's sound — engine, tyres, wind, rain, birds, water, impacts — 0 indoors (the garage: `indoors`), ducked
+   *  under the announcer */
   private master!: GainNode
+  /** everything, to the speakers: the Sound setting's mute. The garage's own sounds (the chime, the ticks) and the
+   *  music come straight here — heard indoors too */
+  private out!: GainNode
   /** the rain's hiss, its level (eased here: the parameter set only when it's moved — setParam) */
   private rainLevel = 0
   /** A short CHIME for a find (a place, a camp: three notes, rising) — oscillators through the master
@@ -118,7 +123,7 @@ export class OthAudio {
       g.gain.setValueAtTime(0, t0)
       g.gain.linearRampToValueAtTime(0.16, t0 + 0.012)
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.45)
-      o.connect(g).connect(this.master)
+      o.connect(g).connect(this.out)
       o.start(t0)
       o.stop(t0 + 0.5)
     })
@@ -151,6 +156,7 @@ export class OthAudio {
     const t = ctx!.currentTime
     s.start(t)
     this.saying = s
+    if (this.indoorsNow) return
     const g = this.master.gain
     g.cancelScheduledValues(t)
     g.setTargetAtTime(0.9 * 0.56, t, 0.03)
@@ -279,7 +285,7 @@ export class OthAudio {
       const o = ctx.createOscillator(), g = ctx.createGain(), t0 = t + at
       o.type = 'triangle'; o.frequency.value = f
       g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.06, t0 + 0.006); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.09)
-      o.connect(g).connect(this.master); o.start(t0); o.stop(t0 + 0.1)
+      o.connect(g).connect(this.out); o.start(t0); o.stop(t0 + 0.1)
     }
   }
   /** A PENCIL'S TICK on the survey note (SurveyNote): two quick scratches, a little different each time. */
@@ -293,7 +299,7 @@ export class OthAudio {
       s.buffer = this.noise; s.loop = true
       bp.type = 'bandpass'; bp.Q.value = 1.4; bp.frequency.setValueAtTime(f * (0.9 + 0.2 * Math.random()), t0); bp.frequency.linearRampToValueAtTime(f * 1.35, t0 + len)
       g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.09, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0005, t0 + len)
-      s.connect(bp).connect(g).connect(this.master)
+      s.connect(bp).connect(g).connect(this.out)
       s.start(t0, Math.random() * 0.8); s.stop(t0 + len + 0.02)
     }
   }
@@ -309,14 +315,26 @@ export class OthAudio {
   get muted(): boolean { return this.mutedNow }
   set muted(m: boolean) {
     this.mutedNow = m
-    if (this.ctx && this.master) {
-      // (a duck under the announcer — say — scheduled its way back up: cancelled, so it can't undo the mute)
-      this.master.gain.cancelScheduledValues(this.ctx.currentTime)
-      this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.08)
+    if (this.ctx && this.out) {
+      this.out.gain.cancelScheduledValues(this.ctx.currentTime)
+      this.out.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.08)
       this.annBus?.gain.setTargetAtTime(m ? 0 : ANN, this.ctx.currentTime, 0.03)
     }
   }
   private mutedNow = false
+  /** INDOORS (2026-12-04, the user: "when you are inside the garage make sure no outside sound is heard"): the world's
+   *  sound faded out (a quarter of a second) — the engine, the tyres, the wind, the rain, the birds, the water; the
+   *  garage's chime and the music still heard. Out again: faded back. */
+  get indoors(): boolean { return this.indoorsNow }
+  set indoors(on: boolean) {
+    this.indoorsNow = on
+    if (this.ctx && this.master) {
+      // (a duck under the announcer scheduled its way back up: cancelled, so it can't bring the world back in)
+      this.master.gain.cancelScheduledValues(this.ctx.currentTime)
+      this.master.gain.setTargetAtTime(on ? 0 : 0.9, this.ctx.currentTime, 0.08)
+    }
+  }
+  private indoorsNow = false
   /** (the game loading behind the title — main.ts) no sound till PLAY: `release` */
   hold = false
   /** (the harness) 'off' till it begins, then its context's state */
@@ -425,9 +443,12 @@ export class OthAudio {
 
   private init(): void {
     const ctx = (this.ctx = new AudioContext())
+    this.out = ctx.createGain()
+    this.out.gain.value = this.muted ? 0 : 1
+    this.out.connect(ctx.destination)
     this.master = ctx.createGain()
-    this.master.gain.value = this.muted ? 0 : 0.9
-    this.master.connect(ctx.destination)
+    this.master.gain.value = this.indoorsNow ? 0 : 0.9
+    this.master.connect(this.out)
     // the announcer: straight out, never under the world's duck (its own mute — the muted setter)
     this.annBus = ctx.createGain()
     this.annBus.gain.value = this.muted ? 0 : ANN
@@ -488,8 +509,8 @@ export class OthAudio {
     const music = (this.music = new Audio())
     music.preload = 'auto'
     const mg = ctx.createGain()
-    mg.gain.value = 0.26
-    ctx.createMediaElementSource(music).connect(mg).connect(this.master)
+    mg.gain.value = 0.234 // (0.26 under the world's 0.9 before 2026-12-04 — the music no longer goes through it)
+    ctx.createMediaElementSource(music).connect(mg).connect(this.out)
     const next = () => { music.src = BASE + MUSIC[this.musicIndex++ % MUSIC.length]; void music.play().catch(() => {}) }
     music.addEventListener('ended', next)
     next()
@@ -795,7 +816,7 @@ export class OthAudio {
   debug(): object {
     const r = (v: number) => +v.toFixed(3)
     return {
-      state: this.ctx?.state ?? 'not started', muted: this.muted,
+      state: this.ctx?.state ?? 'not started', muted: this.muted, indoors: this.indoorsNow, world: this.master ? r(this.master.gain.value) : null,
       engine: this.engine ? { voice: this.voiceOf, gear: this.lastGear, dB: this.engineLevel() } : null,
       engineBus: this.engineBus ? r(this.engineBus.gain.value) : 0, tone: this.engineTone ? Math.round(this.engineTone.frequency.value) : 0,
       squeal: this.squeal ? r(this.squeal.gain.gain.value) : null, gravel: this.gravel ? r(this.gravel.gain.gain.value) : null,

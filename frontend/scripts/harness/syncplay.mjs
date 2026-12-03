@@ -49,7 +49,7 @@ const open = async (who) => {
   await page.evaluateOnNewDocument((acct) => localStorage.setItem('overhill.player.v1', JSON.stringify(acct)), { id: who.id, name: who.name, token: who.token })
   const laggy = (process.env.LAGGY || '').split(',').includes('ABCD'[names.indexOf(who.name)])
   const base = laggy ? `http://localhost:${process.env.LAGPORT || 5201}` : BASE
-  await page.goto(`${base}/?coop=${world.id}&tier=${process.env.TIER || 'low'}&hour=12&time=0&save=0&dpr=fixed&weapons=all&weaponsites=0${process.env.EXTRA ?? ''}`, { waitUntil: 'load', timeout: 120_000 })
+  await page.goto(`${base}/?coop=${world.id}&tier=${process.env.TIER || 'low'}&hour=12&time=0&save=0&dpr=fixed&moto=1&weapons=all&weaponsites=0${process.env.EXTRA ?? ''}`, { waitUntil: 'load', timeout: 120_000 })
   await page.waitForFunction(() => window.__oth?.ready && window.__oth.coop, { timeout: 180_000, polling: 250 })
   return page
 }

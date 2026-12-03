@@ -6,6 +6,10 @@ import type { Horizon } from './Horizon'
 import { type Bridge, deckY, type MapData } from './MapData'
 import type { Tier } from './quality'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
+import { separateCoplanar } from './coplanar'
+
+/** ?coplanar=0: the builder's pieces left in one plane where they lie (the A/B — coplanar.ts) */
+const COPLANAR = typeof location === 'undefined' || new URLSearchParams(location.search).get('coplanar') !== '0'
 
 /**
  * BRIDGES — Over-the-Hill plank bridges where the tracks cross the river (scripts/oth/terrain.py places them, the
@@ -69,6 +73,9 @@ export class Builder {
   private readonly col: number[] = []
   private readonly glw: number[] = []
   private readonly idx: number[] = []
+  /** where each piece (a box, a log, a quad …) starts — coplanar.ts holds pieces in one plane apart */
+  private readonly starts: number[] = []
+  private piece(): void { if (this.starts[this.starts.length - 1] !== this.count) this.starts.push(this.count) }
   private glowNow = 0
   private surfNow = 0
   /** The glow of what's added from now on (0: none; 1: a lit window at night). */
@@ -86,6 +93,9 @@ export class Builder {
   private s: number
 
   constructor(seed: number) { this.s = seed >>> 0 }
+  /** what coplanar.ts did over every builder's geometries (its time — __oth.coplanar; `slow`: each geometry that took
+   *  over 15 ms) */
+  static readonly coplanar = { ms: 0, pairs: 0, faces: 0, slow: [] as string[] }
 
   rnd(): number {
     this.s = (Math.imul(this.s ^ (this.s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0
@@ -103,6 +113,7 @@ export class Builder {
 
   /** A box: centre c, unit axes u (half size hu), v (hv), w (hw). */
   box(c: GFX.Vector3, u: GFX.Vector3, v: GFX.Vector3, w: GFX.Vector3, hu: number, hv: number, hw: number, color: [number, number, number]): void {
+    this.piece()
     const faces: [GFX.Vector3, GFX.Vector3, GFX.Vector3, number, number, number][] = [
       [u, v, w, hu, hv, hw], [u.clone().negate(), w, v, hu, hw, hv],
       [v, w, u, hv, hw, hu], [v.clone().negate(), u, w, hv, hu, hw],
@@ -124,6 +135,7 @@ export class Builder {
 
   /** A log from a to b, radius r, 6 sides, flat-shaded, capped. */
   log(a: GFX.Vector3, b: GFX.Vector3, r: number, color: [number, number, number]): void {
+    this.piece()
     const axis = new GFX.Vector3().subVectors(b, a).normalize()
     const u = new GFX.Vector3().crossVectors(axis, Math.abs(axis.y) < 0.9 ? new GFX.Vector3(0, 1, 0) : new GFX.Vector3(1, 0, 0)).normalize()
     const w = new GFX.Vector3().crossVectors(axis, u)
@@ -164,10 +176,14 @@ export class Builder {
     const deckUp = new GFX.Vector3().crossVectors(along, across).normalize()
     const half = br.w / 2
     // PLANKS: across the bridge, ~0.26 m wide with a thin gap, each a little longer / shorter, skewed, its own tone
+    // (each plank's skew kept within 3 cm at its ends of the one before's: skewed apart they ran into each other's ends —
+    //  faces in one plane, docs/ZFIGHT.md)
     const P = 0.29, n = Math.floor((L + 0.6) / P)
+    let was = 0
     for (let i = 0; i < n; i++) {
       const t = -0.3 + (i + 0.5) * ((L + 0.6) / n)
-      const skew = (this.rnd() - 0.5) * 0.05
+      const lim = 0.03 / (half + 0.11)
+      const skew = (was = was + Math.max(-lim, Math.min(lim, (this.rnd() - 0.5) * 0.05 - was)))
       const ax = across.clone().applyAxisAngle(deckUp, skew), al = along.clone().applyAxisAngle(deckUp, skew)
       const c = a.clone().addScaledVector(along, t).addScaledVector(across, (this.rnd() - 0.5) * 0.14)
       c.addScaledVector(deckUp, -0.055 + (this.rnd() - 0.5) * 0.025)
@@ -208,12 +224,15 @@ export class Builder {
     const half = br.w / 2
     const at = (t: number, side: number, dy: number) => new GFX.Vector3(br.x0 + (br.x1 - br.x0) * t, deckY(br, t) + dy, br.z0 + (br.z1 - br.z0) * t).addScaledVector(across, side)
     // PLANKS: across, square to the deck's slope where they lie; a few missing or loose-looking, each its own tone
+    // (each plank's skew within 2 cm at its ends of the one before's: they ran into each other — docs/ZFIGHT.md)
     const P = 0.31, n = Math.floor(Lh / P)
+    let was = 0
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n, e = 1e-3
       const slope = (deckY(br, t + e) - deckY(br, t - e)) / (2 * e * Lh)
       const al = along.clone().addScaledVector(up, slope).normalize(), dUp = new GFX.Vector3().crossVectors(al, across).normalize()
-      const skew = (this.rnd() - 0.5) * 0.06
+      const lim = 0.02 / (half + 0.1)
+      const skew = (was = was + Math.max(-lim, Math.min(lim, (this.rnd() - 0.5) * 0.06 - was)))
       const c = at(t, (this.rnd() - 0.5) * 0.12, -0.06 + (this.rnd() - 0.5) * 0.03)
       this.box(c, across.clone().applyAxisAngle(dUp, skew), dUp, al.clone().applyAxisAngle(dUp, skew), half + (this.rnd() - 0.5) * 0.2, 0.05, 0.13, this.wood(this.rnd() < 0.06 ? 0.6 : 1))
     }
@@ -253,6 +272,7 @@ export class Builder {
 
   /** A flat quad p0 → p1 → p2 → p3 (counter-clockwise seen from its front), its normal from the winding. */
   quad(p0: GFX.Vector3, p1: GFX.Vector3, p2: GFX.Vector3, p3: GFX.Vector3, color: [number, number, number]): void {
+    this.piece()
     const n = new GFX.Vector3().subVectors(p1, p0).cross(new GFX.Vector3().subVectors(p2, p0)).normalize(), base = this.pos.length / 3
     for (const p of [p0, p1, p2, p3]) { this.pos.push(p.x, p.y, p.z); this.nor.push(n.x, n.y, n.z); this.col.push(...color) }
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
@@ -260,6 +280,7 @@ export class Builder {
 
   /** A flat triangle (counter-clockwise from its front). */
   tri(p0: GFX.Vector3, p1: GFX.Vector3, p2: GFX.Vector3, color: [number, number, number]): void {
+    this.piece()
     const n = new GFX.Vector3().subVectors(p1, p0).cross(new GFX.Vector3().subVectors(p2, p0)).normalize(), base = this.pos.length / 3
     for (const p of [p0, p1, p2]) { this.pos.push(p.x, p.y, p.z); this.nor.push(n.x, n.y, n.z); this.col.push(...color) }
     this.idx.push(base, base + 1, base + 2)
@@ -268,6 +289,7 @@ export class Builder {
   /** Vertices as given (their own normals — a smooth surface: the tunnel's hill, Locations.ts): positions, normals,
    *  colours (xyz each), triangles indexing into these. */
   raw(pos: number[], nor: number[], col: number[], idx: number[]): void {
+    this.piece()
     const base = this.pos.length / 3
     for (let i = 0; i < pos.length; i++) { this.pos.push(pos[i]); this.nor.push(nor[i]); this.col.push(col[i]) }
     for (const i of idx) this.idx.push(base + i)
@@ -288,7 +310,7 @@ export class Builder {
   /** The geometry of vertices [from, to) — everything by default; a range is one bridge / landmark (its own mesh). */
   /** What was gathered let go (its geometries made): a builder that a long-lived closure's scope still holds — a big
    *  place's, ~0.5 M vertices as plain number arrays, ~30 MB — keeps nothing (2026-11-18, the memory). */
-  free(): void { this.pos.length = this.nor.length = this.col.length = this.glw.length = this.idx.length = 0 }
+  free(): void { this.pos.length = this.nor.length = this.col.length = this.glw.length = this.idx.length = this.starts.length = 0 }
 
   geometry(from = 0, to = this.count): GFX.BufferGeometry {
     this.setSurf(0)
@@ -298,8 +320,24 @@ export class Builder {
       if (this.idx[i] >= from && this.idx[i] < to) idx.push(this.idx[i] - from, this.idx[i + 1] - from, this.idx[i + 2] - from)
     }
     const g = new GFX.BufferGeometry()
+    let pos = new Float32Array(this.pos.slice(from * 3, to * 3))
+    if (COPLANAR && to > from) {
+      // (each vertex's piece; then pieces in one plane held apart — coplanar.ts)
+      const piece = new Int32Array(to - from)
+      let k = 0
+      while (k + 1 < this.starts.length && this.starts[k + 1] <= from) k++
+      for (let v = from; v < to; v++) { while (k + 1 < this.starts.length && this.starts[k + 1] <= v) k++; piece[v - from] = k }
+      // (in doubles, about its first vertex: a place kilometres out has float32 steps of ~0.5 mm — the planes' tests need better)
+      const t0 = performance.now(), loc = new Float64Array(this.pos.slice(from * 3, to * 3)), ox = loc[0], oy = loc[1], oz = loc[2]
+      for (let i = 0; i < loc.length; i += 3) { loc[i] -= ox; loc[i + 1] -= oy; loc[i + 2] -= oz }
+      const r = separateCoplanar(loc, idx, piece)
+      if (r.pairs) { for (let i = 0; i < loc.length; i += 3) { loc[i] += ox; loc[i + 1] += oy; loc[i + 2] += oz } pos = new Float32Array(loc) }
+      const ms = performance.now() - t0
+      Builder.coplanar.ms += ms; Builder.coplanar.pairs += r.pairs; Builder.coplanar.faces += r.faces
+      if (ms > 15) Builder.coplanar.slow.push(`${ms.toFixed(0)} ms: ${idx.length / 3} tris, ${r.pairs} pairs at ${ox.toFixed(0)},${oz.toFixed(0)}`)
+    }
     g.setAttribute('glow', new GFX.Float32BufferAttribute(this.glw.slice(from, to), 1))
-    g.setAttribute('position', new GFX.Float32BufferAttribute(this.pos.slice(from * 3, to * 3), 3))
+    g.setAttribute('position', new GFX.Float32BufferAttribute(pos, 3))
     g.setAttribute('normal', new GFX.Float32BufferAttribute(this.nor.slice(from * 3, to * 3), 3))
     g.setAttribute('color', new GFX.Float32BufferAttribute(this.col.slice(from * 3, to * 3), 3))
     g.setIndex(idx)

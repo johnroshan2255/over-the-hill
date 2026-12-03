@@ -1,16 +1,16 @@
 import { GAME_NAME, platform } from '../platform'
+import { MOTO_ON } from '../oth/features'
 import { WEAPONS_ON } from '../oth/features'
 import keyArt from '../assets/ui/key-art.jpg'
 import keyArtSmall from '../assets/ui/key-art-sm.jpg'
 import keyArtAvif from '../assets/ui/key-art.avif'
 import keyArtLargeAvif from '../assets/ui/key-art-lg.avif'
 import keyArtSmallAvif from '../assets/ui/key-art-sm.avif'
-import { PAINTS, VEHICLES, vehicleDef, type VehicleDef } from '../gameplay/vehicle/catalogue'
-import { carPrice, loadJournal, owns, saveJournal, type Journal } from '../journal'
+import { loadJournal, saveJournal, type Journal } from '../journal'
 import { loadProgress, type Progress } from '../save'
 import { DEFAULTS, loadSettings, saveSettings, type CarId, type RideId, type Settings } from '../settings'
-import { type Account, accountSlot, ApiError, createWorld, defaultName, enterWorld, type Feats, findPublic, friendsSessions, joinWorld, listWorlds, loadAccount, myRewards, putLook, type SessionKind, signIn, type WorldRow } from '../net/api'
-import EVENTS from '../../../proto/events.json'
+import { type Account, accountSlot, ApiError, createWorld, defaultName, enterWorld, findPublic, friendsSessions, joinWorld, listWorlds, loadAccount, type SessionKind, signIn, type WorldRow } from '../net/api'
+import { Garage, type GarageHost } from './Garage'
 import './menu.css'
 
 /**
@@ -40,9 +40,9 @@ export interface MenuHandlers {
   onQuit?: () => void
   /** Pause: the GARAGE's pick taken at once (the car, or a two-wheeler) — the game swaps you onto it. */
   onVehicle?: (ride: RideId, car: CarId) => void
-  /** BUYING A CAR (the garage — docs/PLAN_explore.md §6): in the game the game's purse pays (true: bought); on the title
-   *  screen, left out, the journal pays here. */
-  onBuy?: (car: CarId, price: number) => boolean
+  /** THE GARAGE (Garage.ts — docs/GARAGE.md) from the pause menu: the game's side of it — its purse, the car driven,
+   *  its damage and kits, the GPS to a garage, upgrades taken at once. Left out (the title), the saved journal. */
+  garage?: () => Partial<GarageHost>
   /** (in the game) its purse and cars as they are now — the saved journal lags them, or isn't kept (?save=0) */
   journal?: () => Journal
   /** Pause: a setting changed — the game takes what it can at once (main.ts applySettings); key: which one. */
@@ -81,22 +81,9 @@ export interface OnlineInfo {
 }
 const KIND_NAME: Record<string, string> = { public: 'Public session', friends: 'Closed friend session', invite: 'Invite-only session', solo: 'Solo session' }
 
-type Screen = 'main' | 'garage' | 'settings' | 'journal' | 'coop' | 'online'
+type Screen = 'main' | 'settings' | 'journal' | 'coop' | 'online'
 interface Opt<T> { v: T; label: string }
 interface Choice<K extends keyof Settings = keyof Settings> { key: K; label: string; help: string; options: Opt<Settings[K]>[] }
-
-/** The paint swatches: the car's FACTORY colour (null — its real machine's own), the catalogue's paints, then the
- *  paints the EVENTS pay (docs/events/REWARDS.md — `reward`: its id; locked till the account has it). */
-const SWATCHES: { name: string; hex: string | null; reward?: string }[] = [{ name: 'Factory colour', hex: null }, ...PAINTS, ...EVENTS.rewards.paints.map((p) => ({ name: p.name, hex: p.hex, reward: p.id }))]
-/** What earns a reward, in words. */
-type Need = { played?: number; wins?: number; won?: string; each?: boolean }
-const needText = (n: Need): string => (n.won ? `Win ${/^[aeiou]/i.test((EVENTS.kinds as Record<string, { name: string }>)[n.won].name) ? 'an' : 'a'} ${(EVENTS.kinds as Record<string, { name: string }>)[n.won].name.toLowerCase()}` : n.each ? 'Win one of each: a race, a climb, a hill, a hide and a convoy' : n.wins ? `Win ${n.wins} events` : `Play ${n.played === 1 ? 'an event' : `${n.played} events`}`)
-
-const DRIVING: Choice[] = [
-  { key: 'gearbox', label: 'Gearbox', help: 'Automatic shifts for you. Manual: the ▲ ▼ gear box by the speed (tap or click), or X up / Z down on a keyboard.', options: [{ v: 'auto', label: 'Automatic' }, { v: 'manual', label: 'Manual' }] },
-  { key: 'aids', label: 'Driving aids', help: 'Full: cornering and traction help, smooth like GTA. Standard: ABS and traction only. Off: the raw machine.', options: [{ v: 'full', label: 'Full' }, { v: 'standard', label: 'Standard' }, { v: 'off', label: 'Off' }] },
-  { key: 'offroadAssist', label: 'Off-road assist', help: 'On: more torque on steep ground, climbs up to 70°. Off: only what the real car can do.', options: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-] as Choice[]
 
 const GRAPHICS: Choice[] = [
   { key: 'quality', label: 'Quality', help: 'How much the world draws: grass, trees, draw distance. Auto picks the best for this device.', options: [{ v: 'auto', label: 'Auto' }, { v: 'low', label: 'Low' }, { v: 'medium', label: 'Medium' }, { v: 'high', label: 'High' }, { v: 'ultra', label: 'Ultra' }] },
@@ -128,75 +115,7 @@ const KEYS: [string, string][] = [
   ['C', 'Camp: pitch / rest'], ['B', 'Build (co-op): mark your land'], ['1 / 2', 'Overlander 4×4 / Sierra K'], ['L', 'Lights'], ['N', 'Minimap'], ['Tab', 'Map'], ['V', 'Free camera'], ['+ −', 'Zoom'], ['G', 'Time of day'], ['Shift + G', 'Weather'], ['M', 'Sound'], ['F3', 'Stats'], ['Q', 'Action wheel'], ['Esc', 'Pause'],
 ]
 
-/** THE GARAGE's vehicles (2026-11-05, the user: "car to bike must be chosen where we choose the jeep and the BMW"):
- *  the cars, and the two-wheelers they carry. */
-interface Ride { ride: RideId; car?: VehicleDef; name: string; line: string; blurb: string; img?: string }
-/** THE GARAGE'S PICTURES (2026-11-16, the user: "while selecting cars show an image of the car — now we don't know which
- *  one we are going to select"): each ride as the game draws it, in its factory colour — src/assets/ui/cars/<id>.jpg,
- *  640 × 360, made by scripts/harness/garageshots.mjs (run it again after a model changes). */
-const RIDE_IMG = import.meta.glob('../assets/ui/cars/*.jpg', { query: '?url', import: 'default', eager: true }) as Record<string, string>
-const rideImg = (id: string): string | undefined => RIDE_IMG[`../assets/ui/cars/${id}.jpg`]
-
-/** THE PICTURES IN YOUR PAINT (2026-12-03 — they showed the factory colour whatever the car was painted): each car's
- *  paint sheet (garageshots.mjs: the same view painted black over white) laid out as black + paint × (white − black),
- *  in linear light — made once per car and colour, kept as a blob's URL. Undefined till it's made (then `onReady`). */
-const PAINTED = new Map<string, string>()
-const SHEETS = new Map<string, Promise<{ k: Float32Array; w: Float32Array } | null>>()
-const LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
-const toSrgb = (l: number) => Math.round(255 * Math.max(0, Math.min(1, l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055)))
-function sheetOf(id: string): Promise<{ k: Float32Array; w: Float32Array } | null> {
-  let s = SHEETS.get(id)
-  if (!s) {
-    const url = RIDE_IMG[`../assets/ui/cars/${id}.paint.jpg`]
-    s = !url ? Promise.resolve(null) : new Promise((done) => {
-      const im = new Image()
-      im.onerror = () => done(null)
-      im.onload = () => {
-        const c = document.createElement('canvas'); c.width = 640; c.height = 720
-        const g = c.getContext('2d', { willReadFrequently: true })!
-        g.drawImage(im, 0, 0, 640, 720)
-        const d = g.getImageData(0, 0, 640, 720).data, n = 640 * 360 * 4
-        const k = new Float32Array(n), w = new Float32Array(n)
-        for (let i = 0; i < n; i++) { k[i] = LIN[d[i]]; w[i] = LIN[d[n + i]] }
-        done({ k, w })
-      }
-      im.src = url
-    })
-    SHEETS.set(id, s)
-  }
-  return s
-}
-function paintedPicture(id: string, hex: string, onReady: () => void): string | undefined {
-  const key = `${id}|${hex}`, have = PAINTED.get(key)
-  if (have) return have
-  void sheetOf(id).then((sh) => {
-    if (!sh || PAINTED.has(key)) return
-    const col = parseInt(hex.slice(1), 16), P = [LIN[(col >> 16) & 255], LIN[(col >> 8) & 255], LIN[col & 255]]
-    const c = document.createElement('canvas'); c.width = 640; c.height = 360
-    const g = c.getContext('2d')!, img = g.createImageData(640, 360), o = img.data
-    for (let i = 0; i < o.length; i += 4) {
-      for (let ch = 0; ch < 3; ch++) { const k = sh.k[i + ch], d = sh.w[i + ch] - k; o[i + ch] = toSrgb(k + P[ch] * (d > 0.004 ? d : 0)) }
-      o[i + 3] = 255
-    }
-    g.putImageData(img, 0, 0)
-    c.toBlob((b) => { if (!b) return; PAINTED.set(key, URL.createObjectURL(b)); onReady() }, 'image/jpeg', 0.9)
-  })
-  return undefined
-}
-const RIDES: Ride[] = [
-  ...VEHICLES.map((v): Ride => ({ ride: 'car', car: v, name: v.name, line: carLine(v), blurb: v.blurb, img: rideImg(v.id) })),
-  { ride: 'moto', name: 'Motorbike', line: '450 cm³ · ~80 hp · 5 gears', img: rideImg('moto'), blurb: 'A motocross bike: 310 mm of travel, ~180 km/h, climbs faces to 70°. Wheelies (↓ + throttle), stoppies, jumps and flips. Your car waits where you take it out.' },
-]
-
-const TABS: Record<Exclude<Screen, 'main'>, string[]> = { garage: ['Vehicle', 'Paint', 'Driving', 'Ranger'], settings: ['Graphics', 'Audio', 'Play', 'Co-op', 'Controls'], journal: ['Journal'], coop: ['Sessions'], online: ['Players', 'Session'] }
-
-/** A ride's picture (a tile's, the side panel's): loaded when it comes into view, never dragged. */
-function picture(src: string, name: string, cls = 'oh-car-img'): HTMLImageElement {
-  const i = document.createElement('img')
-  i.className = cls; i.src = src; i.alt = name; i.loading = 'lazy'; i.decoding = 'async'; i.draggable = false
-  i.width = 640; i.height = 360
-  return i
-}
+const TABS: Record<Exclude<Screen, 'main'>, string[]> = { settings: ['Graphics', 'Audio', 'Play', 'Co-op', 'Controls'], journal: ['Journal'], coop: ['Sessions'], online: ['Players', 'Session'] }
 
 export class Menu {
   readonly root = document.createElement('div')
@@ -256,6 +175,8 @@ export class Menu {
   }
 
   close(): void {
+    // (its garage and the 3D stage under it shut too — the game's frame draws the world again)
+    this.closeGarage(false)
     clearInterval(this.onlineTimer)
     window.removeEventListener('keydown', this.onKey, true)
     window.removeEventListener('resize', this.fitTitle)
@@ -311,7 +232,7 @@ export class Menu {
       return [
         { label: 'Resume', go: () => this.h.onResume?.() },
         ...(on ? [{ label: 'Online', note: `${on.players.length} ${on.players.length === 1 ? 'player' : 'players'}${on.offline ? ' · offline' : ''}`, go: () => this.openOnline() }] : []),
-        { label: 'Garage', go: () => this.open('garage') },
+        { label: 'Garage', go: () => this.openGarage() },
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
         ...(this.h.onHowTo ? [{ label: 'How to play', go: () => this.h.onHowTo?.() }] : []),
@@ -324,7 +245,7 @@ export class Menu {
     return [
       ...(p ? [{ label: 'Continue', note: `${(p.travelled / 1000).toFixed(1)} km · ${ago(p.savedAt)}`, go: () => this.h.onPlay?.(true) }] : []),
       { label: this.hasProgress() ? 'New game' : 'Play', note: 'The Valley', go: () => { if (this.hasProgress() && this.h.onNewGame) { this.warn = 0; this.render() } else this.h.onPlay?.(false) } },
-      { label: 'Garage', go: () => this.open('garage') },
+      { label: 'Garage', go: () => this.openGarage() },
       { label: 'Settings', go: () => this.open('settings') },
       { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
       { label: 'Co-op', note: 'with friends', go: () => void this.openCoop() },
@@ -386,82 +307,68 @@ export class Menu {
     }))
   }
 
+  /** THE GARAGE (Garage.ts): its own screen over this one; Esc back here, on GARAGE. */
+  private garageOpen: Garage | null = null
+  /** (the menus' 3D garage — oth/main.ts openMenuStage: the room, the car on its turntable; null till the game is up) */
+  private stage: { close(): void } | null = null
+  private readonly onStage = () => {
+    // (the game came up behind the title while its garage showed the picture: the room taken now, on the same tab)
+    if (!this.garageOpen || this.stage) return
+    this.closeGarage(false)
+    this.openGarage()
+  }
+  private closeGarage(back: boolean): void {
+    this.garageOpen?.close()
+    this.garageOpen = null
+    this.stage?.close()
+    this.stage = null
+    window.removeEventListener('overhill:stage', this.onStage)
+    if (!back) return
+    this.s = loadSettings()
+    this.j = this.h.journal?.() ?? loadJournal()
+    this.root.style.display = ''
+    this.screen = 'main'
+    this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === 'Garage'))
+    this.render()
+  }
+  private openGarage(): void {
+    if (this.garageOpen) return
+    const game = this.h.garage?.() ?? {}
+    const j = this.h.journal?.() ?? loadJournal()
+    const opener = (window as unknown as { __othGarageStage?: (first: string) => (Partial<GarageHost> & { close(): void }) | null }).__othGarageStage
+    const stage = opener?.(loadSettings().car) ?? null
+    this.stage = stage
+    if (!stage) window.addEventListener('overhill:stage', this.onStage)
+    const host: GarageHost = {
+      where: this.mode === 'title' ? 'title' : 'pause',
+      journal: () => this.h.journal?.() ?? j,
+      spend: (price) => { const jj = host.journal(); if (jj.coins < price) return false; jj.coins -= price; return true },
+      keep: () => saveJournal(host.journal()),
+      current: () => loadSettings().car,
+      onPick: (ride, car) => this.h.onVehicle?.(ride, car),
+      onSettings: (st, key) => { this.s = st; this.h.onSettings?.(st, key) },
+      onWear: this.h.onWear,
+      onLook: this.h.onLook,
+      ...game,
+      ...(stage ? { preview: stage.preview, previewPaint: stage.previewPaint, cam: stage.cam } : {}),
+      onClose: () => this.closeGarage(true),
+    }
+    this.root.style.display = 'none'
+    this.garageOpen = new Garage(host, false)
+  }
+
   private open(s: Screen): void {
     this.screen = s
     this.tab = 0
     this.sel = 0
     this.render()
-    if (s === 'garage') void this.loadFeats()
-  }
-
-  /** WHAT THE EVENTS HAVE EARNED THIS PLAYER (the server's — docs/events/REWARDS.md): asked when the garage opens (its
-   *  paints, its RANGER tab); null: not known (no account here yet, or no server — everything earned shows locked). */
-  private feats: Feats | null = null
-  private featsNote = ''
-  private async loadFeats(): Promise<void> {
-    try {
-      await accountSlot()
-      const a = loadAccount()
-      if (!a) { this.featsNote = 'Play co-op once (CO-OP on the title screen) and what you earn in its events is kept here.'; return }
-      this.feats = await myRewards(a)
-      this.featsNote = ''
-    } catch { this.featsNote = 'The server can\u2019t be reached — what you have earned will show when it can.' }
-    if (this.screen === 'garage') this.render()
-  }
-  private has(reward: string | undefined): boolean { return !reward || !!this.feats?.unlocked.includes(reward) }
-
-  /** GARAGE › RANGER: the titles the events pay — one worn by your name (your name tag, the pause menu's ONLINE), or
-   *  none. In a session the room is told (everyone sees it at once); outside one the server keeps it for the next. */
-  private ranger(): [HTMLElement, HTMLElement] {
-    const titles = EVENTS.rewards.titles, gear = EVENTS.rewards.gear, f = this.feats, worn = f?.title ?? ''
-    this.sel = Math.min(this.sel, titles.length + gear.length)
-    const row = (i: number, label: string, val: string, cls: string) => {
-      const b = el('button', 'oh-row' + (this.sel === i ? ' sel' : '') + cls, [el('span', '', [label]), el('span', 'oh-val', [el('b', '', [val])])])
-      b.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i) { this.sel = i; this.render() } })
-      b.addEventListener('click', () => { this.sel = i; if (i <= titles.length) this.pickTitle(i); else this.pickGear(i - titles.length - 1) })
-      return b
-    }
-    // (the GEAR after the titles: each on or off — both may be worn)
-    const on = (id: string) => !!f?.gear.includes(id)
-    const rows = [
-      row(0, 'No title', worn === '' ? 'Worn' : '', ''),
-      ...titles.map((t, k) => row(k + 1, t.name, worn === t.id ? 'Worn' : this.has(t.id) ? 'Yours' : 'Locked', this.has(t.id) ? '' : ' oh-locked')),
-      ...gear.map((g, k) => row(titles.length + 1 + k, g.name, on(g.id) ? 'On' : this.has(g.id) ? 'Off' : 'Locked', (this.has(g.id) ? '' : ' oh-locked') + (k === 0 ? ' oh-gap' : ''))),
-    ]
-    const t = this.sel > 0 && this.sel <= titles.length ? titles[this.sel - 1] : null
-    const gr = this.sel > titles.length ? gear[this.sel - titles.length - 1] : null
-    const side = el('div', 'oh-side', [
-      el('h4', '', [t ? t.name : gr ? gr.name : 'Ranger titles']),
-      el('p', '', [gr ? (this.has(gr.id) ? `Yours. Enter: ${on(gr.id) ? 'take it off your car' : 'put it on your car'} — whichever car you drive, and the others see it.` : `${needText(gr.need as Need)} to earn it.`) : t ? (this.has(t.id) ? 'Yours. Enter: wear it by your name — on your name tag and in the pause menu’s ONLINE.' : `${needText(t.need as Need)} to earn it.`) : 'Events in co-op — a race to a tower, a hill climb, king of the hill, hide & seek, a convoy, a drop race — earn you titles, paints and gear for your car, kept with your account.']),
-      ...(f ? [el('p', 'oh-note', [`Events played: ${f.played} · won: ${f.wins}`])] : []),
-      ...(this.featsNote ? [el('p', 'oh-note', [this.featsNote])] : []),
-    ])
-    return [el('div', 'oh-list', rows), side]
-  }
-
-  /** GEAR k on or off (the title kept as it is). */
-  private pickGear(k: number): void {
-    const g = EVENTS.rewards.gear[k]
-    if (!g || !this.feats || !this.has(g.id)) return
-    const now = this.feats.gear, gear = now.includes(g.id) ? now.filter((x) => x !== g.id) : [...now, g.id], title = this.feats.title
-    const done = this.h.onWear ? this.h.onWear(title, gear).then(() => ({ ...this.feats!, gear })) : (async () => { const a = loadAccount(); if (!a) throw new Error('no account'); return putLook(a, title, gear) })()
-    void done.then((f) => { this.feats = f; this.featsNote = ''; this.h.onLook?.(f.title, f.gear) }, (e) => { this.featsNote = e instanceof Error ? e.message : 'Not now' }).then(() => { if (this.screen === 'garage') this.render() })
-  }
-
-  private pickTitle(i: number): void {
-    const id = i === 0 ? '' : EVENTS.rewards.titles[i - 1].id
-    if (!this.feats || !this.has(id || undefined)) return
-    const gear = this.feats.gear
-    // (in a session: the room's — everyone sees it now; outside: the server's own word)
-    const done = this.h.onWear ? this.h.onWear(id, gear).then(() => ({ ...this.feats!, title: id })) : (async () => { const a = loadAccount(); if (!a) throw new Error('no account'); return putLook(a, id, gear) })()
-    void done.then((f) => { this.feats = f; this.featsNote = ''; this.h.onLook?.(f.title, f.gear) }, (e) => { this.featsNote = e instanceof Error ? e.message : 'Not now' }).then(() => { if (this.screen === 'garage') this.render() })
   }
 
   private panel(): HTMLElement {
     const scr = this.screen as Exclude<Screen, 'main'>
     const tabs = TABS[scr]
     const head = el('div', 'oh-head', [
-      el('h2', '', [scr === 'garage' ? 'Garage' : scr === 'journal' ? 'Journal' : scr === 'coop' ? 'Co-op' : scr === 'online' ? 'Online' : 'Settings']),
+      el('h2', '', [scr === 'journal' ? 'Journal' : scr === 'coop' ? 'Co-op' : scr === 'online' ? 'Online' : 'Settings']),
       el('div', 'oh-tabs', tabs.map((t, i) => {
         const b = el('button', 'oh-tab' + (i === this.tab ? ' sel' : ''), [t])
         b.addEventListener('click', () => { this.tab = i; this.sel = 0; this.render() })
@@ -477,14 +384,11 @@ export class Menu {
   /** The tab's list and its side panel (what the selection means). */
   private body(): [HTMLElement, HTMLElement] {
     const t = TABS[this.screen as Exclude<Screen, 'main'>][this.tab]
-    if (t === 'Vehicle') return this.cars()
-    if (t === 'Paint') return this.paints()
-    if (t === 'Ranger') return this.ranger()
     if (t === 'Journal') return this.journal()
     if (t === 'Sessions') return this.coop()
     if (t === 'Players' || t === 'Session') return this.online()
-    if (t === 'Controls') return [el('div', 'oh-list', [el('div', 'oh-side', [el('div', 'oh-keys', KEYS.flatMap(([k, d]) => [el('kbd', '', [k]), el('span', '', [d])]))])]), el('div', 'oh-side', [el('h4', '', ['Controls']), el('p', '', ['Keyboard, or the on-screen pads on a touch screen. The round button top right (Q) opens the action wheel: pause, map, minimap, bike, winch, reset, lights, time, weather, sound. A gamepad comes later.'])])]
-    const rows = t === 'Driving' ? DRIVING : t === 'Graphics' ? GRAPHICS : t === 'Co-op' ? COOP : t === 'Play' ? PLAY : AUDIO
+    if (t === 'Controls') return [el('div', 'oh-list', [el('div', 'oh-side', [el('div', 'oh-keys', KEYS.flatMap(([k, d]) => [el('kbd', '', [k]), el('span', '', [d])]))])]), el('div', 'oh-side', [el('h4', '', ['Controls']), el('p', '', [`Keyboard, or the on-screen pads on a touch screen. The round button top right (Q) opens the action wheel: pause, map, minimap, ${MOTO_ON ? 'bike, ' : ''}winch, reset, lights, time, weather, sound. A gamepad comes later.`])])]
+    const rows = t === 'Graphics' ? GRAPHICS : t === 'Co-op' ? COOP : t === 'Play' ? PLAY : AUDIO
     this.sel = Math.min(this.sel, rows.length - 1)
     const list = el('div', 'oh-list', rows.map((c, i) => this.row(c, i)))
     const c = rows[this.sel]
@@ -510,103 +414,6 @@ export class Menu {
     ;(this.s as unknown as Record<string, unknown>)[c.key] = next.v
     saveSettings(this.s)
     this.h.onSettings?.(this.s, c.key)
-    this.render()
-  }
-
-  private chosen(r: Ride): boolean { return r.ride === (this.s.ride ?? 'car') && (r.ride !== 'car' || r.car!.id === this.s.car) }
-
-  /** (the garage: a car asked to be bought — clicked once more, it is) */
-  private buyAsk: string | null = null
-  private buyNote = ''
-
-  private cars(): [HTMLElement, HTMLElement] {
-    this.sel = Math.min(this.sel, RIDES.length - 1)
-    this.j = this.h.journal?.() ?? loadJournal()
-    const tiles = RIDES.map((r, i) => {
-      const on = this.chosen(r), locked = !!r.car && !owns(this.j, r.car.id)
-      const b = el('button', 'oh-car' + (i === this.sel ? ' sel' : '') + (on ? ' chosen' : '') + (locked ? ' locked' : ''), [
-        ...(r.img ? [picture(this.imgOf(r), r.name)] : []), el('h3', '', [r.name]), el('p', '', [r.line]), ...(on ? [el('span', 'oh-tag', ['Selected'])] : []),
-        ...(locked ? [el('span', 'oh-tag oh-lock', [`🔒 ${carPrice(r.car!.id)} ◆`])] : []),
-      ])
-      b.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i) { this.sel = i; this.render() } })
-      b.addEventListener('click', () => { this.sel = i; this.pickCar(i) })
-      return b
-    })
-    const r = RIDES[this.sel]
-    // (a car not yours yet: its price, what you have, BUY — clicked again to confirm)
-    const locked = !!r.car && !owns(this.j, r.car.id), price = r.car ? carPrice(r.car.id) : 0
-    const buy: HTMLElement[] = []
-    if (locked) {
-      const asking = this.buyAsk === r.car!.id, can = this.j.coins >= price
-      const btn = el('button', 'oh-buy' + (can ? '' : ' poor'), [asking ? `Confirm · ${price} ◆` : `Buy · ${price} ◆`])
-      btn.addEventListener('click', (e) => { e.stopPropagation(); this.pickCar(this.sel) })
-      buy.push(el('p', 'oh-note', [can ? `You have ${this.j.coins} ◆ — find places and climb the towers to earn more.` : `You have ${this.j.coins} ◆ — ${price - this.j.coins} more to find: places, towers, regions.`]), btn)
-      if (this.buyNote) buy.push(el('p', 'oh-note oh-err', [this.buyNote]))
-    }
-    return [el('div', 'oh-list', [el('div', 'oh-cars', tiles)]), el('div', 'oh-side', [...(r.img ? [picture(this.imgOf(r), r.name, 'oh-side-img')] : []), el('h4', '', [r.name]), el('p', '', [r.blurb]), ...buy, ...(r.car ? [stats(r.car)] : [])])]
-  }
-
-  /** A ride's picture in the paint it has (or `hex`: a swatch looked at) — its factory picture till that's made. */
-  private imgOf(r: Ride, hex: string | null = r.car ? this.s.paints[r.car.id] ?? null : null): string {
-    if (!r.car || !hex) return r.img!
-    return paintedPicture(r.car.id, hex, () => { if (this.screen === 'garage') this.render() }) ?? r.img!
-  }
-
-  private pickCar(i: number): void {
-    const r = RIDES[i]
-    // NOT YOURS YET: the first click asks, the second buys — if the purse holds it
-    if (r.car && !owns(this.j, r.car.id)) {
-      const id = r.car.id as CarId, price = carPrice(id)
-      this.buyNote = ''
-      if (this.buyAsk !== id) { this.buyAsk = id; this.render(); return }
-      this.buyAsk = null
-      if (this.j.coins < price) { this.buyNote = `Not enough ◆: ${price} needed, you have ${this.j.coins}`; this.render(); return }
-      const ok = this.h.onBuy ? this.h.onBuy(id, price) : (() => { const j = loadJournal(); if (j.coins < price) return false; j.coins -= price; j.cars = [...(j.cars ?? []), id]; saveJournal(j); return true })()
-      this.j = this.h.journal?.() ?? loadJournal()
-      if (!ok) { this.buyNote = 'Not enough ◆'; this.render(); return }
-    }
-    this.buyAsk = null
-    this.s.ride = r.ride
-    if (r.car) this.s.car = r.car.id as CarId
-    saveSettings(this.s)
-    // (in the pause menu it's taken at once)
-    this.h.onVehicle?.(this.s.ride, this.s.car)
-    this.render()
-  }
-
-  /** THE PAINT of the car picked in the garage: FREE (2026-11-16, the user: "it must be free" — it cost coins), and each
-   *  car its own — the first swatch its FACTORY colour, the real machine's (the catalogue's `stock.paint`). */
-  private paints(): [HTMLElement, HTMLElement] {
-    this.sel = Math.min(this.sel, SWATCHES.length - 1)
-    const def = vehicleDef(this.s.car), mine = this.s.paints[this.s.car] ?? null
-    const sw = SWATCHES.map((p, i) => {
-      const locked = !this.has(p.reward)
-      const b = el('button', 'oh-swatch' + (p.hex === null ? ' own' : '') + (i === this.sel ? ' sel' : '') + (p.hex === mine ? ' chosen' : '') + (locked ? ' locked' : ''), p.hex === null ? [el('span', 'oh-price', ['FACTORY'])] : locked ? [el('span', 'oh-price', ['EVENTS'])] : [])
-      b.style.background = p.hex ?? def.stock.paint
-      b.title = p.hex === null ? `${def.paintName ?? 'Factory colour'} — the ${def.name}'s own` : p.name
-      b.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i) { this.sel = i; this.render() } })
-      b.addEventListener('click', () => { this.sel = i; this.pickPaint(i) })
-      return b
-    })
-    const p = SWATCHES[this.sel]
-    const name = p.hex === null ? (def.paintName ?? 'Factory colour') : p.name
-    const rw = p.reward ? EVENTS.rewards.paints.find((q) => q.id === p.reward) : null
-    const help = p.hex === null ? `The ${def.name}'s factory colour${def.paintNote ? ` — ${def.paintNote}` : ''}. Every car starts in its own.`
-      : rw && !this.has(rw.id) ? `An event paint, not yet yours: ${needText(rw.need as Need).toLowerCase()} in co-op to earn it.${this.feats ? ` You have played ${this.feats.played}, won ${this.feats.wins}.` : ` ${this.featsNote}`}`
-      : `Enter or click to paint the ${def.name}. ${rw ? 'Earned in the events' : 'Free'} — and only this car: the others keep theirs.`
-    // (the car in the swatch looked at — its picture painted so)
-    const ride = RIDES.find((q) => q.car?.id === this.s.car)
-    const pic = ride?.img ? [picture(this.imgOf(ride, p.hex), ride.name, 'oh-side-img')] : []
-    return [el('div', 'oh-list', [el('div', 'oh-swatches', sw)]), el('div', 'oh-side', [...pic, el('h4', '', [name]), el('p', '', [help])])]
-  }
-
-  private pickPaint(i: number): void {
-    const p = SWATCHES[i]
-    if (!this.has(p.reward)) return
-    if (p.hex === null) delete this.s.paints[this.s.car]
-    else this.s.paints[this.s.car] = p.hex
-    saveSettings(this.s)
-    this.h.onSettings?.(this.s, 'paints')
     this.render()
   }
 
@@ -928,6 +735,8 @@ export class Menu {
   // ---------------------------------------------------------------------------------------------------- the keys
   private key(e: KeyboardEvent): void {
     const c = e.code
+    // (the garage over this menu: its keys — this listener comes first, before anything the game behind has)
+    if (this.garageOpen) { this.garageOpen.key(e); return }
     if (this.view.querySelector('.oh-loading')) return
     e.stopPropagation() // (the game doesn't see keys while a menu is open)
     if (this.screen === 'coop') { this.coopKey(e); return }
@@ -954,32 +763,9 @@ export class Menu {
     }
     const t = TABS[this.screen as Exclude<Screen, 'main'>]
     const tabName = t[this.tab]
-    if (c === 'Escape' || c === 'Backspace') { const back = this.screen === 'garage' ? 'Garage' : this.screen === 'journal' ? 'Journal' : 'Settings'; this.screen = 'main'; this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === back)); this.render(); e.preventDefault(); return }
+    if (c === 'Escape' || c === 'Backspace') { const back = this.screen === 'journal' ? 'Journal' : 'Settings'; this.screen = 'main'; this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === back)); this.render(); e.preventDefault(); return }
     if (c === 'KeyQ' || c === 'KeyE') { this.tab = (this.tab + (c === 'KeyE' ? 1 : t.length - 1)) % t.length; this.sel = 0; this.render(); return }
-    const grid = tabName === 'Vehicle' ? RIDES.length : tabName === 'Paint' ? SWATCHES.length : 0
-    if (grid) {
-      const cols = tabName === 'Vehicle' ? 2 : Math.max(1, Math.round((this.view.querySelector('.oh-swatches')?.clientWidth ?? 400) / 56))
-      if (c === 'ArrowRight' || c === 'KeyD') this.sel = Math.min(grid - 1, this.sel + 1)
-      else if (c === 'ArrowLeft' || c === 'KeyA') this.sel = Math.max(0, this.sel - 1)
-      else if (c === 'ArrowDown' || c === 'KeyS') this.sel = Math.min(grid - 1, this.sel + cols)
-      else if (c === 'ArrowUp' || c === 'KeyW') this.sel = Math.max(0, this.sel - cols)
-      else if (c === 'Enter' || c === 'Space') { if (tabName === 'Vehicle') this.pickCar(this.sel); else this.pickPaint(this.sel); e.preventDefault(); return }
-      else return
-      e.preventDefault()
-      this.render()
-      return
-    }
-    if (tabName === 'Ranger') {
-      const n = EVENTS.rewards.titles.length + 1
-      if (c === 'ArrowDown' || c === 'KeyS') this.sel = (this.sel + 1) % n
-      else if (c === 'ArrowUp' || c === 'KeyW') this.sel = (this.sel + n - 1) % n
-      else if (c === 'Enter' || c === 'Space') { this.pickTitle(this.sel); e.preventDefault(); return }
-      else return
-      e.preventDefault()
-      this.render()
-      return
-    }
-    const rows = tabName === 'Driving' ? DRIVING : tabName === 'Graphics' ? GRAPHICS : tabName === 'Audio' ? AUDIO : tabName === 'Co-op' ? COOP : tabName === 'Play' ? PLAY : []
+    const rows = tabName === 'Graphics' ? GRAPHICS : tabName === 'Audio' ? AUDIO : tabName === 'Co-op' ? COOP : tabName === 'Play' ? PLAY : []
     if (!rows.length) return
     if (c === 'ArrowDown' || c === 'KeyS') this.sel = (this.sel + 1) % rows.length
     else if (c === 'ArrowUp' || c === 'KeyW') this.sel = (this.sel + rows.length - 1) % rows.length
@@ -1018,23 +804,3 @@ function ago(t: number): string {
  *  followed threw away the very button being tapped — its click never came (the phone's taps that did nothing). */
 const hover = (e: Event): boolean => (e as PointerEvent).pointerType === 'mouse'
 
-function carLine(v: VehicleDef): string {
-  const s = v.spec
-  return `${s.drive.layout.replace('-permanent', '').replace('AWD', '4×4')} · ${Math.round(s.power.peakPower * 1.341)} hp · ${s.transmission.kind === 'auto' ? 'automatic' : 'manual'}`
-}
-
-/** The car's numbers as bars, each against the stronger of the two cars. */
-function stats(v: VehicleDef): HTMLElement {
-  const max = (f: (d: VehicleDef) => number) => Math.max(...VEHICLES.map(f))
-  const rows: [string, number, number, string][] = [
-    ['Power', v.spec.power.peakPower, max((d) => d.spec.power.peakPower), `${Math.round(v.spec.power.peakPower * 1.341)} hp`],
-    ['Torque', v.spec.power.peakTorque, max((d) => d.spec.power.peakTorque), `${v.spec.power.peakTorque} N·m`],
-    ['Weight', v.spec.mass.kerb, max((d) => d.spec.mass.kerb), `${v.spec.mass.kerb} kg`],
-    ['Top speed', v.spec.published?.topSpeed ?? 0, max((d) => d.spec.published?.topSpeed ?? 0), `${v.spec.published?.topSpeed ?? '–'} km/h`],
-  ]
-  return el('div', 'oh-stats', rows.map(([l, x, m, txt]) => {
-    const bar = document.createElement('i')
-    bar.style.setProperty('--w', `${Math.round((x / Math.max(m, 1e-6)) * 100)}%`)
-    return el('div', 'oh-stat', [el('span', '', [l]), bar, el('span', '', [txt])])
-  }))
-}

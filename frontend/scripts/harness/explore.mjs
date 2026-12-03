@@ -2,7 +2,7 @@
 //   1 the map under fog (every region locked; only the towers shown)
 //   2 on foot to the first tower (Eagle Point, by the start), F: the climb up the ladder, over the top, the survey,
 //     the camera's sweep round the tower, the map burning open — filmed frame by frame; the money in; F: down again
-//   3 the car crashed, driven slowly into the nearest repair shop: the door rolls down, the car comes out mended, paid
+//   3 the car crashed, driven slowly into a repair shop's yellow circle: its GARAGE (docs/GARAGE.md) — REPAIR, paid, out
 //   4 crashed again and towed (the wheel): mended at a shop, paid with the truck
 //   5 (co-op, CO=1) A climbs a tower: B gets the region and the money too
 // Needs the dev server and (for 5) the server.   env: PORT (5200), TIER (high), CO (0),
@@ -69,8 +69,8 @@ await phase(A, 'map open (fog)')
 {
   const s = await st(A)
   check(s.unlocked.length === 0, `no region unlocked at the start (${s.unlocked.length})`)
-  const hidden = await A.evaluate(() => { const w = window.__oth.world, lm = w.landmarks; return { hidden: w.places.filter((l) => lm.hidden(l)).length, towers: w.places.filter((l) => window.__oth.regions.ofTower(l.id) && !lm.hidden(l)).length, all: w.places.length } })
-  check(hidden.hidden > 30 && hidden.towers === 5, `under fog: ${hidden.hidden} of ${hidden.all} places hidden, the 5 towers shown`)
+  const hidden = await A.evaluate(() => { const w = window.__oth.world, lm = w.landmarks, R = window.__oth.regions; return { hidden: w.places.filter((l) => lm.hidden(l)).length, towers: w.places.filter((l) => R.ofTower(l.id) && !lm.hidden(l)).length, regions: R.list.length, garages: w.places.filter((l) => l.kind === 'shop' && !lm.hidden(l)).length, all: w.places.length } })
+  check(hidden.hidden > 30 && hidden.towers === hidden.regions && hidden.garages === 4, `under fog: ${hidden.hidden} of ${hidden.all} places hidden, the ${hidden.towers} towers (of ${hidden.regions} regions) and the ${hidden.garages} garages shown`)
   await A.keyboard.press('Tab'); await sleep(1200)
   await shot(A, '1_map_fog')
   await A.keyboard.press('Tab'); await sleep(400)
@@ -142,8 +142,8 @@ console.log('\n— 3 · a repair shop —')
   const before = await A.evaluate(() => {
     const o = window.__oth, dm = o.car.damage
     dm.hit(0, 0.6, -2.1, 0, 0, 1, 12, 'crash'); dm.hit(0.8, 0.7, -1.5, -1, 0, 0.3, 9, 'crash')
-    const s = o.shops.list.find((q) => q.l.name === 'Summit Repairs'), at = o.shops.spot(s, true)
-    o.car.physics.follow(at.x, at.z); o.car.sim.place(at.x, o.height(at.x, at.z) + 0.8, at.z, at.heading)
+    const s = o.shops.list.find((q) => q.l.name === 'Summit Repairs'), at = o.shops.local(s, 0, 0, 17.5)
+    o.car.physics.follow(at.x, at.z); o.car.sim.place(at.x, o.height(at.x, at.z) + 0.8, at.z, s.l.rot)
     return { cost: dm.cost, whole: dm.whole }
   })
   check(!before.whole && before.cost > 0, `the car crashed: a ${before.cost} ◆ repair`)
@@ -152,14 +152,20 @@ console.log('\n— 3 · a repair shop —')
   const c0 = (await st(A)).coins
   await phase(A, 'repair shop')
   await A.keyboard.down('KeyW'); await sleep(1300); await A.keyboard.up('KeyW')
-  let held = false
-  for (let i = 0; i < 30; i++) { await sleep(300); const s = await st(A); if (s.cam) { held = true; if (i % 2 === 0) await shot(A, `3b_shop_${String(i).padStart(2, '0')}`) } else if (held) break }
+  await A.waitForFunction(() => window.__oth.garage?.ui, { timeout: 15000, polling: 200 }).catch(() => {})
+  const g = await A.evaluate(() => window.__oth.garage)
+  check(g?.ui?.tab === 'Repair', `driven into the circle: the garage, on REPAIR (${g?.name}, ${g?.ui?.tab})`)
+  await sleep(800)
+  await shot(A, '3b_garage')
+  await A.keyboard.press('Enter'); await sleep(800)
+  await A.keyboard.press('Escape')
+  await A.waitForFunction(() => !window.__oth.garage, { timeout: 20000, polling: 200 }).catch(() => {})
+  await sleep(1500)
   const after = await A.evaluate(() => ({ whole: window.__oth.car.damage.whole }))
   const c1 = (await st(A)).coins
-  check(held, 'driven in: the door came down (the cut scene played)')
   check(after.whole, 'the car came out mended')
   const lr = await A.evaluate(() => window.__oth.lastRepair)
-  check(!!lr && c0 - c1 === lr.paid && lr.paid === Math.min(lr.cost, c0), `paid what the mending cost when the door came down: ${c0 - c1} ◆ (${lr?.cost} ◆; ${c0} → ${c1})`)
+  check(!!lr && c0 - c1 === lr.paid && lr.paid === Math.min(lr.cost, c0), `paid what the mending cost: ${c0 - c1} ◆ (${lr?.cost} ◆; ${c0} → ${c1})`)
   await shot(A, '3c_after_shop')
 }
 
@@ -189,13 +195,13 @@ console.log('\n— 5 · buying a car —')
   const c0 = (await st(A)).coins
   await A.keyboard.press('Escape'); await sleep(700)
   await A.evaluate(() => [...document.querySelectorAll('.oh-item')].find((e) => /garage/i.test(e.textContent))?.click()); await sleep(700)
-  const tile = await A.evaluate(() => { const t = [...document.querySelectorAll('.oh-car')].find((e) => /Steppe/.test(e.textContent)); const locked = t?.classList.contains('locked'); t?.click(); return { locked, text: t?.textContent ?? '' } })
+  const tile = await A.evaluate(() => { const t = [...document.querySelectorAll('.gx-tile')].find((e) => /Steppe/.test(e.textContent)); const locked = t?.classList.contains('locked'); t?.click(); return { locked, text: t?.textContent ?? '' } })
   check(tile.locked, `the Steppe is locked in the garage (${tile.text.replace(/\s+/g, ' ').slice(0, 60)})`)
   await sleep(500)
   await shot(A, '5a_garage_locked')
-  await A.evaluate(() => document.querySelector('.oh-buy')?.click()); await sleep(400)
+  await A.evaluate(() => document.querySelector('.gx-panel .gx-act')?.click()); await sleep(400)
   await shot(A, '5b_garage_confirm')
-  await A.evaluate(() => document.querySelector('.oh-buy')?.click()); await sleep(1500)
+  await A.evaluate(() => document.querySelector('.gx-panel .gx-act')?.click()); await sleep(1500)
   const c1 = (await st(A)).coins, owned = await A.evaluate(() => window.__oth.carsOwned)
   check(owned.includes('steppe') && c0 - c1 === 400, `bought the Steppe: ${c0 - c1} ◆ (${owned.join(', ')})`)
   await shot(A, '5c_garage_bought')

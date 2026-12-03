@@ -25,7 +25,7 @@ for (const id of ids) {
   const p = await b.newPage()
   const errs = []
   p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/favicon|404/.test(m.text())) errs.push(m.text().slice(0, 200)) })
-  await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=ultra&dpr=fixed&time=0&hour=13&weather=clear&sound=0&save=0&radar=0&${id === 'moto' ? 'ride=moto' : `car=${id}`}`, { waitUntil: 'load', timeout: 120000 })
+  await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=ultra&dpr=fixed&time=0&hour=13&weather=clear&sound=0&save=0&radar=0&${id === 'moto' ? 'ride=moto&moto=1' : `car=${id}`}`, { waitUntil: 'load', timeout: 120000 })
   await p.waitForFunction(() => window.__oth && window.__oth.ready && window.__oth.car.sim, { timeout: 180000, polling: 200 })
   await sleep(2500)
   await p.bringToFront()

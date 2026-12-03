@@ -402,8 +402,23 @@ function lean(m: pc.Mesh, geo: BufferGeometry, streams: Pick['streams']): void {
   if (!(gfx().device as unknown as { wgpu?: unknown }).wgpu) return
   vb.__src = { geo, streams: streams.slice() }
   vb.storage = EMPTY
+  countWhole(vb)
   const ib = m.indexBuffer[0] as LeanIb | undefined
-  if (ib && geo.index && ib.storage !== EMPTY) { ib.__src = geo; ib.storage = EMPTY }
+  if (ib && geo.index && ib.storage !== EMPTY) { ib.__src = geo; ib.storage = EMPTY; countWhole(ib) }
+}
+/** (PlayCanvas takes a buffer's CPU copy's length off its count of the GPU's memory when it's destroyed — a lean one's is
+ *  nothing, so the count only grew: 2026-12-04, garagemem.mjs — the cars switched in the garage "grew" it 43 MB a round
+ *  that the GPU had back. What was sent is taken off instead.) */
+const counted = new WeakSet<object>()
+function countWhole(b: LeanVb | LeanIb): void {
+  if (counted.has(b)) return
+  counted.add(b)
+  const destroy = b.destroy.bind(b)
+  b.destroy = () => {
+    const d = b.device as unknown as { _vram?: { vb: number; ib: number } } | null, live = (b as unknown as { impl?: { initialized?: boolean } }).impl?.initialized
+    if (d?._vram && live && b.storage === EMPTY) { if (b instanceof pc.IndexBuffer) d._vram.ib -= b.numBytes; else d._vram.vb -= b.numBytes }
+    destroy()
+  }
 }
 function unlean(m: pc.Mesh): void {
   keepCopy.add(m)

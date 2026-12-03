@@ -806,3 +806,23 @@ builds previewed side by side (:4175 the morning's from `git archive cfde7e2`, :
 
 No difference above the noise (0.2 %): the grass's triangles went (−10–16 %), and the frame time didn't move with
 them. Draws the same (+1 at the lake and the oasis). The cars' cabin cut costs 13–73 ms a car once, at its load.
+
+## 2026-12-04 — every way and every place checked again (the user: "check all fps drop and fix all")
+
+**Every way on a phone's CPU** (`waytour.mjs` on a production build, :4174, CPU ×4, 145 ways — 185 km, 266 729
+frames): **35 frames over 70 ms (0.013 %; 0.03 % the last tour)**. None in the game's own frame — all "(no game
+frame)": the collector and the browser, mostly a single 70–98 ms frame. Track 0's 635 ms is the start; track 50's four
+are its first metres after the harness sets the car down (a 0.39 km track). "road N 0.00 km" lines are ways under 40 m
+the harness skips.
+
+**Every place** (`funtour.mjs`, 98 spots at ULTRA): all held, no page errors, 137–144 fps (vsync's 144) — but for
+**the World Tree: 3 fps for five seconds** (the Root Spring beside it: the same). The car was set down 30 m from the
+tree's middle — inside its trunk's box (the tree 320 m: two boxes 23.9 m a side). The car's body is its exact mesh, a
+trimesh: in the box it made **~98 000 contacts, 115 ms a physics step** till it was pushed out. Any set-down inside a
+static box did the same — a race's grid, co-op's start, the car brought to the bike, a save, another car from the
+garage. Fixed: **`Physics.clearSpot`** — the car's box asked against all its exact body meets (a VehicleMesh's query:
+walls, places' boxes, rocks, trunks, props; the ground and decks leave it out), on dry land, rings out to 60 m;
+`Vehicle.placeAt` and a car's build use it. The step there: 115 → 0.4 ms. (Copper Mine's 23 fps in that run did not
+come again — 274 fps twice: the user's own Chrome open beside it.) The three outland lakes "with no ground" are the
+harness's: their place's radius past its 60 m reach, every spot water — the same lakes held from their shores.
+`garagetest.mjs`, `coopgarage.mjs`: all pass after it.

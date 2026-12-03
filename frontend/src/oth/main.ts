@@ -13,6 +13,10 @@ import { HowTo } from './HowTo'
 import { QuestLog } from './QuestLog'
 import { Tour } from './Tour'
 import { Menu } from '../ui/Menu'
+import { Garage, type GarageHost } from '../ui/Garage'
+import { GarageCam, restoreLight, studioLight } from './GarageSet'
+import { GarageRoom, TABLE } from './GarageRoom'
+import { loadVehicle, releaseVehicles, vehiclesKept } from '../assets/loadModels'
 import { Atmosphere, LOOK } from './Atmosphere'
 import { Bike, MotoBike } from './Bike'
 import { Plane } from './Plane'
@@ -52,7 +56,7 @@ import { Sky } from './Sky'
 import { TerrainShadow } from './TerrainShadow'
 import { TREE_STRIDE } from './Trees'
 import { TyreTracks } from './TyreTracks'
-import { Vehicle } from './Vehicle'
+import { factoryPaint, RemoteCar, Vehicle } from './Vehicle'
 import { type TowCar, Winch } from './Winch'
 import { ActionWheel, ICONS } from './Wheel'
 import { Say } from './Say'
@@ -81,9 +85,11 @@ import { Companion, type CompanionKind } from './Companion'
 import type RAPIER_NS from '@dimforge/rapier3d-compat'
 type RapierBody = RAPIER_NS.RigidBody
 import { Arsenal, FPP_ARMED_FOV, Pickups, type WeaponId, weaponMaterial } from './Weapons'
-import { WEAPONS_ON } from './features'
+import { MOTO_ON, WEAPONS_ON } from './features'
 import { aimLodEye, lodEye } from './LodEye'
 import type { SkySet, WireWeapon } from '../net/wire'
+import { Builder } from './Bridges'
+import { coplanarLog } from '../assets/loadModels'
 
 /**
  * OVERHILL — the game: its own world and renderer. Boot: tier → map data → paint texture → atmosphere, terrain, grass,
@@ -308,6 +314,8 @@ async function boot() {
   physics.addLandmarks(world.landmarks.colliders)
   physics.addPropColliders(world.props.colliders)
   const car = new Vehicle(map, physics, atmos, shadow, tier, env.farGrid)
+  // (each car's garage upgrades — docs/GARAGE.md: its sheet as fitted, every time it's built)
+  car.upgradesOf = (id) => journal.upgrades?.[id]
   if (q.get('paint')) car.paint = '#' + q.get('paint')!.replace('#', '')
   // THE EVENTS' GEAR we wear (Gear.ts — docs/events/REWARDS.md): our account's, asked once (solo — in a session the
   // room tells us our own look); GARAGE › RANGER changes it. ?gear=rack,lightbar: worn whatever the account (the shots)
@@ -340,7 +348,8 @@ async function boot() {
   // (fetched and made AFTER the load — 2026-11-28, the loading pass: ~1 s of it for what's only taken out by hand;
   //  warmed hidden, then on the car: no stall as it shows)
   let motoReady = false
-  void moto.load(motoUrl, riderUrl).then(async () => {
+  // (MOTO_ON off — features.ts: never fetched, never taken out)
+  if (MOTO_ON) void moto.load(motoUrl, riderUrl).then(async () => {
     await renderer.compileAsync(moto.root, camera, scene)
     scene.add(moto.root, moto.shadowMesh)
     motoReady = true
@@ -875,6 +884,7 @@ async function boot() {
    *  in the car from it (the car brought to you from > 15 m away). */
   const toggleRide = (which: Bike = moto) => {
     if (!car.sim || !which.makeSim || cut) return
+    if (which === moto && !MOTO_ON) return
     if (which === moto && !motoReady) { toast('The motorbike is on its way — a moment', 2000); return }
     if (onFoot) {
       // on foot: onto it where it's parked (near), or off the car beside you (it's carried on it)
@@ -1228,6 +1238,8 @@ async function boot() {
   const applyRide = async (r: 'car' | 'moto', carId: string) => {
     if (cut || !car.sim) return
     if (flying) { toast('Land and get out of the plane first'); return }
+    // (the motorbike off — features.ts: a pick of it, from an old save or menu, is the car)
+    if (r === 'moto' && !MOTO_ON) r = 'car'
     clearFallen(r === 'moto' ? moto : undefined)
     if (r === 'car') {
       // (each car its own paint — settings `paints`; none: its factory colour)
@@ -2153,21 +2165,10 @@ async function boot() {
     }
   }
 
-  // ---- THE REPAIR SHOPS (GTA's): driven into slowly, the door rolled down, the car mended, the price paid
-  let shopLast: Shop | null = null
+  // ---- THE REPAIR SHOPS (GTA's) — the tow brings a wreck to one and it's mended there (shopRepair); driven to, their
+  //      GARAGE (below: the yellow circle on the apron)
   /** (the harness) the last repair's price and what was paid */
   let lastRepair: { cost: number; paid: number } | null = null
-  const shopWatch = () => {
-    if (cut || camHold || !driving || onFoot || riding || flying || !car.sim) { if (!camHold) shopLast = null; return }
-    // (driven in at a crawl or up to 25 km/h: the shop takes it — the brakes on in the bay, as GTA's does)
-    const s = car.speedKmh < 25 ? shops.bayAt(car.pos.x, car.pos.z) : null
-    if (s === shopLast) return
-    shopLast = s
-    if (!s) return
-    const dm = car.damage
-    if (!dm || dm.whole) { toast(`${s.l.name} · nothing to mend — the car's in fine shape`, 3000); return }
-    shopRepair(s, 0)
-  }
   /** What the car's mending costs here, and towed (+ the truck). */
   const towPrice = () => Math.min((car.damage?.cost ?? 0) + REWARD.tow, journal.coins)
   /** Mended at shop `s`: held in the bay, the door rolled down while the camera waits outside, the car mended, paid
@@ -2207,6 +2208,370 @@ async function boot() {
       }
     }
   }
+  // ---- THE GARAGE (2026-12-03 — docs/GARAGE.md; the user: "show a yellow circle like in GTA, and when you go there
+  //      it shows your garage — upgrades, paint, repair, each for money"): drive into a repair shop's circle slowly and
+  //      the car is taken into the bay, the door comes down, and the GARAGE opens over it (ui/Garage.ts) — the camera
+  //      round the car (GarageSet.ts: the workshop inside, the car turned by a drag), everything else of the world taken
+  //      out of the draw and its updates stopped while you're in there (garageFocus — the user: "at that time unload
+  //      the cost-consuming things"). In co-op ONE player a garage (the server's lock — `garage` on the wire): the
+  //      others see its door down and its circle red, and are told who's in it. The pause menu's GARAGE works anywhere.
+  /** (settle: seconds the physics still runs — the car let down onto its wheels after it's put in the bay; then the
+   *  physics stops till you leave: nothing moves in there but what the turntable turns) */
+  interface InGarage { s: Shop; ui: Garage | null; cam: GarageCam; driven: string; at: { x: number; y: number; z: number; heading: number }; light: ReturnType<typeof studioLight> | null; stash: GFX.Group | null; leaving: boolean; settle: number }
+  let garage: InGarage | null = null
+  /** THE ROOM (GarageRoom.ts): built the first time a garage is entered, kept (3 draws, ~0.6 MB) */
+  let garageRoom: GarageRoom | null = null
+  /** The circle we were last taken in by (not again till we've left it); the "slow down" said a moment ago. */
+  let garageNear: Shop | null = null
+  let garageSlowT = 0
+  /** (the harness) what the last garage visit saw */
+  const garageLog: string[] = []
+  const garageWatch = (dt: number) => {
+    garageSlowT -= dt
+    // (co-op, 2026-12-04 — the user: "all can use it": no garage held by anyone; each player's garage is their own room.
+    //  Ours shown as ours: its door down behind us)
+    for (const sh of shops.list) shops.setBusy(sh, garage?.s === sh ? 'mine' : 'free')
+    if (garage) return
+    const s = driving && !onFoot && !riding && !flying && !passenger && !cut && !camHold && !climb && !pause && !behindTitle && !mapView.isOpen && car.sim ? shops.markAt(car.pos.x, car.pos.z) : null
+    if (!s) { garageNear = null; return }
+    if (s === garageNear) return
+    if (car.speedKmh > 25) { if (garageSlowT <= 0) { toast('Slow down to drive into the garage', 1800); garageSlowT = 3 } return }
+    garageNear = s
+    void enterGarage(s)
+  }
+  /** EVERYTHING BUT THE CAR OUT OF THE DRAW: the scene's other children put in one group kept OUT of the scene — none is
+   *  drawn, culled, sorted, walked or has its matrices updated (the renderer lets their draws go from its layer once, on
+   *  the way in, and takes them back on the way out — both under the fade); each still has a parent, so nothing that
+   *  adds itself back when it has none does; each keeps its place to go back to. The world's updates stopped
+   *  (World.focus), the workshop's light (GarageSet studioLight). */
+  const garageFocus = (g: InGarage, on: boolean) => {
+    // (inside: none of the world's sound — the user, 2026-12-04; Audio.indoors)
+    audio.indoors = on
+    if (on) {
+      const room = (garageRoom ??= new GarageRoom())
+      const bb = car.bodyBox
+      room.place(g.at.x, g.at.y, g.at.z, g.at.heading, bb.hx, bb.hz)
+      // (the car's own contact shadow stays out — it lies on the land; the turntable has the car's shadow on it)
+      const keep = new Set<GFX.Object3D>([car.root, winch.group, room.group])
+      const stash = new GFX.Group()
+      stash.visible = false
+      const out = scene.children.filter((o) => !keep.has(o))
+      g.stash = stash
+      stash.userData.order = scene.children.slice()
+      for (const o of out) { scene.remove(o); stash.children.push(o); o.parent = stash }
+      if (!room.group.parent) scene.add(room.group)
+      room.group.visible = true
+      world.focus(true)
+      g.light = studioLight(atmos, g.at.heading)
+      document.body.classList.add('oth-garage')
+    } else {
+      const stash = g.stash
+      if (stash) {
+        const order = stash.userData.order as GFX.Object3D[], now = scene.children.filter((o) => o !== stash && o !== garageRoom?.group)
+        for (const o of stash.children) o.parent = scene
+        stash.children.length = 0
+        scene.remove(stash)
+        if (garageRoom) { scene.remove(garageRoom.group); garageRoom.group.visible = false }
+        // (back in the order they were in, anything added meanwhile after them)
+        const seen = new Set<GFX.Object3D>(), all: GFX.Object3D[] = []
+        for (const o of [...order, ...now]) if (o !== garageRoom?.group && !seen.has(o)) { seen.add(o); all.push(o); o.parent = scene }
+        scene.children.length = 0
+        scene.children.push(...all)
+        g.stash = null
+      }
+      world.focus(false)
+      if (g.light) { restoreLight(atmos, g.light); g.light = null }
+      document.body.classList.remove('oth-garage')
+    }
+  }
+  /** OUT OF THE GARAGE, CLEAR OF EVERY OTHER CAR (2026-12-04 — the user: "all can use it … when they come out make sure
+   *  each user's car is placed correctly, no collision and overlapping"): the apron's spot past the circle if it's free,
+   *  else the next free one along the apron and further out — free of the other players' cars and walkers (driven or
+   *  parked: Remotes.occupied), the companion's car, the plane, the bike — each one's size and ours, 1.2 m between. */
+  /** what stands on the ground: a circle (r), or a box (h heading, hx hz its half sizes) */
+  type Foot = { x: number; z: number; r: number; h?: number; hx?: number; hz?: number }
+  /** How far apart two footprints are — box to box along the axes that part them (each box's own two), else circle to
+   *  circle; below 0: they overlap. */
+  const footGap = (a: Foot, b: Foot): number => {
+    if (a.h === undefined || b.h === undefined) return Math.hypot(a.x - b.x, a.z - b.z) - a.r - b.r
+    const dx = b.x - a.x, dz = b.z - a.z
+    let best = -Infinity
+    // (a box's half size along axis u: its across axis (cos h, −sin h) and its along axis (−sin h, −cos h) — forward
+    //  is −z at heading 0)
+    const proj = (f: Foot, ux: number, uz: number) => Math.abs(ux * Math.cos(f.h!) - uz * Math.sin(f.h!)) * f.hx! + Math.abs(ux * Math.sin(f.h!) + uz * Math.cos(f.h!)) * f.hz!
+    for (const h of [a.h, b.h])
+      for (const [ux, uz] of [[Math.cos(h), -Math.sin(h)], [-Math.sin(h), -Math.cos(h)]]) best = Math.max(best, Math.abs(dx * ux + dz * uz) - proj(a, ux, uz) - proj(b, ux, uz))
+    return best
+  }
+  const clearSpot = (s: Shop): { x: number; z: number; heading: number } => {
+    const base = shops.leaveSpot(s), half = car.half
+    const others: Foot[] = [...(coop && !coop.session.closed ? coop.remotes.occupied() : [])]
+    const cc = companion?.car
+    if (cc?.root.visible && cc.model) others.push({ x: cc.root.position.x, z: cc.root.position.z, r: Math.hypot(cc.half.x, cc.half.z) })
+    if (plane.root.visible) others.push({ x: plane.root.position.x, z: plane.root.position.z, r: 7 })
+    if (moto.root.visible) others.push({ x: moto.root.position.x, z: moto.root.position.z, r: 1.3 })
+    // (ours: its box, a little grown — the panels' own size, the mirrors past them: 1 m clear of everything, box to box)
+    const free = (x: number, z: number) => others.every((o) => footGap({ x, z, r: Math.hypot(half.x, half.z), h: base.heading, hx: half.x, hz: half.z }, o) >= 1)
+    // (across the apron and out along the track: 5 m apart across, 7 out; never far from the circle's height — not
+    //  up a bank or down a drop)
+    const y0 = world.map.height(base.x, base.z)
+    const sr = Math.sin(s.l.rot), cr = Math.cos(s.l.rot)
+    // (the others in this garage with us may come out this very moment — none of them on the apron yet to be kept clear
+    //  of: each of us starts at our own spot along the list, by our place among them)
+    let first = 0
+    if (coop && !coop.session.closed) {
+      const ses = coop.session, inHere = [...ses.garages].filter(([, shop]) => shop === s.l.id).map(([sid]) => sid)
+      if (!inHere.includes(ses.me.sid)) inHere.push(ses.me.sid)
+      first = inHere.sort((a, b) => a - b).indexOf(ses.me.sid)
+    }
+    const spots = ([[0, 0], [5, 0], [-5, 0], [0, 7], [5, 7], [-5, 7], [10, 0], [-10, 0], [10, 7], [-10, 7], [0, 14], [5, 14], [-5, 14], [0, 21], [10, 14], [-10, 14], [5, 21], [-5, 21]] as [number, number][])
+    for (let i = 0; i < spots.length; i++) {
+      const [ax, az] = spots[(first + i) % spots.length]
+      const x = base.x + ax * cr + az * sr, z = base.z - ax * sr + az * cr
+      if (Math.abs(world.map.height(x, z) - y0) > 1.4 || shops.inBay(x, z)) continue
+      if (free(x, z)) return { x, z, heading: base.heading }
+    }
+    return base
+  }
+  const enterGarage = async (s: Shop) => {
+    holdCar('garage', true)
+    cut = () => {}
+    releaseMouse()
+    gameplayStop()
+    chat.close()
+    const spot = shops.spot(s)
+    const bb = car.bodyBox
+    const g: InGarage = (garage = { s, ui: null, cam: new GarageCam({ hx: bb.hx, hz: bb.hz, h: carHeight(), wheel: frontLeft() }), driven: car.id, at: { x: spot.x, y: 0, z: spot.z, heading: spot.heading }, light: null, stash: null, leaving: false, settle: 1.2 })
+    shops.setBusy(s, 'mine')
+    garageLog.push(`in ${s.l.id}`)
+    // (co-op: the others told — their copy of our car in the bay not drawn, not in their way; never refused)
+    if (coop && !coop.session.closed) coop.session.garageIn(s.l.id)
+    await fadeAround(() => {
+      physics.follow(spot.x, spot.z)
+      g.at.y = physics.surface(spot.x, spot.z, world.map.height(spot.x, spot.z))
+      car.sim!.place(spot.x, g.at.y + 0.6, spot.z, spot.heading)
+      shops.setDoor(s, 1)
+      garageFocus(g, true)
+      g.cam.view('orbit', true)
+      // (the turntable: the car drawn turned on it and raised by it, the table turned with it)
+      camHold = (dt) => {
+        const room = garageRoom
+        if (!room) return
+        g.settle -= dt
+        g.cam.update(camera, dt, room.group, camera.aspect)
+        cineFov = g.cam.fov
+        car.show = { yaw: g.cam.turn, lift: TABLE.lift }
+        room.turn(g.cam.turn)
+      }
+    }, s.l.name)
+    if (garage !== g) return
+    g.ui = new Garage(garageHost(g))
+  }
+  const leaveGarage = () => {
+    const g = garage
+    if (!g || g.leaving) return
+    g.leaving = true
+    g.ui?.close()
+    g.ui = null
+    garageLog.push(`out ${g.s.l.id}`)
+    void fadeAround(async () => {
+      // (the car looked at put back for the one driven; its own paint on it)
+      if (car.id !== g.driven) { car.paint = loadSettings().paints[g.driven] ?? null; await car.setCar(g.driven) }
+      else car.setPaint(loadSettings().paints[car.id] ?? null)
+      garageFocus(g, false)
+      car.show = null
+      const at = clearSpot(g.s)
+      physics.follow(at.x, at.z)
+      car.sim?.place(at.x, physics.surface(at.x, at.z, world.map.height(at.x, at.z)) + 0.6, at.z, at.heading)
+      shops.setDoor(g.s, 0)
+      camHold = null
+      cut = null
+      cineFov = null
+      holdCar('garage', false)
+      garage = null
+      // (the cars looked at and not driven off in: off the GPU — they were kept for the garage's quick switching)
+      releaseVehicles(0)
+      shops.setBusy(g.s, 'free')
+      if (coop && !coop.session.closed) coop.session.garageOut(g.s.l.id)
+      chase.snap()
+      clock.getDelta()
+    }, 'Out of the garage')
+    gameplayStart()
+  }
+  /** What the garage screen asks of the game — in the garage (`g`) or from the pause menu. */
+  const garagePay = (price: number): boolean => {
+    if (price <= 0) return true
+    if (journal.coins < price) return false
+    journal.coins -= price
+    keepJournal()
+    readouts.coins(journal.coins, -price)
+    return true
+  }
+  const garageKits = { have: () => journal.kits ?? 0, buy: (): string => {
+    const n = journal.kits ?? 0
+    if (n >= KIT.carry) return `You carry ${KIT.carry} repair kits already`
+    if (!garagePay(KIT.price)) return `A repair kit is ${KIT.price} ◆ — you have ${journal.coins}`
+    journal.kits = n + 1; keepJournal(); readouts.kits(journal.kits)
+    audio.chime()
+    return `Repair kit bought — ${journal.kits} in the boot`
+  } }
+  const garageHost = (g: InGarage | null): GarageHost => ({
+    where: g ? 'shop' : 'pause',
+    shopName: g?.s.l.name,
+    journal: () => journal,
+    spend: garagePay,
+    keep: keepJournal,
+    current: () => (g ? g.driven : car.id),
+    chime: () => audio.chime(),
+    onUpgrades: (id) => { if (id === car.id) car.retune() },
+    onSettings: (st, key) => applySettings(st, key),
+    kits: garageKits,
+    repair: {
+      report: () => (car.damage && (!g || car.id === g.driven) ? car.damage.report : null),
+      cost: () => car.damage?.cost ?? 0,
+      ...(g ? { fix: (): number => {
+        const dm = car.damage
+        if (!dm) return 0
+        const cost = Math.min(dm.cost, journal.coins)
+        lastRepair = { cost: dm.cost, paid: cost }
+        dm.repair()
+        if (cost > 0) { journal.coins -= cost; keepJournal(); readouts.coins(journal.coins, -cost) }
+        return cost
+      } } : {}),
+    },
+    ...(g ? {
+      onPick: (r: 'car' | 'moto', carId: string) => { if (r === 'car') { g.driven = carId; if (car.id !== carId) void garagePreview(g, carId) } },
+      preview: (id: string, onProgress?: (f: number) => void) => garagePreview(g, id, onProgress),
+      previewPaint: (hex: string | null) => car.setPaint(hex ?? loadSettings().paints[car.id] ?? null),
+      cam: { drag: (dx: number, dy: number) => g.cam.drag(dx, dy), release: () => g.cam.release(), zoom: (k: number) => g.cam.zoom(k), view: (v) => g.cam.view(v), spin: (d: number) => g.cam.spin(d), frame: (f) => g.cam.setFrame(f) },
+      onClose: leaveGarage,
+    } : {
+      gps: (): string => {
+        const p = ride.pos, s = shops.nearest(p.x, p.z, (q) => regions.open(q.l.x, q.l.z)) ?? shops.nearest(p.x, p.z)
+        if (!s) return 'No garage on this map'
+        guide.set({ world: world.id, x: s.mark.x, z: s.mark.z, name: s.l.name }, ride.pos)
+        return `GPS set: ${s.l.name}, ${(Math.hypot(s.l.x - p.x, s.l.z - p.z) / 1000).toFixed(1)} km — drive into its yellow circle`
+      },
+      onClose: () => {},
+    }),
+    ...(coop && !coop.session.closed ? { onWear: (title: string, gear: string[]) => coop!.session.wear(title, gear) } : {}),
+    onLook: (_title: string, gear: string[]) => { myGear = gear.slice() },
+  })
+  /** The car's front-left wheel (car space: −x its left, −z its front) — the garage's WHEEL view. */
+  const frontLeft = (): [number, number, number] | null => {
+    const w = car.model?.wheelPos
+    if (!w?.length) return null
+    const fl = w.reduce((a, b) => (b[0] < 0 && b[2] < a[2] ? b : a), w.find((q) => q[0] < 0) ?? w[0])
+    return [fl[0], fl[1], fl[2]]
+  }
+  /**
+   * THE MENUS' GARAGE (2026-12-04 — the user, of the title's: "still the same, not a room, no rotation, no glb";
+   * "make the menu garage the same as the in-game garage"): the title's and PAUSE › GARAGE's screen over the same ROOM
+   * and TURNTABLE, a scene of its own — the room (GarageRoom, the shop's), a car shown (a RemoteCar: its model only — no
+   * physics, nothing of ours touched: where we are, what we drive, the journey all as they were), the camera round it.
+   * While it's up the game's frame draws that scene and nothing else — the world's updates, its physics, its sound
+   * stopped (behind the title too: the game loading there). The scene and its camera made once, kept.
+   */
+  interface MenuStage { cam: GarageCam; show: RemoteCar; light: ReturnType<typeof studioLight>; id: string; last: number }
+  let menuStage: MenuStage | null = null
+  let stageScene: GFX.Scene | null = null
+  let stageCamera: GFX.PerspectiveCamera | null = null
+  const stageQ = new GFX.Quaternion(), stageUp = new GFX.Vector3(0, 1, 0)
+  const wheelOf = (m: { wheelPos: number[][] } | null): [number, number, number] | null => {
+    const w = m?.wheelPos
+    if (!w?.length) return null
+    const fl = w.reduce((a, b) => (b[0] < 0 && b[2] < a[2] ? b : a), w.find((q) => q[0] < 0) ?? w[0])
+    return [fl[0], fl[1], fl[2]]
+  }
+  const openMenuStage = (first: string) => {
+    if (menuStage || garage) return null
+    const room = (garageRoom ??= new GarageRoom())
+    const scene = (stageScene ??= new GFX.Scene())
+    stageCamera ??= new GFX.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 200)
+    // (the land's shadows not on it — they're baked for where the world is, not for the room)
+    const shadowOff = { uniforms: { ...shadow.uniforms, uShOn: { value: 0 }, uTreeShOn: { value: 0 } } } as unknown as TerrainShadow
+    const show = new RemoteCar(map, atmos, shadowOff, env.farGrid)
+    scene.add(show.root)
+    room.place(0, 0, 0, 0, 1, 2.2)
+    scene.add(room.group)
+    room.group.visible = true
+    const cam = new GarageCam({ hx: 1, hz: 2.2, h: 1.8 })
+    cam.view('orbit', true)
+    const st: MenuStage = { cam, show, light: studioLight(atmos, 0), id: '', last: performance.now() }
+    menuStage = st
+    audio.indoors = true
+    // (the game's HUD under the screen hidden, as in a shop's garage)
+    document.body.classList.add('oth-garage')
+    const paintOf = (id: string) => loadSettings().paints[id] ?? factoryPaint(id)
+    const bring = async (id: string, onProgress?: (f: number) => void) => {
+      if (menuStage !== st || st.id === id) return
+      await loadVehicle(id, onProgress)
+      if (menuStage !== st) return
+      await show.setCar(id, paintOf(id))
+      if (menuStage !== st || show.id !== id || !show.model) return
+      st.id = id
+      const m = show.model
+      cam.setCar(m.half.x, m.half.z, Math.max(1.2, Math.min(3.2, m.half.y * 2)), wheelOf(m))
+      room.place(0, 0, 0, 0, m.half.x, m.half.z)
+      releaseVehicles()
+    }
+    void bring(first)
+    return {
+      preview: bring,
+      previewPaint: (hex: string | null) => { if (st.id) void show.setCar(st.id, hex ?? paintOf(st.id)) },
+      cam: { drag: (dx: number, dy: number) => cam.drag(dx, dy), release: () => cam.release(), zoom: (k: number) => cam.zoom(k), view: (v: Parameters<GarageCam['view']>[0]) => cam.view(v), spin: (d: number) => cam.spin(d), frame: (f: Parameters<GarageCam['setFrame']>[0]) => cam.setFrame(f) },
+      close: () => {
+        if (menuStage !== st) return
+        menuStage = null
+        scene.remove(show.root)
+        show.dispose()
+        scene.remove(room.group)
+        room.group.visible = false
+        restoreLight(atmos, st.light)
+        audio.indoors = !!garage
+        if (!garage) document.body.classList.remove('oth-garage')
+        // (the cars looked at: off the GPU — ours and the others' kept, they're held)
+        releaseVehicles(0)
+      },
+    }
+  }
+  /** (the frame, while the menus' garage is up) the car on its turntable, the camera round it — that scene drawn */
+  const stageFrame = (st: MenuStage) => {
+    const now = performance.now(), dt = Math.min(0.1, (now - st.last) / 1000)
+    st.last = now
+    const camera = stageCamera!, room = garageRoom!
+    camera.aspect = innerWidth / innerHeight
+    st.cam.update(camera, dt, room.group, camera.aspect)
+    camera.fov = st.cam.fov
+    camera.updateProjectionMatrix()
+    stageQ.setFromAxisAngle(stageUp, st.cam.turn)
+    st.show.pose([0, TABLE.lift, 0], [stageQ.x, stageQ.y, stageQ.z, stageQ.w], 0, dt)
+    st.show.root.visible = !!st.show.model
+    room.turn(st.cam.turn)
+    fsr?.begin()
+    renderer.prepare(stageScene!, camera)
+  }
+  /** (in the garage) car `id` brought into the bay to be looked at, in its own paint, upgrades and all */
+  const garagePreview = async (g: InGarage, id: string, onProgress?: (f: number) => void) => {
+    if (car.id === id || garage !== g) return
+    // (its model fetched first — once: loadVehicle keeps one promise a car, so a car asked for twice downloads once —
+    //  the screen shows how far it's come)
+    await loadVehicle(id, onProgress)
+    if (garage !== g || car.id === id) return
+    car.paint = loadSettings().paints[id] ?? null
+    await car.setCar(id)
+    if (garage !== g) return
+    car.sim?.place(g.at.x, g.at.y + 0.35, g.at.z, g.at.heading)
+    g.settle = 0.7
+    const bb = car.bodyBox
+    g.cam.setCar(bb.hx, bb.hz, carHeight(), frontLeft())
+    garageRoom?.place(g.at.x, g.at.y, g.at.z, g.at.heading, bb.hx, bb.hz)
+    releaseCars()
+  }
+  /** the car's height off the ground (its body box — the garage frames it by it) */
+  /** the cars' models no car shows any more: the last few kept, older ones off the GPU (loadModels.releaseVehicles) */
+  const releaseCars = () => { releaseVehicles() }
+  const carHeight = (): number => { const m = car.model; return m ? Math.max(1.2, Math.min(3.2, m.half.y * 2)) : 1.8 }
   /** (the map's fog made a slice a frame once the world's in — Regions.warm) */
   let fogWarm = false
   /** THE TOW (the wheel): the car taken to the nearest shop (one in a region you've opened, if any) and mended there. */
@@ -2218,7 +2583,7 @@ async function boot() {
     void fadeAround(() => {
       physics.follow(at.x, at.z)
       car.sim!.place(at.x, physics.surface(at.x, at.z, world.map.height(at.x, at.z)) + 0.6, at.z, at.heading)
-      shopLast = s
+      garageNear = s
       shopRepair(s, REWARD.tow)
     }, 'The tow truck…')
   }
@@ -2526,6 +2891,8 @@ async function boot() {
   let pause: Menu | null = null
   const setPaused = (on: boolean) => {
     if (on === !!pause) return
+    // (in a garage: its own screen is the menu — Esc there leaves it; out of gameplay already)
+    if (on && garage) return
     // (CrazyGames: out of gameplay while the menu's up)
     if (on) gameplayStop(); else gameplayStart()
     if (on) {
@@ -2542,15 +2909,8 @@ async function boot() {
         //  froze it ~600 ms)
         onVehicle: (r, carId) => { rideAfterMenu = { r, carId } },
         journal: () => journal,
-        // (a car bought in the pause menu's garage: from the game's own purse)
-        onBuy: (carId, price) => {
-          if (journal.coins < price) return false
-          journal.coins -= price
-          journal.cars = [...(journal.cars ?? []), carId]
-          keepJournal()
-          readouts.coins(journal.coins, -price)
-          return true
-        },
+        // (the GARAGE — ui/Garage.ts: upgrades fitted, paint, kits, the GPS to a garage; docs/GARAGE.md)
+        garage: () => garageHost(null),
         onSettings: (st, key) => applySettings(st, key),
         online: () => onlineInfo(),
         onSession: (what, sid, why) => onlineDo(what, sid, why),
@@ -2759,7 +3119,9 @@ async function boot() {
   })
 
   const frame = () => {
-    renderer.drawing = !pause
+    // (the menus' garage up — over the title or the pause menu: its scene drawn, nothing of the world run)
+    renderer.drawing = !pause || !!menuStage
+    if (menuStage) { stageFrame(menuStage); return }
     if (pause) return
     const now = performance.now()
     frameMs += (now - last - frameMs) * 0.1
@@ -2800,6 +3162,7 @@ async function boot() {
     moto.wet = car.wet
     cut?.(dt)
     car.doorOpen += Math.max(-dt * 1.8, Math.min(dt * 1.8, doorTo - car.doorOpen))
+    if (rideAsk === 'moto' && !MOTO_ON) rideAsk = null
     if (rideAsk && car.sim && driving && (rideAsk === 'foot' || motoReady) && (rideWait += dt) > 0.8) { if (rideAsk === 'foot') getOut(); else toggleRide(moto); rideAsk = null }
     passMist.update(dt, camera.position)
     {
@@ -2810,7 +3173,8 @@ async function boot() {
     // (the companion: solo play only — gone once a co-op world is joined)
     if (coop && companion) { companion.dispose(); companion = null }
     companion?.update(dt)
-    physics.pw.advance(dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); plane.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); trailer?.fixed(fdt) })
+    // (in the garage the physics runs only while the car settles onto its wheels — then nothing needs it)
+    if (garage && !garage.leaving && garage.settle <= 0) { /* paused */ } else physics.pw.advance(dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); plane.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); trailer?.fixed(fdt) })
     car.update(physics.pw.alpha)
     moto.update(physics.pw.alpha, dt)
     plane.update(physics.pw.alpha, dt)
@@ -2858,7 +3222,8 @@ async function boot() {
     coop?.frame(dt, localNow())
     coopEvents?.update(dt)
     carShove(dt)
-    shopWatch()
+    garageWatch(dt)
+    shops.update(dt, camera.position.x, camera.position.z)
     // (what to do now — Objectives.ts: the line, the marker, the GPS; the notes' panel sliding away on its own)
     objectives.update(dt, behindTitle || !driving || !!camHold || !!pause || howTo.isOpen || questLog.isOpen || mapView.isOpen || (!!climb && !onFoot))
     tour.update(dt)
@@ -2997,7 +3362,7 @@ async function boot() {
     if (fogToneT <= 0) { fogToneT = 0.5; fogTone(); surveyTick() }
     if (!behindTitle && driving && !cut) { survey.update(dt, ride.pos.x, ride.pos.z); crewTick(dt) }
     audio.update(dt, camera)
-    atmos.tick(dt)
+    if (!garage?.light) atmos.tick(dt)
     clockHud.update(atmos, dt)
     // (a rest's hour come: the journey saved at it)
     if (resting && !atmos.sweeping) { resting = false; save(); toast('Rested · progress saved') }
@@ -3020,17 +3385,17 @@ async function boot() {
       atmos.mistFloor = mistInit && Math.abs(want - atmos.mistFloor) < 150 ? atmos.mistFloor + (want - atmos.mistFloor) * Math.min(1, dt * 0.4) : want
       mistInit = true
     }
-    atmos.update(camera.position, FREEZE ? 100 : clock.elapsedTime)
+    if (!garage?.light) atmos.update(camera.position, FREEZE ? 100 : clock.elapsedTime)
     // (the look's grade — gfx/material.ts othGrade: the valley's; the desert keeps its own calibrated colours)
     GFX.outputState.grade = LOOK * GRADE_K
     GFX.outputState.warm = 1 - atmos.uniforms.uNight.value
-    rain.update()
+    if (!garage?.light) rain.update()
     mapView.update(dt)
     // (not while a scene holds the camera — the reveal: hidden then, and its fog redrawn for nothing as the region opened)
     radar?.update(dt, radarOn && driving && !mapView.isOpen && !camHold, ride.speedKmh, !radarOn && driving && !mapView.isOpen && !camHold)
     winch.update(dt, camera)
     // (the clock run to an hour: the shadows fade out, the bake asked for the hour it ends on — TerrainShadow.update)
-    shadow.update(atmos.uniforms.uSunDir.value, dt, atmos.sweeping ? atmos.lightAt(atmos.hourAsked, runSun) : null)
+    if (!garage?.light) shadow.update(atmos.uniforms.uSunDir.value, dt, atmos.sweeping ? atmos.lightAt(atmos.hourAsked, runSun) : null)
     // (the trees' see-through round what the camera follows — Trees.seeThrough: the car, the bike, the walker; off in
     //  first person, on the map, in the free camera)
     world.trees.seeThrough(ride.pos, driving && !inFpp && !mapView.isOpen ? (onFoot ? 1.1 : riding ? 1.5 : flying ? 6 : 2.8) : 0)
@@ -3080,6 +3445,9 @@ async function boot() {
   // PlayCanvas's frame loop: the game in its 'update', then it renders
   renderer.start(frame)
   performance.mark('oth:loop-start')
+  // (the menus' garage open to them now — ui/Menu.ts: the title's, if it's up, takes it at once)
+  ;(window as unknown as { __othGarageStage?: typeof openMenuStage }).__othGarageStage = openMenuStage
+  window.dispatchEvent(new Event('overhill:stage'))
   // (behind the title: joined once PLAY is pressed)
   const joinCoop = async () => {
   if (coopWorld) {
@@ -3099,6 +3467,8 @@ async function boot() {
         session = await Session.connect(acct, w.id)
       }
       coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, rope: ropeUrl, climb: climbUrl, plane: planeClipsUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
+      // (another player's car in a garage's bay is in their garage: not drawn, not solid — anyone in any garage at once)
+      coop.remotes.inBay = (x, z) => shops.inBay(x, z)
       coop.onChat = (l) => chat.push(l)
       coop.muted = (id) => chat.isMuted(id)
       // (PASSENGERS — Seats.ts: the others who sit in OUR car are drawn in it, its doors opened for them)
@@ -3452,6 +3822,8 @@ async function boot() {
     get props() { return world.props },
     get birds() { return world.birds },
     get world() { return world },
+    /** what coplanar.ts did over the builder's geometries: its time, the pairs held apart (docs/ZFIGHT.md) */
+    get coplanar() { return { ...Builder.coplanar, cars: coplanarLog } },
     /** the outland's woods and bushes placed (World.outlandJob — after the game has begun; true when there's none) */
     get outlandPlaced() { return outlandPlaced },
     moto,
@@ -3497,6 +3869,18 @@ async function boot() {
     get camHeld() { return !!camHold },
     get mapOpen() { return mapView.isOpen },
     get lastRepair() { return lastRepair },
+    /** THE GARAGE (docs/GARAGE.md — scripts/harness/garagetest.mjs): where we are in one, its screen, out of it */
+    get garage() { return garage ? { shop: garage.s.l.id, name: garage.s.l.name, driven: garage.driven, ui: garage.ui?.state ?? null, leaving: garage.leaving, drawn: scene.children.filter((o) => o.visible).length, focused: world.focused } : null },
+    get garageUi() { return garage?.ui ?? null },
+    /** (the harness) the cars' models kept, held by how many; the room's numbers; the GPU's memory (PlayCanvas's count) */
+    /** (the harness: coopgarage.mjs) how far apart two footprints are — main.ts footGap */
+    footGap: (a: Foot, b: Foot) => footGap(a, b),
+    get carsKept() { return vehiclesKept() },
+    get garageRoom() { return garageRoom?.stats ?? null },
+    get vram() { return renderer.vram },
+    garageLog,
+    leaveGarage,
+    get sceneKids() { return scene.children.filter((o) => o.visible).length },
     /** (the harness — coopevent.mjs) the room's event as this game shows it; (coopcost.mjs MODE=event) shown or not */
     get events() { return coopEvents },
     setEvents: (on: boolean) => { eventsOn = on },

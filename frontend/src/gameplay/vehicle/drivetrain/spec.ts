@@ -10,7 +10,9 @@ export type GearboxKind = 'manual' | 'auto' | 'dct' | 'cvt' | 'single'
 export type Layout = 'FF' | 'FR' | 'MR' | 'RR' | 'AWD-permanent' | 'AWD-on-demand' | 'part-time-4WD'
 export type Diff = 'open' | 'lsd' | 'torsen' | 'viscous' | 'locked'
 export type SuspensionType = 'macpherson' | 'double-wishbone' | 'multi-link' | 'torsion-beam' | 'solid-coil' | 'solid-leaf' | 'portal'
-export type TyreKind = 'road' | 'performance' | 'at' | 'mt' | 'winter'
+/** ('comp': a COMPETITION mud tyre — the garage's last tyre upgrade, docs/GARAGE.md: an extreme mud-terrain's bite off the
+ *  road with an all-terrain's on it) */
+export type TyreKind = 'road' | 'performance' | 'at' | 'mt' | 'winter' | 'comp'
 export type AidLevel = 'off' | 'std' | 'full'
 export type Locker = 'front' | 'centre' | 'rear'
 
@@ -262,7 +264,7 @@ export function resolveSpec(spec: VehicleSpec, geo: ChassisGeometry): Resolved {
   const D = spec.published?.turningCircle
   const lock = spec.steering?.lock ?? (D ? Math.asin(Math.min(0.9, wheelbase / (D / 2))) : 0.6)
   // ---- brakes ----
-  const kindMu = { road: 1, performance: 1.1, at: 0.95, mt: 0.9, winter: 0.95 }[axles[0].tyreKind]
+  const kindMu = { road: 1, performance: 1.1, at: 0.95, mt: 0.9, winter: 0.95, comp: 0.95 }[axles[0].tyreKind]
   const drums = axles.every((a) => a.brake === 'drum')
   const maxDecel = spec.brakes?.maxDecel ?? (drums ? 0.65 : kindMu * 0.95)
   // Bias for the DYNAMIC front load at that deceleration (static share + h/L × decel): sized on the static

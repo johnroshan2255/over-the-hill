@@ -364,6 +364,26 @@ export class Session {
   seat(to: number, seat: number): Promise<void> {
     return this.ask({ t: 'seat', to, seat })
   }
+  /** WHO IS IN A GARAGE (2026-12-03 — docs/GARAGE.md): a player → the repair shop they're in (the server's word; ours
+   *  too). Any number a garage (2026-12-04 — the user: "all can use it"): nobody is kept out. */
+  readonly garages = new Map<number, number>()
+  /** (the garage we're in — told again after a reconnect) */
+  private myGarage = 0
+  /** We're in garage `shop` — everyone told (never refused). */
+  garageIn(shop: number): void {
+    this.myGarage = shop
+    this.garages.set(this.me.sid, shop)
+    if (!this.closed) this.send(encodeIntent({ t: 'garage', shop, in: true }))
+  }
+  /** Out of garage `shop`. */
+  garageOut(shop: number): void {
+    if (this.myGarage === shop) this.myGarage = 0
+    if (this.garages.get(this.me.sid) === shop) this.garages.delete(this.me.sid)
+    if (!this.closed) this.send(encodeIntent({ t: 'garage', shop, in: false }))
+  }
+  /** The garage player `sid` is in — 0: none. */
+  garageOf(sid: number): number { return this.garages.get(sid) ?? 0 }
+
   /** Where player `sid` sits — null: not a passenger. */
   seatOf(sid: number): { to: number; seat: number } | null { return this.seats.get(sid) ?? null }
 
@@ -477,6 +497,8 @@ export class Session {
       else { this.addPlayer(p.sid, p.id, p.name); evs.push({ t: 'joined', sid: p.sid, id: p.id, name: p.name }) }
     }
     this.seats.clear()
+    // (the garages: told again by the server right after the welcome — whose each one is now)
+    for (const sid of [...this.garages.keys()]) { this.garages.delete(sid); evs.push({ t: 'garage', shop: 0, sid }) }
     // the things: what went, what came or changed
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
     const claims = new Map(w.state.claims.map((c) => [c.id, c]))
@@ -516,6 +538,8 @@ export class Session {
     if (this.car) this.send(encodeIntent({ t: 'ride', car: this.car, paint: this.carPaint }))
     if (this.armed !== 'fists') this.send(encodeIntent({ t: 'arm', weapon: this.armed }))
     if (this.planeDmg) this.send(encodeIntent({ t: 'pdmg', parts: this.planeDmg }))
+    // (in a garage when the line dropped: told again)
+    if (this.myGarage) this.garageIn(this.myGarage)
     if (mySeat) {
       this.seat(mySeat.to, mySeat.seat).catch(() => {
         // (the seat's gone — their car left, or another sat in it: out, as the server would have said)
@@ -587,10 +611,11 @@ export class Session {
       case 'health': { if (e.sid === this.me.sid) this.hp = e.hp; const r = this.remotes.get(e.sid); if (r) r.hp = e.hp; break }
       case 'down': { if (e.sid === this.me.sid) { this.hp = 0; this.down = true } const r = this.remotes.get(e.sid); if (r) { r.hp = 0; r.down = true } break }
       case 'up': { if (e.sid === this.me.sid) { this.hp = 100; this.down = false } const r = this.remotes.get(e.sid); if (r) { r.hp = 100; r.down = false } break }
-      case 'left': this.remotes.delete(e.sid); this.seats.delete(e.sid); break
+      case 'left': this.remotes.delete(e.sid); this.seats.delete(e.sid); this.garages.delete(e.sid); break
       case 'seat': { if (e.to) this.seats.set(e.sid, { to: e.to, seat: e.seat }); else this.seats.delete(e.sid); break }
       case 'sky': this.sky = e; break
       case 'pdmg': { const r = this.remotes.get(e.sid); if (r) r.pdmg = e.parts; break }
+      case 'garage': { if (e.shop) this.garages.set(e.sid, e.shop); else this.garages.delete(e.sid); break }
       case 'survey': this.crew = e; break
       case 'look': { if (e.sid === this.me.sid) { this.title = e.title; this.gear = e.gear } const r = this.remotes.get(e.sid); if (r) { r.title = e.title; r.gear = e.gear } break }
       case 'rope': {

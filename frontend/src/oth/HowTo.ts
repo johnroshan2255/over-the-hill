@@ -1,3 +1,4 @@
+import { MOTO_ON } from './features'
 /**
  * HOW TO PLAY (2026-11-29 — the user: "I don't know what to do"; "the how-to-play thing, they can skip it, like in all
  * games before they start, they teach"; CrazyGames' onboarding guideline: in the game, skippable, pictures over text,
@@ -15,7 +16,7 @@ const ICON: Record<string, string> = {
   money: '<path d="M12 3l4 5-4 13-4-13z M8 8h8"/><path d="M17 15l4 4 M19 13l-4 4 2 2 4-4"/>',
 }
 const CARDS: [string, string, string][] = [
-  ['explore', 'Explore', 'The valley is under fog. Drive anywhere — car, bike or on foot.'],
+  ['explore', 'Explore', `The valley is under fog. Drive anywhere — ${MOTO_ON ? 'car, bike' : 'in the car'} or on foot.`],
   ['notes', 'Fill the notes', 'In each region, visit places and drive around. Your notes fill up (J).'],
   ['tower', 'Climb the tower', 'Notes done? Climb the region\'s tower — the fog clears, the map opens.'],
   ['money', 'Earn & repair', 'Every find pays ◆. Fix the car at a shop or with a repair kit. Buy new cars.'],

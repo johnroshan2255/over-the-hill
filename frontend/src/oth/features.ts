@@ -6,3 +6,12 @@
  * (backend/src/weapons.rs) stay: nothing sends them a shot.
  */
 export const WEAPONS_ON = false
+
+/**
+ * THE MOTORBIKE (2026-12-04, the user: "temporarily disable motorbikes from the game — the garage, vehicle selection,
+ * purchasing and spawning; don't delete the models, physics or code; a feature flag so they can come back"): off, its
+ * code, model and physics kept (MotoSim.ts, Bike.ts, moto.glb). Off: not offered in the garage or the menus, never
+ * taken out (a key, the wheel, a harness's ?ride=moto), its model never downloaded — ours or another player's avatar's
+ * — and an old save that chose it starts in its car. Back on: true here (or ?moto=1 for a test).
+ */
+export const MOTO_ON = false || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('moto') === '1')

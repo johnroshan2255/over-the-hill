@@ -1,4 +1,5 @@
 import { TRAILER, TrailerModel } from './Trailer'
+import { MOTO_ON } from './features'
 import EVENTS from '../../../proto/events.json'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
@@ -297,13 +298,17 @@ export class Remotes {
     if (a.loading || a.hero) return
     a.loading = true
     const hero = new Character(this.map(), this.physics, this.atmos, this.shadow, this.farGrid)
-    const moto = new MotoBike(this.map(), this.physics, this.atmos, this.shadow, this.farGrid)
-    await Promise.all([hero.load(this.urls.char), moto.load(this.urls.moto, this.urls.rider)])
+    // (the motorbike off — features.ts: never fetched for an avatar either)
+    const moto = MOTO_ON ? new MotoBike(this.map(), this.physics, this.atmos, this.shadow, this.farGrid) : null
+    await Promise.all([hero.load(this.urls.char), moto?.load(this.urls.moto, this.urls.rider)])
     if (!this.avatars.has(a.r.sid)) return
-    moto.skinned = true // (the skinned walker rides it — the bike's own segment rider not drawn)
     hero.root.visible = hero.shadowMesh.visible = false
-    moto.root.visible = moto.shadowMesh.visible = false
-    this.scene.add(hero.root, hero.shadowMesh, moto.root, moto.shadowMesh)
+    this.scene.add(hero.root, hero.shadowMesh)
+    if (moto) {
+      moto.skinned = true // (the skinned walker rides it — the bike's own segment rider not drawn)
+      moto.root.visible = moto.shadowMesh.visible = false
+      this.scene.add(moto.root, moto.shadowMesh)
+    }
     a.hero = hero
     a.moto = moto
     // (armed, hurt or down before their walker was in — a newcomer hears it all at once: the fight's clips now)
@@ -350,11 +355,19 @@ export class Remotes {
     if (o.me) d = Math.min(d, Math.hypot(o.me.x - x, o.me.z - z))
     return d
   }
+  /** (x, z) in a garage's bay — a car there is its player's, in their garage (2026-12-04: anyone in any garage at once —
+   *  the user): not drawn, not solid, not in anyone's way (main.ts: Shops.inBay) */
+  inBay: ((x: number, z: number) => boolean) | null = null
   /** Where their cars (driven or parked) and walkers stand — a newcomer's car is set down clear of them (main.ts). */
-  occupied(): { x: number; z: number; r: number }[] {
-    const out: { x: number; z: number; r: number }[] = []
+  occupied(): { x: number; z: number; r: number; h?: number; hx?: number; hz?: number }[] {
+    const out: { x: number; z: number; r: number; h?: number; hx?: number; hz?: number }[] = []
     for (const a of this.avatars.values()) {
-      if (a.car.root.userData.on) { const b = a.car.box; out.push({ x: a.car.root.position.x, z: a.car.root.position.z, r: b ? Math.hypot(b.h.x, b.h.z) : 2.6 }) }
+      if (a.car.root.userData.on) {
+        // (a car: its box too — where it stands, which way, how big: the box's own centre, turned with the car)
+        const b = a.car.box, cp = a.car.root.position, fw = this.v2.set(0, 0, -1).applyQuaternion(a.car.root.quaternion), h = Math.atan2(-fw.x, -fw.z)
+        const c = Math.cos(h), sn = Math.sin(h), bx = b?.c.x ?? 0, bz = b?.c.z ?? 0
+        out.push({ x: cp.x + bx * c + bz * sn, z: cp.z - bx * sn + bz * c, r: b ? Math.hypot(b.h.x, b.h.z) : 2.6, h, hx: b?.h.x ?? 1, hz: b?.h.z ?? 2.3 })
+      }
       if (a.shown && a.kind === Kind.Foot) out.push({ x: a.pos.x, z: a.pos.z, r: 0.6 })
     }
     return out
@@ -635,7 +648,7 @@ export class Remotes {
         { const id = ps.kind === Kind.E30 ? 'e30' : r.car || 'offroader'; void a.car.setCar(id, r.paint || carPaint(id)) }
         a.car.pose(ps.p, ps.q, 0, dt)
       }
-      a.car.root.userData.on = kind === Kind.Jeep || kind === Kind.E30 || !!parked?.live(t)
+      a.car.root.userData.on = (kind === Kind.Jeep || kind === Kind.E30 || !!parked?.live(t)) && !this.session.garageOf(r.sid) && !this.inBay?.(a.car.root.position.x, a.car.root.position.z)
       { const q = this.pendingDents.get(r.sid), dm = a.car.damage
         if (q && dm) { for (const d of q) blow(dm, ...d); this.pendingDents.delete(r.sid) } }
       // (their car's own shape — its panels, not the box round its mirrors and bars: Vehicle.carSolid, as the enemy's)

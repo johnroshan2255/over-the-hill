@@ -98,6 +98,8 @@ export type Ev =
   | { t: 'earned'; items: string[]; played: number; wins: number }
   /** what's broken on player sid's plane (Plane.ts PDMG bits; 0 whole) */
   | { t: 'pdmg'; sid: number; parts: number }
+  /** (2026-12-03 — docs/GARAGE.md) garage `shop` (a repair shop's landmark id) held by player sid — 0: free again */
+  | { t: 'garage'; shop: number; sid: number }
 
 export type EventKind = 'race' | 'climb' | 'king' | 'hide' | 'drop' | 'convoy'
 /** Why a player is reported. */
@@ -144,6 +146,7 @@ export type Intent =
   | { t: 'call'; kind: EventKind | 'any' }
   | { t: 'wear'; title: string; gear: string[] }
   | { t: 'pdmg'; parts: number }
+  | { t: 'garage'; shop: number; in: boolean }
 
 // ---- the schema, compiled once
 type Ty =

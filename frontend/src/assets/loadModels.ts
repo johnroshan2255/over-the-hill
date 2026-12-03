@@ -4,6 +4,26 @@ import hullUrl from './models/vehicles/boat_hull.lod0.glb?url'
 import { vehicleDef, type VehicleDef } from '../gameplay/vehicle/catalogue'
 import { bodyHulls, triangles } from '../gameplay/vehicle/hulls'
 import { dropHidden } from './underCabin'
+import { separateMeshes } from '../oth/coplanar'
+/** NOTHING IN ONE PLANE, the car as loaded (2026-12-03 — docs/ZFIGHT.md): the faces of one part lying in one plane — a
+ *  tyre's tread blocks, the chassis rails, a door's skins, the paint over the underbody — held 2 mm apart (coplanar.ts;
+ *  2 mm is the depth buffer's step at ~90 m from the chase camera: a car's never drawn bigger than a few pixels there).
+ *  Per car: its id, the pairs, the ms. (?coplanar=0: as modelled) */
+const SEP = typeof location === 'undefined' || new URLSearchParams(location.search).get('coplanar') !== '0'
+export const coplanarLog: [string, number, number][] = []
+function separateGeos(geos: (GFX.BufferGeometry | null | undefined)[], gap = 0.002): number {
+  if (!SEP) return 0
+  const list: { pos: Float32Array; idx: ArrayLike<number> | null }[] = [], attrs: GFX.BufferAttribute[] = []
+  for (const g of geos) {
+    if (!g) continue
+    const a = g.getAttribute('position') as GFX.BufferAttribute | undefined
+    if (!a || !(a.array instanceof Float32Array) || a.itemSize !== 3 || a.array.length !== a.count * 3) continue
+    list.push({ pos: a.array, idx: (g.getIndex()?.array as ArrayLike<number> | undefined) ?? null }); attrs.push(a)
+  }
+  const n = list.length ? separateMeshes(list, gap) : 0
+  if (n) for (const a of attrs) a.needsUpdate = true
+  return n
+}
 /** (the harness) per car loaded: its id, the body's triangles cut under the cabin and the pieces added, the cabin's under
  *  the body, the ms it took */
 /** (`?cabcut=0`: the A/B — the body's faces left under the cabin, as they were) */
@@ -287,11 +307,63 @@ export function loadVehicle(id: string, onProgress?: (f: number) => void): Promi
       const m = bakeVehicle(g.scene, def)
       // (the paint mask has read the full image: now the size this device draws)
       if (m.map && detail.maxTexture) m.map = downscaleTexture(m.map, detail.maxTexture)
-      return { ...m, hull }
+      const out = { ...m, hull }
+      keyOf.set(out, key)
+      return out
     })
+    // (a load that fails is forgotten — asked again, it's tried again)
+    p.catch(() => { if (vehicleCache.get(key) === p) vehicleCache.delete(key) })
     vehicleCache.set(key, p)
   } else onProgress?.(1)
+  lastUse.set(key, performance.now())
   return p
+}
+
+/**
+ * THE CARS KEPT (2026-12-04 — the garage: "cache previously loaded vehicles where appropriate, but manage memory
+ * carefully … repeated vehicle switching must not grow the memory"): a model is HELD while a car shows it (ours, another
+ * player's — Vehicle.setCar / RemoteCar), and kept a while after: the few last let go stay (a car looked at again in the
+ * garage is back at once), older ones are DISPOSED — their geometries and textures off the GPU — and forgotten (asked
+ * again, fetched again: from the browser's cache, decoded again). `idle`: how many let-go models stay (2 on a phone's
+ * detail, 4 on a PC's).
+ */
+const keyOf = new WeakMap<VehicleModel, string>()
+const held = new Map<string, number>()
+const lastUse = new Map<string, number>()
+export function holdVehicle(m: VehicleModel | null | undefined, d: 1 | -1): void {
+  const k = m && keyOf.get(m)
+  if (!k) return
+  held.set(k, Math.max(0, (held.get(k) ?? 0) + d))
+  lastUse.set(k, performance.now())
+}
+export function releaseVehicles(idle = detail.small ? 2 : 4): string[] {
+  const loose: string[] = []
+  for (const k of vehicleCache.keys()) if (!(held.get(k) ?? 0)) loose.push(k)
+  loose.sort((a, b) => (lastUse.get(b) ?? 0) - (lastUse.get(a) ?? 0))
+  const gone = loose.slice(idle)
+  for (const k of gone) {
+    const p = vehicleCache.get(k)!
+    vehicleCache.delete(k)
+    lastUse.delete(k)
+    held.delete(k)
+    void p.then(disposeModel, () => {})
+  }
+  return gone
+}
+/** (the harness) the models kept: key → held by how many */
+export const vehiclesKept = (): [string, number][] => [...vehicleCache.keys()].map((k) => [k, held.get(k) ?? 0])
+/** A model's geometries and textures off the GPU (the hull is every car's — kept). */
+function disposeModel(m: VehicleModel): void {
+  const seen = new Set<unknown>()
+  const walk = (o: unknown, depth: number) => {
+    if (!o || typeof o !== 'object' || seen.has(o) || depth > 4) return
+    seen.add(o)
+    if (o instanceof GFX.BufferGeometry) { o.dispose(); return }
+    if (o instanceof GFX.Texture) { o.dispose(); return }
+    if (ArrayBuffer.isView(o)) return
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) if (k !== 'hull') walk(v, depth + 1)
+  }
+  walk(m, 0)
 }
 
 let hullPromise: Promise<HullAsset> | null = null
@@ -917,6 +989,10 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     const t0 = performance.now(), a = dropHidden(body, cabin), b = dropHidden(cabin, body, 0.008, false)
     underCabinLog.push([def.id, a.dropped, a.added, b.dropped, b.added, +(performance.now() - t0).toFixed(1)])
   }
+  // (faces of one part in one plane held apart — the body with its cabin, then each door, the wheel below)
+  const sepT0 = performance.now()
+  let sepPairs = separateGeos([body, cabin])
+  for (const d of doorGeo) sepPairs += separateGeos([d.body])
   dials?.computeBoundingSphere()
   for (const w of wheels) (w.c.applyMatrix4(shift), w.geo.applyMatrix4(shift))
   for (const g of brakeGeo.values()) g.applyMatrix4(shift)
@@ -952,6 +1028,8 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
   doors.sort((a, b) => a.side - b.side) // driver's (left) door first
   const fl = wheels.reduce((a, b) => (b.c.x + b.c.z < a.c.x + a.c.z ? b : a)) // most −x (left) and −z (front)
   const wheel = fl.geo.clone().translate(-fl.c.x, -fl.c.y, -fl.c.z)
+  sepPairs += separateGeos([wheel])
+  coplanarLog.push([def.id, sepPairs, +(performance.now() - sepT0).toFixed(1)])
   const pick = (sx: number, sz: number) => wheels.reduce((a, b) => (b.c.x * sx + b.c.z * sz > a.c.x * sx + a.c.z * sz ? b : a))
   const wheelPos = [pick(-1, -1), pick(1, -1), pick(-1, 1), pick(1, 1)].map((w) => [w.c.x, w.c.y, w.c.z] as [number, number, number])
   // Brakes into the left hubs' space; their vertex colours divided by the neutral texel they sample (textured

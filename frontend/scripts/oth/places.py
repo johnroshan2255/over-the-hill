@@ -107,7 +107,9 @@ class Part:
         self.panes.append([round(c.x, 3), round(c.z, 3), round(-c.y, 3), round(n.x, 3), round(-n.y, 3), round(hw, 3), round(hh, 3), state])
     def done(self, bev=0.0, smooth=True):
         self.bm.normal_update()
-        if not os.environ.get('NO_COPLANAR'): separate_coplanar(self.bm, log=log, name=self.name)  # (no two pieces in one plane: they z-fight — assetkit.py)
+        # (no two pieces in one plane: they z-fight — assetkit.py; 6 mm: corrugated tin lapped and moved along the roof's
+        #  normal leaves its slanted faces cos(their tilt) of that apart — 4 mm left 1.5–2.8, 2026-12-03 round 2)
+        if not os.environ.get('NO_COPLANAR'): separate_coplanar(self.bm, sep=0.006, tol=0.0055, log=log, name=self.name)
         o = obj(self.name, self.bm, [M[n] for n in ORDER], smooth)
         if bev: bevel(o, bev, 2, 32)
         o['pal'] = json.dumps(self.pal); o['panes'] = json.dumps(self.panes)
@@ -589,8 +591,12 @@ def stone_ruin(name, big):
     P = Part(name)
     w, d = (10.0, 7.5) if big else (8.0, 6.5)
     th = 0.55
+    nwall = [0]
     def wall(x0, y0, x1, y1, h0, h1, gap=None):
         a = Vector((x1 - x0, y1 - y0, 0)); L = a.length; a.normalize(); n = Vector((a.y, -a.x, 0))
+        # (each wall's courses and foot 6 mm off the last one's: walls meet at the corners, overlapping, and their tops at
+        #  one course's height lay in one plane — z-fighting seen from a tower or the plane, 2026-12-03)
+        lift = 0.006 * nwall[0]; nwall[0] += 1
         cols = int(L / 0.5)
         tops = []
         for i in range(cols):
@@ -606,9 +612,9 @@ def stone_ruin(name, big):
             if q[i] < 0: i += 1; continue
             j = i
             while j < cols and q[j] >= 0: j += 1
-            pts = [(i * L / cols, -0.5)]
-            for c in range(i, j): pts += [(c * L / cols, q[c]), ((c + 1) * L / cols, q[c])]
-            pts.append((j * L / cols, -0.5))
+            pts = [(i * L / cols, -0.5 - lift)]
+            for c in range(i, j): pts += [(c * L / cols, q[c] + lift), ((c + 1) * L / cols, q[c] + lift)]
+            pts.append((j * L / cols, -0.5 - lift))
             pts = [p_ for k_, p_ in enumerate(pts) if k_ == 0 or (abs(p_[0] - pts[k_ - 1][0]) > 1e-4 or abs(p_[1] - pts[k_ - 1][1]) > 1e-4)]
             bm = P.bm
             Fv = [bm.verts.new(o0 + a * t + n * (th / 2) + Z * z) for t, z in pts]

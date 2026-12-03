@@ -76,6 +76,11 @@ export class Renderer {
   }
 
   get backend(): string { return gfx().device.deviceType }
+  /** the GPU memory PlayCanvas counts (bytes): textures, vertex and index buffers (the harness — garagemem.mjs) */
+  get vram(): { tex: number; vb: number; ib: number; total: number } {
+    const v = (gfx().device as unknown as { _vram?: { tex: number; vb: number; ib: number; total?: number } })._vram ?? { tex: 0, vb: 0, ib: 0 }
+    return { tex: v.tex, vb: v.vb, ib: v.ib, total: v.tex + v.vb + v.ib }
+  }
   /** the canvas's MSAA samples (1: none) */
   get samples(): number { return (gfx().device as unknown as { samples: number }).samples }
   getContext(): WebGL2RenderingContext | null { return (gfx().device as unknown as { gl?: WebGL2RenderingContext }).gl ?? null }

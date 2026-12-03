@@ -350,6 +350,10 @@ export class Drivetrain {
     this.lowRange = !this.lowRange
     // Low range locks the centre (part-time 4WD: 4L; permanent 4×4s like the G-Class lock their centre diff with it).
     if (this.lowRange && (this.R.drive.layout === 'part-time-4WD' || this.R.drive.lockers.includes('centre'))) this.locks.add('centre')
+    // THE AXLES' LOCKERS with it (2026-12-03 — docs/GARAGE.md, the garage's UTILITY: a rear locker, front and rear): in
+    // low range the car's own are in — both wheels of an axle turn together, one in the air no longer stops it; out of
+    // low range they're out (a locked front axle fights the steering at speed)
+    for (const l of ['rear', 'front'] as Locker[]) if (this.R.drive.lockers.includes(l)) { if (this.lowRange) this.locks.add(l); else this.locks.delete(l) }
     return true
   }
 

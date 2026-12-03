@@ -18,7 +18,7 @@ const DEVICES = [
   ['desk-720', desk(1280, 720)], ['desk-1080', desk(1920, 1080)], ['desk-small', desk(900, 600)],
 ]
 const GAME = '?tier=low&hour=11&time=0&sound=0&save=0&weather=clear'
-const SCENES = [['title', '/'], ['settings', '/', 'settings'], ['car', `/${GAME}`], ['moto', `/${GAME}&ride=moto`], ['radar', `/${GAME}&radar=1`], ['foot', `/${GAME}&ride=foot`], ['wheel', `/${GAME}`, 'wheel'], ['pause', `/${GAME}`, 'pause']]
+const SCENES = [['title', '/'], ['settings', '/', 'settings'], ['car', `/${GAME}`], ['moto', `/${GAME}&ride=moto&moto=1`], ['radar', `/${GAME}&radar=1`], ['foot', `/${GAME}&ride=foot`], ['wheel', `/${GAME}`, 'wheel'], ['pause', `/${GAME}`, 'pause']]
 
 // every visible control / HUD plate: its box; pairs that intersect, and boxes off screen
 const CHECK = () => {

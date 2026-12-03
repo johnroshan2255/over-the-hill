@@ -231,6 +231,11 @@ export class CarDamage {
   /** The engine misfires (it cuts out for a moment, now and again). */
   get misfires(): boolean { return this.engine < C.engine.misfireAt && this.engine > 0 }
   /** Nothing wrong with it. */
+  /** WHAT'S WRONG, for the garage's REPAIR (docs/GARAGE.md): the engine's health (0 … 1), how crumpled the body is (m of
+   *  dents, summed), the windows cracked or gone, the lamps broken, the wheels bent / flat / off, the doors torn off. */
+  get report(): { engine: number; body: number; glass: number; lamps: number; wheels: number; doors: number; wrecked: boolean } {
+    return { engine: Math.max(0, this.engine / C.engine.health), body: this.crush, glass: this.panes.filter((p) => p.state).length, lamps: this.lamps.filter(Boolean).length, wheels: this.wheels.filter((w) => w.bend > 0 || w.flat || w.off).length, doors: this.doorsOff.filter(Boolean).length, wrecked: this.wrecked }
+  }
   get whole(): boolean { return this.engine >= C.engine.health && this.crush === 0 && !this.wrecked && !this.lamps.some(Boolean) && !this.panes.some((p) => p.state) && !this.wheels.some((w) => w.bend > 0 || w.flat || w.off) && !this.doorsOff.some(Boolean) }
   /** How well it still drives (0 … 1) — for a driver who isn't simulated (Companion.ts): the engine's power, less for
    *  every wheel that is bent, flat, jammed or gone. */
@@ -256,6 +261,9 @@ export class CarDamage {
    * of the car's velocity there); all in the car's space. 'shot': a bullet's — a small dent, its own table.
    */
   hit(px: number, py: number, pz: number, dx: number, dy: number, dz: number, dv: number, kind: 'crash' | 'shot' = 'crash'): void {
+    // (THE ARMOUR the garage fitted — docs/GARAGE.md: a crash's force less what it takes; told to the others as it
+    //  landed, so their copy of the car takes the same)
+    if (kind === 'crash') dv *= this.toughness
     this.onHit?.(px, py, pz, dx, dy, dz, dv, kind)
     const shot = kind === 'shot'
     // (ON THE SPARE WHEEL — the tail's, a blow that drives it forward: the tyre takes it. A round stops in the
@@ -648,6 +656,8 @@ export class CarDamage {
 
   /** (co-op) each blow as it's taken, and the repair — told to the others (main.ts: Session.dent), who dent the car they
    *  draw of ours the same way. */
+  /** What of a crash's force reaches the car (1: all — the garage's ARMOUR less, gameplay/vehicle/upgrades.ts ARMOUR). */
+  toughness = 1
   onHit: ((px: number, py: number, pz: number, dx: number, dy: number, dz: number, dv: number, kind: 'crash' | 'shot') => void) | null = null
   onRepair: (() => void) | null = null
   /** (co-op) a hard landing that bent or burst something (`landing`), and the car going up (`explode`) — told too: the

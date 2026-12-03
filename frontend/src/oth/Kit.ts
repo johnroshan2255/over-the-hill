@@ -189,7 +189,10 @@ export function gableRoof(b: Builder, w: number, d: number, y0: number, rise: nu
       // a row in pieces along z (a sag bows it; each piece its own tone — the shingles' patchwork)
       const pieces = o.tin ? 3 : 5
       for (let p = 0; p < pieces; p++) {
-        const z0 = -D + (p * 2 * D) / pieces, z1 = -D + ((p + 1) * 2 * D) / pieces, zc = (z0 + z1) / 2
+        // (every other row's seams 5 mm along, its ends 5 mm in: a row laps the next by a quarter, and their pieces'
+        //  ends stood in one plane — at the seams and along the roof's edge, in two tones, fighting — 2026-12-03)
+        const off = (k % 2) * 0.005, seam = (j: number) => (j === 0 ? -D + off : j === pieces ? D - off : -D + (j * 2 * D) / pieces + off)
+        const z0 = seam(p), z1 = seam(p + 1), zc = (z0 + z1) / 2
         const lift = up.clone().multiplyScalar(0.03 + k * 0.004)
         const p0 = a.clone().add(lift).setZ(zc), p1 = c2.clone().add(lift).setZ(zc)
         p0.y -= sagAt(zc) * (1 - t0) * 0.3 + sagAt(zc) * t0; p1.y -= sagAt(zc) * (1 - t1) * 0.3 + sagAt(zc) * t1
@@ -197,7 +200,7 @@ export function gableRoof(b: Builder, w: number, d: number, y0: number, rise: nu
         const n = new GFX.Vector3().crossVectors(Z, rdir).multiplyScalar(-sx).normalize()
         const k2 = (o.tin ? 0.9 + 0.2 * b.rnd() : 0.78 + 0.42 * b.rnd())
         if (o.tin) b.setSurf(SURF.metal)
-        b.box(p0.clone().add(p1).multiplyScalar(0.5), rdir, n.y < 0 ? n.negate() : n, Z, rl / 2, 0.025, (z1 - z0) / 2 + 0.01, shade(o.col, k2))
+        b.box(p0.clone().add(p1).multiplyScalar(0.5), rdir, n.y < 0 ? n.negate() : n, Z, rl / 2, 0.025, (z1 - z0) / 2, shade(o.col, k2)) // (edge to edge: 1 cm into the next piece, its face in the same plane in another tone, they fought — 2026-12-03)
         if (o.tin) b.setSurf(SURF.wood)
       }
     }
@@ -210,7 +213,7 @@ export function gableRoof(b: Builder, w: number, d: number, y0: number, rise: nu
   // the RIDGE CAP
   if (!o.tin) for (let p = 0; p < 6; p++) {
     const z0 = -D + (p * 2 * D) / 6, z1 = z0 + (2 * D) / 6, zc = (z0 + z1) / 2
-    box(b, 0, y0 + rise + 0.07 - sagAt(zc), zc, 0.13, 0.05, D / 6 + 0.01, shade(o.col, 0.7))
+    box(b, 0, y0 + rise + 0.07 - sagAt(zc), zc, 0.13, 0.05, D / 6, shade(o.col, 0.7))
   }
   else { b.setSurf(SURF.metal); for (let p = 0; p < 3; p++) { const zc = -D + (p + 0.5) * (2 * D) / 3; box(b, 0, y0 + rise + 0.06, zc, 0.16, 0.04, D / 3, shade(o.col, 0.85)) } b.setSurf(SURF.wood) }
   // the GABLES: vertical boards up to the roof's line

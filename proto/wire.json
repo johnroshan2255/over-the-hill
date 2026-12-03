@@ -94,7 +94,8 @@
     "result": [75, [["id", "var"], ["kind", "event_kind"], ["rows", { "list": { "obj": [["sid", "var"], ["name", "str"], ["place", "u8"], ["score", "f32"], ["pay", "var"]] } }]]],
     "look": [76, [["sid", "var"], ["title", "str"], ["gear", { "list": "str" }]]],
     "earned": [77, [["items", { "list": "str" }], ["played", "var"], ["wins", "var"]]],
-    "pdmg": [78, [["sid", "var"], ["parts", "var"]]]
+    "pdmg": [78, [["sid", "var"], ["parts", "var"]]],
+    "garage": [79, [["shop", "var"], ["sid", "var"]]]
   },
   "intents": {
     "chat": [10, [["text", "str"]]],
@@ -129,6 +130,7 @@
     "enter": [103, [["event", "var"]]],
     "call": [104, [["kind", "event_pick"]]],
     "wear": [105, [["title", "str"], ["gear", { "list": "str" }]]],
-    "pdmg": [106, [["parts", "var"]]]
+    "pdmg": [106, [["parts", "var"]]],
+    "garage": [107, [["shop", "var"], ["in", "bool"]]]
   }
 }

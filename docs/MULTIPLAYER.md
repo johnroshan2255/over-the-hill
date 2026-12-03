@@ -634,3 +634,23 @@ process, the server's side timed):
   Read them as ranges.
 - Not run yet: the load test over UDP (its bots speak WebSocket only; `udpcost` is the per-player cost), a real phone
   on mobile data, a rented box.
+
+## 15 · One player a garage (2026-12-03) — ANYONE IN ANY GARAGE since 2026-12-04
+
+**2026-12-04, the user: "change that — all can use it; when they come out, no collision and overlapping of cars."** The
+lock is gone: the server keeps who is in a garage by player (`garages: sid → shop`, never refusing — `world.rs
+everyone_in_any_garage`), the event `garage {shop, sid}` now says player sid is in `shop` (0: in none) — the wire's shape
+unchanged. A car in a garage's bay is not drawn nor solid on the others' screens; coming out, each car is set down clear of
+every other, box to box (docs/GARAGE.md, «Co-op: anyone in any garage»). What follows is the first version, kept for the
+record.
+
+
+The repair shops are GARAGES now (docs/GARAGE.md): driven into a shop's yellow circle, the car goes into the bay and the
+garage's screen opens — upgrades, paint, repair. The user: *"in co-op a player can go to settings › garage and upgrade, but
+if he goes into the in-game garage the other players can't until he is done."* So the server keeps who's in each garage
+(`world.rs garages: shop → sid`): the intent `garage {shop, in}` (in: asked for — refused with who's in it; out: freed),
+the event `garage {shop, sid}` to everyone (sid 0: free), every held garage told to a newcomer, a player's freed when they
+leave the room; `Session.garageIn / garageOut / garageBy`, asked for again after a reconnect. A garage someone else is in
+has its door down and its circle red on every screen. The lock is per garage (another is free meanwhile) and the pause
+menu's GARAGE works anywhere. Checked by `world.rs one_player_in_a_garage_at_a_time`, the golden wire test, and
+`scripts/harness/coopgarage.mjs` (two players, end to end).

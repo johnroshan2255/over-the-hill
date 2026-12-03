@@ -727,7 +727,8 @@ export function shop(c: Ctx): void {
     const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, nx = -uz * out, nz = ux * out
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
     b.box(V(cx, (ya + yb) / 2, cz), V(ux, 0, uz), Y, V(nx, 0, nz), L / 2, (yb - ya) / 2, 0.06, wall)
-    for (let s = 0.22; s < L; s += 0.45) b.box(V(x0 + ux * s + nx * 0.07, (ya + yb) / 2, z0 + uz * s + nz * 0.07), V(ux, 0, uz), Y, V(nx, 0, nz), 0.05, (yb - ya) / 2, 0.025, rib)
+    // (the ribs 1 cm short of the sheet's top and foot: their ends were in the sheet's, 2026-12-03)
+    for (let s = 0.22; s < L; s += 0.45) b.box(V(x0 + ux * s + nx * 0.07, (ya + yb) / 2, z0 + uz * s + nz * 0.07), V(ux, 0, uz), Y, V(nx, 0, nz), 0.05, (yb - ya) / 2 - 0.01, 0.025, rib)
   }
   sheet(-W, D, -W, -D, y0, top, 1)          // the left wall
   sheet(W, -D, W, D, y0, top, 1)            // the right
@@ -741,18 +742,23 @@ export function shop(c: Ctx): void {
   for (const s of [-1, 1]) c.col(s * (W + doorHW) / 2, (y0 + top) / 2, D, (W - doorHW) / 2, (top - y0) / 2, 0.12)
   b.setSurf(SURF.metal)
   // the door's frame, its roll box over it
-  for (const s of [-1, 1]) box(b, s * (doorHW + 0.08), (gd - 0.2 + doorTop) / 2, D + 0.1, 0.08, (doorTop - gd + 0.2) / 2, 0.1, trim)
+  // (its posts 1 cm into the opening: their inner faces were in the sheets' ends, 2026-12-03)
+  for (const s of [-1, 1]) box(b, s * (doorHW + 0.08), (gd - 0.2 + doorTop) / 2, D + 0.1, 0.09, (doorTop - gd + 0.2) / 2, 0.1, trim)
   box(b, 0, doorTop + 0.28, D + 0.22, doorHW + 0.2, 0.28, 0.24, C.steel)
   // the roof (its ridge along z: the gable faces the track), the gable's steel
   gableRoof(b, w + 0.2, d + 0.2, top, 1.5, 0.35, { col: C.tinGrey, gable: wall, tin: true })
   // THE SIGN on the gable: a yellow board, a dark spanner across it, two lamps over it
-  const sy = top + 0.75, sz = D + 0.45
+  // (sz D + 0.52 — was D + 0.45: the board clear of the roof's front edge and the barge boards, 2026-12-03)
+  const sy = top + 0.75, sz = D + 0.52
   box(b, 0, sy, sz, 1.9, 0.55, 0.05, [0.7, 0.5, 0.05])
-  box(b, 0, sy, sz + 0.02, 1.95, 0.6, 0.03, C.dark)
+  // (its dark rim BEHIND the board: sz − 0.08 … sz + 0.01 — it stood at sz − 0.01 … sz + 0.05, its face in the
+  //  yellow's plane, and the two fought, the sign flashing dark and yellow as the camera moved — 2026-12-03, the user's
+  //  video: "its color stuttering")
+  box(b, 0, sy, sz - 0.035, 1.95, 0.6, 0.045, C.dark)
   b.setSurf(SURF.plain)
   const sp = (a: GFX.Vector3, z2: GFX.Vector3) => beam(b, a, z2, 0.16, 0.04, C.dark, Z)
   sp(V(-1.15, sy - 0.12, sz + 0.06), V(1.15, sy + 0.12, sz + 0.06))
-  for (const s of [-1, 1]) { const cx = s * 1.2, cy = sy + s * 0.13; box(b, cx, cy + 0.16, sz + 0.06, 0.07, 0.11, 0.02, C.dark); box(b, cx, cy - 0.16, sz + 0.06, 0.07, 0.11, 0.02, C.dark); box(b, cx - s * 0.06, cy, sz + 0.06, 0.06, 0.08, 0.02, C.dark) }
+  for (const s of [-1, 1]) { const cx = s * 1.2, cy = sy + s * 0.13; box(b, cx, cy + 0.16, sz + 0.06, 0.07, 0.11, 0.02, C.dark); box(b, cx, cy - 0.16, sz + 0.06, 0.07, 0.11, 0.02, C.dark); box(b, cx - s * 0.06, cy, sz + 0.055, 0.06, 0.08, 0.02, C.dark) }
   b.setSurf(SURF.metal)
   // the lamps: over the sign, over the door, two in the bay — lit at night
   b.setGlow(1)

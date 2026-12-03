@@ -50,6 +50,52 @@ Checked and not a problem:
   `zfight.mjs` still lists in `gear.glb` is pieces of the kit against each other (jack × shovel, rail × jack …): one
   file holds them side by side at the origin, but the game places each on its own, never one over another.
 
+## Round 2 — everything as the game draws it (2026-12-03, later)
+
+The user: *"fix z-fighting all places — in-game vehicles, buildings etc. There are some broken cars in the game which we
+cannot drive, just in the game at random places; they have the z-fighting issue too."* Round 1 checked the model files.
+This round checks **what the game actually draws**, which includes the geometry built in code. Most of the fighting
+turned out to be there.
+
+- **The builder's geometry — `src/oth/coplanar.ts` `separateCoplanar`, run in `Bridges.ts Builder.geometry()`.**
+  - Every `Builder` (`box`/`log`/`quad`/`tri`/`raw`) now records where each piece starts. That covers the landmarks: the wrecks (the Drowned Truck…), towers, forts, camps, mines, shops, the bridges, and the props' instanced kinds.
+  - The pass finds faces of different pieces facing the same way (within ~5°), overlapping, under 5 mm apart:
+    - an EXACT hash on each triangle's own plane;
+    - a NEAR hash on normal cells (0.04, inserted into every cell within 0.004) and 3 cm slabs;
+    - each bucket swept along x, with a clip of the two triangles to measure the overlap.
+  - It layers them in build order with the least move that leaves 5 mm to every neighbour already placed, in front or behind, but never through its own piece. It then moves every vertex of that piece lying on the face's plane, so a box grows on that side and nothing cracks.
+  - It runs in Float64 coordinates local to the geometry: the landmarks sit kilometres out, where float32 steps are 0.5 mm.
+  - `?coplanar=0` gives the A/B; `npm run test:coplanar` (in `npm test`) has the unit cases.
+  - Result at 4 mm (`zfightbuilt.mjs`): **546 → 0.48 m²**. The wardens' instanced prop went 4026 → 27 cm², and every bridge is clear.
+- **The bridges' planks:** their random skew is now limited against the plank before. Next to each other, their ends crossed (the regular and the rope bridges).
+- **The cars as loaded — `coplanar.ts separateMeshes`, in `loadModels.ts` after the cabin cut.**
+  - The body with its cabin, each door, and the wheel, held 2 mm apart. A piece here is what shares a vertex position.
+  - It covers the tyres' tread blocks, the chassis rails, the doors' skins, and the paint over the underbody.
+  - `zfightcars.mjs`, flush (under 0.3 mm) / 0.3–2 mm, in cm²:
+
+| car | flush | 0.3–2 mm | the pass |
+|---|---|---|---|
+| boar | 246 → 72 | 823 → 160 | 46 ms |
+| gelande | 170 → 0 | 937 → 169 | 46 ms |
+| eightyeight | 319 → 0 | 630 → 878 (the faces now held at 2 mm count here) | 48 ms |
+| offroader | 128 → 16 | 411 → 131 | 69 ms |
+| squarebody | 193 → 0 | 976 → 154 | 40 ms |
+| wagon63 | 248 → 0 | 750 → 202 | 44 ms |
+| lynx | 69 → 0 | 577 → 172 | 39 ms |
+
+- **The gear as loaded (`Gear.ts loadGear`)** — the same pass, each piece on its own: bar 512, jack 131, shovel 32 cm² → **0**.
+- **The houses (`places.py`):**
+  - The stone ruins' walls each sit 6 mm off the one before, at their courses and their foot. Walls overlap at the corners, and a course's top lay in one plane with its neighbour's. `house_ruin_small` / `_big` went from 2269 cm² each → 0.
+  - The laps go to 6 mm (from 4): corrugated tin moved along a sloped roof's normal left its slanted faces 1.5–2.8 mm apart.
+  - Result: places at 3 mm, each building on its own (`zfight.mjs --each`): **0.88 → 0.36 m²**. The wrecked pickup (`pickup_wreck`, at the roadsides) is at 1 cm². Colours are the same as the old file per material (`glbcol.mjs`), and `places.json` is unchanged.
+- **Tried and dropped:** the same pass over the places' models at load. It took 700 ms, and at 3 mm it did worse on some houses than Blender's 6 mm.
+- **Costs:**
+  - The builder's pass all happens at load, before PLAY. It takes **426 ms** on this PC and **1.8 s at CPU ×4, tier low**. The time to ready was 31.2 s on against 32.1 s off, inside the run-to-run noise.
+  - Nothing runs while driving (checked over 40 s of driving and the outland's placing) or per frame.
+  - A car's pass takes 40–70 ms on load (about 0.3 s at CPU ×4), which adds to the garage's bring-in.
+  - Triangles, draws and files are unchanged.
+- **Checked by looking** with the pass on and off (shots): the logging truck, the Fork Lookout's tower from below, the fort's shed, a camp, the Drowned Truck, and the Boar, Eighty-Eight and Offroader driven and then seen up close. Nothing cracked or moved. The thin light lines between the fort shed's boards are the model's own, and look the same off.
+
 ## Bites
 
 - **Blender 5.2's glTF exporter loses vertex colours** on a mesh with several materials. With `export_vertex_color='ACTIVE'`, only the first material keeps its colours; every other one is written as 1.0. The houses came out white.
@@ -63,6 +109,10 @@ Checked and not a problem:
 - `node scripts/oth/zfight.mjs <file.glb> [eps=0.004] [--list]` — pairs within eps of one plane, facing the same way, overlapping, by mesh and material (plain and Draco; `draco3d` is a dev dependency).
 - `node scripts/harness/houseflick.mjs <outdir>` — the houses with the camera nudged each frame: a flicker map per view (env D, N, NEAR).
 - `node scripts/harness/glbcol.mjs <mesh> a.glb b.glb` — a Draco GLB's vertex colours per material, old against new.
+- `node scripts/oth/zfight.mjs <file.glb> 0.003 --each [--list]` — each mesh scanned on its own (a file of buildings each at the origin).
+- `node scripts/harness/zfightbuilt.mjs` — the builder's geometry in the loaded world, by landmark (instanced kinds in their own space; squashed meshes — the rolled-up shop doors — skipped). Env `TOP`, `EPS`, `Q` (`&coplanar=0`: the A/B).
+- `node scripts/harness/zfightmodels.mjs` — the places' models as loaded (`?zeps=` keeps their parts for it).
+- `node scripts/harness/zfightcars.mjs [car,car …]` — each car as drawn, the pass on and off.
 - `node scripts/harness/zfightscene.mjs` — every mesh in the loaded world (not the instanced ones). `CARONLY=1`: the player's car after a set of dents. `EPS`, `Q` (extra URL params).
 
 ## Costs
@@ -79,7 +129,8 @@ show: `places.glb`'s millions of cm² are its buildings against EACH OTHER (each
 puts each in its own place); `debris.glb` and `gear.glb` the same (pieces side by side); the guns' pairs are under a
 square centimetre, inside their own grips. What's real is the list below, all small and rarely seen.
 
-- Every car's chassis rails overlap each other by 166 cm² (`body.0xx[steel]`), under the car and rarely seen.
-- The trapper's cabin's logs (tubes): 18 pairs. The stone ruins: 3 each.
+- **After round 2:** `ghost_house`'s siding tops at its first-floor ledge (1260 cm², 1.9 mm, same material, facing up, under the upper floor). The kit's far foundation stones' tops (688 cm², underground) and porch roof (214 cm², shingle on shingle). The Boar's flush 72 cm² and the Offroader's 16. The riders' skin on skin (moto, mtb: one colour). The plane's `col_*` / `_torn` copies are never drawn together.
+- ~~Every car's chassis rails overlap each other by 166 cm²~~ (round 2: held apart at load). ~~The stone ruins~~ (round 2).
+- The trapper's cabin's logs (tubes): 18 pairs.
 - Far pieces moved whole after the collapse by 2–10 cm (about a pixel at 70 m); the eave's last strip of deck deleted with the sheet that mostly covered it.
 - The car's slivers along the cabin's edges, under a dent.

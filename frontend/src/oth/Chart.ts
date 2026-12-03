@@ -357,6 +357,17 @@ export const onMap = (l: Landmark, found: boolean): boolean => l.kind !== 'warde
 
 /** A place's icon: a pale disc with its glyph once found, a dark one with "?" until then. */
 export function drawPlace(g: CanvasRenderingContext2D, l: Landmark, found: boolean, x: number, y: number, k: number): void {
+  // (a GARAGE — GTA's own colour for it: a yellow square, a dark wrench — docs/GARAGE.md)
+  if (l.kind === 'shop') {
+    const r = 9.5 * k
+    g.fillStyle = '#f2b01e'; g.fillRect(x - r, y - r, r * 2, r * 2)
+    g.strokeStyle = '#2a1a08'; g.lineWidth = 1.8 * k; g.strokeRect(x - r, y - r, r * 2, r * 2)
+    g.fillStyle = '#1e1306'
+    g.font = `700 ${Math.round(13 * k)}px system-ui`
+    g.textAlign = 'center'; g.textBaseline = 'middle'
+    g.fillText('⚒', x, y + 0.5 * k)
+    return
+  }
   g.fillStyle = found ? 'rgba(255, 246, 228, 0.95)' : 'rgba(60, 42, 30, 0.75)'
   g.beginPath(); g.arc(x, y, 9 * k, 0, Math.PI * 2); g.fill()
   g.strokeStyle = found ? '#8a3a1c' : 'rgba(255, 240, 220, 0.85)'; g.lineWidth = 1.6 * k; g.stroke()

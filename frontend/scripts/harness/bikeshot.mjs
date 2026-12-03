@@ -11,7 +11,7 @@ const ANGLE = process.platform === 'win32' ? 'd3d11' : 'metal'
 const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: [`--use-angle=${ANGLE}`, '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio', '--window-size=1280,720'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage()
 const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text().slice(0, 400)) })
-await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=${tier}&drive=0&dpr=fixed&time=0&hour=14&world=${process.env.WORLD || 'valley'}&sound=0&save=0&api=${process.env.API || 'webgl2'}${process.env.Q ? '&' + process.env.Q : ''}`, { waitUntil: 'load' })
+await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=${tier}&drive=0&dpr=fixed&time=0&hour=14&world=${process.env.WORLD || 'valley'}&sound=0&save=0&moto=1&api=${process.env.API || 'webgl2'}${process.env.Q ? '&' + process.env.Q : ''}`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth && window.__oth.ready, { timeout: 120000, polling: 200 })
 const at = JSON.parse(process.env.AT || 'null')
 const pos = await p.evaluate((at) => {

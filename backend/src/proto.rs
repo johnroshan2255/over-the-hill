@@ -143,6 +143,14 @@ pub enum ClientMsg {
     /// Plane.ts `PDMG`: the legs bent / gone, the tailwheel, a wing's outer panel, the prop, the elevator, the wreck, in
     /// the water) — 0 whole again. Told to the others as `pdmg` (their copy of it shows the pieces) and to whoever joins.
     Pdmg { parts: u32 },
+    /// INTO A GARAGE (2026-12-03 — docs/GARAGE.md): this player in repair shop `shop` (its landmark id) — or (`in`
+    /// false) out of it; everyone told (`garage`: `sid` in `shop`, 0 in none). Any number of players a garage
+    /// (2026-12-04 — the user: "all can use it"); never refused.
+    Garage {
+        shop: u32,
+        #[serde(rename = "in")]
+        going_in: bool,
+    },
 }
 
 /// The survey's grid: a cell's side (m) — the game's Survey.ts CELL — and how near its middle a player must pass.

@@ -1,8 +1,9 @@
 import * as GFX from './gfx'
 const { mergeGeometries } = GFX
-import { carDetailFor, driverDoor, loadVehicle, type CarDoor, type CockpitPart, type TruckModel } from '../assets/loadModels'
+import { carDetailFor, driverDoor, holdVehicle, loadVehicle, type CarDoor, type CockpitPart, type TruckModel } from '../assets/loadModels'
 import { VEHICLES, vehicleDef } from '../gameplay/vehicle/catalogue'
 import { resolveSpec } from '../gameplay/vehicle/drivetrain/spec'
+import { ARMOUR, fitted, upgradedSpec, type Upgrades } from '../gameplay/vehicle/upgrades'
 import { blendRoughness, Surf, type SurfaceMix } from '../gameplay/vehicle/drivetrain/tyre'
 import { TruckSim } from '../gameplay/vehicle/VehicleSim'
 import { ATMOS_GLSL, FRAG_OUT, LOOK, type Atmosphere } from './Atmosphere'
@@ -262,6 +263,9 @@ export class Vehicle {
     if (!this.sim) return
     this.w0.on = false
     this.physics.follow(x, z)
+    // (never inside a wall, a place's box, a rock — Physics.clearSpot: the body's mesh in a box stalled the world)
+    const m = this.model?.half ?? { x: 1, y: 0.9, z: 2.2 }
+    ;({ x, z } = this.physics.clearSpot(x, z, heading, m.x, m.z, m.y * 2))
     this.sim.place(x, this.physics.surface(x, z, this.map.height(x, z)) + 0.6, z, heading)
     this.readPose(this.curP, this.curQ)
     this.prevP.copy(this.curP); this.prevQ.copy(this.curQ)
@@ -287,6 +291,20 @@ export class Vehicle {
 
   /** Called when a car replaces the one driving (not the first): the sound stops one engine, starts the next. */
   onCarChange?: () => void
+  /** THE GARAGE'S UPGRADES of car `id` (main.ts: the journal's — docs/GARAGE.md), read as a car is built and by retune(). */
+  upgradesOf: (id: string) => Upgrades | undefined = () => undefined
+
+  /** THE UPGRADES FITTED NOW (the garage): the car being driven runs on its upgraded sheet from here — its drivetrain
+   *  made again from it (the engine, the gearbox, the springs, the tyres, the brakes, the lockers, the weight), the
+   *  armour's toughness on its damage. Low range kept as it was. */
+  retune(): void {
+    if (!this.sim || !this.model || !this.id) return
+    const def = vehicleDef(this.id), u = this.upgradesOf(def.id), was = this.sim.drivetrain?.lowRange ?? false
+    this.sim.setDrivetrain(resolveSpec(upgradedSpec(def.spec, u), { wheelPos: this.model.wheelPos, half: this.model.half }), { ...def.stock })
+    this.setDriving(this.driving)
+    if (was && this.sim.drivetrain) this.sim.drivetrain.toggleLow(0)
+    if (this.damage) this.damage.toughness = ARMOUR[fitted(u, 'armour')]
+  }
 
   /** Load car `id` and put it where the old one was (or on the map's first track at the start). */
   async setCar(id: string): Promise<void> {
@@ -305,18 +323,23 @@ export class Vehicle {
       this.spawnAt = null
     } else at = startOf(this.map)
     this.id = def.id
+    // (the model held while it's ours — loadModels.releaseVehicles never takes it)
+    holdVehicle(truck, 1); holdVehicle(this.model, -1)
     this.model = truck
     this.sim = new TruckSim(this.physics.pw, truck, { ...def.stock })
-    this.sim.setDrivetrain(resolveSpec(def.spec, { wheelPos: truck.wheelPos, half: truck.half }), { ...def.stock })
+    // (its sheet with the garage's upgrades fitted — docs/GARAGE.md)
+    this.sim.setDrivetrain(resolveSpec(upgradedSpec(def.spec, this.upgradesOf(def.id)), { wheelPos: truck.wheelPos, half: truck.half }), { ...def.stock })
     this.sim.offroadAssist = this.driving.offroadAssist
     const D = this.sim.drivetrain
     if (D) { D.aids = this.driving.aids === 'standard' ? 'std' : this.driving.aids; D.manual = this.driving.manual }
     this.sim.surface = (x, z, out) => this.surfaceAt(x, z, out)
     this.buildMeshes(truck, this.paint ?? OTH_PAINT[def.id] ?? def.stock.paint)
     this.sim.damage = this.damage ? this.damage.sim : null
+    if (this.damage) this.damage.toughness = ARMOUR[fitted(this.upgradesOf(def.id), 'armour')]
     this.w0.on = false
     this.physics.follow(at.x, at.z)
-    this.sim.place(at.x, this.physics.surface(at.x, at.z, this.map.height(at.x, at.z)) + 0.6, at.z, at.heading)
+    const { x: ax, z: az } = this.physics.clearSpot(at.x, at.z, at.heading, truck.half.x, truck.half.z, truck.half.y * 2)
+    this.sim.place(ax, this.physics.surface(ax, az, this.map.height(ax, az)) + 0.6, az, at.heading)
     this.readPose(this.curP, this.curQ)
     this.prevP.copy(this.curP); this.prevQ.copy(this.curQ)
     this.loading = false
@@ -381,7 +404,13 @@ export class Vehicle {
     out.stones *= 1 + rock
   }
 
+  /** what the last build made (its own geometries, materials, meshes): freed by the next build and by dispose() — the
+   *  model's own geometry is every car's of that kind and stays (loadModels.releaseVehicles); 2026-12-04, the garage:
+   *  a car switched 20 times grew the GPU's memory by each build's merged shell and its dozen shaders */
+  private made: Made | null = null
   private buildMeshes(truck: TruckModel, paint: string): void {
+    freeMade(this.made)
+    this.made = null
     for (const c of [...this.root.children]) this.root.remove(c)
     this.lamps?.dispose()
     this.lamps = null
@@ -431,8 +460,10 @@ export class Vehicle {
     // drawn by the shader it always had
     this.rain.setCar(truck)
     const mudOn = MUD_WASH && !!look.mud && !!truck.map
-    const bodyMat = (d: Record<string, string>) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(bodyGeo) })
-    const glassMat = (d: Record<string, string>) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false })
+    const made: Made = { geos: [bodyGeo, glassGeo], mats: [], meshes: [] }
+    const own = <T extends GFX.Material>(m: T): T => (made.mats.push(m), m)
+    const bodyMat = (d: Record<string, string>) => own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(bodyGeo) }))
+    const glassMat = (d: Record<string, string>) => own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false }))
     const bodies = rainMats(bodyMat, mudOn, true), glasses = rainMats(glassMat, false, false)
     if (dm) { dm.attach(bodyGeo, false); dm.attach(glassGeo, true) }
     // (no depth written: the water — drawn after the glass, transparent too — showed nowhere through a window from
@@ -457,6 +488,7 @@ export class Vehicle {
       pv.position.set(...driver.hinge)
       // (damage: the door's skin and pane this car's own copies — the model's are every car's)
       const dbGeo = dm ? driver.body.clone() : driver.body, dgGeo = driver.glass ? (dm ? driver.glass.clone() : driver.glass) : null
+      if (dm) { made.geos.push(dbGeo); if (dgGeo) made.geos.push(dgGeo) }
       if (doorsOn) { noDoor(dbGeo); if (dgGeo) noDoor(dgGeo) }
       if (dm) { dm.attach(dbGeo, false, driver.hinge); if (dgGeo) dm.attach(dgGeo, true, driver.hinge) }
       shellLook.add(pv, dbGeo, bodies, 0)
@@ -470,7 +502,7 @@ export class Vehicle {
     this.wheelPivot = null
     const ck = (this.cockpit = new GFX.Group())
     const partMesh = (geo: GFX.BufferGeometry) => {
-      const m = new GFX.Mesh(geo, new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(geo) }))
+      const m = new GFX.Mesh(geo, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(geo) })))
       m.frustumCulled = false
       return m
     }
@@ -494,20 +526,21 @@ export class Vehicle {
     const gauges = vehicleDef(this.id).gauges
     if (truck.dials && gauges?.length) {
       this.dialTex = dialTexture(gauges)
-      const dm = new GFX.Mesh(truck.dials, dialMaterial(u, this.dialTex))
+      const dm = new GFX.Mesh(truck.dials, own(dialMaterial(u, this.dialTex)))
       dm.frustumCulled = false
       ck.add(dm)
       this.fine.push(dm)
     }
     this.anim = new CockpitAnim(this.parts)
     this.root.add(ck)
-    const wheelMat = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, WHEEL: '' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.wheel) })
+    const wheelMat = own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, WHEEL: '' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.wheel) }))
     this.wheelMesh = new GFX.InstancedMesh(truck.wheel, wheelMat, 4)
     this.wheelMesh.frustumCulled = false
     this.wheelMesh.instanceMatrix.setUsage(GFX.DynamicDrawUsage)
     this.root.add(this.wheelMesh)
     for (let k = 0; k < 4; k++) this.wheels.push(new GFX.Object3D()) // (each wheel's pose: update() → the instances)
     this.shadowSize.set(truck.half.x * 2 + 1.0, 1, truck.half.z * 2 + 1.2)
+    this.made = madeMeshes(made, this.root)
   }
 
   get shadowMesh(): GFX.Mesh { return this.shadow }
@@ -806,6 +839,11 @@ export class Vehicle {
 
   private readonly e = new GFX.Euler()
   private frameDt = 0
+  /** ON A TURNTABLE (the garage — GarageRoom.ts, 2026-12-04): the car DRAWN turned `yaw` about its own middle and raised
+   *  `lift` m, its body where physics holds it (the physics paused in there); null: drawn where it is. */
+  show: { yaw: number; lift: number } | null = null
+  private readonly showQ = new GFX.Quaternion()
+  private static readonly UP = new GFX.Vector3(0, 1, 0)
   /** Render frame: the interpolated pose, the wheels, the contact shadow. */
   update(alpha: number): void {
     if (!this.sim || this.loading) return
@@ -813,6 +851,10 @@ export class Vehicle {
     this.pos.lerpVectors(this.prevP, this.curP, alpha)
     this.root.position.copy(this.pos)
     this.root.quaternion.slerpQuaternions(this.prevQ, this.curQ, alpha)
+    if (this.show) {
+      this.root.position.y += this.show.lift
+      this.root.quaternion.premultiply(this.showQ.setFromAxisAngle(Vehicle.UP, this.show.yaw))
+    }
     // the driver's door: swung out about its hinge (its rear edge to −x — the driver's side); the others (a passenger's)
     if (this.doorPivot) { const k = Math.min(1, Math.max(0, this.doorOpen)); this.doorPivot.rotation.set(0, -1.15 * k * k * (3 - 2 * k), 0); this.doorPivot.visible = !this.damage?.doorsOff[this.driverIdx] }
     this.doorSet?.update()
@@ -1050,6 +1092,21 @@ const NO_LAMPS: readonly boolean[] = [false, false, false, false]
 
 /** A part's materials as the rain has the car: [as it always was, its mud washed (`mud`: this car's texture has mud —
  *  the shell's only), wet with the drops on it (where they are drawn — Drops.ts `dropsFor`)]; null: no such look. */
+/** What a car's build made for itself — freed when it's built again or let go (the model's own geometry stays: it's
+ *  every car's of that kind). */
+interface Made { geos: GFX.BufferGeometry[]; mats: GFX.Material[]; meshes: GFX.Mesh[] }
+/** (the meshes under the car's root as the build leaves it: theirs, not what's hung on it later — the gear, the hooks) */
+function madeMeshes(m: Made, root: GFX.Object3D): Made {
+  root.traverse((o) => { if (o instanceof GFX.Mesh) m.meshes.push(o) })
+  return m
+}
+function freeMade(m: Made | null): void {
+  if (!m) return
+  for (const x of m.meshes) x.dispose()
+  for (const g of m.geos) g.dispose()
+  for (const x of m.mats) x.dispose()
+}
+
 function rainMats(make: (defines: Record<string, string>) => GFX.ShaderMaterial, mud: boolean, shell: boolean): (GFX.ShaderMaterial | null)[] {
   const M: Record<string, string> = mud && shell ? { MUD: '' } : {}
   return [make({}), mud && shell ? make(M) : null, dropsDrawn() ? make({ DROPS: '', ...M }) : null]
@@ -1276,6 +1333,8 @@ export const GRAIN_OFF = typeof location !== 'undefined' && new URLSearchParams(
 /** (the valley's edge — Vehicle.edge: "turn back" within EDGE_WARN m heading out; slowed within EDGE_SLOW m) */
 const EDGE_WARN = 160, EDGE_SLOW = 75
 const OTH_PAINT: Record<string, string> = { g500: '#b8452e', e30: '#efe4cc' }
+/** Car `id`'s own colour (its real machine's — the shelved ones' as ours draws them) */
+export const factoryPaint = (id: string): string => OTH_PAINT[id] ?? vehicleDef(id).stock.paint
 /** Car `id`'s own paint (no garage colour chosen) — ours and the copy another player draws of it alike. */
 export function carPaint(id: string): string { return OTH_PAINT[id] ?? vehicleDef(id).stock.paint }
 
@@ -1807,6 +1866,8 @@ export class RemoteCar {
     this.root.visible = this.shadow.visible = false
   }
 
+  /** (what its last build made — freed by the next and by dispose()) */
+  private made: Made | null = null
   /** Car `id` (the catalogue's: offroader; a shelved one's: g500, e30) in `paint` — its model loaded once (loadModels caches it). */
   async setCar(id: string, paint: string): Promise<void> {
     if (id === this.id) { (this.uniforms.uPaint.value as GFX.Color).set(paint); return }
@@ -1814,7 +1875,10 @@ export class RemoteCar {
     const def = vehicleDef(id)
     const truck = await loadVehicle(def.id)
     if (this.id !== id) return
+    holdVehicle(truck, 1); holdVehicle(this.model, -1)
     this.model = truck
+    freeMade(this.made)
+    this.made = null
     for (const c of [...this.root.children]) this.root.remove(c)
     const u = this.uniforms
     u.uMap.value = truck.map
@@ -1849,13 +1913,15 @@ export class RemoteCar {
     this.rain.setCar(truck)
     const mudOn = MUD_WASH && !!look.mud && !!truck.map
     const shellLook = (this.shellLook = new RainShell())
-    const bodies = rainMats((d) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(bodyGeo) }), mudOn, true)
-    const glasses = rainMats((d) => new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false }), false, false)
+    const made: Made = { geos: [bodyGeo, glassGeo], mats: [], meshes: [] }
+    const own = <T extends GFX.Material>(m: T): T => (made.mats.push(m), m)
+    const bodies = rainMats((d) => own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(bodyGeo) })), mudOn, true)
+    const glasses = rainMats((d) => own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false })), false, false)
     shellLook.add(this.root, bodyGeo, bodies, 0)
     shellLook.add(this.root, glassGeo, glasses, 3)
     this.doorSet = doorsOn ? new DoorSet(truck, this.root, u.uDoorHide.value as GFX.Vector4, shellLook, { body: bodies, glass: glasses }, bodyGeo, glassGeo, where, dm?.doorsOff ?? null) : null
     if (dm) dm.doorOpen = (k) => this.doorSet?.open[k] ?? 0
-    this.wheelMesh = new GFX.InstancedMesh(truck.wheel, new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, WHEEL: '' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.wheel) }), 4)
+    this.wheelMesh = new GFX.InstancedMesh(truck.wheel, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, WHEEL: '' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.wheel) })), 4)
     this.wheelMesh.frustumCulled = false
     this.wheelMesh.instanceMatrix.setUsage(GFX.DynamicDrawUsage)
     // (its lamps — Lamps.ts: the lenses' own faces lit, at night)
@@ -1867,7 +1933,7 @@ export class RemoteCar {
     if (truck.steeringWheel) {
       const g = (this.wheelPivot = new GFX.Group())
       g.position.set(...truck.steeringPivot)
-      const sm = new GFX.Mesh(truck.steeringWheel, new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.steeringWheel) }))
+      const sm = new GFX.Mesh(truck.steeringWheel, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.steeringWheel) })))
       sm.frustumCulled = false
       g.add(sm)
       g.visible = false
@@ -1885,7 +1951,7 @@ export class RemoteCar {
       if (!c.kind.startsWith('needle_') && !c.kind.startsWith('lever_') && c.kind !== 'gear_lever') continue
       const g = new GFX.Group()
       g.position.set(...c.pivot)
-      const m = new GFX.Mesh(c.geo, new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(c.geo) }))
+      const m = new GFX.Mesh(c.geo, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(c.geo) })))
       m.frustumCulled = false
       g.add(m)
       ck.add(g)
@@ -1894,7 +1960,7 @@ export class RemoteCar {
     const gauges = def.gauges
     if (truck.dials && gauges?.length) {
       this.ckTex = dialTexture(gauges)
-      const dm = new GFX.Mesh(truck.dials, dialMaterial(u, this.ckTex))
+      const dm = new GFX.Mesh(truck.dials, own(dialMaterial(u, this.ckTex)))
       dm.frustumCulled = false
       ck.add(dm)
     }
@@ -1916,6 +1982,7 @@ export class RemoteCar {
     bodyGeo.computeBoundingBox()
     const bb = bodyGeo.boundingBox!
     this.box = { c: bb.getCenter(new GFX.Vector3()), h: bb.getSize(new GFX.Vector3()).multiplyScalar(0.5) }
+    this.made = madeMeshes(made, this.root)
   }
 
   /** Posed at p, turned q (y up), moving at `speed` m/s; dt this frame. */
@@ -2027,5 +2094,9 @@ export class RemoteCar {
     this.shadow.geometry.dispose()
     this.lamps?.dispose()
     this.ckTex?.dispose()
+    freeMade(this.made)
+    this.made = null
+    holdVehicle(this.model, -1)
+    this.model = null
   }
 }

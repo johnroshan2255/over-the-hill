@@ -25,6 +25,9 @@ export const TYRE_KINDS: Record<TyreKind, TyreKindDef> = {
   at: { mu: 0.95, peakAlpha: 8 * deg, offroad: 1.15, snow: 1.1, ice: 1 },
   mt: { mu: 0.9, peakAlpha: 10 * deg, offroad: 1.3, snow: 1.15, ice: 1 },
   winter: { mu: 0.95, peakAlpha: 7 * deg, offroad: 1, snow: 1.5, ice: 1.2 },
+  // (the garage's competition mud tyre — docs/GARAGE.md: soft, deep and siped, the mud-terrain's bite and more off the
+  //  road, an all-terrain's grip on it)
+  comp: { mu: 0.95, peakAlpha: 9 * deg, offroad: 1.42, snow: 1.25, ice: 1.05 },
 }
 
 /** Surface ids (index into SURFACES). New surfaces go at the END (tyre marks / dust index by id). */

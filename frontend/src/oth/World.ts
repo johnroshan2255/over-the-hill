@@ -387,7 +387,32 @@ export class World {
   private readonly farGrid = new GFX.Vector4()
 
   /** What's drawn this frame: each system's own culling and lists (the camera has moved). */
+  /** IN A GARAGE (2026-12-03 — docs/GARAGE.md, the user: "unload the cost-consuming things — we only need to focus on
+   *  the garage"): the camera shut in a shop's walls with its door down, nothing outside can be seen — the grass, the
+   *  trees, the bushes, the rocks, the water, the props, the far glow and the birds not drawn and not updated, only
+   *  the ground under the floor and the places (the shop is one) kept. Each one's own visibility given back after. */
+  private focusWas: [GFX.Object3D, boolean][] | null = null
+  get focused(): boolean { return !!this.focusWas }
+  focus(on: boolean): void {
+    if (on === !!this.focusWas) return
+    if (on) {
+      const objs = [this.grass.group, this.rocks.group, this.trees.group, this.bushes.group, this.props.group, this.water.group, this.falls.group, this.bridges.group, this.glow?.group, this.birds?.mesh, this.wardens?.group, this.clutter?.group, this.mist?.mesh, this.wonders?.group, this.airstrips?.group].filter((o): o is GFX.Object3D => !!o)
+      this.focusWas = objs.map((o) => [o, o.visible])
+      for (const o of objs) o.visible = false
+    } else {
+      for (const [o, v] of this.focusWas!) o.visible = v
+      this.focusWas = null
+    }
+  }
+
   update(camera: GFX.PerspectiveCamera, dt: number, t: number, lamps: number, fire: GFX.Vector4, carX: number, carZ: number): void {
+    // (in a garage: only the ground and the places — focus)
+    if (this.focusWas) {
+      this.landmarks.update(dt, carX, carZ)
+      this.terrain.update(camera)
+      this.landmarks.cull(camera.position)
+      return
+    }
     this.props.fireLight(camera.position, t, lamps, fire)
     this.birds?.update()
     this.glow?.update(camera, dt)
