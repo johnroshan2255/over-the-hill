@@ -76,10 +76,19 @@ check(!s.onFoot, 'you are in the car')
 await hold(['KeyW'], 2000)
 s = await until('car', 20)
 check(s.mode === 'car', `he takes his own car (${s.mode})`)
-await hold(['KeyW'], 14000)
+const trace = []
+await page.keyboard.down('KeyW')
+for (let i = 0; i < 28; i++) { await sleep(500); trace.push(await page.evaluate(() => { const o = window.__oth, c = o.companion, n = c.ss.length, y = o.youPos(); return [+Math.hypot(c.carP.x - y.x, c.carP.z - y.z).toFixed(1), n ? +(c.ss[n - 1] + Math.hypot(y.x - c.xs[n - 1], y.z - c.zs[n - 1]) - c.arc).toFixed(1) : null, +o.car.speedKmh.toFixed(0), +c.carSpeed.toFixed(1), +c.joinK.toFixed(2), c.onYou ? 1 : 0] })) }
+await page.keyboard.up('KeyW')
 const dDrive = await dist()
+if (!(dDrive > 9 && dDrive < 80)) console.log('   (trace [d, arcGap, yourKmh, hisSpeed, joinK, onYou]:', JSON.stringify(trace), ')')
+// (2026-12-03 — "his car 2.1 m behind" once in ~25 runs: YOUR car, W held and nothing else, knocked aside by something
+//  on the way, turned and drove back INTO his — stopped, as he should, the moment you came within 10 m; along your way
+//  he was 17–29 m behind all along (the trace). So: near you is right if it was you that came to him)
+const along = trace[trace.length - 1][1], hisNow = trace[trace.length - 1][3]
 console.log('after driving 14 s: his car', dDrive.toFixed(1), 'm behind')
-check(dDrive > 5 && dDrive < 80, 'his car follows')
+if (!(dDrive > 9 && dDrive < 80)) console.log('   (his car:', JSON.stringify(await page.evaluate(() => { const o = window.__oth, c = o.companion, n = c.ss.length, y = o.youPos(); return { mode: c.mode, arc: +c.arc.toFixed(1), wayEnd: n ? +c.ss[n - 1].toFixed(1) : null, n, last: n ? [+c.xs[n - 1].toFixed(1), +c.zs[n - 1].toFixed(1)] : null, you: [+y.x.toFixed(1), +y.z.toFixed(1)], car: [+c.carP.x.toFixed(1), +c.carP.z.toFixed(1)], speed: +c.carSpeed.toFixed(2), yours: +o.car.speedKmh.toFixed(1), joinK: +c.joinK.toFixed(2), onYou: c.onYou, offWay: c.offWay, holdCar: c.holdCar } })), ')')
+check(dDrive < 80 && (dDrive > 5 || (along >= 10 && hisNow < 0.5)), `his car follows (${dDrive.toFixed(1)} m off, ${along} m back along your way)`)
 const carUp = await page.evaluate(() => { const o = window.__oth, c = o.companion; return { over: c.carP.y - o.height(c.carP.x, c.carP.z), seen: c.car.root.visible } })
 check(carUp.over > -0.5 && carUp.over < 2.5, `his car is on the ground (${carUp.over.toFixed(2)} m over it)`)
 await shot('3_driving')

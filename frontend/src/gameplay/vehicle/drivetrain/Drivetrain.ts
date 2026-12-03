@@ -481,7 +481,8 @@ export class Drivetrain {
         Tb += (this.escBrake[i] + this.tcsBrake[i]) * this.brakeMax[i]
         if (this.handbrake && (i >> 1) === R.axles.length - 1) Tb += 1.5 * gp.mu * this.FzStatic[i] * r + 0.6 * this.brakeMax[i]
         if (this.selector === 'P') Tb += 1e6
-        const crr = gp.crr + gp.sand * 0.1 * Math.min(1, Math.abs(this.kappa[i]))
+        // (… and in soft mud the bow wave the tyre pushes, by its speed: 0.3 more for 11 cm at 90 km/h)
+        const crr = gp.crr + gp.sand * 0.1 * Math.min(1, Math.abs(this.kappa[i])) + (gp.sink ?? 0) * 0.11 * Math.min(30, Math.abs(this.omega[i]) * r)
         const Tf = Tb + this.dmgDrag[i] + this.dmgGrind[i] * this.FzStatic[i] * r + (wi.contact ? crr * Math.max(0, wi.Fz) * r : 0)
         const dw = (Tf / this.I[i]) * h
         this.omega[i] = Math.abs(this.omega[i]) <= dw ? 0 : this.omega[i] - Math.sign(this.omega[i]) * dw

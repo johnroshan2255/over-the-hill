@@ -87,5 +87,8 @@ kinematic triangle mesh moves no way at all), or against a rock, walking on the 
 - **held on foot and out of view:** two sidesteps, then he catches up to a hidden spot near you (`catchUp`), as before
   today. In view, he keeps sidestepping.
 `companion.mjs` prints his state when he lags (`(he: …)`) and takes `Q=` (extra URL params).
-Open: once in about 25 runs, "his car follows" found his car 2.1 m behind yours after the 14 s drive (the test wants
-5–80 m; the drive keeps 10 m). That's in the driving step, which this fix doesn't touch. Not looked into yet.
+Once in about 25 runs, "his car follows" found his car 2.1 m behind yours after the 14 s drive (the test wants 5–80 m;
+the drive keeps 10 m). **Found 2026-12-03 — the harness, not him:** the trace (`[d, arcGap, yourKmh, hisSpeed, joinK,
+onYou]`, printed when it fails) showed him 17–29 m behind along your way the whole drive; then YOUR car, W held and
+nothing else, was knocked aside, turned and drove back into his. He stopped, as he should, when you came within 10 m.
+The check now passes when he's close because you came to him (≥ 10 m back along your way, his car still).

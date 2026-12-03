@@ -89,7 +89,7 @@ def pieces():
     # RAIL: along Blender y (the car's length; glTF z), 1 m, its middle at the origin
     bm = new_bm(); cyl(bm, (0, -0.5, 0), (0, 0.5, 0), 0.016, BLACK, 10); obs.append(finish(bm, 'rail'))
     # CROSS: a load bar along x, aero section (a flat oval: two boxes), 1 m
-    bm = new_bm(); box(bm, (0, 0, 0), (0.5, 0.0225, 0.011), BLACK); box(bm, (0, 0, -0.012), (0.5, 0.012, 0.004), BLACK); obs.append(finish(bm, 'cross'))
+    bm = new_bm(); box(bm, (0, 0, 0), (0.5, 0.0225, 0.011), BLACK); box(bm, (0, 0, -0.012), (0.497, 0.012, 0.004), BLACK); obs.append(finish(bm, "cross"))   # (its ends in from the top box's: in one plane)
     # POST: up z, 1 m from the origin
     bm = new_bm(); cyl(bm, (0, 0, 0), (0, 0, 1.0), 0.014, BLACK, 8); obs.append(finish(bm, 'post'))
     # FOOT: the rubber pad on the roof, the tower up to the load bar, its bolt heads
@@ -109,8 +109,10 @@ def pieces():
     obs.append(finish(bm, 'shovel'))
     # JACK: the red I-bar with its holes' row painted dark, the climbing block, the handle folded along it
     bm = new_bm()
-    box(bm, (0, 0, 0.0), (0.03, 0.5, 0.009), RED)                            # the bar's web, flat
-    for sx in (-1, 1): box(bm, (sx * 0.028, 0, 0.0), (0.006, 0.5, 0.016), RED)   # its flanges
+    # (the web's and the flanges' ends 3 and 1.5 mm in from the bar's: they lay in one plane with each other and with
+    #  the foot's underside — 2026-12-03, zfight.mjs)
+    box(bm, (0, 0, 0.0), (0.03, 0.497, 0.009), RED)                          # the bar's web, flat
+    for sx in (-1, 1): box(bm, (sx * 0.028, 0, 0.0), (0.006, 0.4985, 0.016), RED)   # its flanges
     box(bm, (0, -0.47, 0.0), (0.06, 0.03, 0.02), STEEL)                      # the foot
     box(bm, (0, 0.08, 0.02), (0.045, 0.09, 0.03), STEEL)                     # the climbing block
     cyl(bm, (0.04, 0.12, 0.035), (0.04, 0.48, 0.035), 0.011, STEEL, 8)        # the handle, folded down along the bar
@@ -125,7 +127,7 @@ def pieces():
         box(bm, (x, -D / 2 - 0.009, (H0 + H1) / 2), (0.003, 0.009, (H1 - H0) / 2 - 0.006), BLACK)
     for sx in (-1, 1):                                                        # the end caps, the brackets
         box(bm, (sx * 0.502, 0, (H0 + H1) / 2), (0.006, D / 2 + 0.004, (H1 - H0) / 2 + 0.004), ALLOY)
-        box(bm, (sx * 0.44, 0, H0 / 2), (0.012, 0.03, H0 / 2), BLACK)
+        box(bm, (sx * 0.44, 0, (H0 + 0.006) / 2), (0.012, 0.03, (H0 - 0.006) / 2), BLACK)   # (from inside its pad: their undersides lay in one)
         box(bm, (sx * 0.44, 0, 0.004), (0.03, 0.04, 0.004), RUBBER)
     # the reflector wells behind each lens: a silver face 1.5 mm proud of the housing's front (2026-12-03: it lay IN it —
     # silver and black fought there, flickering; the lens 3 mm out, before it)

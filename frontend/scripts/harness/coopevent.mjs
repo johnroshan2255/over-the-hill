@@ -443,9 +443,12 @@ console.log('\n— 9 · a convoy —')
   const sk = await sidOf(K), sl = await sidOf(L), sm = await sidOf(M)
   const of = (sid) => rows?.find((r) => r.sid === sid)
   console.log(`  the result: ${rows?.map((r) => `${r.place || '–'} ${r.name} ${Math.round(r.score)} s +${r.pay} ◆`).join(' · ')}`)
-  check(of(sk)?.place === 1 && of(sl)?.place === 2 && of(sm)?.place === 3, 'Kai and Lin first and second (the most time together — Kai in first), Mo third')
+  // (Kai and Lin together all the way: the same seconds together, and the last jump takes both through the last
+  //  waypoint in one tick — then the server keeps the order they joined in: either may be first)
+  const [a1, a2] = of(sk)?.place === 1 ? [sk, sl] : [sl, sk]
+  check(of(a1)?.place === 1 && of(a2)?.place === 2 && of(sm)?.place === 3 && (a1 === sk || Math.round(of(sk).score) === Math.round(of(sl).score)), 'Kai and Lin first and second (the most time together — Kai in first, or a tie), Mo third')
   const w = EV.kinds.convoy.wholePay, P = EV.rules.pay
-  check(of(sk)?.pay === P.part + P.places[0] + w && of(sl)?.pay === P.part + P.places[1] + w && of(sm)?.pay === P.part + w, `all in within 20 s of each other — the convoy WHOLE: each ${w} ◆ more (${[sk, sl, sm].map((s) => of(s)?.pay).join(' / ')})`)
+  check(of(a1)?.pay === P.part + P.places[0] + w && of(a2)?.pay === P.part + P.places[1] + w && of(sm)?.pay === P.part + w, `all in within 20 s of each other — the convoy WHOLE: each ${w} ◆ more (${[sk, sl, sm].map((s) => of(s)?.pay).join(' / ')})`)
   await sleep(1500)
   const purse1 = await Promise.all([K, L, M].map(coins))
   // (their purses also took the ◆ for the places found on the way: at least the pay, then)

@@ -79,14 +79,20 @@ const r1 = (v) => Math.round(v * 10) / 10
 const slope = (x, z, d = 6) => Math.hypot(H(x + d, z) - H(x - d, z), H(x, z + d) - H(x, z - d)) / (2 * d)
 
 // the towers: Regions.ts's five (a `fresh` one stands where it says; a `seat` moves an old one; else the map's own)
-const regionsTs = fs.readFileSync(path.join(root, 'frontend/src/oth/Regions.ts'), 'utf8')
-const towers = [...regionsTs.matchAll(/\{ id: (\d+), name: '([^']+)', tower: (\d+)(?:, (fresh|seat): \{ (?:name: '([^']+)', )?x: (-?[\d.]+), z: (-?[\d.]+) \})? \}/g)].map((m) => {
+// (the VALLEY's five, then — 2026-12-03 — the OUTLAND's ten (OUTLAND_REGIONS, 12-02: the whole country's regions): a
+//  race, a hide ground for each of them too, and climbs and knolls out there; the valley's courses first, as they were)
+const regionsAll = fs.readFileSync(path.join(root, 'frontend/src/oth/Regions.ts'), 'utf8')
+const regionsTs = regionsAll.slice(regionsAll.indexOf('export const VALLEY_REGIONS'), regionsAll.indexOf('export class Regions'))
+const towers = [...regionsTs.replace(/name: "([^"]+)"/g, (_, n) => `name: '${n.replace(/'/g, '\u2019')}'`).matchAll(/\{ id: (\d+), name: '([^']+)', tower: (\d+)(?:, (fresh|seat): \{ (?:name: '([^']+)', )?x: (-?[\d.]+), z: (-?[\d.]+) \})? \}/g)].map((m) => {
   const l = meta.landmarks.find((q) => q.id === Number(m[3]))
   const x = m[4] ? Number(m[6]) : l?.x, z = m[4] ? Number(m[7]) : l?.z
   if (x === undefined) throw new Error(`Regions.ts: tower ${m[3]} is nowhere`)
-  return { region: Number(m[1]), regionName: m[2], id: Number(m[3]), name: m[5] ?? l?.name ?? m[2], x, z, y: r1(H(x, z)) }
+  // (a name with an apostrophe — "Hawk's Rest" — written in double quotes there: read as one, given back as written)
+  const nm = (v) => v?.replace(/\u2019/g, "'")
+  return { region: Number(m[1]), regionName: nm(m[2]), id: Number(m[3]), name: nm(m[5]) ?? l?.name ?? nm(m[2]), x, z, y: r1(H(x, z)) }
 })
-if (towers.length !== 5) throw new Error(`Regions.ts: ${towers.length} towers read, 5 expected (VALLEY_REGIONS changed its shape?)`)
+if (towers.length !== 15) throw new Error(`Regions.ts: ${towers.length} towers read, 15 expected (VALLEY_REGIONS / OUTLAND_REGIONS changed their shape?)`)
+const valleyTowers = towers.filter((t) => t.region < 5)
 
 // the roads as a graph: a node a trail point, joined along its line and to any other line's point within 6 m — the valley's
 // trails and the OUTLAND's roads (2026-12-01: courses out there too — the long open roads)
@@ -235,9 +241,37 @@ for (const p of apart(tops(16, 240, (x, z, h) => { const pr = h - ringMean(x, z,
   const [, d] = nearestNode(p.x, p.z)
   if (d > C.roadWithin) continue
   const n = nodes[s], near = meta.landmarks.filter((l) => l.kind !== 'tower').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
-  const region = towers.slice().sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
+  const region = valleyTowers.slice().sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
   climb.push({ name: `The top over ${near && Math.hypot(near.x - p.x, near.z - p.z) < 700 ? near.name : region.regionName}`, start: [r1(n[0]), r1(n[1])], base: r1(H(n[0], n[1])), peak: [r1(p.x), r1(p.z), r1(p.y)], rise: Math.round(p.y - H(n[0], n[1])), prominence: Math.round(p.s) })
   if (climb.length >= 4) break
+}
+// (… and OUT IN THE OUTLAND — 2026-12-03: its summits by a road, one a region at most, searched coarser — its land is
+//  nine times the valley's)
+const outTops = (step, win, score) => {
+  const out = []
+  for (let z = -PLAY; z <= PLAY; z += step) for (let x = -PLAY; x <= PLAY; x += step) {
+    if (Math.abs(x) < HALF + win && Math.abs(z) < HALF + win) continue
+    const h = H(x, z)
+    let top = true
+    for (let dz = -win; dz <= win && top; dz += step) for (let dx = -win; dx <= win; dx += step) if ((dx || dz) && H(x + dx, z + dz) > h) { top = false; break }
+    if (top) { const sc = score(x, z, h); if (sc !== null) out.push({ x, z, y: h, s: sc }) }
+  }
+  return out.sort((a, b) => b.s - a.s)
+}
+const regionOf = (x, z) => towers.slice().sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]
+{
+  const used = new Set()
+  for (const p of apart(outTops(32, 256, (x, z, h) => { const pr = h - ringMean(x, z, C.prominenceRing); return pr >= C.prominence ? pr : null }), 1500, 40)) {
+    const region = regionOf(p.x, p.z)
+    if (region.region < 5 || used.has(region.region)) continue
+    const [s] = nearestNode(p.x, p.z, (n, d) => d >= C.startMin && d <= C.startMax && p.y - H(n[0], n[1]) >= C.startBelow && startOk(n, undefined, true))
+    if (s < 0) continue
+    const [, d] = nearestNode(p.x, p.z)
+    if (d > C.roadWithin) continue
+    used.add(region.region)
+    const n = nodes[s], near = [...meta.landmarks, ...(meta.outland?.places ?? [])].filter((l) => l.kind !== 'tower' && l.name).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
+    climb.push({ name: `The top over ${near && Math.hypot(near.x - p.x, near.z - p.z) < 700 ? near.name : region.regionName}`, start: [r1(n[0]), r1(n[1])], base: r1(H(n[0], n[1])), peak: [r1(p.x), r1(p.z), r1(p.y)], rise: Math.round(p.y - H(n[0], n[1])), prominence: Math.round(p.s), out: true })
+  }
 }
 
 // ---- KING OF THE HILL: knolls a car can stand on, near a road
@@ -256,14 +290,38 @@ for (const p of apart(tops(8, 40, (x, z, h) => {
 }), 600, 8)) {
   const [s] = nearestNode(p.x, p.z, (n, d) => d >= K.startMin && d <= K.startMax && startOk(n))
   if (s < 0) continue
-  const n = nodes[s], region = towers.slice().sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
+  const n = nodes[s], region = valleyTowers.slice().sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
   king.push({ name: `The knoll by ${region.name}`, start: [r1(n[0]), r1(n[1])], top: [r1(p.x), r1(p.z), r1(p.y)], roadOff: Math.round(nearestNode(p.x, p.z)[1]) })
   if (king.length >= 4) break
+}
+// (… and out in the outland: a knoll a region at most, by a road)
+{
+  const used = new Set()
+  const knoll = (x, z, h) => {
+    const kn = h - ringMean(x, z, K.knollRing)
+    if (kn < K.knoll) return null
+    if (towers.some((t) => Math.hypot(t.x - x, t.z - z) < 70) || meta.landmarks.some((l) => Math.hypot(l.x - x, l.z - z) < (l.r ?? 10) + 40)) return null
+    for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; if (Math.abs(H(x + Math.cos(a) * K.ringRadius, z + Math.sin(a) * K.ringRadius) - h) > level) return null }
+    const [, d] = nearestNode(x, z)
+    return d <= K.roadWithin ? kn - d * 0.05 : null
+  }
+  for (const p of apart(outTops(12, 48, knoll), 1500, 40)) {
+    const region = regionOf(p.x, p.z)
+    if (region.region < 5 || used.has(region.region)) continue
+    const [s] = nearestNode(p.x, p.z, (n, d) => d >= K.startMin && d <= K.startMax && startOk(n, undefined, true))
+    if (s < 0) continue
+    used.add(region.region)
+    const n = nodes[s]
+    king.push({ name: `The knoll by ${region.name}`, start: [r1(n[0]), r1(n[1])], top: [r1(p.x), r1(p.z), r1(p.y)], roadOff: Math.round(nearestNode(p.x, p.z)[1]), out: true })
+  }
 }
 // (two knolls by one tower: told apart)
 for (const k of king) { const same = king.filter((q) => q.name === k.name); if (same.length > 1) same.forEach((q, i) => { q.name += ` · ${'ABCD'[i]}` }) }
 
 // ---- HIDE & SEEK: a ground in each region — the ring 250 m of road from its tower
+// (ROOMY — 2026-12-03: the players wait in its ring, the seekers held there through the head start: the ground round
+//  it no ledge — a road cut into a hillside at Lookout Peak had 41–46° either side 6 m off, the cars slid out of it)
+const roomy = (n) => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (slope(n[0] + 7 * Math.cos(a), n[1] + 7 * Math.sin(a)) > 0.35) return false } return true }
 const hide = []
 for (const t of towers) {
   const [foot] = nearestNode(t.x, t.z)
@@ -271,9 +329,22 @@ for (const t of towers) {
   let best = -1
   // (its whole ground inside the box: the start no nearer the box's side than the ground's radius)
   const room = HALF - kinds.hide.bounds
-  nodes.forEach((n, i) => { if (startOk(n, i) && Math.abs(n[0]) < room && Math.abs(n[1]) < room && Number.isFinite(dist[i]) && (best < 0 || Math.abs(dist[i] - 250) < Math.abs(dist[best] - 250))) best = i })
-  if (best >= 0 && Math.abs(dist[best] - 250) < 200) hide.push({ name: t.regionName, start: [r1(nodes[best][0]), r1(nodes[best][1])], road: Math.round(dist[best]) })
-  else console.warn(`hide: no ground by ${t.name}${best >= 0 ? ` (the nearest start is ${Math.round(dist[best])} m of road off)` : ''}`)
+  nodes.forEach((n, i) => { if (startOk(n, i) && roomy(n) && Math.abs(n[0]) < room && Math.abs(n[1]) < room && Number.isFinite(dist[i]) && (best < 0 || Math.abs(dist[i] - 250) < Math.abs(dist[best] - 250))) best = i })
+  // (a tower by the box's side — Lookout Peak, Ridge Lookout: no ground of 450 m fits inside the valley's box there.
+  //  2026-12-03: the whole country is played, the outland's ground is the server's too — the ground may reach out into
+  //  it, as the race's start does)
+  if (best < 0 || Math.abs(dist[best] - 250) >= 200) {
+    const room2 = PLAY + 150 - kinds.hide.bounds
+    nodes.forEach((n, i) => { if (startOk(n, i, true) && roomy(n) && Math.abs(n[0]) < room2 && Math.abs(n[1]) < room2 && Number.isFinite(dist[i]) && (best < 0 || Math.abs(dist[i] - 250) < Math.abs(dist[best] - 250))) best = i })
+  }
+  // (… and a tower on a steep peak — Lookout Peak: its road climbs it at more than 1 in 5 for 800 m, no start can stand
+  //  on it — the nearest start that can, if it is still in the tower's country: within two grounds' width of it)
+  const holds = best >= 0 && Math.hypot(nodes[best][0] - t.x, nodes[best][1] - t.z) < kinds.hide.bounds * 2
+  if (best >= 0 && (Math.abs(dist[best] - 250) < 200 || holds)) hide.push({ name: t.regionName, start: [r1(nodes[best][0]), r1(nodes[best][1])], road: Math.round(dist[best]) })
+  else {
+    console.warn(`hide: no ground by ${t.name}${best >= 0 ? ` (the nearest start is ${Math.round(dist[best])} m of road off, ${Math.round(Math.hypot(nodes[best][0] - t.x, nodes[best][1] - t.z))} m as the crow flies)` : ''}`)
+    if (process.env.DEBUG_HIDE) { const near = nodes.map((n, i) => [i, Math.hypot(n[0] - t.x, n[1] - t.z)]).filter(([, d]) => d < 500).sort((a, b) => a[1] - b[1]).slice(0, 12); for (const [i, d] of near) console.warn(`   node ${i} ${Math.round(d)} m: main ${onMain(i)} box ${inBox(nodes[i][0], nodes[i][1])} slope ${slope(nodes[i][0], nodes[i][1]).toFixed(2)} dry ${dry(nodes[i][0], nodes[i][1])} road ${Math.round(dist[i])}`) }
+  }
 }
 
 // ---- DROP RACE (docs/events/DROP.md): to a place, from a start 900 m – 2.5 km of road off, a box every ~125 m
@@ -283,7 +354,7 @@ const shops = [...shopsTs.matchAll(/\{ id: (\d+), name: (?:'([^']+)'|"([^"]+)"),
 if (shops.length !== 4) throw new Error(`shopDefs.ts: ${shops.length} shops read, 4 expected (SHOPS changed its shape?)`)
 const towerIds = new Set(towers.map((t) => t.id))
 const places = [
-  ...towers.map((t) => ({ name: t.name, x: t.x, z: t.z })),
+  ...towers.map((t) => ({ name: t.name, x: t.x, z: t.z, ...(inBox(t.x, t.z) ? {} : { out: true }) })),
   ...shops,
   ...meta.landmarks.filter((l) => !towerIds.has(l.id) && l.kind !== 'tower' && inBox(l.x, l.z)).map((l) => ({ name: l.name, x: l.x, z: l.z })),
   // (THE OUTLAND's places — its peaks' shoulders, lakes, the canyon, the arch …: a road within 150 m of them; `out` —

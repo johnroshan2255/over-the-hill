@@ -47,6 +47,7 @@ export const ICONS = {
   kit: 'M3 9h18v10H3z M8 9V6h8v3 M3 13h18 M10 12v2 M14 12v2',
   /** a steering wheel (the AUTOPILOT) */
   pilot: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M3.5 11 10 12 M14 12l6.5-1 M12 14v6.8',
+  low: 'M12 2.5a2 2 0 1 0 0.01 0z M12 4.5v8.5 M7.5 13h9v8h-9z M10.5 15.5v3.5h3',
   lights: 'M11 5.5c-4.5 0-7 2.8-7 6.5s2.5 6.5 7 6.5h1v-13z M15.5 8h5.5 M15.5 12h5.5 M15.5 16h5.5',
   // (the windscreen's arc, a blade across it from its pivot)
   wipers: 'M2.5 15.5a11 11 0 0 1 19 0 M12 19.5L6.5 8.5 M10.6 19.5h2.8',

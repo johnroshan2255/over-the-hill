@@ -184,12 +184,30 @@ export class Gather {
     if (id === this.appliedWorld) return
     this.appliedWorld = id
     if (!w || !this.parts) return
-    for (const [i] of this.session.stumps) if (i < w.trees.count) { w.trees.fell(i); this.physics.dropTrunk(i); this.stump(i) }
+    for (const [n, p] of this.session.stumps) { const i = this.local(n, p.x, p.z); if (i >= 0) { w.trees.fell(i); this.physics.dropTrunk(i); this.stump(i) } }
   }
 
-  private treeCut(i: number, x: number, z: number, by: number): void {
+  /** THE SERVER'S TREE NUMBER → OURS (2026-12-03): a stump is kept by its tree's number in the map's list, and that list
+   *  changed once (the cave removed: the numbers after it moved) — so WHERE IT STOOD decides: that number if its tree
+   *  stands there (within a metre), else the nearest tree within 1.5 m of where it stood; −1: none (an outland tree not
+   *  placed here yet — applyStumps fells it when it is). */
+  private readonly ours = new Map<number, number>()
+  private local(n: number, x: number, z: number): number {
     const w = this.here()
-    if (!w || i >= w.trees.count) return   // (an outland tree not placed here yet: applyStumps fells it when it is)
+    if (!w) return -1
+    const known = this.ours.get(n)
+    if (known !== undefined) return known
+    let i = -1
+    if (n < w.trees.count) { const t = w.trees.treeAt(n); if (Math.hypot(t.x - x, t.z - z) < 1) i = n }
+    if (i < 0) i = w.trees.nearestIndex(x, z, 1.5, 0)
+    if (i >= 0) this.ours.set(n, i)
+    return i
+  }
+
+  private treeCut(n: number, x: number, z: number, by: number): void {
+    const w = this.here()
+    const i = w ? this.local(n, x, z) : -1
+    if (!w || i < 0) return   // (an outland tree not placed here yet: applyStumps fells it when it is)
     this.swings.delete(i)
     // (away from whoever cut it: ours here, theirs from where they stand now)
     let fx = x - this.hero.pos.x, fz = z - this.hero.pos.z
@@ -217,9 +235,11 @@ export class Gather {
     this.stump(i)
   }
 
-  private treeBack(i: number): void {
+  private treeBack(n: number): void {
     const w = this.here()
     if (!w) return
+    const i = this.ours.get(n) ?? n
+    this.ours.delete(n)
     w.trees.restore(i)
     this.physics.trunksDirty()
     const s = this.stumps.get(i)

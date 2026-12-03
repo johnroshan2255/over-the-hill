@@ -124,7 +124,7 @@ const COOP: Choice[] = [
 ] as Choice[]
 
 const KEYS: [string, string][] = [
-  ['W A S D', 'Drive and steer · on foot: move'], ['F', 'Get out / get in'], ['H', 'Companion: call him to you / into your car'], ['J / U', 'On foot — fists: punch / kick (pressed again as each lands: the next out of it) · a gun: fire (left mouse) / AIM while held (right mouse; the sniper: the scope, the wheel steps it)'], ['R', 'A gun: reload'], ['V', 'First person (a gun there is held as in CS:GO) / third person (as in GTA: carried till aimed)'], ['Q', 'The wheel — its second button: the weapons you have found'], ['Space', 'Handbrake · on foot: jump'], ['Shift', 'Boost · on foot: sprint'], ['X / Z', 'Gear up / down (manual)'], ['E', 'Winch: take the hook off your bumper (from the car you get out), carry it to another car and E at its tow point (two in front, the hitch behind — one hook each), then WINCH (E away from the hook, or in the car) to pull; E at the hook takes it off, E at your bumper hangs it back'], ['R', 'Reset the car'],
+  ['W A S D', 'Drive and steer · on foot: move'], ['F', 'Get out / get in'], ['H', 'Companion: call him to you / into your car'], ['J / U', 'On foot — fists: punch / kick (pressed again as each lands: the next out of it) · a gun: fire (left mouse) / AIM while held (right mouse; the sniper: the scope, the wheel steps it)'], ['R', 'A gun: reload'], ['V', 'First person (a gun there is held as in CS:GO) / third person (as in GTA: carried till aimed)'], ['Q', 'The wheel — its second button: the weapons you have found'], ['Space', 'Handbrake · on foot: jump'], ['Shift', 'Boost · on foot: sprint'], ['X / Z', 'Gear up / down (manual)'], ['4', 'Low range in / out (4L — near a stop; the cars that have one)'], ['E', 'Winch: take the hook off your bumper (from the car you get out), carry it to another car and E at its tow point (two in front, the hitch behind — one hook each), then WINCH (E away from the hook, or in the car) to pull; E at the hook takes it off, E at your bumper hangs it back'], ['R', 'Reset the car'],
   ['C', 'Camp: pitch / rest'], ['B', 'Build (co-op): mark your land'], ['1 / 2', 'Overlander 4×4 / Sierra K'], ['L', 'Lights'], ['N', 'Minimap'], ['Tab', 'Map'], ['V', 'Free camera'], ['+ −', 'Zoom'], ['G', 'Time of day'], ['Shift + G', 'Weather'], ['M', 'Sound'], ['F3', 'Stats'], ['Q', 'Action wheel'], ['Esc', 'Pause'],
 ]
 
@@ -136,6 +136,53 @@ interface Ride { ride: RideId; car?: VehicleDef; name: string; line: string; blu
  *  640 × 360, made by scripts/harness/garageshots.mjs (run it again after a model changes). */
 const RIDE_IMG = import.meta.glob('../assets/ui/cars/*.jpg', { query: '?url', import: 'default', eager: true }) as Record<string, string>
 const rideImg = (id: string): string | undefined => RIDE_IMG[`../assets/ui/cars/${id}.jpg`]
+
+/** THE PICTURES IN YOUR PAINT (2026-12-03 — they showed the factory colour whatever the car was painted): each car's
+ *  paint sheet (garageshots.mjs: the same view painted black over white) laid out as black + paint × (white − black),
+ *  in linear light — made once per car and colour, kept as a blob's URL. Undefined till it's made (then `onReady`). */
+const PAINTED = new Map<string, string>()
+const SHEETS = new Map<string, Promise<{ k: Float32Array; w: Float32Array } | null>>()
+const LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+const toSrgb = (l: number) => Math.round(255 * Math.max(0, Math.min(1, l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055)))
+function sheetOf(id: string): Promise<{ k: Float32Array; w: Float32Array } | null> {
+  let s = SHEETS.get(id)
+  if (!s) {
+    const url = RIDE_IMG[`../assets/ui/cars/${id}.paint.jpg`]
+    s = !url ? Promise.resolve(null) : new Promise((done) => {
+      const im = new Image()
+      im.onerror = () => done(null)
+      im.onload = () => {
+        const c = document.createElement('canvas'); c.width = 640; c.height = 720
+        const g = c.getContext('2d', { willReadFrequently: true })!
+        g.drawImage(im, 0, 0, 640, 720)
+        const d = g.getImageData(0, 0, 640, 720).data, n = 640 * 360 * 4
+        const k = new Float32Array(n), w = new Float32Array(n)
+        for (let i = 0; i < n; i++) { k[i] = LIN[d[i]]; w[i] = LIN[d[n + i]] }
+        done({ k, w })
+      }
+      im.src = url
+    })
+    SHEETS.set(id, s)
+  }
+  return s
+}
+function paintedPicture(id: string, hex: string, onReady: () => void): string | undefined {
+  const key = `${id}|${hex}`, have = PAINTED.get(key)
+  if (have) return have
+  void sheetOf(id).then((sh) => {
+    if (!sh || PAINTED.has(key)) return
+    const col = parseInt(hex.slice(1), 16), P = [LIN[(col >> 16) & 255], LIN[(col >> 8) & 255], LIN[col & 255]]
+    const c = document.createElement('canvas'); c.width = 640; c.height = 360
+    const g = c.getContext('2d')!, img = g.createImageData(640, 360), o = img.data
+    for (let i = 0; i < o.length; i += 4) {
+      for (let ch = 0; ch < 3; ch++) { const k = sh.k[i + ch], d = sh.w[i + ch] - k; o[i + ch] = toSrgb(k + P[ch] * (d > 0.004 ? d : 0)) }
+      o[i + 3] = 255
+    }
+    g.putImageData(img, 0, 0)
+    c.toBlob((b) => { if (!b) return; PAINTED.set(key, URL.createObjectURL(b)); onReady() }, 'image/jpeg', 0.9)
+  })
+  return undefined
+}
 const RIDES: Ride[] = [
   ...VEHICLES.map((v): Ride => ({ ride: 'car', car: v, name: v.name, line: carLine(v), blurb: v.blurb, img: rideImg(v.id) })),
   { ride: 'moto', name: 'Motorbike', line: '450 cm³ · ~80 hp · 5 gears', img: rideImg('moto'), blurb: 'A motocross bike: 310 mm of travel, ~180 km/h, climbs faces to 70°. Wheelies (↓ + throttle), stoppies, jumps and flips. Your car waits where you take it out.' },
@@ -478,7 +525,7 @@ export class Menu {
     const tiles = RIDES.map((r, i) => {
       const on = this.chosen(r), locked = !!r.car && !owns(this.j, r.car.id)
       const b = el('button', 'oh-car' + (i === this.sel ? ' sel' : '') + (on ? ' chosen' : '') + (locked ? ' locked' : ''), [
-        ...(r.img ? [picture(r.img, r.name)] : []), el('h3', '', [r.name]), el('p', '', [r.line]), ...(on ? [el('span', 'oh-tag', ['Selected'])] : []),
+        ...(r.img ? [picture(this.imgOf(r), r.name)] : []), el('h3', '', [r.name]), el('p', '', [r.line]), ...(on ? [el('span', 'oh-tag', ['Selected'])] : []),
         ...(locked ? [el('span', 'oh-tag oh-lock', [`🔒 ${carPrice(r.car!.id)} ◆`])] : []),
       ])
       b.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i) { this.sel = i; this.render() } })
@@ -496,7 +543,13 @@ export class Menu {
       buy.push(el('p', 'oh-note', [can ? `You have ${this.j.coins} ◆ — find places and climb the towers to earn more.` : `You have ${this.j.coins} ◆ — ${price - this.j.coins} more to find: places, towers, regions.`]), btn)
       if (this.buyNote) buy.push(el('p', 'oh-note oh-err', [this.buyNote]))
     }
-    return [el('div', 'oh-list', [el('div', 'oh-cars', tiles)]), el('div', 'oh-side', [...(r.img ? [picture(r.img, r.name, 'oh-side-img')] : []), el('h4', '', [r.name]), el('p', '', [r.blurb]), ...buy, ...(r.car ? [stats(r.car)] : [])])]
+    return [el('div', 'oh-list', [el('div', 'oh-cars', tiles)]), el('div', 'oh-side', [...(r.img ? [picture(this.imgOf(r), r.name, 'oh-side-img')] : []), el('h4', '', [r.name]), el('p', '', [r.blurb]), ...buy, ...(r.car ? [stats(r.car)] : [])])]
+  }
+
+  /** A ride's picture in the paint it has (or `hex`: a swatch looked at) — its factory picture till that's made. */
+  private imgOf(r: Ride, hex: string | null = r.car ? this.s.paints[r.car.id] ?? null : null): string {
+    if (!r.car || !hex) return r.img!
+    return paintedPicture(r.car.id, hex, () => { if (this.screen === 'garage') this.render() }) ?? r.img!
   }
 
   private pickCar(i: number): void {
@@ -541,7 +594,10 @@ export class Menu {
     const help = p.hex === null ? `The ${def.name}'s factory colour${def.paintNote ? ` — ${def.paintNote}` : ''}. Every car starts in its own.`
       : rw && !this.has(rw.id) ? `An event paint, not yet yours: ${needText(rw.need as Need).toLowerCase()} in co-op to earn it.${this.feats ? ` You have played ${this.feats.played}, won ${this.feats.wins}.` : ` ${this.featsNote}`}`
       : `Enter or click to paint the ${def.name}. ${rw ? 'Earned in the events' : 'Free'} — and only this car: the others keep theirs.`
-    return [el('div', 'oh-list', [el('div', 'oh-swatches', sw)]), el('div', 'oh-side', [el('h4', '', [name]), el('p', '', [help])])]
+    // (the car in the swatch looked at — its picture painted so)
+    const ride = RIDES.find((q) => q.car?.id === this.s.car)
+    const pic = ride?.img ? [picture(this.imgOf(ride, p.hex), ride.name, 'oh-side-img')] : []
+    return [el('div', 'oh-list', [el('div', 'oh-swatches', sw)]), el('div', 'oh-side', [...pic, el('h4', '', [name]), el('p', '', [help])])]
   }
 
   private pickPaint(i: number): void {

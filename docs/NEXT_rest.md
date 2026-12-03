@@ -43,14 +43,12 @@ Their QA against the real SDK (only its documented shape is used — `platform.t
 ### 4 · Not built
 - **Claims in the outland**: refused still — a claim's ground edits (flatten, raise, a pond) live on the box's 2 m grid
   (`GroundEdits.ts`, the server's cells); out there they'd want edits on the world's 8 m one, in the ground's shader.
-- **The crew's survey out there**: the survey is the valley's (its regions, its towers, the "land %"); left so.
-- **Event courses in the outland for the four in the turn** (race, climb, king, hide): their starts are kept in the
-  box; the drop race and the convoy go out there.
+- ~~**The crew's survey out there**~~ — done 2026-12-02 (`f66edc5`, the whole country locked).
+- ~~**Event courses in the outland for the four in the turn**~~ — done 2026-12-03 (`EVENTS.md`).
 - **The Wardens' secrets' rewards** to carry away (a chest of ◆, a part, a paint): they pay ◆ as a place does (a vault
   four) — a design choice (`NEXT_outland.md` §2).
-- **The mires' depth and spray** (ruts to drop a wheel in; a brown splash in their pools) — `NEXT_outland.md` §4.
-- **Another player's car draws no dials** — seen now that passengers sit in others' cars (`NEXT_garage.md` §3.6).
-- **The garage's pictures** show the factory colour whatever the paint; **low range has no key** (`NEXT_garage.md`).
+- ~~**The mires' depth and spray**~~, ~~**another player's car's dials**~~, ~~**the garage's pictures in your paint**~~,
+  ~~**a key for low range**~~ — all done 2026-12-03 (`NEXT_left.md`).
 - Later: a second region's server and a lobby, friend requests, spectating, an event's reward shown before it starts.
 
 ### 5 · The events played by people

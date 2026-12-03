@@ -1,7 +1,8 @@
 // garageshots.mjs [ids…] — THE GARAGE'S PICTURES (2026-11-16, the user: "while selecting cars show an image of the car
 // there — now we don't know which one we are going to select"): each garage car as the game draws it, in its factory
 // colour, from the front three-quarter, the HUD hidden — 1280 × 720 shot, saved at 640 × 360 to
-// src/assets/ui/cars/<id>.jpg (the menu's tiles and side panel: ui/Menu.ts). `moto`: the motorbike. Needs `npm run dev`.
+// src/assets/ui/cars/<id>.jpg (the menu's tiles and side panel: ui/Menu.ts), and <id>.paint.jpg — the same view painted
+// black over white, for the menu to show the car in YOUR paint. `moto`: the motorbike. Needs `npm run dev` (or a preview).
 //   node scripts/harness/garageshots.mjs                 (all)          node scripts/harness/garageshots.mjs forty moto
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
@@ -43,6 +44,26 @@ for (const id of ids) {
   await sleep(1200)
   const jpg = await shrink(await p.screenshot({ type: 'png' }))
   fs.writeFileSync(new URL(`${id}.jpg`, OUT), Buffer.from(jpg, 'base64'))
+  // ITS PAINT SHEET (2026-12-03 — the garage showed every car in its factory colour, whatever it was painted): the same
+  // view with the paint BLACK (the top half) and WHITE (the bottom) — the menu lays any paint over it
+  // (Menu.ts paintedPicture: black + paint × (white − black), in linear light). The car only, still: the day stopped.
+  if (id !== 'moto') {
+    const halves = []
+    for (const hex of ['#000000', '#ffffff']) {
+      await p.evaluate((hex) => window.__oth.car.setPaint(hex), hex)
+      await sleep(400)
+      halves.push((await p.screenshot({ type: 'png' })).toString('base64'))
+    }
+    await p.evaluate(() => window.__oth.car.setPaint(null))
+    const sheet = await small.evaluate(async (a, b) => {
+      const load = async (s) => { const im = new Image(); await new Promise((r) => { im.onload = r; im.src = 'data:image/png;base64,' + s }); return im }
+      const c = document.createElement('canvas'); c.width = 640; c.height = 720
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'
+      g.drawImage(await load(a), 0, 0, 640, 360); g.drawImage(await load(b), 0, 360, 640, 360)
+      return c.toDataURL('image/jpeg', 0.86).split(',')[1]
+    }, halves[0], halves[1])
+    fs.writeFileSync(new URL(`${id}.paint.jpg`, OUT), Buffer.from(sheet, 'base64'))
+  }
   console.log(id, `${(Buffer.from(jpg, 'base64').length / 1024).toFixed(0)} kB`, errs.length ? 'ERRORS: ' + [...new Set(errs)].join(' | ') : '')
   await p.close()
 }

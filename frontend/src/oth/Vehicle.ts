@@ -352,6 +352,7 @@ export class Vehicle {
     w.fill(0)
     out.wet = this.wet
     out.wash = 0
+    out.sink = 0
     // on a BRIDGE's planks (above the water under it): a hard, slightly rough surface
     const deck = this.map.bridgeAt(x, z)
     if (deck !== null && this.sim && this.sim.body.translation().y > deck - 0.5) {
@@ -373,6 +374,9 @@ export class Vehicle {
     // the MUD of the marsh, the mud holes and the banks (mud.bin): it takes over what's under it
     const mud = this.map.mudAt(x, z) * (1 - water)
     if (mud > 0.01) { for (let k = 0; k < w.length; k++) w[k] *= 1 - mud; w[Surf.Mud] += mud }
+    // (… and the wheels go down into it: 11 cm where it's thickest, 16 in the rain — ruts and holes; the tyres' track
+    //  in the rain is churned but firm under it)
+    if (mud > 0.15) out.sink = (mud - 0.15) / 0.85 * (0.11 + 0.05 * this.wet)
     blendRoughness(out)
     out.stones *= 1 + rock
   }
@@ -1725,6 +1729,18 @@ export class RemoteCar {
    *  drawn only while the camera is near (`near`, Remotes.cull: within 25 m) — one small draw. */
   private wheelPivot: GFX.Group | null = null
   near = false
+  /** ITS COCKPIT'S MOVING PARTS (2026-12-03 — it drew no dials: its passenger looked at dead needles): the needles,
+   *  the dials' faces, the gear lever, the range and the handbrake levers, as ours (Cockpit.ts) — moved by what is seen
+   *  of it: its speed, and the gear and revs its own box (resolveSpec) would be in at that speed. Drawn only `close`
+   *  (Remotes.cull: the camera within 7 m — its passenger, someone at its door). */
+  close = false
+  private ck: GFX.Group | null = null
+  private ckAnim: CockpitAnim | null = null
+  private ckTex: GFX.Texture | null = null
+  private ckBox: { ratios: number[]; final: number; r: number; idle: number; red: number; auto: boolean } | null = null
+  private readonly ckState: CockpitState = { speed: 0, rpm: 0, gear: 0, gears: 4, selector: 'D', lowRange: false, handbrake: true }
+  private ckStill = 0
+  private ckGear = 1
   /** DAMAGE (Damage.ts): set `damageOn` before its car is given — the companion's car takes blows; another player's
    *  (co-op) takes the blows their own game tells of (the `dent` event — Remotes.dent). */
   damageOn = false
@@ -1857,6 +1873,43 @@ export class RemoteCar {
       g.visible = false
       this.root.add(g)
     }
+    // ITS COCKPIT (the wipers excepted — ours put them on the body; theirs aren't known): the levers and the needles
+    // on their pivots, the dials' faces drawn for this car
+    this.ckTex?.dispose()
+    this.ckTex = null
+    this.ck = null
+    this.ckAnim = null
+    const parts: { kind: string; g: GFX.Group; axis: GFX.Vector3; src?: CockpitPart }[] = []
+    const ck = new GFX.Group()
+    for (const c of truck.controls) {
+      if (!c.kind.startsWith('needle_') && !c.kind.startsWith('lever_') && c.kind !== 'gear_lever') continue
+      const g = new GFX.Group()
+      g.position.set(...c.pivot)
+      const m = new GFX.Mesh(c.geo, new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(c.geo) }))
+      m.frustumCulled = false
+      g.add(m)
+      ck.add(g)
+      parts.push({ kind: c.kind, g, axis: new GFX.Vector3(...c.axis).normalize(), src: c })
+    }
+    const gauges = def.gauges
+    if (truck.dials && gauges?.length) {
+      this.ckTex = dialTexture(gauges)
+      const dm = new GFX.Mesh(truck.dials, dialMaterial(u, this.ckTex))
+      dm.frustumCulled = false
+      ck.add(dm)
+    }
+    if (ck.children.length) {
+      ck.visible = false
+      this.root.add(ck)
+      this.ck = ck
+      this.ckAnim = new CockpitAnim(parts)
+      try {
+        const R = resolveSpec(def.spec, { wheelPos: truck.wheelPos, half: truck.half })
+        const k = R.axles.findIndex((a) => a.driven)
+        this.ckBox = { ratios: R.gearbox.ratios, final: R.gearbox.final, r: R.axles[Math.max(0, k)].radius, idle: R.power.wIdle, red: R.power.wRedline, auto: R.gearbox.kind !== 'manual' }
+      } catch { this.ckBox = null }
+      this.ckState.gears = this.ckBox?.ratios.length ?? 4
+    }
     this.shadowSize.set(truck.half.x * 2 + 1.0, 1, truck.half.z * 2 + 1.2)
     this.viewSphere.radius = Math.hypot(truck.half.x, truck.half.z) + 1.5
     // (its solid box for the others' physics — Remotes.ts: the body's bounds, car space)
@@ -1908,6 +1961,10 @@ export class RemoteCar {
       this.wheelPivot.visible = this.near
       if (this.near) this.wheelPivot.quaternion.setFromAxisAngle(this.v.set(...tr.steeringAxis).normalize(), Math.max(-2.6, Math.min(2.6, this.steer * 14)))
     }
+    if (this.ck) {
+      this.ck.visible = this.close && this.root.visible
+      if (this.ck.visible && this.ckAnim && dt > 0) this.cockpitFrom(speed, Math.min(0.1, dt))
+    }
     this.uniforms.uCarBase.value = this.map.height(p[0], p[2])
     this.rain.update(Math.min(0.1, dt), this.atmos, speed, null, p[1])
     this.shellLook?.set(this.rain.wet, this.rain.washed)
@@ -1938,10 +1995,37 @@ export class RemoteCar {
     this.shadow.visible = this.root.visible && p.y - this.map.height(p.x, p.z) < 3
   }
 
+  /** Its cockpit from what is seen of it: the speed; the gear a driver would hold at it — up past ~2 600 rpm, down
+   *  under ~1 300 (an automatic a little lower) —, the revs from that gear; standing still a while, the handbrake. */
+  private cockpitFrom(speed: number, dt: number): void {
+    const st = this.ckState, B = this.ckBox, v = Math.abs(speed)
+    st.speed = speed
+    this.ckStill = v < 0.15 ? this.ckStill + dt : 0
+    st.handbrake = this.ckStill > 2.5
+    if (!B) { st.rpm = 800 + v * 90; st.gear = speed < -0.3 ? -1 : v < 0.15 ? 0 : 1 }
+    else {
+      const w = v / Math.max(0.2, B.r), toRpm = 30 / Math.PI, at = (g: number) => w * B.ratios[g - 1] * B.final
+      if (speed < -0.3) { st.gear = -1; st.rpm = Math.max(B.idle, at(1)) * toRpm }
+      else if (v < 0.15 && this.ckStill > 1) { st.gear = 0; st.rpm = B.idle * toRpm }
+      else {
+        const n = B.ratios.length, up = (B.auto ? 2300 : 2600) / toRpm, down = (B.auto ? 1150 : 1300) / toRpm
+        let g = Math.max(1, Math.min(n, this.ckGear))
+        while (g < n && at(g) > up && at(g + 1) > down) g++
+        while (g > 1 && at(g) < down) g--
+        this.ckGear = g
+        st.gear = g
+        st.rpm = Math.min(B.red, Math.max(B.idle * (g === 1 ? 1.15 : 1), at(g))) * toRpm
+      }
+    }
+    st.selector = st.gear < 0 ? 'R' : st.handbrake ? 'P' : 'D'
+    this.ckAnim!.update(dt, st)
+  }
+
   dispose(): void {
     this.root.removeFromParent()
     this.shadow.removeFromParent()
     this.shadow.geometry.dispose()
     this.lamps?.dispose()
+    this.ckTex?.dispose()
   }
 }

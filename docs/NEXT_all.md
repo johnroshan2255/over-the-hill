@@ -103,10 +103,13 @@ budget, and `prodcheck.mjs` for the new model path.
 
 ## 6 · Not built (from before — carried over)
 - Claims in the outland (ground edits on the 8 m grid) — `NEXT_rest.md` §4.
-- The crew's survey and the four turn events' courses out in the outland.
+- ~~The crew's survey and the four turn events' courses out in the outland~~ — DONE (the survey `f66edc5`; the courses
+  2026-12-03, `EVENTS.md`: a climb and a knoll per outland region, a hide ground by every tower, the server calls one of
+  the three nearest the room).
 - The Wardens' secrets' rewards to carry away — a design choice (`NEXT_outland.md` §2).
-- The mires' depth and spray (`NEXT_outland.md` §4).
-- Another player's car draws no dials; the garage's pictures show the factory colour; low range has no key.
+- ~~The mires' depth and spray~~ — DONE 2026-12-03 (`NEXT_outland.md` §4).
+- ~~Another player's car draws no dials; the garage's pictures show the factory colour; low range has no key~~ — DONE
+  2026-12-03 (`NEXT_left.md`).
 - Later: a second region, friend requests, spectating, an event's reward shown before it starts.
 
 ## 7 · The events played by people

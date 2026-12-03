@@ -25,6 +25,8 @@ export class Dust {
   private readonly aP: GFX.InstancedBufferAttribute // x y z size
   private readonly aC: GFX.InstancedBufferAttribute // r g b alpha
   private next = 0
+  /** (the brown water thrown up in thick mud, per tyre — as `acc`) */
+  private readonly sAcc = [0, 0, 0, 0, 0, 0, 0]
   private readonly acc = [0, 0, 0, 0, 0, 0, 0] // emission carried over per wheel + the exhaust (4) + the bike's two tyres (5, 6)
   private readonly mk: [number, number, number, number] = [0, 0, 0, 0]
   private readonly v = new GFX.Vector3()
@@ -212,7 +214,20 @@ export class Dust {
     const grass = Math.max(0, 1 - track - bank - rock)
     // MUD (mud.bin; and the tracks in the rain): dark wet clods, low and short — the wet lays the dust
     const wet = this.wet
-    const mud = Math.max(this.map.mudAt(c.x, c.z), track * wet * 0.7)
+    const soft = this.map.mudAt(c.x, c.z), mud = Math.max(soft, track * wet * 0.7)
+    // THE WATER IN THE MUD (2026-12-03 — a mire's pools were paint only): where the mud is thick, brown water thrown up
+    // off the tyre — the ruts' and the dips' standing water: more in the rain, with the speed and the wheel's spin
+    if (soft > 0.35) {
+      this.sAcc[k] += (soft - 0.35) * (0.7 + 0.8 * wet) * (go * 34 + slip * 30) * dt * size
+      while (this.sAcc[k] >= 1) {
+        this.sAcc[k] -= 1
+        const jx = (this.rnd() - 0.5) * 0.6, jz = (this.rnd() - 0.5) * 0.6
+        this.spawn(c.x + jx, c.y + 0.05, c.z + jz,
+          lv.x * 0.3 + jx * 4.5 + (this.rnd() - 0.5) * 1.6, 0.8 + this.rnd() * 1.6 * (0.5 + go), lv.z * 0.3 + jz * 4.5 + (this.rnd() - 0.5) * 1.6,
+          0.3 + this.rnd() * 0.35, 0.16 + 0.18 * go, (0.45 + this.rnd() * 0.6) * (0.6 + go),
+          0.4, 0.33, 0.24, Math.min(0.5, 0.26 + 0.2 * go))
+      }
+    } else this.sAcc[k] = 0
     const amt = (track * 1.0 + bank * 0.55 + rock * 0.3 + grass * 0.16) * (1 - 0.75 * wet) * (1 - mud) + mud * 1.3
     this.acc[k] += amt * (go * 20 + slip * 42) * dt * size
     if (this.acc[k] < 1) return

@@ -68,6 +68,9 @@ export interface SurfaceMix {
   wash?: number
   washX?: number
   washZ?: number
+  /** SINKAGE (m): how far a wheel goes down into soft mud — the mires, the bogs, the marsh (2026-12-03: they were level
+   *  ground with mud painted on). The ground under the tyre lowered by it, unevenly: ruts and holes to drop a wheel in. */
+  sink?: number
 }
 
 export function surfaceMix(): SurfaceMix {
@@ -104,8 +107,12 @@ const vnoise = (x: number, z: number, k: number): number => {
  * (0.2–0.35 m across, up to 2.4 × the amplitude) on stony ground. Deterministic from world position.
  */
 export function roughness(x: number, z: number, s: SurfaceMix): number {
-  if (s.rough <= 0) return 0
-  let h = ((vnoise(x / 2.6, z / 2.6, 11) - 0.5) * 1.4 + (vnoise(x / 0.8, z / 0.8, 12) - 0.5) * 0.6) * s.rough
+  // (soft mud: the tyre down in it — three quarters of its sink everywhere, the rest in holes ~2 m across and longer
+  //  wallows ~5 m; smooth noise, so a wheel rolls down into one and has to climb out. The tyre stands on the highest
+  //  of its footprint — VehicleSim.tyreEnvelope —, so a hole narrower than it is half bridged)
+  const sunk = s.sink ? -s.sink * Math.max(0.3, 0.75 + 0.9 * (vnoise(x / 1.9, z / 1.9, 21) - 0.5) + 0.6 * (vnoise(x / 5.2, z / 5.2, 22) - 0.5)) : 0
+  if (s.rough <= 0) return sunk
+  let h = sunk +  ((vnoise(x / 2.6, z / 2.6, 11) - 0.5) * 1.4 + (vnoise(x / 0.8, z / 0.8, 12) - 0.5) * 0.6) * s.rough
   // Washboard: corrugations ~0.7 m apart across a gravel road (the ruts' packed surface), a smooth periodic
   // polynomial of the distance along the road (no sin: identical on every engine).
   if (s.wash) {
@@ -134,10 +141,12 @@ export interface Grip {
   /** 0..1: how much of the surface is sand (rolling resistance rises with wheel slip there). */
   sand: number
   offroad: number
+  /** How far the tyre is down in soft mud (m — SurfaceMix.sink): its resistance grows with its speed (Drivetrain). */
+  sink?: number
 }
 
 export function grip(): Grip {
-  return { mu: 1, kp: 0.1, ap: 0.12, crr: 0.012, sand: 0, offroad: 0 }
+  return { mu: 1, kp: 0.1, ap: 0.12, crr: 0.012, sand: 0, offroad: 0, sink: 0 }
 }
 
 export function gripFor(kind: TyreKindDef, s: SurfaceMix, scale: number, out: Grip): Grip {
@@ -155,7 +164,11 @@ export function gripFor(kind: TyreKindDef, s: SurfaceMix, scale: number, out: Gr
   out.mu = mu * kind.mu * scale
   out.kp = 0.1 * (1 + 0.3 * off)
   out.ap = kind.peakAlpha / Math.max(0.3, stiff)
-  out.crr = crr
+  // (SUNK in soft mud — SurfaceMix.sink: the tyre climbs out of its own rut, 0.26 more for 11 cm; and it ploughs the
+  //  mud in front of it, more the faster it goes — Drivetrain: a car driven into a mire at speed is slowed hard in it,
+  //  one crawling can still pull out of it; 2026-12-03)
+  out.sink = s.sink ?? 0
+  out.crr = crr + out.sink * 2.4
   out.sand = s.w[Surf.Sand]
   out.offroad = off
   return out

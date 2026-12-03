@@ -1469,7 +1469,16 @@ async function boot() {
     if (e.code === 'KeyH') companion?.call()
     if (e.code === 'KeyJ' && onFoot && !cut && !arsenal.current) companion?.attack('punch')
     if (e.code === 'KeyU' && onFoot && !cut && !arsenal.current) companion?.attack('kick')
+    // (4: the transfer case's LOW RANGE, "4L" — 2026-12-03: the drivetrain had it, and its lever in the cockpit, but no key)
+    if (e.code === 'Digit4' && !onFoot && !riding && !flying && !passenger && !cut) toggleLowRange()
   })
+  /** Low range in or out (only near a stop; a part-time 4WD's centre locked with it — Drivetrain.toggleLow). */
+  function toggleLowRange(): void {
+    const D = car.sim?.drivetrain
+    if (!D || D.R.drive.low <= 1) { toast('This car has no low range', 1800); return }
+    if (!D.toggleLow(car.sim.speed)) { toast('Slow to a stop for low range', 1800); return }
+    toast(D.lowRange ? `LOW RANGE · ${D.R.drive.low.toFixed(2)} : 1` : 'HIGH RANGE', 1800)
+  }
   /** Your car's PASSENGER seat (the companion's): the driver's mirrored across the car — his hips (car space) and the
    *  spot outside its door (world). */
   const yourBox = { x: 0, z: 0, hx: 1, hz: 2.2, yaw: 0 }, carBox = { x: 0, z: 0, hx: 1, hz: 2.2, yaw: 0 }
@@ -2590,6 +2599,8 @@ async function boot() {
       // (THE PLANE mended at a strip's hangar — stopped in its yard; or R anywhere: towed in, the tow on top)
       { id: 'planefix', label: () => `Repair the Kestrel · ${plane.repairCost()} ◆`, short: () => `Repair · ${plane.repairCost()} ◆`, icon: ICONS.repair, run: () => plane.repair(), show: () => flying && !!plane.yard && plane.canLeave && plane.repairCost() > 0 },
       { id: 'lights', label: 'Lights', icon: ICONS.lights, key: 'L', run: press('KeyL'), show: () => !riding && !onFoot },
+      // (low range — 4: the cars that have one; a phone has no keys)
+      { id: 'low', label: () => (car.sim?.drivetrain?.lowRange ? 'High range' : 'Low range'), short: () => (car.sim?.drivetrain?.lowRange ? 'High range' : 'Low range'), icon: ICONS.low, key: '4', run: () => toggleLowRange(), on: () => !!car.sim?.drivetrain?.lowRange, show: () => driving && !riding && !onFoot && !flying && !passenger && (car.sim?.drivetrain?.R.drive.low ?? 1) > 1 },
       // (the wipers — the rain's drops on the windscreen, Drops.ts: a phone has no P)
       { id: 'wipers', label: () => (car.wipers ? 'Wipers off' : 'Wipers'), icon: ICONS.wipers, key: 'P', run: press('KeyP'), on: () => car.wipers, show: () => driving && !riding && !onFoot && !flying },
       // (co-op's quick phrases — Say.ts: with others in, and the platform's chat not disabled)

@@ -186,8 +186,26 @@ const aSid = await sidOf(A)
   await E.screenshot({ path: `${out}/4b_three_aboard.png` })
   // the driver drives off: the passengers go with the car
   const b0 = await B.evaluate(() => window.__oth.youPos())
+  // (B looks from inside: first person)
+  await B.bringToFront(); await B.keyboard.press('KeyV'); await sleep(600)
   await A.bringToFront()
-  await hold(A, ['KeyW'], 3500)
+  await A.keyboard.down('KeyW')
+  await sleep(2800)
+  // (THE DIALS of the car they ride in — 2026-12-03: another player's car drew none; its needles now move with it)
+  const dials = await B.evaluate(() => {
+    const o = window.__oth, a = o.passenger ? o.coop.remotes.avatars.get(o.passenger.to) : null, c = a?.car
+    if (!c?.ck) return null
+    const nd = c.ck.children.map((g) => Math.hypot(g.quaternion.x, g.quaternion.y, g.quaternion.z))
+    return { shown: c.ck.visible, close: c.close, cam: +window.__oth.camera.position.distanceTo(c.root.position).toFixed(1), kmh: +(c.ckState.speed * 3.6).toFixed(0), rpm: Math.round(c.ckState.rpm), gear: c.ckState.gear, turned: nd.filter((q) => q > 0.02).length, parts: nd.length }
+  })
+  console.log('   (the dials in A\'s car, from B\'s seat:', JSON.stringify(dials), ')')
+  check(!!dials && dials.shown && dials.turned >= 2 && dials.rpm > 700, 'the dials of the car B rides in move')
+  await B.bringToFront()
+
+  await A.bringToFront()
+  await sleep(400)
+  await A.keyboard.up('KeyW')
+  await B.bringToFront(); await B.keyboard.press('KeyV'); await sleep(300)
   await sleep(1200)
   const b1 = await B.evaluate(() => window.__oth.youPos())
   const moved = Math.hypot(b1.x - b0.x, b1.z - b0.z)
@@ -202,6 +220,7 @@ const aSid = await sidOf(A)
   { const b2 = await B.evaluate(() => window.__oth.youPos()), a2 = await A.evaluate(() => window.__oth.youPos())
     check(Math.hypot(b2.x - a2.x, b2.z - a2.z) < 4, `stopped, B is in A's car where A is (${Math.hypot(b2.x - a2.x, b2.z - a2.z).toFixed(1)} m)`) }
   await B.bringToFront()
+
   await B.evaluate(() => window.__oth.foot())
   await B.waitForFunction(() => !window.__oth.passenger && window.__oth.onFoot && window.__oth.hero.state === 'move', { timeout: 15000, polling: 100 }).catch(() => {})
   check(!(await B.evaluate(() => window.__oth.passenger)), 'B got out (F)')

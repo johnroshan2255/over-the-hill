@@ -40,8 +40,8 @@ memory): no sub-agents, test with `?save=0`, measure every change per tier (`abq
 
 | what | why / how |
 |---|---|
-| **Wheel spray in the pools** | a mire's water is paint: a splash of brown water where `s.bog`'s pools are |
-| **Depth** | the mires are level ground with mud painted on: no ruts to drop a wheel in. The 8 m grid can't hold a rut — a rougher `rough` for the mud surface in a mire (`tyre.ts`) is the cheap way |
+| ~~**Wheel spray in the pools**~~ | DONE 2026-12-03: `Dust.ts` throws brown water off a tyre where the mud's over 0.35 (`mudAt`) |
+| ~~**Depth**~~ | DONE 2026-12-03: the tyres SINK — `Vehicle.surfaceAt` gives a mire's thick mud a `sink` (up to 11 cm, 16 in the rain), `tyre.ts roughness` drops the ground the tyre stands on by it (noisy: ruts), `gripFor` adds it to the rolling resistance, `Drivetrain` adds a bow wave by the wheel's speed and `VehicleSim` the mud's suck on the body by the car's. The off-roader goes in at 74 km/h, slows to ~38 and drives out; stopped in the middle it pulls out at ~19 km/h. `scripts/harness/mirecheck.mjs` (with low range's check) |
 | **More kinds of bad road** | fords where a stream crosses, washed-out stretches, a flooded dip (a real sheet of water over the road, 10–20 m) |
 | **Wet weather** | in the rain a mire should grow (`uWet` into `mireMud`) |
 

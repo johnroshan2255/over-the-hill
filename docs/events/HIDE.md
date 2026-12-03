@@ -16,6 +16,13 @@ leave the car where it misleads and go to ground; the seekers' is to split up an
 
 - **The ground**: within **450 m** of the start ring — shown to everyone as the event's area on the map. The hider
   outside it for 5 s running (100 ticks) is caught by the edge: nobody wins the tag.
+- **Where** (`scripts/oth/events.mjs`): one ground a region, its start ring **250 m of road** from the tower, its whole
+  ground inside the valley's box. Two towers have none there (2026-12-03 — `events.mjs --check` had warned since
+  12-01): Ridge Lookout, by the box's side, takes ground reaching out into the outland (the whole country is played and
+  the server has its ground); Lookout Peak, whose road climbs at more than 1 in 5 for 800 m, takes the nearest start a
+  ring can stand on, 700 m from the tower as the crow flies (within two grounds' width of it). Every start is on ROOMY
+  ground — nothing over 1 in 3 within 7 m of it all round: the players wait in its ring and the seekers are held there
+  through the head start (the first pick at Lookout Peak was a road ledge, 41–46° either side; the cars slid off).
 - **The head start**: **45 s** (900 ticks) — the seekers' cars held, their screens counting it down.
 - **Seeking**: **3 minutes** (3 600 ticks).
 - **A tag**: a seeker within **8 m** of the hider (flat), and no more than 6 m above or below — judged by the server

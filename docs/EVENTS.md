@@ -102,6 +102,13 @@ themselves vary by (± 0.5 ms a window): nothing that shows. With no event on, o
   road: "dry" is clear of the lake, the ponds, the river and the streams, not "over the lake's level"). 8 races, 4
   climbs, 3 knolls, 3 hiding grounds, 59 drop courses, 36 convoys; proto/events.json 56 → 99 KB (~12 KB more gzipped).
   `node scripts/oth/events.mjs` again after a map bake that moves the trails or the ground, or a tower moved.
+  **2026-12-03 — the four in the turn out there too**: the outland's ten towers are regions now (12-02), so each has
+  its race and its hiding ground, and the outland has a climb and a knoll a region (searched coarser: 32 m and 12 m
+  steps); the drop races go to its towers too. A kind in the turn runs on one of the **3 courses nearest the room's
+  players' middle** (`rules.nearest` — the drop race's way; a host's call too): a room out there gets one out there.
+  21 races, 13 climbs, 10 knolls, 15 hiding grounds, 84 drop courses, 52 convoys. (`events.mjs` read only the valley's
+  five towers' shape and stopped at fifteen since 12-02; `--check` works again. HIDE's grounds by Ridge Lookout and
+  Lookout Peak: `events/HIDE.md`.) `cargo test a_turn_event_runs_near_the_room`.
 - **Not driven by people yet**: the harness sets cars down on the checkpoints; whether 170 m between them, 22 m
   across and four minutes are right at the wheel, on a phone, is for a play-test to say (the numbers are in the specs).
 - **No spectating**: a player not in an event sees its card and its standings, nothing more.
@@ -128,6 +135,7 @@ themselves vary by (± 0.5 ms a window): nothing that shows. With no event on, o
   "enterSlack": 6,
   "holdSlack": 10,
   "pay": { "part": 40, "places": [120, 60, 30] },
-  "order": ["race", "climb", "king", "hide", "convoy"]
+  "order": ["race", "climb", "king", "hide", "convoy"],
+  "nearest": 3
 }
 ```

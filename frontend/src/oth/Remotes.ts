@@ -760,6 +760,8 @@ export class Remotes {
       a.camDist = d
       // (its steering wheel: drawn near — its driver's hands on it)
       a.car.near = a.car.root.visible && camera.position.distanceTo(a.car.root.position) < 25
+      // (its dials and levers: drawn close — its passenger, someone at its door)
+      a.car.close = a.car.near && camera.position.distanceTo(a.car.root.position) < 7
       // (the events' gear they wear, on their car — as last told, `look`)
       a.car.setGear(a.r.gear)
       a.inView = !!(a.hero?.root.visible || a.moto?.root.visible)

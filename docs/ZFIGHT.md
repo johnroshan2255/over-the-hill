@@ -45,6 +45,10 @@ Checked and not a problem:
   - `NO_COPLANAR=1` builds them as before, for an A/B.
   - Result (every pair within 3 mm, `zfight.mjs`): places **406 → 0.8 m²** near and **20 → 0.04 m²** far; the kit **22 → 0 m²** near and **16 → 0.09 m²** far. Same triangles (far: 24 098 → 23 976); files the same size. Colours checked against the old files per material (`glbcol.mjs`): within 1 %.
 - **Gear — `gear.py`:** the reflector wells 1.5 mm proud of the housing, the lenses 3 mm proud, the shovel's tip 0.5 mm inside its blade.
+  2026-12-03 (round 2): the jack's web 3 mm short of its flanges' ends (they lay in one plane with the foot's
+  underside), the light bar's bracket lifted 6 mm off the housing's floor, the cross bar's lower box 3 mm short. What
+  `zfight.mjs` still lists in `gear.glb` is pieces of the kit against each other (jack × shovel, rail × jack …): one
+  file holds them side by side at the origin, but the game places each on its own, never one over another.
 
 ## Bites
 
@@ -69,6 +73,11 @@ Checked and not a problem:
 - **fps:** none. ULTRA, the morning's build against today's, interleaved: mean 3.997 against 4.005 ms, the car's view 6.78 against 6.63 ms (`docs/PERF.md`, 2026-12-03).
 
 ## What's left
+
+**The sweep (2026-12-03):** `zfight.mjs` over every `.glb` under `src/assets/models/`. Nothing left over ~0.1 m² that can
+show: `places.glb`'s millions of cm² are its buildings against EACH OTHER (each one lies at the file's origin, the game
+puts each in its own place); `debris.glb` and `gear.glb` the same (pieces side by side); the guns' pairs are under a
+square centimetre, inside their own grips. What's real is the list below, all small and rarely seen.
 
 - Every car's chassis rails overlap each other by 166 cm² (`body.0xx[steel]`), under the car and rarely seen.
 - The trapper's cabin's logs (tubes): 18 pairs. The stone ruins: 3 each.

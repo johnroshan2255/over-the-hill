@@ -1670,8 +1670,17 @@ impl World {
         if !finite(&[x, z, h]) {
             return Err("bad tree".into());
         }
-        if self.stumps.contains_key(&tree) {
-            return Err("that tree is already down".into());
+        if let Some(old) = self.stumps.get(&tree) {
+            // (a stump is kept by its tree's number in the map's list — and that list changed once (2026-12-02: the cave
+            //  removed, the numbers after it moved). One of that number standing well away from it was saved by the
+            //  old numbering: it isn't this tree's, so it goes, and this tree is cut)
+            if (old.x - x).hypot(old.z - z) < 1.5 {
+                return Err("that tree is already down".into());
+            }
+            self.near(sid, x, z, HAND)?;
+            self.stumps.remove(&tree);
+            self.del("stump", &tree.to_string());
+            self.all(&Ev::TreeBack { tree });
         }
         self.near(sid, x, z, HAND)?;
         let claim = self.claim_at(x, z).map(|c| c.id.clone());
@@ -2524,6 +2533,25 @@ mod tests {
         act(&mut w, a, ClientMsg::Ride { car: "fortyfive".into(), paint: "#2f7fb8".into() }).unwrap();
         let (_d, mut rd) = join(&mut w, "d");
         assert!(!names(&mut rd).iter().any(|g| g == "dent"));
+    }
+
+    /// A stump saved under the old numbering (2026-12-02: the cave removed, the map's tree numbers after it moved): the
+    /// tree that has that number now, standing well away from it, is cut — the stale stump goes back.
+    #[test]
+    fn stale_stump_number() {
+        let mut w = world();
+        let (a, mut ra) = join(&mut w, "a");
+        at(&mut w, a, 150.0, 100.0, false);
+        act(&mut w, a, ClientMsg::CutTree { tree: 9, x: 152.0, z: 100.0, h: 12.0 }).unwrap();
+        // (the same tree again, a hand's breadth off: refused)
+        assert!(act(&mut w, a, ClientMsg::CutTree { tree: 9, x: 152.4, z: 100.3, h: 12.0 }).is_err());
+        // (number 9 now stands 6 m away: the old stump goes, this one is cut)
+        names(&mut ra);
+        act(&mut w, a, ClientMsg::CutTree { tree: 9, x: 146.0, z: 100.0, h: 12.0 }).unwrap();
+        let ev = names(&mut ra);
+        assert!(ev.contains(&"tree_back".to_string()) && ev.contains(&"tree_cut".to_string()), "{ev:?}");
+        assert_eq!(w.stumps.len(), 1);
+        assert!((w.stumps[&9].x - 146.0).abs() < 1e-3);
     }
 
     #[test]

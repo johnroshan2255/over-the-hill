@@ -1146,6 +1146,19 @@ export class TruckSim extends VehicleBase {
       const drag = 0.5 * 1.2 * R.cdA * sp
       body.addForce({ x: -lv.x * drag, y: -lv.y * drag, z: -lv.z * drag }, true)
     }
+    // A mire's suck and bow wave (2026-12-03): a tyre sunk in soft mud pushes mud ahead of it, by its speed —
+    // on the body, at the wheel, against its travel: at 11 cm down and 70 km/h about half its load. Crawling, next
+    // to nothing (it pulls out from a stop); fast, more than the engine has, so a mire is taken slowly.
+    if (sp > 0.5) {
+      for (let i = 0; i < 4; i++) {
+        const sk = D.grips[i]?.sink ?? 0
+        if (!this.wIn[i].contact || sk <= 0) continue
+        const F = sk * 0.25 * Math.min(25, sp) * Math.max(0, this.wIn[i].Fz) / sp
+        _fv.x = -lv.x * F; _fv.y = 0; _fv.z = -lv.z * F
+        _pv.x = _cp[i * 3]; _pv.y = _cp[i * 3 + 1] + 0.25; _pv.z = _cp[i * 3 + 2]
+        body.addForceAtPoint(_fv, _pv, true)
+      }
+    }
     if (D.aids === 'full' && contacts >= 3 && u[1] > 0.6 && !c.handbrake) this.cornerAssist(dt, f, u, rt)
     // Effects / camera / audio read these.
     this.lateral = lv.x * rt[0] + lv.y * rt[1] + lv.z * rt[2]

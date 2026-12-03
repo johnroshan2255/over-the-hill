@@ -89,7 +89,8 @@ comments over each car in `cars.py` `COCKPIT`. Still to write: a §6 in `docs/VE
    lower dials at 720p (at 1080p it clears them; phones hide it) — in the car's first person it now sits under the
    compass (`body.oth-fpp`, index.html); the key-help bar only crosses the wheel's bottom rim: kept, and the tilt kept
    at 0.24. FOUND: **low range has no key** — `Drivetrain.toggleLow` is never called by the game, so the range lever
-   (and 4L) can't be reached by a player: a key to choose (the user's call). In first person the floor levers sit low
+   (and 4L) can't be reached by a player: a key to choose (the user's call). — 2026-12-03: **4** (and the action
+   wheel's LOW RANGE, on the cars that have one), at a stop only (`main.ts toggleLowRange`). In first person the floor levers sit low
    on the right, mostly under the speed box — where the real ones are; the right hand leaves the frame for a shift.
 3. **The Steppe's +0.04–0.06 ms**: not the fine parts (measured with them off at chase distance). Suspects: the cabin's
    ~2 k more triangles (dash brow, pod, knobs, gaiters) in the body's draw; the old build's car file. A/B `?car=steppe`
@@ -105,8 +106,10 @@ comments over each car in `cars.py` `COCKPIT`. Still to write: a §6 in `docs/VE
    smaller than the Mac's build — the same look side by side), coplanar 4 of 4 clean, their pictures shot again. NOT A
    BUG — the Woodbox's "red line" from inside is its split windscreen's centre post in the body's colour (right of the
    view's centre because the driver sits left). Still open: the steel dashes are flat colour (no baked shade inside the
-   cabin: the cab parts are not in `carkit.weather`); the garage's pictures show the FACTORY colour whatever paint is
-   chosen; another player's car (`Remotes`) draws no dials.
+   cabin: the cab parts are not in `carkit.weather`). DONE 2026-12-03: the garage's pictures in YOUR paint (each car's
+   `<id>.paint.jpg` — the same view painted black over white, `garageshots.mjs`; `Menu.ts paintedPicture` lays the
+   paint over it in linear light; the Paint tab shows the swatch you're on), and another player's car's dials when
+   your camera is inside it (`Vehicle.ts RemoteCar` — needles from its speed, the lever by a guessed gear).
 7. Still open from before: the three cab-overs (Forward, Rust Ox, Mammoth — a body kind the kit lacks); a phone on USB
    (`docs/PERF.md`); the look-changing speed options the user has not chosen among (`docs/PERF.md`, 2026-11-16).
 

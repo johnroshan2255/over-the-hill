@@ -101,6 +101,13 @@ pub struct Rules {
     pub hold_slack: f32,
     pub pay: Pay,
     pub order: Vec<Kind>,
+    /// A kind called in turn runs on one of the `nearest` courses to the room's players' middle (2026-12-03: its
+    /// courses span the whole country now — the outland's ten towers too; one 10 km off is no event).
+    #[serde(default = "three")]
+    pub nearest: usize,
+}
+fn three() -> usize {
+    3
 }
 
 #[derive(Deserialize, Debug)]
@@ -591,6 +598,16 @@ impl Events {
             let c = pool[self.rnd() as usize % pool.len()];
             self.last_drop = Some(c);
             c
+        } else if let Some([x, z]) = near {
+            // (the turn's kinds: one of the few nearest the room — its players drive to the start in the minute's call)
+            let mut pool: Vec<usize> = (0..n).collect();
+            let off = |c: &usize| {
+                let st = s.start(kind, *c);
+                (st[0] - x).hypot(st[1] - z)
+            };
+            pool.sort_by(|a, b| off(a).total_cmp(&off(b)));
+            pool.truncate(s.rules.nearest.max(1));
+            pool[self.rnd() as usize % pool.len()]
         } else {
             self.rnd() as usize % n
         };
@@ -679,15 +696,16 @@ impl Events {
             let due = *self.next_at.get_or_insert(tick + s.rules.first_ticks);
             // (the drop race on its own clock — offered to the room, where its players are)
             let drop_due = *self.drop_at.get_or_insert(tick + s.kinds.drop.first_ticks);
+            // (where the room is: a drop race goes from near it, a kind in the turn runs on a course near it)
+            let n = players.len().max(1) as f32;
+            let mid = (!players.is_empty()).then(|| [players.iter().map(|p| p.p[0]).sum::<f32>() / n, players.iter().map(|p| p.p[2]).sum::<f32>() / n]);
             if tick >= drop_due && s.courses_of(Kind::Drop) > 0 {
-                let n = players.len().max(1) as f32;
-                let mid = [players.iter().map(|p| p.p[0]).sum::<f32>() / n, players.iter().map(|p| p.p[2]).sum::<f32>() / n];
-                if self.call(tick, Some(Kind::Drop), (!players.is_empty()).then_some(mid)).is_ok() {
+                if self.call(tick, Some(Kind::Drop), mid).is_ok() {
                     tells.push(Tell::State);
                 }
                 return tells;
             }
-            if tick >= due && self.call(tick, None, None).is_ok() {
+            if tick >= due && self.call(tick, None, mid).is_ok() {
                 tells.push(Tell::State);
             }
             return tells;
@@ -1511,6 +1529,25 @@ mod tests {
         // a pose inside it is through; far behind it, not yet
         assert!(through(&b, by_box(&b, -30.0, 0.0), by_box(&b, -3.0, 2.0), pass));
         assert!(!through(&b, by_box(&b, -60.0, 0.0), by_box(&b, -30.0, 0.0), pass));
+    }
+
+    /// The kinds in the turn run near the room (2026-12-03: their courses span the whole country — a room out in the
+    /// outland gets one out there, never one in the valley 5 km off).
+    #[test]
+    fn a_turn_event_runs_near_the_room() {
+        let s = specs();
+        for (kind, room) in [(Kind::Race, [4200.0, -2300.0]), (Kind::Hide, [-1700.0, 4200.0]), (Kind::Climb, [-2200.0, -3700.0]), (Kind::King, [-900.0, 1200.0])] {
+            for seed in 0..6 {
+                let mut ev = Events::new(false, seed);
+                ev.call(0, Some(kind), Some(room)).unwrap();
+                let c = ev.now.as_ref().unwrap().course;
+                let st = s.start(kind, c);
+                let mut near: Vec<f32> = (0..s.courses_of(kind)).map(|q| { let t = s.start(kind, q); (t[0] - room[0]).hypot(t[1] - room[1]) }).collect();
+                near.sort_by(f32::total_cmp);
+                assert!((st[0] - room[0]).hypot(st[1] - room[1]) <= near[s.rules.nearest.min(near.len()) - 1] + 0.01, "{kind:?} one of the {} nearest", s.rules.nearest);
+                assert!((st[0] - room[0]).hypot(st[1] - room[1]) < 2500.0, "{kind:?}: a course near the room ({st:?})");
+            }
+        }
     }
 
     #[test]
