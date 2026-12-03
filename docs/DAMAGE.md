@@ -246,3 +246,7 @@ the crash.
   one is set alight by a fire, only knocked down by the blast.
 - `scripts/harness/companion.mjs` failed "he pulls up and gets out of his car" in 2 runs of 10 while this was built
   and passed the rest; the cause was not found (the harness now prints the state when it does).
+
+**2026-12-03 — the cabin through the body under a dent** (the user: "inside my car the colour is vibrating"): the body's
+inner faces 3.7–4 mm behind the cabin came through it when dented. Cut away at load (`src/assets/underCabin.ts`,
+`?cabcut=0`): a dented off-roader 5.47 → 0.14 m² within 4 mm — docs/ZFIGHT.md.

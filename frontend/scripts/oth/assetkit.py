@@ -48,7 +48,9 @@ def ensure_tex(asset):
     if os.path.isdir(d): return
     import urllib.request, zipfile, io, ssl
     ctx = ssl._create_unverified_context()
-    data = urllib.request.urlopen(f'https://ambientcg.com/get?file={asset}_1K-JPG.zip', context=ctx).read()
+    # (a plain browser's User-Agent: the site answers Python's own with 403 — 2026-12-03)
+    req = urllib.request.Request(f'https://ambientcg.com/get?file={asset}_1K-JPG.zip', headers={'User-Agent': 'Mozilla/5.0'})
+    data = urllib.request.urlopen(req, context=ctx).read()
     os.makedirs(d, exist_ok=True); zipfile.ZipFile(io.BytesIO(data)).extractall(d)
 
 
@@ -199,7 +201,9 @@ def preview(parts, img_c, img_n, path, shots, ground=(0.16, 0.2, 0.1), res=(1400
         sc.render.filepath = os.path.join(path, f'{name}.png'); bpy.ops.render.render(write_still=True)
 
 
-def far_lod(o, target, min_size=0.3, suffix='__far'):
+FAR_SEP = float(os.environ.get('FAR_SEP', 0.02))
+
+def far_lod(o, target, min_size=0.3, suffix='__far', log=None):
     """A FAR copy of object o (its AO / paint in the vertices kept): the small loose parts dropped (each connected
     piece whose box is under min_size m across — nails, trim, a hinge: nothing at 70 m), then decimated (collapse) to
     about `target` triangles. Named o.name + suffix; returns it."""
@@ -219,6 +223,9 @@ def far_lod(o, target, min_size=0.3, suffix='__far'):
         xs = [p.co.x for p in isl]; ys = [p.co.y for p in isl]; zs = [p.co.z for p in isl]
         if max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs)) < min_size: drop.extend(isl)
     if drop: bmesh.ops.delete(bm, geom=drop, context='VERTS')
+    # (its pieces held further apart than the near model's — it's seen from 70 m out to the tier's reach, where a step of
+    #  the depth buffer is 1 mm … 16 cm — before the collapse: a box's face moved, still a box — separate_coplanar)
+    separate_coplanar(bm, sep=FAR_SEP, tol=FAR_SEP * 0.75, min_area=4e-4, log=log, name=lo.name + ' (before the collapse)')
     bm.to_mesh(me); bm.free()
     me.calc_loop_triangles()
     n = len(me.loop_triangles)
@@ -226,5 +233,197 @@ def far_lod(o, target, min_size=0.3, suffix='__far'):
         m = lo.modifiers.new('dec', 'DECIMATE'); m.decimate_type = 'COLLAPSE'; m.ratio = max(0.02, target / n); m.use_collapse_triangulate = True
         bpy.ops.object.select_all(action='DESELECT'); lo.select_set(True); bpy.context.view_layer.objects.active = lo
         bpy.ops.object.modifier_apply(modifier='dec')
+    # (… and what the collapse still laid together — a roof's sheets flattened onto its deck: a short pass after it)
+    bm = bmesh.new(); bm.from_mesh(lo.data)
+    drop_covered(bm, tol=FAR_SEP * 0.75, log=log, name=lo.name)
+    separate_coplanar(bm, sep=FAR_SEP, tol=FAR_SEP * 0.75, min_area=4e-4, rounds=4, log=log, name=lo.name + ' (after the collapse)')
+    bm.to_mesh(lo.data); bm.free()
     lo.data.calc_loop_triangles()
     return lo
+
+
+def _clip_area(P, Q):
+    """The area of convex polygon P ∩ convex polygon Q (2D lists, either winding) — Sutherland–Hodgman."""
+    def area(R):
+        return 0.5 * sum(R[i][0] * R[(i + 1) % len(R)][1] - R[(i + 1) % len(R)][0] * R[i][1] for i in range(len(R)))
+    if area(Q) < 0: Q = Q[::-1]
+    out = P if area(P) >= 0 else P[::-1]
+    for i in range(len(Q)):
+        a, b = Q[i], Q[(i + 1) % len(Q)]
+        side = lambda p: (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+        inp = out; out = []
+        if not inp: break
+        for k in range(len(inp)):
+            p, q = inp[k], inp[(k + 1) % len(inp)]
+            sp, sq = side(p), side(q)
+            if sp >= 0: out.append(p)
+            if (sp >= 0) != (sq >= 0):
+                t = sp / (sp - sq); out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+    return abs(area(out)) if len(out) >= 3 else 0.0
+
+
+def _coplanar_pairs(faces, fisl, K, near, min_area, areas=None):
+    """Faces of different pieces (fisl) facing the same way (dot ≥ 0.995) with every corner of one within `near` of the
+    other's plane, overlapping by at least min_area: {(i, j): (j's mean offset from i's plane along i's normal, the
+    largest)}; with `areas` a dict, their overlap in it too."""
+    CO = np.zeros((len(faces), K, 3))
+    for i, f in enumerate(faces):
+        cs = [v.co[:] for v in f.verts]; cs += [cs[0]] * (K - len(cs)); CO[i] = cs
+    NR = np.array([f.normal[:] for f in faces]); NR /= np.maximum(1e-12, np.linalg.norm(NR, axis=1))[:, None]
+    D = np.einsum('ic,ic->i', NR, CO[:, 0])
+    lo = np.floor((CO.min(1) - near) / 0.5).astype(np.int64); hi = np.floor((CO.max(1) + near) / 0.5).astype(np.int64)
+    grid = {}
+    for i in range(len(faces)):
+        for x in range(lo[i, 0], hi[i, 0] + 1):
+            for y in range(lo[i, 1], hi[i, 1] + 1):
+                for z in range(lo[i, 2], hi[i, 2] + 1): grid.setdefault((x, y, z), []).append(i)
+    pairs = {}
+    for F in grid.values():
+        if len(F) < 2: continue
+        F = np.array(F)
+        dots = NR[F] @ NR[F].T
+        dist = np.einsum('ic,jkc->ijk', NR[F], CO[F]) - D[F][:, None, None]
+        gapmax = np.abs(dist).max(-1)
+        m = (dots >= 0.995) & (gapmax < near) & (fisl[F][:, None] != fisl[F][None, :])
+        for a, b in zip(*np.nonzero(np.triu(m, 1))):
+            i, j = int(F[a]), int(F[b])
+            if (i, j) in pairs: continue
+            n = NR[i]; u = CO[i, 1] - CO[i, 0]; u /= max(1e-12, np.linalg.norm(u)); w = np.cross(n, u)
+            P = [(float(np.dot(c, u)), float(np.dot(c, w))) for c in CO[i, :len(faces[i].verts)]]
+            Q = [(float(np.dot(c, u)), float(np.dot(c, w))) for c in CO[j, :len(faces[j].verts)]]
+            ar = _clip_area(P, Q)
+            if ar >= min_area:
+                pairs[(i, j)] = (float(dist[a, b].mean()), float(gapmax[a, b]))
+                if areas is not None: areas[(i, j)] = ar
+    return pairs
+
+
+def drop_covered(bm, tol, min_area=4e-4, cover=0.8, log=None, name=''):
+    """THE FAR COPY, AFTER ITS COLLAPSE: nothing in it is a box any more, so a face can't be moved out on its own and a
+    piece moved whole lays its other faces on their neighbours. Here a face lying BEHIND a same-facing face of another
+    piece (within `tol` of its plane) and covered by such faces over `cover` of its area is deleted — it can't be seen
+    at all (a roof's deck under its sheets). First, a sheet the collapse flattened is two faces on the same corners facing
+    apart, and the export keeps just one of them, either: here the one facing out from the building's middle is kept.
+    Returns how many went."""
+    bm.normal_update()
+    mid = sum((v.co for v in bm.verts), Vector()) / max(1, len(bm.verts))
+    twins = {}
+    for f in bm.faces: twins.setdefault(frozenset(v.index for v in f.verts), []).append(f)
+    inward = [f for fs_ in twins.values() if len(fs_) > 1 for f in sorted(fs_, key=lambda f: -f.normal.dot(f.calc_center_median() - mid))[1:]]
+    if inward: bmesh.ops.delete(bm, geom=inward, context='FACES_ONLY')
+    bm.verts.index_update(); bm.faces.index_update(); bm.normal_update()
+    isl = np.full(len(bm.verts), -1, np.int64); n_isl = 0
+    for v in bm.verts:
+        if isl[v.index] >= 0: continue
+        isl[v.index] = n_isl; stack = [v]
+        while stack:
+            a = stack.pop()
+            for e in a.link_edges:
+                b = e.other_vert(a)
+                if isl[b.index] < 0: isl[b.index] = n_isl; stack.append(b)
+        n_isl += 1
+    faces = [f for f in bm.faces if f.calc_area() >= min_area]
+    if not faces: return 0
+    fisl = np.array([isl[f.verts[0].index] for f in faces], np.int64)
+    K = max(len(f.verts) for f in faces)
+    areas = {}
+    pairs = _coplanar_pairs(faces, fisl, K, tol, min_area, areas)
+    covered = np.zeros(len(faces))
+    for (i, j), (g, gx) in pairs.items():
+        # (g > 0: j stands in front of i; the two in one plane — the collapse's doing — the smaller one is the covered one)
+        back = (i if faces[i].calc_area() <= faces[j].calc_area() else j) if abs(g) < 2e-4 else (i if g > 0 else j)
+        covered[back] += areas[(i, j)]
+    gone = [faces[k] for k in range(len(faces)) if covered[k] >= cover * faces[k].calc_area()]
+    area = sum(f.calc_area() for f in gone)
+    if gone: bmesh.ops.delete(bm, geom=gone, context='FACES_ONLY')
+    if log: log(f'{name}: {len(inward)} flattened sheets made one-sided, {len(gone)} faces covered in front deleted ({area:.2f} m²)')
+    return len(gone)
+
+
+def separate_coplanar(bm, sep=0.004, tol=0.0035, min_area=1e-4, rounds=8, log=None, name=''):
+    """NOTHING IN ONE PLANE (2026-12-03 — the user: "almost all houses' colour is vibrating"): two loose pieces of one
+    mesh (a box each — sheets of tin lapped, shingles in courses, plinth blocks, boards) whose faces lie within `tol`
+    of one plane, facing the same way and overlapping, z-fight: the depth buffer can't tell them apart and the nearer
+    one changes from pixel to pixel and frame to frame. Each plane's fighting faces are LAYERED, in the order they were
+    built: each takes the least move OUT along its normal that leaves it `sep` from every overlapping face already
+    placed — lapped sheets 0 / +sep / 0 …, a sheet's corner under three others 0 … +3 sep. A box piece (8 corners, 6
+    faces: nearly all of them) has only that face moved, so the box grows that much thicker there and nothing else of it
+    moves; any other piece moves whole. 4 mm is 4 steps of the depth buffer at 70 m (the near LOD's reach) for the
+    game's 0.3 m near plane. Returns the pairs left (0)."""
+    bm.verts.index_update(); bm.faces.index_update(); bm.normal_update()
+    nv = len(bm.verts); isl = np.full(nv, -1, np.int64); n_isl = 0
+    for v in bm.verts:
+        if isl[v.index] >= 0: continue
+        isl[v.index] = n_isl; stack = [v]
+        while stack:
+            a = stack.pop()
+            for e in a.link_edges:
+                b = e.other_vert(a)
+                if isl[b.index] < 0: isl[b.index] = n_isl; stack.append(b)
+        n_isl += 1
+    members = [[] for _ in range(n_isl)]
+    for v in bm.verts: members[isl[v.index]].append(v)
+    nfac = np.zeros(n_isl, np.int64)
+    for f in bm.faces: nfac[isl[f.verts[0].index]] += 1
+    boxy = np.array([len(members[k]) == 8 and nfac[k] == 6 for k in range(n_isl)])
+    faces = [f for f in bm.faces if f.calc_area() >= min_area]
+    fisl = np.array([isl[f.verts[0].index] for f in faces], np.int64)
+    K = max(len(f.verts) for f in faces) if faces else 3
+    left = 0; grown = []; whole = 0
+    near = 3.5 * sep  # (faces this close are watched too: a move mustn't make them fight)
+    for rnd in range(rounds):
+        pairs = _coplanar_pairs(faces, fisl, K, near, min_area)
+        NR = np.array([f.normal[:] for f in faces]); NR /= np.maximum(1e-12, np.linalg.norm(NR, axis=1))[:, None]
+        fight = [(i, j) for (i, j), (g, gx) in pairs.items() if gx < tol]
+        left = len(fight)
+        if not fight: break
+        # the faces to move: the later of each fighting pair; each held by its watched neighbours that stand still or
+        # were placed before it (in build order) — their moves this round counted
+        movers = set(max(i, j, key=lambda f: (fisl[f], f)) for i, j in fight)
+        held = {}
+        for (i, j), (g, gx) in pairs.items():
+            # (g: j's offset from i's plane along i's normal)
+            for me, other, off in ((j, i, g), (i, j, -g)):
+                if me not in movers: continue
+                if other in movers and (fisl[other], other) > (fisl[me], me): continue
+                held.setdefault(me, []).append((other, off))
+        moved = {}
+        for f in sorted(movers, key=lambda f: (fisl[f], f)):
+            cur = [off - moved.get(o, 0.0) * float(NR[o] @ NR[f]) for o, off in held.get(f, [])]
+            for t in sorted({0.0} | {sep - c for c in cur if sep - c > 0} | {-sep - c for c in cur if -sep - c > 0}):
+                if all(abs(c + t) >= sep - 1e-6 for c in cur): break
+            if t <= 0: continue
+            moved[f] = t; tv = Vector(NR[f] * t)
+            if boxy[fisl[f]]:
+                for v in faces[f].verts: v.co += tv
+            else:
+                for v in members[fisl[f]]: v.co += tv
+                whole += 1
+            grown.append(t)
+        bm.normal_update()
+    if log:
+        g = np.array(grown) if grown else np.zeros(1)
+        log(f'{name}: {len(grown)} faces moved out (by {np.median(g) * 1000:.1f} mm, at most {g.max() * 1000:.1f}; {whole} whole pieces) in {rnd + 1} rounds, {left} pairs left')
+    return left
+
+
+def patch_gltf_vertex_colors():
+    """BLENDER 5.2's glTF EXPORTER, ITS VERTEX COLOURS (2026-12-03 — places.glb rebuilt on Windows came out with every
+    building white): exporting the active colour (export_vertex_color='ACTIVE') of a mesh with several materials, the
+    first material's primitive is filed under COLOR_0 but every later one under the colour's own name ('AOAO') — so the
+    exporter takes them for primitives not using it and sets their colours to 1.0 (primitive_extract.py,
+    manage_material_info: `material_idxs_using_vc[material_idx] = materials_use_vc`). Patched here, in this run only:
+    each later material filed under the COLOR_n it shares. Returns True if the patch went in."""
+    import inspect, textwrap
+    from io_scene_gltf2.blender.exp import primitive_extract as pe
+    C = pe.PrimitiveCreator
+    src = textwrap.dedent(inspect.getsource(C.manage_material_info))
+    bad = 'self.material_idxs_using_vc[material_idx] = materials_use_vc'
+    if bad not in src: return False
+    src = src.replace(bad, "self.material_idxs_using_vc[material_idx] = next((v['gltf_name'] for v in self.vc_infos if (v['color'] or '') + (v['alpha'] or '') == materials_use_vc), materials_use_vc)")
+    # (its private names, as the class body would have mangled them)
+    src = src.replace('self.__', 'self._PrimitiveCreator__')
+    ns = {}
+    exec(compile(src, pe.__file__, 'exec'), pe.__dict__, ns)
+    C.manage_material_info = ns['manage_material_info']
+    return True

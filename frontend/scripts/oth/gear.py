@@ -13,7 +13,7 @@
 #     jack      a high-lift jack: the red I-bar, the climbing block and its handle; 1.0 m, its middle at the origin
 #     bar       the LIGHT BAR's housing: 1.0 m across x, finned black alloy, its brackets — the origin at the brackets'
 #               feet (the bar stands 7 cm over them)
-#     lens      its eight lenses: their own faces, 1 mm proud of the housing's front (−z): the game lights THESE, as a
+#     lens      its eight lenses: their own faces, 3 mm proud of the housing's front (−z): the game lights THESE, as a
 #               car's lamps are lit on their lenses (Lamps.ts)
 #
 #   blender -b --factory-startup --python scripts/oth/gear.py -- [OUT=src/assets/models/gear] [PREVIEW=<dir>]
@@ -103,7 +103,7 @@ def pieces():
     cyl(bm, (0, -0.5, 0.0), (0, 0.2, 0.0), 0.017, ASH, 8)
     cyl(bm, (0, 0.2, 0.0), (0, 0.27, 0.0), 0.021, STEEL, 8)                 # the socket
     box(bm, (0, 0.38, -0.004), (0.115, 0.115, 0.004), STEEL)                 # the blade
-    box(bm, (0, 0.49, -0.004), (0.095, 0.012, 0.004), STEEL)                 # its rounded tip
+    box(bm, (0, 0.49, -0.004), (0.095, 0.012, 0.0035), STEEL)                # its rounded tip (in from the blade's faces: they lay in one)
     for sx in (-1, 1): cyl(bm, (sx * 0.055, -0.5, 0), (sx * 0.055, -0.6, 0), 0.008, ASH, 6)
     box(bm, (0, -0.6, 0), (0.06, 0.009, 0.009), ASH)                         # the D-grip
     obs.append(finish(bm, 'shovel'))
@@ -127,18 +127,19 @@ def pieces():
         box(bm, (sx * 0.502, 0, (H0 + H1) / 2), (0.006, D / 2 + 0.004, (H1 - H0) / 2 + 0.004), ALLOY)
         box(bm, (sx * 0.44, 0, H0 / 2), (0.012, 0.03, H0 / 2), BLACK)
         box(bm, (sx * 0.44, 0, 0.004), (0.03, 0.04, 0.004), RUBBER)
-    # the reflector wells behind each lens: a silver face just inside the housing's front
+    # the reflector wells behind each lens: a silver face 1.5 mm proud of the housing's front (2026-12-03: it lay IN it —
+    # silver and black fought there, flickering; the lens 3 mm out, before it)
     N, W, Hh = 8, 0.1, 0.064
     for i in range(N):
         x = -0.5 + (i + 0.5) / N
-        box(bm, (x, D / 2 - 0.004, (H0 + H1) / 2), (W / 2, 0.004, Hh / 2), REFL)
+        box(bm, (x, D / 2 - 0.0025, (H0 + H1) / 2), (W / 2, 0.004, Hh / 2), REFL)
     obs.append(finish(bm, 'bar'))
-    # ITS LENSES: each its own flat face, 1 mm proud of the housing's front — what is lit
+    # ITS LENSES: each its own flat face, 3 mm proud of the housing's front — what is lit
     bm = new_bm()
     layer = bm.loops.layers.color['Col']
     for i in range(N):
         x = -0.5 + (i + 0.5) / N
-        y = D / 2 + 0.001; z0, z1 = (H0 + H1) / 2 - Hh / 2, (H0 + H1) / 2 + Hh / 2
+        y = D / 2 + 0.003; z0, z1 = (H0 + H1) / 2 - Hh / 2, (H0 + H1) / 2 + Hh / 2
         # (a rounded rectangle: its corners cut, as the lamps' own lenses are)
         c = 0.012
         pts = [(x - W / 2 + c, z0), (x + W / 2 - c, z0), (x + W / 2, z0 + c), (x + W / 2, z1 - c), (x + W / 2 - c, z1), (x - W / 2 + c, z1), (x - W / 2, z1 - c), (x - W / 2, z0 + c)]

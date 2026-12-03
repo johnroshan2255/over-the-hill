@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@types/three": "^0.186.0",
+    "draco3d": "^1.5.9",
     "puppeteer-core": "^24.43.1",
     "rolldown": "1.2.11",
     "typescript": "^7.0.2",

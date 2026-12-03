@@ -31,12 +31,16 @@
 | `docs/DAMAGE.md` | **car damage, GTA IV's way (2026-11-21, built — not on a phone yet): what GTA IV does (sourced), a crash as the change of velocity that was not the car's own doing, what a blow does (the shell crumpled, glass, lamps, bent axles, tyres, the engine, fire and the blast), the numbers (its json → `node scripts/oth/damage.mjs` → `proto/damage.json`), the pieces made in Blender (`scripts/oth/damage.py`), the costs, what's left; SETTINGS › PLAY › CAR DAMAGE, `?damage=0`** |
 | `docs/NEXT_damage.md` | **the hand-off for car damage and the enemy's car on yours (2026-11-21): what's done, what's left in order (the phone first), what bites — your car's CCD off while his is near, the harnesses that fail now and then** |
 | `docs/VEHICLES.md` | **the garage to build: 21 vehicles (Over the Hill's roster, our own models of the real machines) — each one's real specs, physics, doors and parts** |
+| `docs/ZFIGHT.md` | **nothing in one plane (2026-12-03 — the user: "houses' colour is vibrating, inside my car too"): the cars' cabins over their bodies cut away under a dent (`underCabin.ts`, `?cabcut=0`), the houses' and the kit's laps held apart in Blender (`assetkit.separate_coplanar`, near 4 mm, far 2 cm), the light bar; Blender 5.2's exporter losing vertex colours (`patch_gltf_vertex_colors`); the tools — `zfight.mjs`, `zfightscene.mjs`, `glbcol.mjs`** |
 | `docs/ASSETS.md` | every model / image / sound not made here: source, author, licence — add a row with each new one |
 
 - Run each side's commands from its own folder (`cd frontend && npm test`).
 - NOTHING STRETCHED (the user, 2026-12-02 — "stretching is not allowed in this game, that's a rule"): no texture, paint or
   model pulled out of shape — on steep ground the paint is read three ways (`paint.ts paintNoiseTri`), the gorges' walls
   are cut back to ≤ 52° (`scripts/oth/widen_gorges.mjs`); a new surface or bake keeps to it.
+- NOTHING IN ONE PLANE (2026-12-03): no two faces of one thing lie in one plane, facing the same way, overlapping — they
+  z-fight. Check a new or rebuilt model with `node scripts/oth/zfight.mjs <file.glb>` (docs/ZFIGHT.md); after a Blender
+  rebuild, check its vertex colours too (`scripts/harness/glbcol.mjs`).
 - After any map bake that writes a `.bin` (terrain.py, outland.py, wilds.py, walls.mjs, widen_gorges.mjs — run it again
   after outland.py / wilds.py, its `.cache/prewiden` deleted first), run
   `node scripts/oth/pack.mjs` in `frontend/`: the game downloads the packed `.pk` grids (docs/PERF.md, "The load").

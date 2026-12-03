@@ -98,6 +98,7 @@ class Part:
     def done(self, bev=0.012, smooth=True):
         bm = self.bm
         bm.normal_update()
+        if not os.environ.get('NO_COPLANAR'): separate_coplanar(self.bm, log=log, name=self.name)  # (no two pieces in one plane: they z-fight — assetkit.py)
         o = obj(self.name, bm, [M[n] for n in ORDER], smooth)
         if bev: bevel(o, bev, 2, 32)
         return o
@@ -760,7 +761,7 @@ for o in parts:
 log('ambient occlusion baked into the vertices')
 # THE FAR LOD (2026-11-09 — a homestead seen from 60 m+: the pieces' small parts dropped, decimated to ~15 %; the
 # plants kept whole — a few hundred triangles each already): Pieces.ts draws a claim's far set past ~45 m off it
-lods = [far_lod(o, int(max(48, len(o.data.loop_triangles) * 0.15)), 0.15) for o in parts if 'sway_h' not in o]
+lods = [far_lod(o, int(max(48, len(o.data.loop_triangles) * 0.15)), 0.15, log=log) for o in parts if 'sway_h' not in o]
 for o in lods: o.hide_render = True
 log('far: ' + ', '.join(f'{o.name} {len(o.data.loop_triangles)}' for o in lods))
 
@@ -892,6 +893,7 @@ for m in bpy.data.materials:
 bpy.ops.object.select_all(action='DESELECT')
 for o in parts + lods: o.select_set(True)
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
+log('the glTF exporter: its vertex colours patched' if patch_gltf_vertex_colors() else 'the glTF exporter needs no patch')  # (assetkit.py)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_yup=True, export_normals=True, export_texcoords=True,
                           export_materials='EXPORT', export_vertex_color='ACTIVE', export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
                           export_draco_position_quantization=14, export_draco_normal_quantization=10, export_draco_texcoord_quantization=12, export_draco_color_quantization=10)

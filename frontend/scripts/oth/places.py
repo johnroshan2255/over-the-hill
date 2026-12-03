@@ -12,6 +12,8 @@
 # with the landmarks' material (a lit window glows from dusk, the ghost house's upstairs one gutters cold).
 #
 #   blender -b --factory-startup --python scripts/oth/places.py -- [OUT=src/assets/models/places/places.glb] [PREVIEW=<dir>] [ONLY=a,b]
+#   (env: NO_COPLANAR=1 — the pieces left in one plane, as before 2026-12-03, for an A/B; EXPORT_ONLY=1 — write the GLB
+#    with ONLY too; FAR_SEP — the far LOD's separation, 0.02 m)
 #
 # Blender space: x right, y forward, z up — the game's x, −z, y. Each building's origin is its middle on the ground (the
 # place's own origin in Locations.ts), its FRONT toward −y (the game's +z).
@@ -105,6 +107,7 @@ class Part:
         self.panes.append([round(c.x, 3), round(c.z, 3), round(-c.y, 3), round(n.x, 3), round(-n.y, 3), round(hw, 3), round(hh, 3), state])
     def done(self, bev=0.0, smooth=True):
         self.bm.normal_update()
+        if not os.environ.get('NO_COPLANAR'): separate_coplanar(self.bm, log=log, name=self.name)  # (no two pieces in one plane: they z-fight — assetkit.py)
         o = obj(self.name, self.bm, [M[n] for n in ORDER], smooth)
         if bev: bevel(o, bev, 2, 32)
         o['pal'] = json.dumps(self.pal); o['panes'] = json.dumps(self.panes)
@@ -1103,7 +1106,7 @@ mats['paint'] = {'k': 1, 'tint': [1, 1, 1], 'flat': [1, 1, 1]}
 meta = {'materials': mats, 'buildings': {o.name: {'panes': json.loads(o['panes'])} for o in parts}}
 # THE FAR LOD (2026-11-09 — a cabin at 70 m+ is a few hundred pixels: 15–31 k triangles there were the cost): each
 # building's copy, its small parts dropped, decimated to ~12 % (1.2 k … 4 k) — the game swaps it in past ~70 m
-lods = [far_lod(o, int(min(4000, max(1200, len(o.data.loop_triangles) * 0.12))), 0.35) for o in parts]
+lods = [far_lod(o, int(min(4000, max(1200, len(o.data.loop_triangles) * 0.12))), 0.35, log=log) for o in parts]
 log('far: ' + ', '.join(f'{o.name} {len(o.data.loop_triangles)}' for o in lods))
 for o in lods: o.hide_render = True
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
@@ -1159,7 +1162,8 @@ for o in parts + lods:
         if k in o: del o[k]
     if 'pc' in o.data.attributes: o.data.attributes.remove(o.data.attributes['pc'])
     o.select_set(True)
-if not ONLY:
+if not ONLY or os.environ.get('EXPORT_ONLY'):
+    log('the glTF exporter: its vertex colours patched' if patch_gltf_vertex_colors() else 'the glTF exporter needs no patch')  # (assetkit.py)
     bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', use_selection=True, export_yup=True, export_normals=True, export_texcoords=True,
                               export_materials='EXPORT', export_vertex_color='ACTIVE', export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
                               export_draco_position_quantization=14, export_draco_normal_quantization=10, export_draco_texcoord_quantization=12, export_draco_color_quantization=10)

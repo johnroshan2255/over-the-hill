@@ -77,3 +77,15 @@ into / out of the plane off its bay — B's every frame) — a guard for a real 
 Checked by playing it in headless Chrome: `companion.mjs` (all pass), the sequence jeep → plane → out → jeep → his
 car → plane → take-off without him → the plane put back → in again, and out at Ptarmigan Strip 7 km off (he came up
 from 17 m, unseen); `coopblink.mjs`, `coopplane.mjs`, `coopplanedrop.mjs` pass.
+
+**Later the same day — held for good on foot** (found running `companion.mjs` again, 10 times: today's build failed
+"keeps up on foot" in about half the runs, the morning's in none). "Put only out of sight" asked that both where he
+stood AND where he was going be out of view. On foot, where he's going is his spot beside you, always in view, so a
+held companion was never put anywhere. He stood where he got out of his own car, half in its hull (the walker in a
+kinematic triangle mesh moves no way at all), or against a rock, walking on the spot. Now (`Companion.ts`):
+- **out of his own parked car's box** as he walks off, as out of yours (`outOfCar` → `outOfBox`, `car.half`, `front`/`rear`);
+- **held on foot and out of view:** two sidesteps, then he catches up to a hidden spot near you (`catchUp`), as before
+  today. In view, he keeps sidestepping.
+`companion.mjs` prints his state when he lags (`(he: …)`) and takes `Q=` (extra URL params).
+Open: once in about 25 runs, "his car follows" found his car 2.1 m behind yours after the 14 s drive (the test wants
+5–80 m; the drive keeps 10 m). That's in the driving step, which this fix doesn't touch. Not looked into yet.

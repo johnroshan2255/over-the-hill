@@ -791,3 +791,18 @@ up to 140 KB of WGSL each (`groundPaint`, `masonry`, `rockRelief` ×4 inlined). 
 The title is on screen in 0.25 s. A second visit (the browser's shader cache) takes ~3 s off. What's left is the
 first visit's shader compile itself: to cut it without changing a pixel the shaders' repeated calls (`rockRelief` ×4,
 `caveOne` ×4) would go into loops, so the compiler emits each once. Not done yet.
+
+## 2026-12-03 — the day's work against the morning's (cfde7e2)
+
+The Kestrel finished, the country locked, the new title and key art, the grass at 70 %, the companion's round 6, and
+nothing in one plane (docs/ZFIGHT.md). Measured on the laptop with `scripts/harness/fps.mjs ultra`: two production
+builds previewed side by side (:4175 the morning's from `git archive cfde7e2`, :4176 today's), interleaved A B B A.
+
+| | morning (two runs) | today (two runs) |
+|---|---|---|
+| mean of the six views | 3.918, 4.075 ms | 4.015, 3.995 ms |
+| spawn, in the car | 6.71, 6.85 ms | 6.66, 6.61 ms |
+| triangles (forest / lake) | 1283 k / 852 k | 1147 k / 712 k |
+
+No difference above the noise (0.2 %): the grass's triangles went (−10–16 %), and the frame time didn't move with
+them. Draws the same (+1 at the lake and the oasis). The cars' cabin cut costs 13–73 ms a car once, at its load.

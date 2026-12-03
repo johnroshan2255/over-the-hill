@@ -398,7 +398,20 @@ export class Companion {
     const h = this.hero
     if (h.state !== 'move' || h.seated || this.glide) return
     const b = this.host.carBox()
-    if (!b) return
+    if (b) this.outOfBox(b)
+    // (… AND OUT OF HIS OWN, parked, as he walks off from it — 2026-12-03, companion.mjs: put out by its door he was
+    //  half in its hull, half the time, and stood there; stuck, he's put only where the camera can't see, so he
+    //  stood there for good)
+    const sh = this.car.shape
+    if (this.carOn && sh && this.mode === 'foot') {
+      const cz = (sh.front + sh.rear) / 2, c = Math.cos(this.carYaw), s = Math.sin(this.carYaw), o = this.ownBox
+      o.x = this.carP.x + s * cz; o.z = this.carP.z + c * cz; o.hx = this.car.half.x; o.hz = (sh.rear - sh.front) / 2; o.yaw = this.carYaw
+      this.outOfBox(o)
+    }
+  }
+  private readonly ownBox = { x: 0, z: 0, hx: 1, hz: 2.2, yaw: 0 }
+  private outOfBox(b: { x: number; z: number; hx: number; hz: number; yaw: number }): void {
+    const h = this.hero
     const c = Math.cos(b.yaw), s = Math.sin(b.yaw), dx = h.pos.x - b.x, dz = h.pos.z - b.z
     const lx = dx * c - dz * s, lz = dx * s + dz * c
     const R = 0.36, ox = b.hx + R - Math.abs(lx), oz = b.hz + R - Math.abs(lz)
@@ -729,11 +742,16 @@ export class Companion {
     this.stuckT = 0
     // (the tries: right 1 s, left 1.6 s, right 2.2 s … — the side flipped each time)
     this.detours++
-    if (this.detours <= 6) { this.detourSide = this.detours % 2 ? 1 : -1; this.detourT = 0.4 + this.detours * 0.6; return }
+    // (after you on foot and out of view: two tries, then he comes up — not the 19 s of all six)
+    const tries = this.mode === 'foot' && !this.seen(me.x, me.y + 1, me.z, 1.2) ? 2 : 6
+    if (this.detours <= tries) { this.detourSide = Math.round(this.detours) % 2 ? 1 : -1; this.detourT = 0.4 + this.detours * 0.6; return }
     // (still held: put there — `short` m short of it, on his side, never onto you — but only out of sight)
     const d = Math.hypot(x - me.x, z - me.z) || 1, k = Math.max(0, 1 - short / d)
     const tx = me.x + (x - me.x) * k, tz = me.z + (z - me.z) * k
-    if (this.seen(me.x, me.y + 1, me.z, 1.2) || this.seen(tx, this.ground(tx, tz) + 1, tz, 1.2)) { this.detours = 3; return }
+    if (this.seen(me.x, me.y + 1, me.z, 1.2)) { this.detours = 3; return }
+    // (on foot after you, out of view where he is but his spot beside you in it — always, as you walk on: he comes up
+    //  where you can't see him, as he did before 2026-12-03 — companion.mjs: he stood held for good)
+    if (this.seen(tx, this.ground(tx, tz) + 1, tz, 1.2)) { if (this.mode === 'foot') { this.detours = 0; this.catchUp() } else this.detours = 3; return }
     this.detours = 0
     this.standAt(tx, tz, Math.atan2(-(x - me.x), -(z - me.z)))
   }

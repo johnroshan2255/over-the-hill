@@ -3,6 +3,12 @@ const { GLTFLoader, mergeGeometries } = GFX
 import hullUrl from './models/vehicles/boat_hull.lod0.glb?url'
 import { vehicleDef, type VehicleDef } from '../gameplay/vehicle/catalogue'
 import { bodyHulls, triangles } from '../gameplay/vehicle/hulls'
+import { dropHidden } from './underCabin'
+/** (the harness) per car loaded: its id, the body's triangles cut under the cabin and the pieces added, the cabin's under
+ *  the body, the ms it took */
+/** (`?cabcut=0`: the A/B — the body's faces left under the cabin, as they were) */
+const CAB_CUT = typeof location === 'undefined' || new URLSearchParams(location.search).get('cabcut') !== '0'
+export const underCabinLog: [string, number, number, number, number, number][] = []
 
 /**
  * Loads the vehicle GLBs (overhill: the cars and their boat hull — DARK's hero and trees are not part of this game) (parallel with Rapier init) and bakes them into plain geometry for the
@@ -905,6 +911,12 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
       col: c.col ? (c.col.toArray() as [number, number, number]) : undefined, knob: c.knob ? (c.knob.toArray() as [number, number, number]) : undefined }
   })
   if (cabin) (zeroTyre(cabin), cabin.computeBoundingSphere())
+  // (what lies just behind the cabin cut away — the body's inner faces under its trim, the trim under the body's: a dent
+  //  brought one through the other — underCabin.ts)
+  if (cabin && CAB_CUT) {
+    const t0 = performance.now(), a = dropHidden(body, cabin), b = dropHidden(cabin, body, 0.008, false)
+    underCabinLog.push([def.id, a.dropped, a.added, b.dropped, b.added, +(performance.now() - t0).toFixed(1)])
+  }
   dials?.computeBoundingSphere()
   for (const w of wheels) (w.c.applyMatrix4(shift), w.geo.applyMatrix4(shift))
   for (const g of brakeGeo.values()) g.applyMatrix4(shift)
