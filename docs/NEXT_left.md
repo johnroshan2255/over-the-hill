@@ -19,7 +19,7 @@ short, with pointers; that file and the ones it names keep the detail.
 
 Checked too, on a quiet machine: `npm test` (all), `npm run test:wire` (157), `cargo test` (golden too),
 `events.mjs --check`, `coopevent.mjs` (81 / 81), `gathertest.mjs` (felling for two), `prodcheck.mjs` (23 / 23 clean),
-`download.mjs` (§6). **Not committed** — round 2 is in the working tree on `companion`.
+`download.mjs` (§6). Committed and pushed: `99e2bc4` on `companion`.
 
 ## Round 1 (2026-12-02 night → 12-03, branch `companion`, all pushed)
 
