@@ -277,11 +277,11 @@ function zeroTo100(R: Resolved): number {
  *  the garage's finer one): the brakes' torque or the tyres' grip, whichever runs out first — fitted to the sim's own
  *  stops, every car at every brake level, stock and competition tyres (within 3 m). Without an
  *  ABS of its own a car's rear brakes are proportioned down and it is the torque that runs out (0.8 of it); with one,
- *  the grip, × what the ABS keeps of it (the assist's 78 %, the garage's 82 / 86 / 89 %). */
+ *  the grip, × what the ABS keeps of it (the assist's 78 %, the garage's 82 / 87.5 / 89 % — level 2 fills each wheel to 88 % since 2026-12-04, Drivetrain). */
 function stopFrom100(R: Resolved): number {
   const mu = TYRE_KINDS[R.axles[0].tyreKind].mu * R.axles[0].grip[0]
   const torque = (R.brakes.abs ? 0.92 : 0.8) * R.brakes.maxDecel
-  const keep = [0.78, 0.815, 0.855, 0.89][R.brakes.absLevel] ?? 0.78
+  const keep = [0.78, 0.815, 0.875, 0.89][R.brakes.absLevel] ?? 0.78
   const a = Math.min(torque, mu * keep) * 9.81
   return (100 / 3.6) ** 2 / (2 * a)
 }

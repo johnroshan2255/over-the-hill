@@ -179,7 +179,7 @@ export class Flowers {
   /** the start's own clumps (start.ts), always with the cells' */
   private readonly start: Clump[] = []
   /** what was drawn last frame: flowers, triangles */
-  stats = { flowers: 0, tris: 0, clumps: 0 }
+  readonly stats = { flowers: 0, tris: 0, clumps: 0 }
   private readonly tris: number[] = []
 
   constructor(private readonly map: MapData, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4, private readonly grass: Grass,
@@ -286,44 +286,51 @@ export class Flowers {
   private readonly p3 = new GFX.Vector3()
   private readonly s3 = new GFX.Vector3()
   private readonly counts = new Array<number>(VARIANTS.length).fill(0)
+  /** (this frame's eye and reach — draw()) */
+  private ex = 0
+  private ez = 0
+  private reach = 0
   /** each frame, as the grass picks its tiles: the clumps round the detail's eye within the reach, in the view's
-   *  frustum — each flower's own cull (the rank, the reach's edge, the car) and its wind are the shader's */
+   *  frustum — each flower's own cull (the rank, the reach's edge, the car) and its wind are the shader's
+   *  (nothing allocated a frame: the phones' collector — the counts and the stats kept, the clumps drawn by a method) */
   update(camera: GFX.Camera): void {
     const cam = camera as GFX.PerspectiveCamera
     this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)
     this.frustum.setFromProjectionMatrix(this.pv, GFX.WebGLCoordinateSystem, cam.reversedDepth)
-    const ex = lodEye.bx, ez = lodEye.bz, R = this.R / (lodEye.on ? LENS_THIN : 1)
-    const counts = this.counts.fill(0), arrays = this.meshes.map((m) => m.instanceMatrix.array as Float32Array)
+    const ex = (this.ex = lodEye.bx), ez = (this.ez = lodEye.bz), R = (this.reach = this.R / (lodEye.on ? LENS_THIN : 1))
+    this.counts.fill(0)
     let clumps = 0
-    const draw = (c: Clump) => {
-      const dx = c.x - ex, dz = c.z - ez
-      if (dx * dx + dz * dz > (R + c.r) ** 2) return
-      this.box.min.set(c.x - c.r, c.y - 0.5, c.z - c.r); this.box.max.set(c.x + c.r, c.y + 1.6, c.z + c.r)
-      if (!this.frustum.intersectsBox(this.box)) return
-      clumps++
-      const f = c.f
-      for (let o = 0; o < f.length; o += 9) {
-        const k = f[o + 8], n = counts[k]
-        if (n >= 400) continue
-        const s = f[o + 7]
-        this.q4.set(f[o + 3], f[o + 4], f[o + 5], f[o + 6])
-        this.m4.compose(this.p3.set(f[o], f[o + 1], f[o + 2]), this.q4, this.s3.set(s, s, s))
-        arrays[k].set(this.m4.elements, n * 16)
-        counts[k] = n + 1
-      }
-    }
-    for (const c of this.start) draw(c)
+    for (let i = 0; i < this.start.length; i++) clumps += this.draw(this.start[i])
     const i0 = Math.floor((ex - R - 2) / CELL), i1 = Math.floor((ex + R + 2) / CELL), j0 = Math.floor((ez - R - 2) / CELL), j1 = Math.floor((ez + R + 2) / CELL)
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (const c of this.cell(i, j)) draw(c)
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const cs = this.cell(i, j); for (let c = 0; c < cs.length; c++) clumps += this.draw(cs[c]) }
     let fl = 0, tr = 0
-    this.meshes.forEach((m, k) => {
-      const n = counts[k]
+    for (let k = 0; k < this.meshes.length; k++) {
+      const m = this.meshes[k], n = this.counts[k]
       m.count = n; m.visible = n > 0
       const im = m.instanceMatrix
       im.clearUpdateRanges()
       if (n) { im.addUpdateRange(0, n * 16); im.needsUpdate = true }
       fl += n; tr += n * this.tris[k]
-    })
-    this.stats = { flowers: fl, tris: tr, clumps }
+    }
+    const st = this.stats
+    st.flowers = fl; st.tris = tr; st.clumps = clumps
+  }
+  /** a clump's flowers into their kinds' instances, if it's in the reach and the view: 1 drawn, 0 not */
+  private draw(c: Clump): number {
+    const dx = c.x - this.ex, dz = c.z - this.ez, rr = this.reach + c.r
+    if (dx * dx + dz * dz > rr * rr) return 0
+    this.box.min.set(c.x - c.r, c.y - 0.5, c.z - c.r); this.box.max.set(c.x + c.r, c.y + 1.6, c.z + c.r)
+    if (!this.frustum.intersectsBox(this.box)) return 0
+    const f = c.f, counts = this.counts
+    for (let o = 0; o < f.length; o += 9) {
+      const k = f[o + 8], n = counts[k]
+      if (n >= 400) continue
+      const s = f[o + 7]
+      this.q4.set(f[o + 3], f[o + 4], f[o + 5], f[o + 6])
+      this.m4.compose(this.p3.set(f[o], f[o + 1], f[o + 2]), this.q4, this.s3.set(s, s, s))
+      ;(this.meshes[k].instanceMatrix.array as Float32Array).set(this.m4.elements, n * 16)
+      counts[k] = n + 1
+    }
+    return 1
   }
 }

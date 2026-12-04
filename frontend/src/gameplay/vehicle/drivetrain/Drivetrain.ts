@@ -520,12 +520,14 @@ export class Drivetrain {
           // (THE GARAGE'S ABS — absLevel 1 a modern one, 2 with an electronic distribution, 3 a race one: it
           //  MODULATES — the brake's torque held to what the tyre can take on the ground under it (its grip × its
           //  load; 97 %, 98.5 %, all of it), so the tyre stays at its peak through the stop instead of
-          //  locking and letting go: shorter on every ground. It also fills each wheel toward that (55 %, 80 %, all of
-          //  it: the light rear braked as hard as it can take, within its brake). 0: the car's own as ever, on and off.)
+          //  locking and letting go: shorter on every ground. It also fills each wheel toward that (55 %, 88 %, all of
+          //  it: the light rear braked as hard as it can take, within its brake — 88 % at 2, not 80: a car whose own
+          //  brakes already gave its rear more than 80 %, the E30, found 2 no better than 1, tests/upfeel.test.ts).
+          //  0: the car's own as ever, on and off.)
           const q = R.brakes.absLevel
           if (q > 0) {
             const cap = (q >= 3 ? 1 : q === 2 ? 0.985 : 0.97) * gp.mu * this.heatGrip[i] * this.dmgGrip[i] * Math.max(0, wi.Fz) * r
-            const fill = q >= 3 ? 1 : q === 2 ? 0.8 : 0.55
+            const fill = q >= 3 ? 1 : q === 2 ? 0.88 : 0.55
             Tb = Math.max(Tb, Math.min(this.brakeMax[i], this.brake * cap * fill))
             if (Tb > cap) (Tb = cap), (absActive = true)
           }

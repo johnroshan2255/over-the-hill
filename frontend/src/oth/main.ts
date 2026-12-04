@@ -3757,13 +3757,20 @@ async function boot() {
     GFX.warm.onlyVisible = renderer.backend === 'webgpu'
     GFX.warm.hiddenMs = 200
     const warmCap = Number(q.get('warmcap') ?? 5)
-    const t0 = performance.now()
+    let t0 = performance.now()
     // (?warmlog=1: the warm's counts each frame — window.__warmLog)
     const warmLog: number[][] | null = q.get('warmlog') === '1' ? ((window as unknown as { __warmLog: number[][] }).__warmLog = []) : null
     let p0 = 0
     await new Promise<void>((res) => {
-      let n = 0
+      let n = 0, heldAt = 0
       const tick = () => {
+        // (HELD WHILE THE MENUS' GARAGE IS UP — 2026-12-04: GARAGE pressed on the title while this loads opens the room
+        //  the moment it's ready (warmMenuStage, before this warm-up); while it's up frame() draws only its scene, the
+        //  world is never synced, nothing is queued — the counts read 0 and the warm-up ended having warmed nothing:
+        //  the first world frame after (Esc, PLAY) made ~60 shaders on the main thread, 0.9–5 s (titleload.mjs). Held
+        //  till it shuts, its time not counted, the counts read afresh.)
+        if (menuStage) { heldAt ||= performance.now(); n = 0; requestAnimationFrame(tick); return }
+        if (heldAt) { t0 += performance.now() - heldAt; heldAt = 0 }
         n++
         const left = GFX.warm.pending + GFX.warm.hidden + GFX.warm.inflight
         if (warmLog) warmLog.push([Math.round(performance.now() - t0), GFX.warm.pending, GFX.warm.hidden, GFX.warm.inflight, GFX.warm.count])

@@ -34,7 +34,7 @@ perfect for CrazyGames."*
 | Gearbox | street clutch & short shifter 300 — shifts 25 % quicker, +2 % efficiency | close-ratio race gearbox 900 — 45 % quicker, +4 %, every gear but the top 7 % shorter (`closeRatios`: no speed of 60–140 km/h needs a shift more than stock) | |
 | Suspension | off-road shocks 300 — +4 cm, dampers ×1.15 | long-travel kit 750 — +7 cm, dampers ×1.3 | trophy-truck 1500 — +14 cm, springs ×0.9, dampers ×1.4 |
 | Tyres | all-terrain 300 | mud-terrain 650 | competition 1200 (`compound` in `tyre.ts`) |
-| Brakes | uprated pads & ABS 250 — ×1.15, ABS level 1 (holds each tyre at 97 % of its grip) | big brakes & EBD 550 — ×1.25, level 2 (98.5 %, each wheel filled toward it) | race brakes & ABS 1000 — ×1.4, level 3 (the edge itself) — `Drivetrain` brake loop, `brakes.absLevel` |
+| Brakes | uprated pads & ABS 250 — ×1.15, ABS level 1 (holds each tyre at 97 % of its grip) | big brakes & EBD 550 — ×1.25, level 2 (98.5 %, each wheel filled to 88 % of it — 80 % left the E30 no better than level 1) | race brakes & ABS 1000 — ×1.4, level 3 (the edge itself) — `Drivetrain` brake loop, `brakes.absLevel` |
 | Utility | rear auto-locker 400 — a rear wheel spinning at a crawl locks the axle | front & rear 900 — the front's only with the rear's in and the car all but stuck | pro auto-lockers 1400 — bite at the first slip, stay in to 55 km/h (`drive.autoQuick`) — levels 2–3 **not for a car whose front isn't driven** (`notFor`: shown greyed, never fitted; a save's fitting falls back — `fittedFor`) |
 | Armour | bull bar & skid plates 400 — crashes ×0.75, +40 kg | reinforced 900 — ×0.55, +80 kg | roll cage 1700 — ×0.4, +150 kg (`CarDamage.toughness`) |
 
@@ -180,6 +180,12 @@ with Esc, ×4–6; a full collection before each reading): out of the garage the
   picture. The garage ready 4.4 s after the page opened (the Mac, dev server); GARAGE then at once, no frame over 50 ms.
   The load's bar names its step (`loading(f, what)`: the map, the land, trees and rivers, your car, the garage, the
   shaders). CONTINUE from the title puts the saved damage on the car built behind it too.
+  FIXED the same evening: the room opened that way comes up BEFORE the world's warm-up begins — and while the garage is
+  up `frame()` never syncs the world, so the warm-up read nothing queued and ended at once, having warmed ~12 of the
+  world's ~136 shaders: the first world frame after (Esc to the title, or PLAY) translated the other ~64 on the main
+  thread and made their pipelines the blocking way — a 0.8–5 s frame (the PC, WebGPU). The warm-up is now HELD while the
+  menus' garage is up (its time not counted against its caps) and runs once it shuts. `titleload.mjs` checks it: after
+  Esc and the warm-up, no frame over 50 ms (it failed before: 792 ms, then 2.9 s on GARAGE again).
 - VEHICLE's right (2026-12-04 — the user: the box with the car's name, story and SELECTED "takes a lot of space"): gone —
   only BUY · price (and what you have, if it's not enough) or SELECT / DRIVE THIS ONE, a slim button; the car chosen:
   nothing there. A car of yours in a shop keeps its quick UPGRADES.

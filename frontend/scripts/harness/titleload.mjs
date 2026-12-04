@@ -23,6 +23,9 @@ const errs = []
 p.on('pageerror', (e) => { if (!/AudioContext/.test(e.message)) { errs.push(e.message); console.log('[err]', e.message) } })
 // (the garage's look put on the page before GARAGE is pressed: the room showing through the title)
 await p.evaluateOnNewDocument(() => {
+  // (every frame over 50 ms, from the start: [when it began, how long])
+  window.__long = []
+  { let last = 0; const f = (n) => { if (last && n - last > 50) window.__long.push([last, n - last]); last = n; requestAnimationFrame(f) }; requestAnimationFrame(f) }
   window.__blink = 0
   window.__pressed = false
   const watch = () => new MutationObserver(() => { if (!window.__pressed && document.body?.classList.contains('oth-garage')) window.__blink++ }).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['class'] })
@@ -47,9 +50,16 @@ await sleep(1500)
 await p.screenshot({ path: `${out}/2_garage_room.png` })
 const marks = await p.evaluate(() => Object.fromEntries(performance.getEntriesByType('mark').filter((m) => /stage|loop-start|warm-done/.test(m.name)).map((m) => [m.name, Math.round(m.startTime)])))
 console.log('  marks', JSON.stringify(marks))
-// Esc back, and again: at once
+// Esc back — THE WORLD WARMED BEFORE IT'S DRAWN (2026-12-04: the garage opened before the world's warm-up began, the
+// warm-up saw nothing queued and ended at once; the first world frame after Esc made ~60 shaders on the main thread,
+// 0.9–5 s): once the warm-up is done (and its overlays down, 0.7 s), no frame over 50 ms
+const escAt = await p.evaluate(() => performance.now())
 await p.keyboard.press('Escape')
-await sleep(800)
+await p.waitForFunction(() => performance.getEntriesByName('oth:warm-done').length, { timeout: 60000, polling: 100 })
+await sleep(3000)
+const after = await p.evaluate((escAt) => { const wd = performance.getEntriesByName('oth:warm-done')[0].startTime, from = Math.max(wd + 1000, escAt); return { from: Math.round(from - escAt), long: window.__long.filter(([t]) => t >= from).map(([t, d]) => [Math.round(t - escAt), Math.round(d)]) } }, escAt)
+check(after.long.length === 0, `the world drawn after the garage, warmed: no frame over 50 ms from ${after.from} ms after Esc (${JSON.stringify(after.long)})`)
+// and GARAGE again: at once
 await p.evaluate(() => { window.__ft = []; let last = performance.now(); const f = (n) => { window.__ft.push(n - last); last = n; if (window.__ft.length < 240) requestAnimationFrame(f) }; requestAnimationFrame(f) })
 await clickGarage()
 await sleep(250)
