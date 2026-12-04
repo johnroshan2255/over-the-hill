@@ -9,7 +9,7 @@ import { TruckSim } from '../gameplay/vehicle/VehicleSim'
 import { ATMOS_GLSL, FRAG_OUT, LOOK, type Atmosphere } from './Atmosphere'
 import { CockpitAnim, dialMaterial, dialTexture, type CockpitState } from './Cockpit'
 import DAMAGE from '../../../proto/damage.json'
-import { CarDamage, crackU, DAMAGE_ON } from './Damage'
+import { CarDamage, cleanDamageLog, crackU, DAMAGE_ON, type DamageLog, type DamageSnap } from './Damage'
 import { CarLamps } from './Lamps'
 import { CarRain, DROPS_GLSL, dropsDrawn, dropsFor, MUD_WASH, WIPE_PERIOD, wipeAngle } from './Drops'
 import type { Horizon } from './Horizon'
@@ -20,6 +20,7 @@ import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { CarGear } from './Gear'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import { group, Groups, STATIC_MESH_FILTER } from '../physics/PhysicsWorld'
+import { START_SPOTS } from './start'
 
 /** A CRASH your car has just had (Vehicle.onCrash): the change of its velocity where it was hit (m/s), that point and
  *  the way the blow pushed (the world's), the other body (null: the ground, a rock, a tree). */
@@ -311,6 +312,8 @@ export class Vehicle {
     if (this.loading || id === this.id) return
     this.loading = true
     if (this.sim) this.onCarChange?.()
+    // (the car left: its damage kept for when it's driven again — not mended by changing cars)
+    if (this.id) { const snap = this.damage?.snapshot(); if (snap) this.dented.set(this.id, snap); else this.dented.delete(this.id) }
     const def = vehicleDef(id)
     const truck = await loadVehicle(def.id)
     let at: { x: number; z: number; heading: number }
@@ -334,6 +337,9 @@ export class Vehicle {
     if (D) { D.aids = this.driving.aids === 'standard' ? 'std' : this.driving.aids; D.manual = this.driving.manual }
     this.sim.surface = (x, z, out) => this.surfaceAt(x, z, out)
     this.buildMeshes(truck, this.paint ?? OTH_PAINT[def.id] ?? def.stock.paint)
+    // (… and this one's, if it was left damaged)
+    const kept = this.dented.get(def.id)
+    if (kept && this.damage) { if ('meshes' in kept) this.damage.restore(kept); else this.damage.replay(kept); this.dented.delete(def.id) }
     this.sim.damage = this.damage ? this.damage.sim : null
     if (this.damage) this.damage.toughness = ARMOUR[fitted(this.upgradesOf(def.id), 'armour')]
     this.w0.on = false
@@ -651,6 +657,21 @@ export class Vehicle {
   // ------------------------------------------------------------------------------------------- damage (Damage.ts)
   /** This car's damage (null: the setting is off). */
   damage: CarDamage | null = null
+  /** THE CARS LEFT DAMAGED (2026-12-04 — changing cars and back mended it for nothing): each one's damage as it was
+   *  left (CarDamage.snapshot), put back when it's driven again; gone once it's back on it. */
+  readonly dented = new Map<string, DamageSnap | DamageLog>()
+  /** Every car's damage as its blows — the one driven and those left damaged (the journey's save: save.ts `damage`). */
+  damageLogs(): Record<string, DamageLog> {
+    const out: Record<string, DamageLog> = {}
+    for (const [id, d] of this.dented) out[id] = { told: d.told, engine: d.engine, burn: d.burn }
+    const l = this.id ? this.damage?.log() : null
+    if (l) out[this.id] = l
+    return out
+  }
+  /** The saved damage (a journey continued) — each car's put back when it's built. */
+  keepLogs(rec: Record<string, unknown> | undefined): void {
+    for (const [id, x] of Object.entries(rec ?? {})) { const l = cleanDamageLog(x); if (l && !this.dented.has(id)) this.dented.set(id, l) }
+  }
   /** A crash it has just had — after its own damage is done (main.ts: the view's jolt, the other car's share). */
   onCrash: ((c: Crash) => void) | null = null
   private readonly charU = { value: 0 }
@@ -1729,9 +1750,12 @@ export function carSolid(R: typeof RAPIER, shape: { mesh: Float32Array; hulls: F
   return out
 }
 
-/** THE START: the map's first track where it passes nearest the spawn, along it (the desert's is its pass road — which
+/** THE START: a map's chosen spot (start.ts — the valley's lakeside), else the map's first track where it passes nearest the spawn, along it (the desert's is its pass road — which
  *  runs on out over the crossing's gate line: not from its end). Where a new game puts the car. */
 function startOf(map: MapData): { x: number; z: number; heading: number } {
+  // (the valley's: by the lake — start.ts)
+  const spot = START_SPOTS[map.meta.id]
+  if (spot) return { ...spot.car }
   const L = map.meta.trails.lines[0], sp = map.meta.spawn
   let k = 0
   for (let i = 1; i + 4 < L.length; i++) if ((L[i][0] - sp.x) ** 2 + (L[i][1] - sp.z) ** 2 < (L[k][0] - sp.x) ** 2 + (L[k][1] - sp.z) ** 2) k = i
@@ -1804,6 +1828,9 @@ export class RemoteCar {
    *  (co-op) takes the blows their own game tells of (the `dent` event — Remotes.dent). */
   damageOn = false
   damage: CarDamage | null = null
+  /** The car `damage` is of — till a new car is built, `id` is already the next one's and `damage` the last one's
+   *  (Remotes.dent: a blow told meanwhile waits for the car it's of) */
+  damageFor = ''
   private readonly charU = { value: 0 }
   private lampRev = -1
   /** Its wheel's mesh (a torn-off one rolls away — DamageFx), its paint. */
@@ -1906,6 +1933,7 @@ export class RemoteCar {
     }
     const doorDef: Record<string, string> = doorsOn ? { DOORS: '' } : {}
     const dm = (this.damage = this.damageOn ? new CarDamage(truck, this.charU) : null)
+    this.damageFor = id
     const dmgDef: Record<string, string> = dm ? { DAMAGE: '' } : {}
     if (dm) { dm.attach(bodyGeo, false); dm.attach(glassGeo, true) }
     this.lampRev = -1

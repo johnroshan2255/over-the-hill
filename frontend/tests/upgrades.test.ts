@@ -7,7 +7,7 @@
 import { SPECS } from '../src/gameplay/vehicle/specs'
 import CARS from '../src/gameplay/vehicle/cars.json'
 import { resolveSpec, type VehicleSpec } from '../src/gameplay/vehicle/drivetrain/spec'
-import { ARMOUR, bought, cleanUpgrades, fitted, numbersOf, PARTS, priceOf, upgradedCount, upgradedSpec, type Upgrades } from '../src/gameplay/vehicle/upgrades'
+import { ARMOUR, bought, cleanUpgrades, fitted, fittedFor, notFor, numbersOf, PART_STATS, PARTS, priceOf, upgradedCount, upgradedSpec, type CarNumbers, type Upgrades } from '../src/gameplay/vehicle/upgrades'
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = '') => {
@@ -53,13 +53,28 @@ for (const [id, spec] of Object.entries(SPECS) as [string, VehicleSpec][]) {
   const eng = numbersOf(upgradedSpec(spec, { engine: [3, 3] }), { engine: [3, 3] }, spec)
   check(`${id}: Stage 3 +28 % power, +20 % torque`, Math.abs(eng.power / stock.power - 1.28) < 1e-6 && Math.abs(eng.torque / stock.torque - 1.2) < 1e-6)
   check(`${id}: Stage 3 a higher top speed`, eng.topSpeed >= stock.topSpeed, `${stock.topSpeed} → ${eng.topSpeed}`)
-  const mt = upgradedSpec(spec, { tyres: [2, 2] })
-  check(`${id}: mud-terrain tyres on every axle`, mt.axles.every((a) => a.tyreKind === 'mt'))
-  check(`${id}: competition tyres grip more off the road than mud-terrain`, numbersOf(upgradedSpec(spec, { tyres: [3, 3] }), { tyres: [3, 3] }, spec).offroad > numbersOf(mt, { tyres: [2, 2] }, spec).offroad)
   const br = upgradedSpec(spec, { brakes: [2, 2] })
   check(`${id}: discs and ABS`, br.axles.every((a) => a.brake !== 'drum') && !!br.brakes?.abs)
   const lk = upgradedSpec(spec, { utility: [2, 2] })
-  check(`${id}: lockers front and rear`, (lk.drive.lockers ?? []).includes('rear') && (lk.drive.lockers ?? []).includes('front'))
+  if (!notFor(spec, 'utility', 2)) check(`${id}: auto-lockers front and rear`, (lk.drive.autoLock ?? []).includes('rear') && (lk.drive.autoLock ?? []).includes('front'))
+  else check(`${id}: a level not for it fits the one below`, fittedFor(spec, { utility: [3, 3] }, 'utility') === 1 && JSON.stringify(upgradedSpec(spec, { utility: [3, 3] })) === JSON.stringify(upgradedSpec(spec, { utility: [1, 1] })))
+  // EVERY LEVEL SHOWS: each part's own number (its first in PART_STATS) better at each level than the one below —
+  // the garage's bars move with every upgrade, on every car
+  const BETTER: Partial<Record<keyof CarNumbers, 1 | -1>> = { power: 1, accel: -1, travel: 1, roadGrip: 1, offroad: 1, stop: -1, traction: 1, toughness: 1 }
+  for (const d of PARTS) {
+    const key = PART_STATS[d.id][0], sgn = BETTER[key]!
+    let prev = numbersOf(spec, undefined, spec)[key]
+    for (let k = 1; k < d.levels.length; k++) {
+      if (notFor(spec, d.id, k)) continue
+      const u: Upgrades = { [d.id]: [k, k] }, v = numbersOf(upgradedSpec(spec, u), u, spec)[key]
+      check(`${id}: ${d.id} ${k} shows a better ${key}`, (v - prev) * sgn > 0, `${prev} → ${v}`)
+      prev = v
+    }
+  }
+  // the tyres move the road's grip too, and with the garage's ABS (the tyre then the limit, not the brake) the stop
+  const t3 = numbersOf(upgradedSpec(spec, { tyres: [3, 3] }), { tyres: [3, 3] }, spec)
+  const bt: Upgrades = { tyres: [3, 3], brakes: [3, 3] }, b3 = numbersOf(upgradedSpec(spec, { brakes: [3, 3] }), { brakes: [3, 3] }, spec)
+  check(`${id}: competition tyres: more road grip; with race brakes a shorter stop`, t3.roadGrip > stock.roadGrip && numbersOf(upgradedSpec(spec, bt), bt, spec).stop < b3.stop)
   const ar = numbersOf(upgradedSpec(spec, { armour: [3, 3] }), { armour: [3, 3] }, spec)
   check(`${id}: armour heavier and tougher`, ar.weight > stock.weight && ar.toughness > 2, `${stock.weight} → ${ar.weight} kg, ×${ar.toughness.toFixed(2)}`)
   const su = upgradedSpec(spec, { suspension: [2, 2] }), R0 = resolveSpec(spec, geo(id)), R1 = resolveSpec(su, geo(id))

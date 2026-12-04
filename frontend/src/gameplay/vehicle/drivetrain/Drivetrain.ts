@@ -199,6 +199,8 @@ export class Drivetrain {
   /** Garage: power and grip multipliers, nitrous (Shift) torque factor. */
   powerScale = 1
   gripScale = 1
+  /** Per wheel, the compound's grip on what it stands on (the garage's tyres; 1 the car's own — VehicleSim sets it) */
+  readonly gripK = [1, 1, 1, 1]
   /** DAMAGE per wheel (VehicleSim.applyDamage — oth/Damage.ts): its grip's share, its toe (rad, + = right: a bent
    *  axle's wheel out of line), its drag (N·m against its turning: a bent axle, a tyre on its rim; a jammed wheel). */
   readonly dmgGrip = [1, 1, 1, 1, 1, 1, 1, 1]
@@ -357,6 +359,40 @@ export class Drivetrain {
     return true
   }
 
+  /**
+   * AUTOMATIC LOCKERS (the garage's UTILITY — drive.autoLock; 2026-12-04, the user: "if I upgrade … I must feel it in
+   * real play"): an axle's locker the car has (rear; front too) locks by itself when ONE of its driven wheels spins
+   * at a crawl (under 30 km/h, on the throttle — a wheel in the air, one on ice): both turn together and the one that
+   * grips pulls. The front only when the rear's is in and the car is still all but stuck (under 9 km/h, wheels near
+   * straight). It lets go once the car is past 35 km/h or off the throttle for a second. Low range (4) still locks
+   * them as ever (toggleLow). Spin, not a turn's own difference: each wheel's slip against the ground under it.
+   */
+  private autoLockers(dt: number, speed: number, w: WheelIn[]): void {
+    const R = this.R, na = R.axles.length, v = Math.abs(speed)
+    // (the pro ones, utility 3: bite at the first slip, held to 55 km/h)
+    const quick = R.drive.autoQuick, vIn = quick ? 13.9 : 8.3, vOut = quick ? 15.3 : 9.7, slip = quick ? 0.15 : 0.3
+    this.autoOff = this.gas > 0.1 && !this.handbrake ? 0 : this.autoOff + dt
+    for (const l of ['rear', 'front'] as Locker[]) {
+      if (!R.drive.autoLock.includes(l)) continue
+      const k = l === 'front' ? 0 : na - 1
+      if (this.autoSet.has(l)) {
+        if (!this.locks.has(l)) this.autoSet.delete(l)
+        // (the front let go once the wheels are turned too — a locked front axle fights the steering)
+        else if (v > vOut || this.autoOff > 1 || (l === 'front' && Math.abs(this.steerAngle) > 0.3)) { this.autoSet.delete(l); if (!this.lowRange) this.locks.delete(l) }
+        continue
+      }
+      if (this.locks.has(l) || v > vIn || this.autoOff > 0 || !this.isDriven(k * 2)) continue
+      // (the front only as the last resort — near straight, at a crawl, the rear already locked and still stuck:
+      //  a locked front axle pushes wide, so it is no help where the rear's own is enough)
+      if (l === 'front' && (Math.abs(this.steerAngle) > 0.15 || v > 2.5 || (R.drive.lockers.includes('rear') && !this.locks.has('rear')))) continue
+      const r = R.axles[k].radius, spins = (i: number) => (w[i].contact ? this.kappa[i] > slip : Math.abs(this.omega[i]) * r > v + 1.5)
+      if (spins(k * 2) !== spins(k * 2 + 1)) { this.locks.add(l); this.autoSet.add(l) }
+    }
+  }
+  private autoOff = 0
+  /** (the lockers autoLockers put in — the driver's and low range's own left alone) */
+  private readonly autoSet = new Set<Locker>()
+
   /** Cycle the lockers the car has: none → centre → + rear → + front → none. Part-time 4WD: 2H ⇄ 4H. */
   cycleLockers(): void {
     const has = this.R.drive.lockers
@@ -394,11 +430,14 @@ export class Drivetrain {
     // climb an 8° slope (rear share × μ 0.37 < the slope's pull + rolling resistance). ----
     if (this.auto4H && this.aids !== 'off' && R.drive.layout === 'part-time-4WD') {
       let mu = 0, nc = 0
-      for (let i = 0; i < n; i++) if (w[i].contact) (mu += this.grips[i].mu / Math.max(0.3, this.gripScale)), nc++
+      // (the GROUND's grip — a better compound, the garage's tyres, doesn't make mud look like tarmac: gripK)
+      for (let i = 0; i < n; i++) if (w[i].contact) (mu += this.grips[i].mu / Math.max(0.3, this.gripScale * this.gripK[i])), nc++
       if (nc) this.muSeen += (mu / nc - this.muSeen) * Math.min(1, dt * 2)
       if (!this.locks.has('centre') && this.muSeen < 0.7) (this.locks.add('centre'), (this.autoLocked = true))
       else if (this.autoLocked && this.muSeen > 0.8 && !this.lowRange) (this.locks.delete('centre'), (this.autoLocked = false))
     }
+    // ---- THE GARAGE'S LOCKERS (drive.autoLock): they lock by themselves ----
+    if (R.drive.autoLock.length) this.autoLockers(dt, speed, w)
     // ---- driveline layout this step ----
     this.weights()
     const G = this.ratioNow()
@@ -478,6 +517,18 @@ export class Drivetrain {
         if (i >= 2) Tb *= Math.max(0.35, Math.min(1, wi.Fz / this.FzStatic[i]))
         // (aids Full: an assist ABS on every car — a hard stop stays straight, like the GTA brakes)
         if ((R.brakes.abs || this.aids === 'full') && this.aids !== 'off' && Math.abs(speed) > 2 && wi.contact) {
+          // (THE GARAGE'S ABS — absLevel 1 a modern one, 2 with an electronic distribution, 3 a race one: it
+          //  MODULATES — the brake's torque held to what the tyre can take on the ground under it (its grip × its
+          //  load; 97 %, 98.5 %, all of it), so the tyre stays at its peak through the stop instead of
+          //  locking and letting go: shorter on every ground. It also fills each wheel toward that (55 %, 80 %, all of
+          //  it: the light rear braked as hard as it can take, within its brake). 0: the car's own as ever, on and off.)
+          const q = R.brakes.absLevel
+          if (q > 0) {
+            const cap = (q >= 3 ? 1 : q === 2 ? 0.985 : 0.97) * gp.mu * this.heatGrip[i] * this.dmgGrip[i] * Math.max(0, wi.Fz) * r
+            const fill = q >= 3 ? 1 : q === 2 ? 0.8 : 0.55
+            Tb = Math.max(Tb, Math.min(this.brakeMax[i], this.brake * cap * fill))
+            if (Tb > cap) (Tb = cap), (absActive = true)
+          }
           if (this.kappa[i] < -0.15) this.absRel[i] = 1
           else if (this.kappa[i] > -0.06) this.absRel[i] = 0
           if (this.absRel[i] && this.brake > 0.05) (Tb *= 0.25), (absActive = true)

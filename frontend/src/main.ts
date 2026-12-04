@@ -45,20 +45,25 @@ function preload(): void {
 /** (behind the title) lets the game, loading already, in — oth/main.ts titleGate */
 let letIn: (() => void) | null = null
 
+/** The game's own status line (oth/main.ts) fed into the title screen's bar — till `stop()`. */
+function feedBar(menu: Menu, first: string): { stop(): void } {
+  menu.loading(first, 0.04)
+  const feed = () => {
+    const t = status.textContent ?? ''
+    const m = /(\d+)%/.exec(t)
+    menu.loading(t.replace(/[\s…]*\d+%$/, '').replace(/…$/, '') || first, m ? Number(m[1]) / 100 : 0.08)
+  }
+  const watch = new MutationObserver(feed)
+  watch.observe(status, { childList: true, characterData: true, subtree: true })
+  if (status.textContent) feed()
+  return { stop: () => watch.disconnect() }
+}
+
 async function start(resume: boolean, menu: Menu | null): Promise<void> {
   requestContinue(resume)
   if (menu) {
-    // the game's own status line (oth/main.ts) feeds the title screen's bar
-    menu.loading('Loading the valley', 0.04)
-    const feed = () => {
-      const t = status.textContent ?? ''
-      const m = /(\d+)%/.exec(t)
-      menu.loading(t.replace(/[\s…]*\d+%$/, '').replace(/…$/, '') || 'Loading', m ? Number(m[1]) / 100 : 0.08)
-    }
-    const watch = new MutationObserver(feed)
-    watch.observe(status, { childList: true, characterData: true, subtree: true })
-    window.addEventListener('overhill:started', () => { watch.disconnect(); menu.close(); document.body.classList.remove('oth-behind') }, { once: true })
-    feed()
+    const bar = feedBar(menu, 'Loading the valley')
+    window.addEventListener('overhill:started', () => { bar.stop(); menu.close(); document.body.classList.remove('oth-behind') }, { once: true })
   }
   letIn?.()
   await import('./oth/main')

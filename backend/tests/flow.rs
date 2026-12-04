@@ -270,40 +270,40 @@ async fn ten_a_room_and_rooms_that_close() {
     let addr = srv.addr.to_string();
     let http = Http { base: format!("http://{addr}"), c: reqwest::Client::new() };
 
-    // ---- eleven look at once (nobody's socket is up yet): ten are sent to one room, the eleventh to a new one
+    // ---- five look at once (nobody's socket is up yet): four are sent to one room, the fifth to a new one
     let mut tokens = vec![];
     let mut rooms = vec![];
-    for k in 0..11 {
+    for k in 0..5 {
         let (_, t) = sign_up(&http, &format!("P{k}")).await;
         let (s, w) = http.post("/v1/sessions/public", Some(&t), json!({})).await;
         assert_eq!(s, 200, "{w}");
-        assert_eq!(w["rules"]["max_players"], 10, "a room holds ten");
+        assert_eq!(w["rules"]["max_players"], 4, "a room holds four");
         assert_eq!(w["visibility"], "public");
         rooms.push(w["id"].as_str().unwrap().to_string());
         tokens.push(t);
     }
-    assert!(rooms[..10].iter().all(|r| *r == rooms[0]), "the first ten share a room: {rooms:?}");
-    assert_ne!(rooms[10], rooms[0], "the eleventh gets a new one");
+    assert!(rooms[..4].iter().all(|r| *r == rooms[0]), "the first four share a room: {rooms:?}");
+    assert_ne!(rooms[4], rooms[0], "the fifth gets a new one");
 
-    // ---- the ten come in: all there; an eleventh socket is told the session is full
+    // ---- the four come in: all there, each in a bay of their own; a fifth socket is told the session is full
     let mut clients = vec![];
-    for t in &tokens[..10] {
+    for t in &tokens[..4] {
         clients.push(Client::connect(&addr, &rooms[0], t).await);
     }
     let last = clients.last().unwrap();
-    assert_eq!(last.welcome["state"]["players"].as_array().unwrap().len(), 10);
-    // (the twelfth looks: the first room is full, the eleventh's has a seat held — they meet there)
-    let (_, t12) = sign_up(&http, "P11").await;
+    assert_eq!(last.welcome["state"]["players"].as_array().unwrap().len(), 4);
+    // (the sixth looks: the first room is full, the fifth's has a seat held — they meet there)
+    let (_, t12) = sign_up(&http, "P5").await;
     let (_, w) = http.post("/v1/sessions/public", Some(&t12), json!({})).await;
-    assert_eq!(w["id"], json!(rooms[10]), "the fullest room with a seat left");
+    assert_eq!(w["id"], json!(rooms[4]), "the fullest room with a seat left");
     // (straight at the full room by its id: refused, plainly)
     let (s, e) = http.post(&format!("/v1/worlds/{}/enter", rooms[0]), Some(&t12), json!({})).await;
     assert_eq!(s, 409);
-    assert!(e["error"].as_str().unwrap().contains("full (10 / 10)"), "{e}");
+    assert!(e["error"].as_str().unwrap().contains("full (4 / 4)"), "{e}");
 
-    // ---- by its code: a room made for 16 holds ten; one made for two is full at two
+    // ---- by its code: a room made for 16 holds four; one made for two is full at two
     let (_, big) = http.post("/v1/worlds", Some(&tokens[0]), json!({ "name": "Big", "map": "flat", "rules": { "max_players": 16 } })).await;
-    assert_eq!(big["rules"]["max_players"], 10);
+    assert_eq!(big["rules"]["max_players"], 4);
     let (_, duo) = http.post("/v1/worlds", Some(&tokens[0]), json!({ "name": "Duo", "map": "flat", "rules": { "max_players": 2 } })).await;
     let (duo_id, code) = (duo["id"].as_str().unwrap().to_string(), duo["code"].as_str().unwrap().to_string());
     let (_, ta) = sign_up(&http, "Asha").await;

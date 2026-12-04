@@ -795,15 +795,10 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   // dragged into streaks; the thickest of it holds standing water (the terrain, with the rain's puddles)
   vec2 mudB = trailT.ba;
   float mud = mudB.r;
-  // WILDFLOWERS seen from beyond the grass (the blades draw them near): the field speckled with its drift's colour,
-  // the speckle melting into a tint where it would shimmer — its amount here, the drift's colour mixed by the terrain
-  // (LOW's grass ends at 38 m, ULTRA's at 72: past that the paint carries the same band — a sprinkle over the field's
-  //  own colour, as the blades show it: only a flower's top is in bloom)
+  // (WILDFLOWERS are the grass's own — Grass.ts, a blade's top in bloom — and NOT painted on the ground: 2026-12-04, the
+  //  user: "we have flowers in our game, and we use colour in the ground to show that — remove that". The field's
+  //  speckle of the drift's colour beyond the blades is gone; s.flower stays 0 — the ground cache's slot unused.)
   s.flower = 0.0;
-  if (mudB.g > 0.02) {
-    float spk = mix(dotsAt(xz, 1.6, 0.42, 0.42, max(0.12, foot * 0.45)), 0.62, smoothstep(0.4, 1.6, foot));
-    s.flower = min(1.0, mudB.g * 1.15) * beyond * (1.0 - g.trail) * (1.0 - g.rock) * min(1.0, spk * 1.6) * 0.3;
-  }
   float mudA = 0.0, mudPool = 0.0;
   if (mud > 0.01) {
     // (2026-11-12, the user: "that brown colour thing does not look like a real one" — it was one dark brown, flat.
@@ -1111,7 +1106,6 @@ void main() {
     }
   }
   col = mix(col, SHRUB, s.dots);
-  if (s.flower > 0.002) col = mix(col, flowerColor(xz, 0.5), s.flower);
   float cav = 1.0;
   // THE ROCK'S RELIEF, LIVE on every rock pixel — cached ground or not, as before the ground cache (2026-11-06, the
   // user: "all should have the same … the same as 2 days before"; GroundCache's bake says why)

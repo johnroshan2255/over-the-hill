@@ -225,6 +225,27 @@ jam, the engine at 581 and 727.
 Not measured: any of it on a phone. The blow's pass will be several times longer there — once, in the frame of
 the crash.
 
+## 5b. Kept (2026-12-04)
+
+The user: changing cars and back mended it for nothing, and the garage's REPAIR could be skipped that way. Now a car's
+damage stays with it:
+
+- **Changing cars** (the garage's VEHICLE tab, PAUSE › GARAGE): the car left is copied as it is (`CarDamage.snapshot`:
+  the shell's dents and creases, the glass, the wheels, the lamps, the doors torn off, the engine, a fire still burning)
+  into `Vehicle.dented`, and put back on it when it's built again (`restore`). A copy that doesn't fit the shell built
+  (another model's meshes) is made again from its BLOWS instead (`replay`).
+- **A reload**: each damaged car's blows (`CarDamage.log` — the crashes, landings, doors and the blast as told to the
+  others, at most 160; ~120 bytes for a few crashes) saved with the journey (save.ts `damage`, checked as it's read:
+  `cleanDamageLog`) and replayed when it's built (`Vehicle.keepLogs`).
+- **Co-op**: the server keeps a car's blows till its owner changes car (`world.rs` `dents`, cleared on `ride`). A car
+  come back damaged has its blows told again after the `ride` (`CarDamage.retell` in main.ts `tellDamage`); the
+  others' copy waits for the car the blows are of (`Remotes.damageOf` — a blow told while their copy was still the last
+  car was thrown away with it); and after a reconnect (a new member on the server: whole) they're told again too
+  (`Session.onRejoin`).
+- Checks: `scripts/harness/keepdamage.mjs` (A crashed → B → A: the same shell to the vertex; mended stays mended; the
+  replay; a reload), `scripts/harness/coopkeepdamage.mjs` (the server and the dev server: the other player sees it
+  dented again; a player joining after; a line dropped and back).
+
 ## 6. What's left
 
 **The hand-off, in order, with what bites: `docs/NEXT_damage.md`.** In short:

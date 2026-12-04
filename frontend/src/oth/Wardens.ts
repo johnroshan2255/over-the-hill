@@ -1,3 +1,4 @@
+import { START_SPOTS } from './start'
 import { onAirstrip } from './Airstrips'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK, LOOK_REACH } from './Atmosphere'
@@ -763,7 +764,9 @@ const KIT: Record<Kind, { build: (b: Builder) => void; col: [number, number, num
 /** A piece placed: kind, where (its foot), turned rot (about y), tilted (about its own x, then z), scaled. */
 export interface Piece { k: Kind; x: number; y: number; z: number; rot: number; sx: number; sy: number; sz: number; tx?: number; tz?: number
   /** (a beacon's crystal) the site it burns for — dark until that site is found; seen as far as a thing `far` m big */
-  site?: number; far?: number }
+  site?: number; far?: number
+  /** (the start's outpost — start.ts) drawn on every tier: never thinned with the dressing */
+  always?: boolean }
 export interface WardenText { id: number; x: number; z: number; place: string; title: string; text: string }
 /** A SEALED VAULT: its site, the door's and the keystone's pieces (indices), the door's two boxes (standing; fallen),
  *  where the winch takes the keystone, the way it faces and its floor. */
@@ -2004,6 +2007,23 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
     for (const v of plan.vaults) { v.door = remap[v.door]; v.key = remap[v.key] }
     plan.cols = plan.cols.filter((q) => vaultCols.has(q) || !onAirstrip(map, q.x, q.z, Math.hypot(q.hx, q.hz)))
   }
+  // THE START'S OUTPOST (start.ts — 2026-12-04, the user: "put a small tower near me and some wooden things — make it
+  // look like something is there"): the Wardens' own kit where a new game starts — the timber watchtower, a camp (its
+  // fire burning: Props), crates, barrels, a fingerpost; set on the ground as it stands, every tier draws it, the woods
+  // and bushes kept off it. Last of all: nothing before it moves.
+  for (const [k, x, z, rot, sc] of START_SPOTS[map.meta.id]?.camp ?? []) {
+    const kind = k as Kind, y = H(x, z) - (kind === 'watch' ? 0.25 : kind === 'camp' ? 0.04 : 0.08) * sc
+    const n0 = plan.pieces.length
+    PC(kind, x, y, z, rot, sc, sc, sc)
+    for (let i = n0; i < plan.pieces.length; i++) plan.pieces[i].always = true
+    plan.keep.push([x, z, kind === 'camp' ? 7 : kind === 'watch' ? 4.5 : 1.5])
+    if (kind === 'camp') {
+      F(x - 0.8 * Math.cos(rot), z + 0.8 * Math.sin(rot), 11, 8, rot)
+      plan.fires.push({ id: -1, kind: 'camp', name: '', x, z, y, rot, r: 0, fire: [FIRE_LOCAL.x, FIRE_LOCAL.z], lights: [[FIRE_LOCAL.x - 3.6, 1.72, FIRE_LOCAL.z + 0.4]], smoke: [FIRE_LOCAL.x, 0.6, FIRE_LOCAL.z] } as Landmark)
+    }
+  }
+  // (… and the start's bays: no tree, bush, stone or stump under a car parked there)
+  for (const b of START_SPOTS[map.meta.id]?.bays ?? []) plan.keep.push([b.x, b.z, 3.5])
   return plan
 }
 
@@ -2072,7 +2092,7 @@ export class Wardens {
       this.size[i] = p.far ?? Math.max(p.sx, p.sy, p.sz)
       // (the DRESSING thinned on the weaker tiers — the user: "in PC good details, in phones reduce it": ULTRA / HIGH all of
       //  it, MEDIUM ~60 %, LOW and the phones ~35 %; a dropped piece is never drawn (size 0: under the small-feature cut))
-      if (DETAIL.has(p.k) && ((Math.imul(i + 1, 2654435761) >>> 0) / 4294967296) >= detailKeep(tier)) this.size[i] = 0
+      if (DETAIL.has(p.k) && !p.always && ((Math.imul(i + 1, 2654435761) >>> 0) / 4294967296) >= detailKeep(tier)) this.size[i] = 0
       if (p.site !== undefined) this.siteOf[i] = p.site
       this.kindOf[i] = KINDS.indexOf(p.k)
       const k = this.key(Math.floor(p.x / CELL), Math.floor(p.z / CELL))

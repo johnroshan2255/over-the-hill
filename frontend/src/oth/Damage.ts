@@ -82,6 +82,38 @@ interface DMesh {
 interface Pane { m: DMesh; verts: Uint32Array; x: number; y: number; z: number; r: number; dmg: number; shots: number; state: 0 | 1 | 2 }
 export interface WheelDamage { bend: number; flat: boolean; off: boolean; jam: boolean }
 
+/** A blow as it was told (CarDamage.told): a crash or a shot, a hard landing, the blast, a door torn off. */
+export type Told = ['hit', number, number, number, number, number, number, number, 'crash' | 'shot'] | ['land', number, number] | ['blast'] | ['door', number, number, number, number]
+/** (the server keeps as many of a car's blows — backend world.rs DENTS) */
+const TOLD = 160
+/** A car's damage as its blows (CarDamage.log / replay) — small: what the journey saves (save.ts `damage`), the car made
+ *  again from it when it's driven next. `engine`: its health then (a fire's toll is no blow); `burn`: still burning. */
+export interface DamageLog { told: Told[]; engine: number; burn: number }
+/** A saved log as it came back (localStorage: anything) — checked, or null. */
+export function cleanDamageLog(x: unknown): DamageLog | null {
+  const o = x as Partial<DamageLog> | null
+  if (!o || !Array.isArray(o.told) || !Number.isFinite(o.engine)) return null
+  const fin = (a: unknown[], n: number) => a.length === n && a.every((v) => typeof v === 'number' && Number.isFinite(v))
+  const told: Told[] = []
+  for (const t of o.told.slice(0, TOLD)) {
+    if (!Array.isArray(t)) continue
+    const [k, ...a] = t as unknown[]
+    if (k === 'hit' && fin(a.slice(0, 7), 7) && (a[7] === 'crash' || a[7] === 'shot')) told.push(t as Told)
+    else if (k === 'land' && fin(a, 2)) told.push(t as Told)
+    else if (k === 'blast' && a.length === 0) told.push(t as Told)
+    else if (k === 'door' && fin(a, 4)) told.push(t as Told)
+  }
+  return { told, engine: Math.max(0, Math.min(C.engine.health, o.engine!)), burn: Number.isFinite(o.burn) ? Math.max(0, o.burn!) : 0 }
+}
+/** A car's damage, kept while it's not the one driven (CarDamage.snapshot / restore). */
+export interface DamageSnap extends DamageLog {
+  wrecked: boolean; smoulder: number; crush: number
+  wheels: WheelDamage[]; lamps: boolean[]; doorsOff: boolean[]
+  panes: [number, number, 0 | 1 | 2][]
+  meshes: { n: number; dmg: Float32Array | null; shell: { pos: Float32Array; nor: Float32Array; gone: Uint8Array; buck: Float32Array; squash: Float32Array } | null }[]
+  told: Told[]
+}
+
 export class CarDamage {
   /** The engine's health (proto: 1000 whole … 0 dead). */
   engine = C.engine.health
@@ -264,7 +296,7 @@ export class CarDamage {
     // (THE ARMOUR the garage fitted — docs/GARAGE.md: a crash's force less what it takes; told to the others as it
     //  landed, so their copy of the car takes the same)
     if (kind === 'crash') dv *= this.toughness
-    this.onHit?.(px, py, pz, dx, dy, dz, dv, kind)
+    this.tell(['hit', px, py, pz, dx, dy, dz, dv, kind])
     const shot = kind === 'shot'
     // (ON THE SPARE WHEEL — the tail's, a blow that drives it forward: the tyre takes it. A round stops in the
     //  rubber; a crash reaches what is behind it with less than half its force — the window over it does not crack
@@ -382,7 +414,7 @@ export class CarDamage {
   landing(k: number, sv: number): void {
     const w = this.wheels[k], L = C.landing, W = C.wheel
     if (w.off || sv < L.bendFrom) return
-    this.onLand?.(k, sv)
+    this.tell(['land', k, sv])
     const h = this.hub[k], was = w.bend
     w.bend = Math.min(W.maxCamber * 1.25, w.bend + L.bendPerMs * (sv - L.bendFrom))
     if (!w.flat && sv >= L.burstFrom) { w.flat = true; this.ev('tyre', h[0], h[1], h[2], k) }
@@ -459,7 +491,7 @@ export class CarDamage {
   /** IT GOES UP: a burnt shell — every pane out, every lamp, every tyre; the engine gone. */
   explode(): void {
     if (this.wrecked) return
-    this.onBlast?.()
+    this.tell(['blast'])
     this.wrecked = true
     this.burn = 0
     this.engine = 0
@@ -685,11 +717,103 @@ export class CarDamage {
         if (p.x > h[0] + g.min.x - e && p.x < h[0] + g.max.x + e && p.y > h[1] + g.min.y - e && p.y < h[1] + g.max.y + e && p.z > h[2] + g.min.z - e && p.z < h[2] + g.max.z + e) p.state = 2
       }
     }
-    this.onDoor?.(k, dx, dy, dz)
+    this.tell(['door', k, dx, dy, dz])
   }
+  /** WHAT WAS TOLD since it was last whole — the blows as the others were told them (`onHit` …): told again when this
+   *  car comes back (`retell`), and the way to make it again if its shell can't be copied back (`restore`). At most
+   *  TOLD (the server keeps as many). */
+  private told: Told[] = []
+  private tell(t: Told): void {
+    if (this.told.length < TOLD) this.told.push(t)
+    this.say(t)
+  }
+  private say(t: Told): void {
+    if (t[0] === 'hit') this.onHit?.(t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8])
+    else if (t[0] === 'land') this.onLand?.(t[1], t[2])
+    else if (t[0] === 'blast') this.onBlast?.()
+    else this.onDoor?.(t[1], t[2], t[3], t[4])
+  }
+  /** (co-op) a car of ours come back with its damage (`restore`): its blows told the others again — their copy of it
+   *  is made whole when we change cars. */
+  retell(): void { for (const t of this.told) this.say(t) }
+
+  /**
+   * THIS CAR'S DAMAGE KEPT (2026-12-04 — the user: switching cars and back mended it for nothing, the garage's REPAIR
+   * skipped): everything that's wrong with it, copied — the shell's dents and creases, the glass, the wheels, the lamps,
+   * the doors torn off, the engine, the fire. Null: it's whole. `restore` puts it back on the same car built again.
+   */
+  snapshot(): DamageSnap | null {
+    if (this.whole && this.burn <= 0) return null
+    return {
+      engine: this.engine, burn: this.burn, wrecked: this.wrecked, smoulder: this.smoulder, crush: this.crush,
+      wheels: this.wheels.map((w) => ({ ...w })), lamps: this.lamps.slice(), doorsOff: this.doorsOff.slice(),
+      panes: this.panes.map((p) => [p.dmg, p.shots, p.state] as [number, number, 0 | 1 | 2]),
+      meshes: this.meshes.map((m) => ({
+        n: m.pos.length,
+        dmg: m.dmg.some((v) => v !== 0) ? m.dmg.slice() : null,
+        shell: m.rest ? { pos: m.pos.slice(), nor: m.nor.slice(), gone: m.gone!.slice(), buck: m.buck!.slice(), squash: m.squash!.slice() } : null,
+      })),
+      told: this.told.map((t) => t.slice() as Told),
+    }
+  }
+  /** Its damage as its blows (null: whole) — the journey's save. */
+  log(): DamageLog | null {
+    if (this.whole && this.burn <= 0) return null
+    const r = (v: number | string) => (typeof v === 'number' ? Math.round(v * 1e5) / 1e5 : v)
+    return { told: this.told.map((t) => t.map(r) as Told), engine: Math.round(this.engine * 100) / 100, burn: this.burn }
+  }
+  /** MADE AGAIN FROM ITS BLOWS (`log`), on this car whole: each one again as it came — the armour already in them, and
+   *  told to nobody (they were told; `retell` tells them again). */
+  replay(l: DamageLog): void {
+    const cb = [this.onHit, this.onLand, this.onBlast, this.onDoor] as const, tough = this.toughness
+    this.onHit = this.onLand = this.onBlast = this.onDoor = null
+    this.toughness = 1
+    for (const t of l.told) {
+      if (t[0] === 'hit') this.hit(t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8])
+      else if (t[0] === 'land') this.landing(t[1], t[2])
+      else if (t[0] === 'blast') this.explode()
+      else this.tearDoor(t[1], t[2], t[3], t[4])
+    }
+    ;[this.onHit, this.onLand, this.onBlast, this.onDoor] = cb
+    this.toughness = tough
+    this.charU.value = this.wrecked ? 1 : 0
+    this.engine = Math.min(this.engine, l.engine)
+    this.burn = this.wrecked ? 0 : l.burn
+    this.events.length = 0
+    this.setPower()
+  }
+  /** `s` (`snapshot`) put back on this car — built again, whole. Its shell copied back when it's the same shell (the same
+   *  model, its meshes in the same order); else made again from its blows. */
+  restore(s: DamageSnap): void {
+    const same = s.meshes.length === this.meshes.length && s.panes.length === this.panes.length && s.doorsOff.length === this.doorsOff.length && s.meshes.every((d, i) => d.n === this.meshes[i].pos.length)
+    if (!same) { this.replay(s); return }
+    s.meshes.forEach((d, i) => {
+      const m = this.meshes[i]
+      if (d.shell) { this.lazy(m); m.pos.set(d.shell.pos); m.nor.set(d.shell.nor); m.gone!.set(d.shell.gone); m.buck!.set(d.shell.buck); m.squash!.set(d.shell.squash) }
+      if (d.dmg) m.dmg.set(d.dmg)
+      if (d.shell || d.dmg) m.dirty = true
+    })
+    s.panes.forEach((p, i) => { const q = this.panes[i]; q.dmg = p[0]; q.shots = p[1]; q.state = p[2] })
+    s.wheels.forEach((w, k) => Object.assign(this.wheels[k], w))
+    s.lamps.forEach((v, k) => (this.lamps[k] = v))
+    s.doorsOff.forEach((v, k) => (this.doorsOff[k] = v))
+    this.engine = s.engine
+    this.burn = s.burn
+    this.wrecked = s.wrecked
+    this.smoulder = s.smoulder
+    this.crush = s.crush
+    this.charU.value = s.wrecked ? 1 : 0
+    this.told = s.told.map((t) => t.slice() as Told)
+    this.events.length = 0
+    this.sent = 0
+    this.setPower()
+    this.wheelsChanged()
+  }
+
   /** MENDED: as it left the works. */
   repair(): void {
     this.onRepair?.()
+    this.told.length = 0
     for (const m of this.meshes) {
       if (m.rest) { m.pos.set(m.rest); m.nor.set(m.nor0!); m.gone!.fill(0); m.buck!.fill(0); m.squash!.fill(0) }
       m.dmg.fill(0)

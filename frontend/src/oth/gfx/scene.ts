@@ -313,6 +313,20 @@ function prepare(mesh: Mesh): Gpu | null {
   }
   if (direct && !dirty) writeStreams(g.pcMesh, direct)
   else if (direct) for (let i = 0; i < direct; i++) { const { a, sem } = _direct[i]; g.pcMesh.setVertexStream(sem, a.array, a.itemSize, a.count, DTYPE(a.array), a.normalized) }
+  // (MORE VERTICES THAN ITS BUFFER HOLDS: PlayCanvas makes the vertex buffer again from the streams set THIS update only
+  //  — the ones unchanged left out of it, and the shader's pipeline invalid: on WebGPU every frame's commands refused, the
+  //  screen black (2026-12-04 — a car switched in the garage: its pieces built again bigger, the world black on the way
+  //  out). Every stream set again then.)
+  if (dirty) {
+    const gd = (g.pcMesh as unknown as { _geometryData?: { vertexCount: number; maxVertices: number; vertexStreamDictionary: Record<string, unknown> } })._geometryData
+    if (gd && (!g.pcMesh.vertexBuffer || gd.vertexCount > gd.maxVertices))
+      for (let i = 0; i < pk.streams.length; i++) {
+        const { a, sem } = pk.streams[i]
+        if (gd.vertexStreamDictionary[sem] || a.released) continue
+        g.pcMesh.setVertexStream(sem, a.array, a.itemSize, a.count, DTYPE(a.array), a.normalized)
+        g.uploaded.set(pk.streams[i].name, a.version)
+      }
+  }
   if (dirty) {
     if (geo.index) { g.pcMesh.setIndices(geo.index.array as Uint16Array); g.uploaded.set('#index', geo.index.version) } // (the index sent: as it is now)
     g.pcMesh.update(pc.PRIMITIVE_TRIANGLES)

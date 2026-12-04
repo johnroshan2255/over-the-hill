@@ -18,7 +18,7 @@ perfect for CrazyGames."*
 | **Driving in** (`main.ts garageWatch` / `enterGarage`) | into the circle at ≤ 25 km/h (faster: "Slow down"). The car is taken into the bay behind a fade, the door rolls down, the screen opens over the car. Out of gameplay for CrazyGames (`gameplayStop`); the mouse released |
 | **Inside** (`GarageRoom.ts` — rebuilt 2026-12-04, below) | a WORKSHOP round your car, after the user's picture: concrete floor, block walls and tin above, pendant lamps, tyre racks, a pegboard and a workbench, a red tool chest, the roll-up door open onto pines — the car on a TURNTABLE. Three draws. Its own light on the car (`studioLight`) whatever the hour and the weather — put back on the way out |
 | **The turntable** (`GarageCam` in `GarageSet.ts`) | the CAR turns, not the camera ("rotate model: left-click and drag" / "swipe to rotate" till it's done once): a drag, A / D held, a flick runs on and slows; a slow showroom turn when left alone. The wheel or a pinch to zoom. **360° INSPECT** (F, or the button): everything but the car's name goes; views 360° / FRONT / SIDE / REAR / TOP / WHEEL (C steps them) |
-| **The screen** (`ui/Garage.ts`, `garage.css`) | tabs VEHICLE · UPGRADE · PAINT · REPAIR · DRIVING · RANGER, the purse at the right; left: the car's name, year, layout, power, "n upgraded", 360° INSPECT, and seven bars (power, torque, weight, top speed, off-road grip, braking, toughness) — the upgrade looked at shown on them in green (or red: worse) with its numbers; right: the tab's panel; VEHICLE: the cars along the bottom in your paint. Keys: on VEHICLE Q E the cars along the bottom and Tab the tabs (the picture's), elsewhere Q E tabs; arrows choose, Enter buys / fits, Esc leaves. On VEHICLE a car that's yours has the picture's **UPGRADES** panel on the right — ENGINE / SUSPENSION / TIRES / UTILITY, the next level, its price and what it does to the numbers, fitted in one press (the rest of the parts on UPGRADE). Phones: everything a tap (hints that aren't buttons hidden); held sideways the numbers trimmed to four, held upright the panel under the car |
+| **The screen** (`ui/Garage.ts`, `garage.css`) | tabs VEHICLE · UPGRADE · PAINT · REPAIR · DRIVING · RANGER, the purse at the right; left: the car's name, year, layout, power, "n upgraded", 360° INSPECT, and the car's numbers as bars (`numbersOf`: power, torque, 0–100 km/h, top speed, road grip, off-road grip, stop from 100 km/h, wheel travel, traction — open diffs to pro auto-lockers —, weight, toughness; VEHICLE shows four) — the upgrade looked at shown on them in green (or red: worse) with its numbers, and the quick panel's next level says what it adds to the part's own numbers (`PART_STATS`); 0–100 and the stop are estimates fitted to the simulation with the default aids (within a few % / 3 m); right: the tab's panel; VEHICLE: the cars along the bottom in your paint. Keys: on VEHICLE Q E the cars along the bottom and Tab the tabs (the picture's), elsewhere Q E tabs; arrows choose, Enter buys / fits, Esc leaves. On VEHICLE a car that's yours has the picture's **UPGRADES** panel on the right — ENGINE / SUSPENSION / TIRES / UTILITY, the next level, its price and what it does to the numbers, fitted in one press (the rest of the parts on UPGRADE). Phones: everything a tap (hints that aren't buttons hidden); held sideways the numbers trimmed to four, held upright the panel under the car |
 | **VEHICLE** | a car looked at is **brought into the bay** (in its own paint and upgrades) 0.28 s after the last key — the turntable veiled, "Bringing it in" with how far its model has come; only the LAST car asked for is brought in (passed over on the way: never fetched), a car asked for twice is fetched once. Inspect it before buying; Enter / tap again: buy (asked twice) or drive it. Leaving the tab brings the car driven back |
 | **UPGRADE** (`gameplay/vehicle/upgrades.ts`) | seven parts in levels (below). A level bought stays yours: going back down and up again is free. Fitted at once — the car's sheet rebuilt (`Car.retune`), it drives differently as you leave |
 | **PAINT** | the factory colour, the catalogue's 17, the events' four (locked till earned). Looked at: **on the car in the bay before it's bought**. A respray `PAINT_PRICE` 150 ◆ (the events' paints free). Each car its own |
@@ -31,11 +31,11 @@ perfect for CrazyGames."*
 | part | 1 | 2 | 3 |
 |---|---|---|---|
 | Engine | Stage 1 ECU tune 350 — +8 % power, +6 % torque | Stage 2 intake & exhaust 800 — +16 / +12 % | Stage 3 engine build 1600 — +28 / +20 % |
-| Gearbox | street clutch & short shifter 300 — shifts 25 % quicker, +2 % efficiency | race gearbox 900 — 45 % quicker, +4 %, final drive ×1.06 | |
-| Suspension | sport dampers 300 — ζ ×1.25 | long-travel kit 750 — +6 cm travel, springs ×0.9 | trophy-truck 1500 — +10 cm, dampers ×1.3 |
-| Tyres | all-terrain 300 | mud-terrain 650 | competition mud 1200 (`comp` in `tyre.ts`: offroad 1.42, μ 0.95) |
-| Brakes | discs 250 | discs + ABS 550 | performance 1000 — max decel 1.05 g |
-| Utility | rear locker 400 | front & rear 900 | + crawler gears (low ×1.4) 1400 — lockers engage in low range (4) (`Drivetrain.toggleLow`) |
+| Gearbox | street clutch & short shifter 300 — shifts 25 % quicker, +2 % efficiency | close-ratio race gearbox 900 — 45 % quicker, +4 %, every gear but the top 7 % shorter (`closeRatios`: no speed of 60–140 km/h needs a shift more than stock) | |
+| Suspension | off-road shocks 300 — +4 cm, dampers ×1.15 | long-travel kit 750 — +7 cm, dampers ×1.3 | trophy-truck 1500 — +14 cm, springs ×0.9, dampers ×1.4 |
+| Tyres | all-terrain 300 | mud-terrain 650 | competition 1200 (`compound` in `tyre.ts`) |
+| Brakes | uprated pads & ABS 250 — ×1.15, ABS level 1 (holds each tyre at 97 % of its grip) | big brakes & EBD 550 — ×1.25, level 2 (98.5 %, each wheel filled toward it) | race brakes & ABS 1000 — ×1.4, level 3 (the edge itself) — `Drivetrain` brake loop, `brakes.absLevel` |
+| Utility | rear auto-locker 400 — a rear wheel spinning at a crawl locks the axle | front & rear 900 — the front's only with the rear's in and the car all but stuck | pro auto-lockers 1400 — bite at the first slip, stay in to 55 km/h (`drive.autoQuick`) — levels 2–3 **not for a car whose front isn't driven** (`notFor`: shown greyed, never fitted; a save's fitting falls back — `fittedFor`) |
 | Armour | bull bar & skid plates 400 — crashes ×0.75, +40 kg | reinforced 900 — ×0.55, +80 kg | roll cage 1700 — ×0.4, +150 kg (`CarDamage.toughness`) |
 
 An upgrade is DATA on the car's own spec sheet (`upgradedSpec`: a deep copy with the levels applied): the same simulation,
@@ -154,15 +154,35 @@ with Esc, ×4–6; a full collection before each reading): out of the garage the
 ## Checks
 
 - `npm run test:upgrades` (in `npm test`): every level of every part on all 21 cars resolves; the stock sheet untouched;
-  each level does what its card says; prices climb; bought levels refit free; a save's junk cleaned.
+  each level does what its card says; prices climb; bought levels refit free; a save's junk cleaned; each level moves
+  its part's first number the right way; a level `notFor` the car fits as the one below.
+- `npm run test:upfeel` (2026-12-04, not in `npm test` — 90 s): EVERY LEVEL FELT, all 21 cars, in the simulation with the
+  default aids — engine / gearbox: a hands-off drag on asphalt goes further or faster; suspension: fewer jolts and less
+  air over rough ground; tyres: more grip round a dirt corner; brakes: a shorter stop from 100; utility: further up a
+  12° / 6° slope with one front and one rear wheel on ice. `CARS=e30,lynx PARTS=brakes VERBOSE=1`.
 - `scripts/harness/garagetest.mjs`: 0–60 timed on an airstrip (stock 3.68 s), crashed, W into Summit Repairs' circle →
   REPAIR, mended and paid; Stage 3 (−1600 ◆, 310 → 397 kW), mud tyres, armour; paint looked at on the car, bought (150);
   inspect from each view (shots); another car brought in and back; Esc → out on the apron, the world whole; 0–60 again
-  3.40 s.
+  3.40 s. (2026-12-04: the circle passed on the way out no longer opens the garage again — `garageQuiet`; and the world
+  was BLACK after a car was switched in the bay — a piece of the car built again bigger than its vertex buffer, which
+  PlayCanvas made again from the changed streams only: an invalid pipeline, every WebGPU frame refused. `gfx/scene.ts
+  prepare` now sets every stream then. Look at `5a_out.png`, not only the PASS lines.)
 - `scripts/harness/coopgarage.mjs` (the server and the dev server; 2026-12-04): two players — Asha in, Ravi sees the door
   open, her car in the bay neither drawn nor solid; Ravi in the same garage; both out at once — each sees the other's car,
   2.8 m between them box to box, neither pushed; her car parked on the apron's first spot, Ravi in and out — 2.7 m clear of
   it; his pause-menu garage; his tab closed inside — out.
+- `scripts/harness/titleload.mjs` (2026-12-04 — the user: the title's garage showed the picture first, lagged, then
+  the room; a loader before the menu was "too much loading"; the room blinked through the title): the menu at once, the
+  game loading behind it; its garage made ready FIRST behind the title (`main.ts warmMenuStage` — before the world's own
+  warm-up: opened QUIET, the page's garage look never put on, the room and the chosen car drawn till nothing of them
+  compiles, ~0.5 s; then `overhill:garage-ready` / `__othGarageReady`); GARAGE pressed before that waits on the title's
+  bar — "Getting the garage ready · the land, trees and rivers 48%" (ui/Menu.ts `waitForGarage`, Esc back) — never the
+  picture. The garage ready 4.4 s after the page opened (the Mac, dev server); GARAGE then at once, no frame over 50 ms.
+  The load's bar names its step (`loading(f, what)`: the map, the land, trees and rivers, your car, the garage, the
+  shaders). CONTINUE from the title puts the saved damage on the car built behind it too.
+- VEHICLE's right (2026-12-04 — the user: the box with the car's name, story and SELECTED "takes a lot of space"): gone —
+  only BUY · price (and what you have, if it's not enough) or SELECT / DRIVE THIS ONE, a slim button; the car chosen:
+  nothing there. A car of yours in a shop keeps its quick UPGRADES.
 - `scripts/harness/garageui.mjs`: the title's garage on a desktop, a phone, a phone sideways — every tab, nothing off the
   screen, Esc back.
 - `scripts/harness/explore.mjs` §3 now drives into the circle.
@@ -177,6 +197,8 @@ with Esc, ×4–6; a full collection before each reading): out of the garage the
 - On a real phone (docs/PLAN_phone_test.md): the garage's frame, the drag and pinch, the bring-in of another car (a model
   loaded: ~0.3–0.6 s, "Bringing it in…").
 - Looks per upgrade (wider tyres, a cage, a bull bar on the model) — the upgrades are only in how it drives for now.
-- Looking at another car in the bay and switching back gives a fresh car — as switching cars from the pause menu always
-  has (a car's damage isn't kept per car).
+- The off-road assist (×1.6 torque, on by default, even on the flat) makes a light rear-driven car (E30, Sierra)
+  grip-limited to ~100 km/h: its engine stages show more at the top than off the line.
+- (DONE 2026-12-04: a car's damage is KEPT when another is looked at or driven, and through a reload — docs/DAMAGE.md
+  §5b; no more mending by switching cars.)
 - The idea of each car's own upgrades on the server (saves are local for now — `save.ts`).

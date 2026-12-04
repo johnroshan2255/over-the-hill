@@ -8,6 +8,7 @@ import type { Grid, MapMeta, OutLake } from './MapData'
 import { fetchGrid } from './pack'
 import { pathField, planPaths } from './paths'
 import { gradeJoins, planJoins } from './roadjoin'
+import { START_SPOTS } from './start'
 import { VALLEY_REGIONS } from './Regions'
 import { SHOPS } from './shopDefs'
 import AIRSTRIPS from './airstrips.json'
@@ -494,6 +495,50 @@ function joinDeadEnds(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array
   }
   meta.joins = { roads: j.roads, ends: j.ends }
 }
+
+/**
+ * WHERE A NEW GAME STARTS (start.ts — 2026-12-04): THE SHORE ROAD from the cars to the main track (the rocky ground
+ * lifted and painted here once was taken out at the user's word, the same day): smoothed (Chaikin, twice), every 4 m, its profile the ground's eased over ±12 m, GRADED as the
+ * dead ends' joins are (roadjoin.gradeJoins) and laid as one of the outland's kind of road (painted, the grass and the
+ * woods keep off it, the GPS routes over it); and the BAYS' PAD across the road's head, level (four cars side by side).
+ * The box's grid only: the spot is well inside it.
+ */
+
+function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array): void {
+  const S = START_SPOTS[meta.id], g = meta.inner
+  if (!S) return
+  // the road: smoothed, every 4 m, its profile the ground's eased
+  let L = S.road.map(([x, z]) => [x, z] as [number, number])
+  for (let it = 0; it < 2; it++) {
+    const o: [number, number][] = [L[0]]
+    for (let i = 0; i + 1 < L.length; i++) { const [ax, az] = L[i], [bx, bz] = L[i + 1]; o.push([ax * 0.75 + bx * 0.25, az * 0.75 + bz * 0.25], [ax * 0.25 + bx * 0.75, az * 0.25 + bz * 0.75]) }
+    o.push(L[L.length - 1]); L = o
+  }
+  const pts: [number, number][] = [L[0]]
+  let carry = 0
+  for (let i = 0; i + 1 < L.length; i++) {
+    const [ax, az] = L[i], [bx, bz] = L[i + 1], d = Math.hypot(bx - ax, bz - az)
+    let t = 4 - carry
+    for (; t <= d; t += 4) pts.push([ax + ((bx - ax) * t) / d, az + ((bz - az) * t) / d])
+    carry = d - (t - 4)
+  }
+  pts.push(L[L.length - 1])
+  const ground = pts.map(([x, z]) => sampleGrid(innerH, g, x, z))
+  const prof = ground.map((_, i) => { let s = 0, c = 0; for (let j = Math.max(0, i - 3); j <= Math.min(ground.length - 1, i + 3); j++) { s += ground[j]; c++ } return s / c })
+  prof[prof.length - 1] = ground[ground.length - 1]   // (its end held at the track's own height)
+  const O = meta.outland, hw = O?.trails?.hw ?? meta.trails.hw
+  // (the bays' pad — start.ts: four cars side by side on the grass — LEVEL, at its ground's mean, every 2 m)
+  const pad: [number, number][] = []
+  for (let i = 0; i + 1 < S.pad.length; i++) {
+    const [ax, az] = S.pad[i], [bx, bz] = S.pad[i + 1], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2))
+    for (let q = i ? 1 : 0; q <= m; q++) pad.push([ax + ((bx - ax) * q) / m, az + ((bz - az) * q) / m])
+  }
+  const level = pad.reduce((a, [x, z]) => a + sampleGrid(innerH, g, x, z), 0) / Math.max(1, pad.length)
+  gradeJoins([pts, pad], [prof, pad.map(() => level)], hw, g, innerRaw, innerH, () => true)
+  // (the road laid as a road; the pad only levelled — the cars stand in the grass)
+  if (O) (O.trails ??= { hw, lines: [] }).lines.push(pts)
+}
+
 
 /**
  * WHERE THE RIVER ENDS (2026-11-30, the whole country played): the valley's river leaves the box to the south and its
@@ -1452,6 +1497,8 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   // the road field (which paints them: they join the outland's roads) — the valley's world only
   if (o.joins !== false && meta.id === 'valley') joinDeadEnds(meta, innerRaw, innerH, farRaw, farH)
   lap('joins')
+  // (where a new game starts — start.ts: its road to the main track and its bays' pad laid and graded)
+  startGround(meta, innerRaw, innerH)
   // THE WATER TO THE GROUND, THEN THE GROUND TO THE WATER (carveBeds — 2026-11-30): before the normals and everything
   // else read the heights
   if (o.beds !== false && whole) endRiver(meta, farH)

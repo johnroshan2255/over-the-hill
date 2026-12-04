@@ -2,7 +2,7 @@ import type RAPIER from '@dimforge/rapier3d-compat'
 import { group, Groups, type PhysicsWorld } from '../../physics/PhysicsWorld'
 import { Drivetrain, type ChassisIn, type DriverInput, type WheelIn } from './drivetrain/Drivetrain'
 import type { Resolved } from './drivetrain/spec'
-import { Surf, TYRE_KINDS, gripFor, roughness, surfaceMix, type SurfaceMix } from './drivetrain/tyre'
+import { Surf, TYRE_KINDS, compound, gripFor, roughness, surfaceMix, type SurfaceMix, type TyreKindDef } from './drivetrain/tyre'
 
 /**
  * VEHICLE SIMULATION (no rendering — tested in Node, tests/vehicle.test.ts). Both vehicles are real Rapier
@@ -686,6 +686,10 @@ export class TruckSim extends VehicleBase {
   /** Surface under a world point (x, z) → weights + wetness. Set by Car; tests leave it on asphalt. */
   surface: (x: number, z: number, out: SurfaceMix) => void = () => {}
   private readonly mixes: SurfaceMix[] = []
+  /** Each axle's tyre as fitted (its kind × its compound); per wheel, the compound's grip on what it stands on (1: the
+   *  car's own tyres — the corner assist's reach follows it) */
+  private tyreDefs: TyreKindDef[] = []
+  private readonly gripK = [1, 1, 1, 1]
   private surfI = 0
   private readonly wIn: WheelIn[] = []
   private readonly chIn: ChassisIn = { speed: 0, yawRate: 0, latAccel: 0, pitch: 0, g: G_REAL, rearVy: 0 }
@@ -704,6 +708,9 @@ export class TruckSim extends VehicleBase {
   /** Install (or remove, null) the spec-driven drivetrain; `stock` = the catalogue's stock tuning. */
   setDrivetrain(R: Resolved | null, stock?: TruckTune): void {
     this.drivetrain = R ? new Drivetrain(R) : null
+    // (each axle's tyres with their compound on — the garage's tyres: AxleSpec `grip`)
+    this.tyreDefs = R ? R.axles.map((a) => compound(TYRE_KINDS[a.tyreKind], a.grip[0], a.grip[1])) : []
+    this.gripK.fill(1)
     if (stock) this.ref = { ...stock }
     this.mixes.length = this.wIn.length = 0
     for (let i = 0; i < 4; i++) {
@@ -977,13 +984,17 @@ export class TruckSim extends VehicleBase {
     {
       const p = vc.wheelHardPoint(si) ?? t
       this.surface(p.x, p.z, this.mixes[si])
-      const gp = gripFor(TYRE_KINDS[R.axles[si >> 1].tyreKind], this.mixes[si], D.gripScale, D.grips[si])
+      const ax = R.axles[si >> 1], mw0 = this.mixes[si].w
+      const gp = gripFor(this.tyreDefs[si >> 1] ?? TYRE_KINDS[ax.tyreKind], this.mixes[si], D.gripScale, D.grips[si])
+      const off = 1 - mw0[Surf.Asphalt] - mw0[Surf.Ice]
+      this.gripK[si] = D.gripK[si] = ax.grip[0] + (ax.grip[1] - ax.grip[0]) * off
       // SNOW / MUD / SAND GRIP (off-road assist — like fitting chains or winter tyres): the soft-ground share of the
       // tyre's grip is raised to at least μ 0.55. Real summer tyres on snow (μ ≈ 0.3) left a rear-drive van stuck on
       // any snowy slope; the assist keeps snow slippery (it slides, it needs care) but drivable.
       if (this.offroadAssist) {
         const mw = this.mixes[si].w, soft = mw[Surf.Snow] + mw[Surf.Mud] + mw[Surf.Sand]
-        if (soft > 0) gp.mu += Math.max(0, 0.55 * D.gripScale - gp.mu) * soft
+        // (a better compound — the garage's tyres — raises that floor with it: the upgrade is felt in the mud too)
+        if (soft > 0) gp.mu += Math.max(0, 0.55 * D.gripScale * ax.grip[1] - gp.mu) * soft
       }
       // The air the tyre cools in, from the ground it stands on (desert sand hot, snow / ice cold), and the wet.
       const mw = this.mixes[si].w
@@ -1197,7 +1208,9 @@ export class TruckSim extends VehicleBase {
     if (k <= 0 || Math.abs(st) < 0.05) return 0
     if (Math.abs(Math.atan2(lv.x * r[0] + lv.y * r[1] + lv.z * r[2], vf)) > 0.45) return 0
     const mu = (D.grips[0].mu + D.grips[1].mu + D.grips[2].mu + D.grips[3].mu) / 4
-    this.aMax = G_REAL * (mu < 0.35 ? mu * 1.8 : 1.8) * (0.6 + 0.4 * k)
+    // (the garage's tyres: a better compound turns the car tighter at the same speed — gripK, 1 on the car's own)
+    const gk = (this.gripK[0] + this.gripK[1] + this.gripK[2] + this.gripK[3]) / 4
+    this.aMax = G_REAL * (mu < 0.35 ? mu * 1.8 : 1.8 * gk) * (0.6 + 0.4 * k)
     // the key's turn, capped at the kinematic lock and aMax (steer + = right)
     return -st * Math.min((vf * Math.tan(D.R.steering.lock)) / D.R.wheelbase, this.aMax / vf)
   }

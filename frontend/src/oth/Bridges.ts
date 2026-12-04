@@ -42,15 +42,16 @@ export class Bridges {
 
 /** The wood's (and the landmarks') material: vertex colours, a stretched grain, this world's light; `glow` (a vertex
  *  attribute) burns warm at night — a cabin's window, a lantern. */
-export function woodMaterial(atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4, map?: GFX.Texture, cabin = false): GFX.ShaderMaterial {
+/** (own: a vertex shader of its own and its uniforms — the props' light and colour kept; Flowers.ts: the grass's wind) */
+export function woodMaterial(atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4, map?: GFX.Texture, cabin = false, own?: { vertexShader: string; uniforms: Record<string, GFX.IUniform> }): GFX.ShaderMaterial {
   return new GFX.ShaderMaterial({
     glslVersion: GFX.GLSL3,
-    uniforms: { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, ...(map ? { uMap: { value: map } } : {}),
+    uniforms: { ...atmos.uniforms, ...shadow.uniforms, ...(own?.uniforms ?? {}), uFarGrid: { value: farGrid }, ...(map ? { uMap: { value: map } } : {}),
       // (the Wardens' REGIONS — Wardens.ts sets them on ITS material: x, z, radius, on; all off here)
       uRegion0: { value: new GFX.Vector4(0, 0, 1, 0) }, uRegion1: { value: new GFX.Vector4(0, 0, 1, 0) }, uRegion2: { value: new GFX.Vector4(0, 0, 1, 0) }, uRegion3: { value: new GFX.Vector4(0, 0, 1, 0) } },
     // (map: a baked paint image × the vertex colour — the plane.s worn paint, Plane.ts)
     defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...(map ? { OTH_MAP: '' } : {}), ...(cabin ? { OTH_CABIN: '' } : {}) },
-    vertexShader: VERT,
+    vertexShader: own?.vertexShader ?? VERT,
     fragmentShader: FRAG,
   })
 }

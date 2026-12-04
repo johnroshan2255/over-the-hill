@@ -182,6 +182,8 @@ export class Session {
   rtt = 0
   /** The world's hour and weather as last told (sky.rs) — joining, it comes right after the welcome. */
   sky: Extract<Ev, { t: 'sky' }> | null = null
+  /** Our BAY at the start (0 … 3 — the server's, right after the welcome): a new game's car parks there (start.ts). */
+  bay = 0
   /** THE CREW'S SURVEY as the room had it when we came (and again after a reconnect) — it comes right after the
    *  welcome too; what's explored after that comes as `seen` / `unlock`. */
   crew: Extract<Ev, { t: 'survey' }> | null = null
@@ -417,6 +419,8 @@ export class Session {
   shot(weapon: WireWeapon, p: { x: number; y: number; z: number }, d: { x: number; y: number; z: number }): void {
     if (!this.closed) this.send(encodeIntent({ t: 'shot', weapon, x: p.x, y: p.y, z: p.z, dx: d.x, dy: d.y, dz: d.z }))
   }
+  /** Back in after a reconnect, our car told again (`ride`) — its blows to be told again after it. */
+  onRejoin: (() => void) | null = null
   /** A BLOW TO OUR CAR (Damage.ts, in the car's space) or its repair — the others dent the car they draw of ours. */
   dent(px: number, py: number, pz: number, dx: number, dy: number, dz: number, dv: number, kind: DentKind): void {
     if (!this.closed) this.send(encodeIntent({ t: 'dent', px, py, pz, dx, dy, dz, dv, kind }))
@@ -536,6 +540,8 @@ export class Session {
     try { for (const e of evs) for (const f of this.listeners) f(e) } finally { this.resyncing = false }
     // ours, told again: the car we drive, what's in our hands, the seat we sat in
     if (this.car) this.send(encodeIntent({ t: 'ride', car: this.car, paint: this.carPaint }))
+    // (… and its blows: the server has us afresh, our car whole — main.ts: CarDamage.retell)
+    this.onRejoin?.()
     if (this.armed !== 'fists') this.send(encodeIntent({ t: 'arm', weapon: this.armed }))
     if (this.planeDmg) this.send(encodeIntent({ t: 'pdmg', parts: this.planeDmg }))
     // (in a garage when the line dropped: told again)
@@ -614,6 +620,7 @@ export class Session {
       case 'left': this.remotes.delete(e.sid); this.seats.delete(e.sid); this.garages.delete(e.sid); break
       case 'seat': { if (e.to) this.seats.set(e.sid, { to: e.to, seat: e.seat }); else this.seats.delete(e.sid); break }
       case 'sky': this.sky = e; break
+      case 'bay': this.bay = e.bay; break
       case 'pdmg': { const r = this.remotes.get(e.sid); if (r) r.pdmg = e.parts; break }
       case 'garage': { if (e.shop) this.garages.set(e.sid, e.shop); else this.garages.delete(e.sid); break }
       case 'survey': this.crew = e; break

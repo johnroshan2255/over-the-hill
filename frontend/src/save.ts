@@ -22,6 +22,9 @@ export interface Progress {
   camp?: Camp | null
   /** Every world's camp (2026-11-02: one per world — the valley's stays pitched while you're in the desert). */
   camps?: Record<string, Camp | null>
+  /** THE CARS' DAMAGE (2026-12-04 — a reload mended it for nothing): each damaged car's blows (oth/Damage.ts DamageLog —
+   *  checked as it's read: `cleanDamageLog`), the car made again from them when it's next built. */
+  damage?: Record<string, unknown>
 }
 
 /** A camp pitched with C: where its tent stands and which way it faces. */

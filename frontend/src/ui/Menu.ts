@@ -176,6 +176,7 @@ export class Menu {
 
   close(): void {
     // (its garage and the 3D stage under it shut too — the game's frame draws the world again)
+    this.garageWait?.()
     this.closeGarage(false)
     clearInterval(this.onlineTimer)
     window.removeEventListener('keydown', this.onKey, true)
@@ -184,9 +185,13 @@ export class Menu {
     this.root.remove()
   }
 
-  /** The title screen while the game loads: the list gives way to a bar (main.ts feeds it). */
-  loading(text: string, f: number): void {
-    this.view.replaceChildren(this.brand(), el('div', 'oh-loading', [text, (() => { const i = document.createElement('i'); i.style.setProperty('--p', `${Math.round(f * 100)}%`); return i })()]))
+  /** The title screen while the game loads: the list gives way to a bar (main.ts feeds it) — what it's doing, how far
+   *  (2026-12-04 — the user: "just showing Loading…, no other text"); `back`: Esc goes back to the list. */
+  loading(text: string, f: number, back = false): void {
+    const pc = Math.round(Math.max(0, Math.min(1, f)) * 100)
+    const bar = document.createElement('i')
+    bar.style.setProperty('--p', `${pc}%`)
+    this.view.replaceChildren(this.brand(), el('div', 'oh-loading', [el('span', '', [text]), el('b', '', [`${pc}%`]), bar]), ...(back ? [this.hints(['Esc', 'Back'])] : []))
   }
 
   // ---------------------------------------------------------------------------------------------------- the screens
@@ -331,8 +336,30 @@ export class Menu {
     this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === 'Garage'))
     this.render()
   }
+  /** GARAGE pressed on the title before the game behind it has its garage ready (oth/main.ts warmMenuStage — a few
+   *  seconds into the load): a bar till it is, then the room — never the picture first, swapped for the room after
+   *  (2026-12-04 — the user: "it showed the older one first, then lags a bit, then loads the original one"). Its
+   *  stop (Esc: back to the list). */
+  private garageWait: (() => void) | null = null
+  private waitForGarage(): void {
+    if (this.garageWait) return
+    const status = document.getElementById('status')
+    const show = () => {
+      const t = status?.textContent ?? '', m = /(\d+)%/.exec(t), step = /·\s*(.+?)…/.exec(t)?.[1]
+      // (the garage is ready at 84 % of the whole load: its own bar to there)
+      this.loading(`Getting the garage ready · ${step ?? 'starting the game'}`, m ? Number(m[1]) / 84 : 0.03, true)
+    }
+    const watch = new MutationObserver(show)
+    if (status) watch.observe(status, { childList: true, characterData: true, subtree: true })
+    const done = () => { this.garageWait?.(); this.openGarage() }
+    window.addEventListener('overhill:garage-ready', done, { once: true })
+    this.garageWait = () => { watch.disconnect(); window.removeEventListener('overhill:garage-ready', done); this.garageWait = null }
+    show()
+  }
   private openGarage(): void {
     if (this.garageOpen) return
+    // (behind the title, the game's garage not ready yet: wait for it on a bar)
+    if (this.mode === 'title' && document.body.classList.contains('oth-behind') && !(window as unknown as { __othGarageReady?: boolean }).__othGarageReady) { this.waitForGarage(); return }
     const game = this.h.garage?.() ?? {}
     const j = this.h.journal?.() ?? loadJournal()
     const opener = (window as unknown as { __othGarageStage?: (first: string) => (Partial<GarageHost> & { close(): void }) | null }).__othGarageStage
@@ -737,6 +764,11 @@ export class Menu {
     const c = e.code
     // (the garage over this menu: its keys — this listener comes first, before anything the game behind has)
     if (this.garageOpen) { this.garageOpen.key(e); return }
+    // (waiting for the garage: Esc back to the list)
+    if (this.garageWait) {
+      if (c === 'Escape' || c === 'Backspace') { e.preventDefault(); e.stopPropagation(); this.garageWait(); this.render() }
+      return
+    }
     if (this.view.querySelector('.oh-loading')) return
     e.stopPropagation() // (the game doesn't see keys while a menu is open)
     if (this.screen === 'coop') { this.coopKey(e); return }

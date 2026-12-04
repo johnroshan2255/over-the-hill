@@ -27,6 +27,7 @@ import { placeTrees, Trees, TREE_STRIDE } from './Trees'
 import { Water } from './Water'
 import { freshTowers, seatTowers } from './Regions'
 import { SHOPS } from './Shops'
+import { Flowers } from './Flowers'
 import { Clutter } from './Clutter'
 import { Mist } from './Mist'
 
@@ -74,6 +75,8 @@ export class World {
   wonders: Wonders | null = null
   /** The ground's small things round the camera (Clutter.ts — the look, 2026-11-13). */
   clutter: Clutter | null = null
+  /** WILDFLOWERS in clumps (Flowers.ts — tiny-world's flowers, a few; ?flowers=0: none) */
+  flowers: Flowers | null = null
   /** The ground mist in the hollows (Mist.ts — the look). */
   mist: Mist | null = null
   /** The Wardens' country (Wardens.ts: the outland's ruins, giants, writings). */
@@ -275,6 +278,8 @@ export class World {
     const placeKeep = places.map((l) => [l.x, l.z, (l.r ?? 18) + 6] as [number, number, number])
     const clutter = !LOOK || gameParams().get('clutter') === '0' ? null : await step('clutter', () => new Clutter(map, atmos, shadow, tier, env.farGrid, { data: trees.data, count: trees.count, stride: TREE_STRIDE },
       (x, z) => open(x, z) && placeKeep.every(([kx, kz, r]) => (x - kx) ** 2 + (z - kz) ** 2 > r * r)))
+    const flowers = gameParams().get('flowers') === '0' ? null : await step('flowers', () => new Flowers(map, atmos, shadow, tier, env.farGrid, grass,
+      (x, z) => open(x, z) && placeKeep.every(([kx, kz, r]) => (x - kx) ** 2 + (z - kz) ** 2 > r * r)))
     const birds = env.birds ? await step('birds', () => new Birds(atmos, terrain)) : null
     const w = new World(id, map, terrain, rocks, grass, water, falls, trees, bushes, horizon, bridges, glow, landmarks, props, birds, places)
     w.outlandJob = late ? async (budget: number, frame: () => Promise<void>) => {
@@ -345,6 +350,8 @@ export class World {
     w.group.add(wonders.group)
     w.wardens = wardens
     w.clutter = clutter
+    w.flowers = flowers
+    if (flowers) w.group.add(flowers.group)
     const mist = !LOOK || gameParams().get('mist') === '0' ? null : new Mist(map, atmos, tier)
     w.mist = mist
     if (mist) w.group.add(mist.mesh)
@@ -396,7 +403,7 @@ export class World {
   focus(on: boolean): void {
     if (on === !!this.focusWas) return
     if (on) {
-      const objs = [this.grass.group, this.rocks.group, this.trees.group, this.bushes.group, this.props.group, this.water.group, this.falls.group, this.bridges.group, this.glow?.group, this.birds?.mesh, this.wardens?.group, this.clutter?.group, this.mist?.mesh, this.wonders?.group, this.airstrips?.group].filter((o): o is GFX.Object3D => !!o)
+      const objs = [this.grass.group, this.rocks.group, this.trees.group, this.bushes.group, this.props.group, this.water.group, this.falls.group, this.bridges.group, this.glow?.group, this.birds?.mesh, this.wardens?.group, this.clutter?.group, this.flowers?.group, this.mist?.mesh, this.wonders?.group, this.airstrips?.group].filter((o): o is GFX.Object3D => !!o)
       this.focusWas = objs.map((o) => [o, o.visible])
       for (const o of objs) o.visible = false
     } else {
@@ -426,6 +433,7 @@ export class World {
     this.props.update(camera)
     this.wardens?.update(camera, dt)
     this.clutter?.update(camera)
+    this.flowers?.update(camera)
     this.mist?.update(camera)
     this.landmarks.cull(camera.position)
     this.wonders?.cull(camera.position)

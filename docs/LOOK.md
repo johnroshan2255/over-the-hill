@@ -262,3 +262,81 @@ operations more. Views: `abq.mjs` falls, cascade, river, rapids.
 
 Not changed: the ponds and the lake (they were this already), the falls' foam disc and mist. Seen on the way, not
 from this: on the cascade under Eagle Point the bank's sand colour shows through the middle of the sheet.
+
+## The lakeside start (2026-12-04) — its road, outpost and bays (the rocks' scan and its rocky ground: taken out)
+
+The user: "when I start a new game I start from a road, which is too boring — a really good place, the car parked
+like a lake side with good lighting … make the time noon … make sure the rocks are the proper rock texture we have"
+(their reference: a red SUV on a lake's shore among mossy boulders).
+
+- **The start** (`src/oth/start.ts`, read by `Vehicle.ts startOf`): the valley's new game puts the car on the big
+  lake's north shore, west of the Lakeside Shack, ALONG the water (the lake on the left, the beach, the mountains
+  across). Facing out over the lake was tried first: W held drove the car under in four seconds; along the shore W held
+  takes the shore road. The first objective follows the nearest tower still under fog (Lookout Peak). A map not in
+  `START_SPOTS` starts on its first track as before. Round 2, the same day — the user: *"don't make rocks — use the rock
+  texture / shader we have and make some place look rocky, remove those rocks; the place must have a road to the main
+  road"*, *"put a small tower near me and some wooden things — make it look like something is there"*:
+  - the four boulders put at the water's edge are GONE (no rock models added anywhere);
+  - **THE SHORE ROAD** (`mapPrep.startGround`): from 9 m behind the car (a turning space) along the shore, bending up
+    to the main track's end 38 m north of the shack — Chaikin-smoothed, sampled every 4 m, its profile smoothed, graded
+    as the dead ends' joins are (`roadjoin.gradeJoins`) and laid as one of the outland's roads (painted, the grass and
+    woods kept off, the GPS routes over it); its end 0.1 m from the track's line;
+  - **THE BAYS** (round 3 — the user: *"put me and the others near the tower and camp, in the grass, facing the
+    lake"*): four in a row on the flat turf between the shore road and the camp, 4.5 m apart, FACING THE LAKE, their
+    noses 2 m short of the road; the ground under them levelled but left grass; the camp off the row's left end, the
+    tower at its right end — beside the row, never behind a car (a chase camera stands 6 m back: the first try put
+    bay 3's inside the tower's legs). Solo takes the middle-left one (bay 0); co-op docs/MULTIPLAYER.md §16. Facing the
+    lake, W held crosses the road and the beach into the water ~20 m off;
+  - (ROCKY GROUND — three stepped outcrops lifted inland and painted the terrain's rock — was made here and TAKEN OUT
+    the same day at the user's word with the scan below: no rock added at the start; the grey on the steep bank behind
+    the camp is the valley's own, as it always was);
+  - **AN OUTPOST** (`Wardens.ts`, the Wardens' kit, `START_SPOTS.camp`): a timber watchtower its ladder to the road, a
+    camp (tent, fire ring burning, seats, lantern), crates and barrels in two stacks, a fingerpost at the road's head —
+    each with its collider, the trees and bushes kept off them, never thinned on a low tier (`always`).
+- **Noon**: a new game's hour is 12 (main.ts; CONTINUE keeps the journey's hour, `?hour=` over both), a new co-op
+  room's too (`backend/src/sky.rs Sky::new`). The first spell is clear (240 s), as before.
+- **The rocks' scan** — Rock028 on the boulder models, with moss — was built this morning and TAKEN OUT the same day
+  (the user: *"the new rock you created today is still in the game — remove that"*; they wanted the rock texture /
+  shader we had, not a new one): `Rocks.ts` is as before, the boulders' flat grey.
+- Checked: `scratchpad` shots of the start and the boulders at LOW and HIGH (no console errors), `npm test`,
+  `cargo test`.
+
+## No flowers painted on the ground (2026-12-04)
+
+The user: *"we have flowers in our game, and we use colour in the ground to show that — remove that."* The wildflowers
+are the GRASS's own (Grass.ts: one blade in ~5 in a drift blooms at its top); past where the blades end the terrain used
+to sprinkle the drift's colour over the field (`Terrain.ts`, `s.flower` × `flowerColor`) — yellow, white and lilac
+speckles across the meadows' far slopes. Removed: `s.flower` is 0 everywhere (the ground cache's slot unused), the
+blades unchanged then (their coloured tips went too, later the same day — below). Cheaper if anything (a noise read and a mix gone on the meadows' pixels). Checked: the same view at the
+start, before and after (scratchpad `flowers_ab.png`), `tsc`.
+
+## Wildflowers in clumps — tiny-world's (2026-12-04)
+
+The user, on ../tiny-world's flowers: *"if I don't want a meadow, just some, like 5 or 10 — what does it cost?"* … *"okay,
+add some, no need to add a lot"* … *"and its culling works like the normal grass's culling"*. `src/oth/Flowers.ts`:
+- **The flowers**: tiny-world's three (its `src/world/geometry.ts`) made again, stem and head in one mesh, 1.8× its size
+  (its heads stand at its grass's tips, ~0.4 m — ours are taller): DAISY (8 cupped petals, a centre — 62 triangles), CUP
+  (a tulip / poppy, both faces — 90), SPIKE (22 florets up a stalk, a lupine — 194); its colours; five kinds and
+  colours, one draw each, only those in view drawn. The props' material (lit, shadowed, the haze), no wind sway.
+- **Where**: CLUMPS of 5–10 of one kind — one in about three 32 m cells on open grass (more in the grass's wildflower
+  drifts), never on a way, rock, water, a place or a ruin; and seven clumps about the start's camp (`start.ts flowers`:
+  two in the gaps between the cars' noses — in the first view —, by the road's head, behind the camp, by the tower).
+- **Culled as the grass is, and its wind** (round 3 — the user: *"add the same grass culling to the flowers … and the
+  same wind effect as the grass"*): on the CPU as `Grass.update` picks tiles — the clumps round the detail's eye within
+  the reach, each clump's box against the frustum; on the GPU in the flowers' own vertex shader (`FLOWER_VERT`, through
+  `woodMaterial`'s `own` — the props' light and colour kept), with the grass's own uniforms (`uLodPos`, `uThin`, the
+  reach, the car box): the lens's thinning, the grass's RANK CULL (kept as its share 1 / (1 + (d/9)^1.5), counted from
+  10 m), none past the reach, shrinking over its last fifth, none in the car's footprint — dropped before any other work;
+  and Grass.ts's WIND, its lines as they are (the noise, the gusts, the slow wave), bending a flower as a blade of its
+  height (t², dipping a little). `?flowers=0`: none.
+- **Slimmer and smaller** (the user: *"make the flowers' bodies slimmer and the flowers smaller"*): stems ~1 cm, a
+  daisy's head 6.5 cm in radius, a cup's 5.5 cm, a lupine's spike 0.15 wide — their height still the grass's.
+- **Cost** (`abq.mjs "|flowers=0" spawn`, 1920×1080 uncapped, interleaved, the Mac): ULTRA +0.010 ms, LOW −0.018 —
+  both noise; with the shader's cull and wind: ULTRA +0.010, LOW +0.003 (13 reps) — noise. In view: 1–5 clumps, ≤ ~40 flowers, ≤ ~4 000 triangles. Download: nothing (built in code).
+- **As tall as the grass** (the user: *"make sure it has the same height as the grass"*): each flower scaled whole (never
+  stretched) to put its head at the grass's tips where it stands — `grassTop`, the grass's height as its field bakes it
+  and its blades draw it: the ground's tallness (mask G) × its mounds (the paint noise at 1/23 m), the trees' shade,
+  shorter by a way, the small shapes (hollow / crest), × a blade's mean height and droop; clumps not under trees.
+- **The old flowers gone** (the user: *"the old flower … the colour on the terrain and the grass tips that change colour
+  to a flower — remove that"*): no flower paint on the ground (above), and no FLOWER BLADES (`Grass.ts flower = 0`: a
+  blade's top never painted a flower's colour) — the wildflowers are these clumps alone.

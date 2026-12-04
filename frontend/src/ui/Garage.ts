@@ -1,5 +1,5 @@
 import { PAINTS, VEHICLES, vehicleDef, type VehicleDef } from '../gameplay/vehicle/catalogue'
-import { bought, fitted, numbersOf, PARTS, partDef, priceOf, upgradedCount, upgradedSpec, type CarNumbers, type Part, type Upgrades } from '../gameplay/vehicle/upgrades'
+import { bought, fitted, notFor, numbersOf, PART_STATS, PARTS, partDef, priceOf, upgradedCount, upgradedSpec, type CarNumbers, type Part, type Upgrades } from '../gameplay/vehicle/upgrades'
 import { carPrice, KIT, owns, PAINT_PRICE, type Journal } from '../journal'
 import { loadSettings, saveSettings, type CarId, type RideId, type Settings } from '../settings'
 import { accountSlot, loadAccount, myRewards, putLook, type Feats } from '../net/api'
@@ -145,23 +145,35 @@ const DRIVING: Choice[] = [
 /** A car's numbers with upgrades `u` fitted. */
 const numbers = (id: string, u: Upgrades | undefined): CarNumbers => { const d = vehicleDef(id); return numbersOf(upgradedSpec(d.spec, u), u, d.spec) }
 const FULL: Upgrades = Object.fromEntries(PARTS.map((p) => [p.id, [p.levels.length - 1, p.levels.length - 1]]))
-/** Each bar's full length: the most any car reaches, fully upgraded (weight: the heaviest). */
+/** The bars' scales: the most any car reaches, fully upgraded (power, torque, top speed, travel; weight the heaviest). */
 let MAXES: CarNumbers | null = null
 function maxes(): CarNumbers {
   if (MAXES) return MAXES
   const all = VEHICLES.map((v) => numbers(v.id, FULL))
   const m = (f: (n: CarNumbers) => number) => Math.max(...all.map(f))
-  return (MAXES = { power: m((n) => n.power), torque: m((n) => n.torque), weight: m((n) => n.weight), topSpeed: m((n) => n.topSpeed), offroad: 1.42, braking: 1.1, toughness: 2.5 })
+  return (MAXES = { ...all[0], power: m((n) => n.power), torque: m((n) => n.torque), weight: m((n) => n.weight), topSpeed: m((n) => n.topSpeed), travel: m((n) => n.travel) })
 }
-const STATS: { k: keyof CarNumbers; label: string; fmt: (n: CarNumbers) => string; better: 1 | -1 }[] = [
-  { k: 'power', label: 'Power', fmt: (n) => `${Math.round(n.power * 1.341)} hp`, better: 1 },
-  { k: 'torque', label: 'Torque', fmt: (n) => `${Math.round(n.torque)} N·m`, better: 1 },
-  { k: 'weight', label: 'Weight', fmt: (n) => `${Math.round(n.weight)} kg`, better: -1 },
-  { k: 'topSpeed', label: 'Top speed', fmt: (n) => `${n.topSpeed} km/h`, better: 1 },
-  { k: 'offroad', label: 'Off-road grip', fmt: (n) => `${Math.round(n.offroad * 100)} %`, better: 1 },
-  { k: 'braking', label: 'Braking', fmt: (n) => `${n.braking.toFixed(2)} g`, better: 1 },
-  { k: 'toughness', label: 'Toughness', fmt: (n) => `${Math.round(n.toughness * 100)} %`, better: 1 },
+const TRACTION: Record<string, string> = { '0': 'Open diffs', '0.5': 'Lockers in low (4)', '1': 'Rear auto-locker', '2': 'Auto-lockers F & R', '3': 'Pro auto-lockers' }
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
+const signed = (d: number, unit: string, dp = 0) => `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(dp)}${unit}`
+/** The garage's numbers: each one's bar (0–1, longer is better), its value, and a change of it in a few words. */
+interface Stat { k: keyof CarNumbers; label: string; fmt: (n: CarNumbers) => string; better: 1 | -1; bar: (n: CarNumbers, M: CarNumbers) => number; gain: (a: CarNumbers, b: CarNumbers) => string }
+const STATS: Stat[] = [
+  { k: 'power', label: 'Power', fmt: (n) => `${Math.round(n.power * 1.341)} hp`, better: 1, bar: (n, M) => n.power / M.power, gain: (a, b) => signed((b.power - a.power) * 1.341, ' hp') },
+  { k: 'torque', label: 'Torque', fmt: (n) => `${Math.round(n.torque)} N·m`, better: 1, bar: (n, M) => n.torque / M.torque, gain: (a, b) => signed(b.torque - a.torque, ' N·m') },
+  { k: 'accel', label: '0–100 km/h', fmt: (n) => `${n.accel.toFixed(1)} s`, better: -1, bar: (n) => 5 / n.accel, gain: (a, b) => `${signed(b.accel - a.accel, ' s', 1)} to 100` },
+  { k: 'topSpeed', label: 'Top speed', fmt: (n) => `${n.topSpeed} km/h`, better: 1, bar: (n, M) => n.topSpeed / M.topSpeed, gain: (a, b) => signed(b.topSpeed - a.topSpeed, ' km/h') },
+  { k: 'roadGrip', label: 'Road grip', fmt: (n) => `${Math.round(n.roadGrip * 100)} %`, better: 1, bar: (n) => (n.roadGrip - 0.6) / 0.6, gain: (a, b) => `${signed((b.roadGrip / a.roadGrip - 1) * 100, ' %')} road grip` },
+  { k: 'offroad', label: 'Off-road grip', fmt: (n) => `${Math.round(n.offroad * 100)} %`, better: 1, bar: (n) => (n.offroad - 0.6) / 1.1, gain: (a, b) => `${signed((b.offroad / a.offroad - 1) * 100, ' %')} off-road grip` },
+  { k: 'stop', label: 'Stop from 100', fmt: (n) => `${Math.round(n.stop)} m`, better: -1, bar: (n) => (100 - n.stop) / 70, gain: (a, b) => `${signed(b.stop - a.stop, ' m')} to stop` },
+  { k: 'travel', label: 'Wheel travel', fmt: (n) => `${n.travel} cm`, better: 1, bar: (n, M) => n.travel / M.travel, gain: (a, b) => `${signed(b.travel - a.travel, ' cm')} travel` },
+  { k: 'traction', label: 'Traction', fmt: (n) => TRACTION[String(n.traction)] ?? '', better: 1, bar: (n) => (n.traction + 0.5) / 3.5, gain: (_a, b) => TRACTION[String(b.traction)] ?? '' },
+  { k: 'weight', label: 'Weight', fmt: (n) => `${Math.round(n.weight)} kg`, better: -1, bar: (n, M) => n.weight / M.weight, gain: (a, b) => signed(b.weight - a.weight, ' kg') },
+  { k: 'toughness', label: 'Toughness', fmt: (n) => `${Math.round(n.toughness * 100)} %`, better: 1, bar: (n) => n.toughness / 2.5, gain: (a, b) => `${signed((b.toughness / a.toughness - 1) * 100, ' %')} toughness` },
 ]
+const stat = (k: keyof CarNumbers): Stat => STATS.find((st) => st.k === k)!
+/** VEHICLE's four (the car at a glance) */
+const OVERVIEW: (keyof CarNumbers)[] = ['power', 'accel', 'topSpeed', 'offroad']
 
 const TABS_ALL = ['Vehicle', 'Upgrade', 'Paint', 'Repair', 'Driving', 'Ranger'] as const
 /** VEHICLE's quick upgrades (the user's picture): four parts */
@@ -417,19 +429,20 @@ export class Garage {
         const p = PARTS[this.part], k = this.sel
         if (k !== fitted(u, p.id)) next = numbers(id, { ...u, [p.id]: [k, Math.max(k, bought(u, p.id))] })
       }
-      kids.push(this.statsBlock(now, next, this.tab === 'Vehicle' ? 4 : STATS.length))
+      kids.push(this.statsBlock(now, next, this.tab === 'Vehicle' ? OVERVIEW : STATS.map((st) => st.k)))
     }
     return el('section', 'gx-left', kids)
   }
-  private statsBlock(now: CarNumbers, next: CarNumbers | null, n = STATS.length): HTMLElement {
+  private statsBlock(now: CarNumbers, next: CarNumbers | null, keys: (keyof CarNumbers)[]): HTMLElement {
     const M = maxes()
-    return el('div', 'gx-stats', STATS.slice(0, n).map((st) => {
-      const a = now[st.k], b = next ? next[st.k] : a, m = M[st.k]
+    return el('div', 'gx-stats', keys.map(stat).map((st) => {
+      const a = now[st.k], b = next ? next[st.k] : a
+      const fa = clamp01(st.bar(now, M)), fb = clamp01(st.bar(next ?? now, M))
       const bar = el('i', 'gx-bar')
-      const w = (x: number) => `${Math.max(2, Math.min(100, (x / m) * 100)).toFixed(1)}%`
-      bar.style.setProperty('--w', w(Math.min(a, b)))
+      const w = (x: number) => `${Math.max(2, x * 100).toFixed(1)}%`
+      bar.style.setProperty('--w', w(Math.min(fa, fb)))
       const diff = Math.abs(b - a) > 1e-6
-      if (diff) { bar.style.setProperty('--w2', w(Math.max(a, b))); bar.classList.add((b - a) * st.better > 0 ? 'up' : 'down') }
+      if (diff) { bar.style.setProperty('--w2', w(Math.max(fa, fb))); bar.classList.add((b - a) * st.better > 0 ? 'up' : 'down') }
       const val = el('span', 'gx-val', [st.fmt(now)])
       if (diff) val.append(el('b', (b - a) * st.better > 0 ? 'up' : 'down', [` → ${st.fmt(next!)}`]))
       return el('div', 'gx-stat' + (diff ? ' gx-changed' : ''), [el('span', 'gx-lbl', [st.label]), bar, val])
@@ -439,7 +452,10 @@ export class Garage {
   /** THE RIGHT: the tab's own panel. */
   private right(): HTMLElement {
     const body = this.tab === 'Vehicle' ? this.vehiclePanel() : this.tab === 'Upgrade' ? this.upgradePanel() : this.tab === 'Paint' ? this.paintPanel() : this.tab === 'Repair' ? this.repairPanel() : this.tab === 'Driving' ? this.drivingPanel() : this.rangerPanel()
-    if (this.note) body.append(el('p', 'gx-note' + (this.noteBad ? ' bad' : ''), [this.note]))
+    const note = this.note ? el('p', 'gx-note' + (this.noteBad ? ' bad' : ''), [this.note]) : null
+    // (VEHICLE, the car chosen: nothing on the right — the car has the room; a word to say, it alone)
+    if (!body) return el('section', 'gx-right', note ? [el('div', 'gx-panel gx-slim', [note])] : [])
+    if (note) body.append(note)
     return el('section', 'gx-right', [body])
   }
   private head(title: string, sub?: string): HTMLElement { return el('div', 'gx-phead', [el('h3', '', [title]), ...(sub ? [el('p', '', [sub])] : [])]) }
@@ -452,20 +468,22 @@ export class Garage {
   private say(msg: string, bad = false): void { this.note = msg; this.noteBad = bad }
 
   // ---------------------------------------------------------------------------------------- VEHICLE
-  private vehiclePanel(): HTMLElement {
+  /** VEHICLE's right: no box of the car's name, year and story (2026-12-04 — the user: "unnecessary, it takes a lot of
+   *  space" — the name is on the left, the carousel says which is chosen): only what can be done — BUY (its price), or
+   *  SELECT / DRIVE THIS ONE — a slim button; the car chosen: nothing (null). A car of yours in a shop: its quick
+   *  UPGRADES. */
+  private vehiclePanel(): HTMLElement | null {
     const r = this.rides()[this.ride], j = this.j()
     if (r.car && owns(j, r.car.id) && this.h.where !== 'title') return this.quickPanel(r)
-    const kids: HTMLElement[] = [this.head(r.name, r.car ? `${r.car.maker === r.name ? '' : ''}${r.car.year}` : 'Two wheels')]
-    kids.push(el('p', 'gx-blurb', [r.blurb]))
     const chosen = r.car ? r.car.id === this.carId() && (this.s.ride ?? 'car') === 'car' : (this.s.ride ?? 'car') === 'moto'
+    const kids: HTMLElement[] = []
     if (r.car && !owns(j, r.car.id)) {
       const price = carPrice(r.car.id), asking = this.buyAsk === r.car.id
-      kids.push(el('p', 'gx-line', [`Price ${fmtCoins(price)} · you have ${fmtCoins(j.coins)}`]))
       kids.push(this.action(asking ? `Confirm · ${fmtCoins(price)}` : `Buy · ${fmtCoins(price)}`, j.coins >= price ? 'buy' : 'poor', () => this.pickRide()))
-    } else if (chosen) kids.push(this.action('Selected', 'done', () => {}, true))
-    else kids.push(this.action(this.h.where === 'shop' ? 'Drive this one' : 'Select', 'buy', () => this.pickRide()))
-    if (this.loading) kids.push(el('p', 'gx-line', ['Bringing it in…']))
-    return el('div', 'gx-panel', kids)
+      if (j.coins < price) kids.push(el('p', 'gx-line', [`You have ${fmtCoins(j.coins)}`]))
+    } else if (!chosen) kids.push(this.action(this.h.where === 'shop' ? 'Drive this one' : 'Select', 'buy', () => this.pickRide()))
+    // (a car being brought in: the turntable's veil says so — not said twice)
+    return kids.length ? el('div', 'gx-panel gx-slim', kids) : null
   }
   /** VEHICLE, a car that's yours (the user's picture: UPGRADES — engine, suspension, tyres, utility — its next level,
    *  its price, what it does to the numbers): the next level of each of four parts bought here in one press */
@@ -479,19 +497,19 @@ export class Garage {
       b.addEventListener('click', () => { this.quickPart = i; this.note = ''; this.render() })
       return b
     }))
-    const fit = fitted(u, p.id), top = p.levels.length - 1, k = Math.min(top, fit + 1)
+    // (the top: the best level for THIS car — a rear-drive car's utility stops at its rear locker)
+    const spec = vehicleDef(id).spec, fit = fitted(u, p.id)
+    let top = p.levels.length - 1
+    while (top > 0 && notFor(spec, p.id, top)) top--
+    const k = Math.min(top, fit + 1)
     const kids: HTMLElement[] = [el('div', 'gx-phead', [el('h3', '', ['Upgrades'])]), nav]
-    if (fit >= top) kids.push(el('div', 'gx-qcard', [el('div', 'gx-qname', [p.levels[top].name]), el('p', 'gx-qline', [`${p.name} fully upgraded`])]))
+    if (fit >= top) kids.push(el('div', 'gx-qcard', [el('div', 'gx-qname', [p.levels[fit].name]), el('p', 'gx-qline', [top < p.levels.length - 1 ? `The most this car can take` : `${p.name} fully upgraded`])]))
     else {
       const lv = p.levels[k], price = priceOf(u, p.id, k), now = numbers(id, u), next = numbers(id, { ...u, [p.id]: [k, Math.max(k, bought(u, p.id))] })
-      const gains = STATS.filter((st) => Math.abs(next[st.k] - now[st.k]) > 1e-6).slice(0, 2).map((st) => {
-        const d = next[st.k] - now[st.k], good = d * st.better > 0
-        const txt = st.k === 'power' ? `${d > 0 ? '+' : ''}${Math.round(d * 1.341)} hp` : st.k === 'torque' ? `${d > 0 ? '+' : ''}${Math.round(d)} N·m` : st.k === 'weight' ? `${d > 0 ? '+' : ''}${Math.round(d)} kg` : st.k === 'topSpeed' ? `${d > 0 ? '+' : ''}${Math.round(d)} km/h` : `${d > 0 ? '+' : ''}${Math.round(d * 100)} % ${st.label.toLowerCase()}`
-        return el('span', good ? 'up' : 'down', [txt])
-      })
+      const gains = PART_STATS[p.id].map(stat).filter((st) => Math.abs(next[st.k] - now[st.k]) > 1e-6).slice(0, 2).map((st) => el('span', (next[st.k] - now[st.k]) * st.better > 0 ? 'up' : 'down', [st.gain(now, next)]))
       const act = this.action(price === 0 ? 'Fit · owned' : j.coins >= price ? `Upgrade · ${fmtCoins(price)}` : `Need ${fmtCoins(price - j.coins)}`, price === 0 || j.coins >= price ? 'buy gx-qbuy' : 'poor gx-qbuy', () => this.quickFit(id, pi, k))
       kids.push(el('div', 'gx-qcard', [el('div', 'gx-qtext', [el('div', 'gx-qname', [lv.name]), el('div', 'gx-qgain', gains.length ? gains : [el('span', '', [lv.line])])]), act]))
-      kids.push(this.statsBlock(now, next, 4))
+      kids.push(this.statsBlock(now, next, PART_STATS[p.id]))
     }
     if (!driven) kids.push(this.action(this.h.where === 'shop' ? 'Drive this one' : 'Select', 'alt', () => this.pickRide()))
     return el('div', 'gx-panel gx-quick', kids)
@@ -602,10 +620,11 @@ export class Garage {
     this.sel = Math.min(this.sel, p.levels.length - 1)
     const fit = fitted(u, p.id), got = bought(u, p.id)
     const list = el('div', 'gx-levels', p.levels.map((l, k) => {
-      const st = k === fit ? 'Fitted' : k <= got ? 'Owned' : fmtCoins(l.price)
-      const card = el('button', 'gx-level' + (k === this.sel ? ' gx-sel' : '') + (k === fit ? ' fitted' : '') + (k > got && l.price > j.coins ? ' poor' : ''), [
-        el('div', 'gx-lname', [k === 0 ? `${l.name}${def ? '' : ''}` : l.name, el('span', 'gx-lst', [st])]),
-        el('p', '', [l.line]),
+      const no = notFor(def.spec, p.id, k)
+      const st = k === fit ? 'Fitted' : no ? 'Not for this car' : k <= got ? 'Owned' : fmtCoins(l.price)
+      const card = el('button', 'gx-level' + (k === this.sel ? ' gx-sel' : '') + (k === fit ? ' fitted' : '') + (no ? ' gx-no' : k > got && l.price > j.coins ? ' poor' : ''), [
+        el('div', 'gx-lname', [l.name, el('span', 'gx-lst', [st])]),
+        el('p', '', [no ?? l.line]),
       ])
       card.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== k) { this.sel = k; this.render() } })
       card.addEventListener('click', () => { if (this.sel === k) this.fitLevel(); else { this.sel = k; this.note = ''; this.render() } })
@@ -614,6 +633,7 @@ export class Garage {
     list.dataset.keep = 'levels'
     const k = this.sel, price = priceOf(u, p.id, k)
     const act = k === fit ? this.action('Fitted', 'done', () => {}, true)
+      : notFor(def.spec, p.id, k) ? this.action('Not for this car', 'done', () => {}, true)
       : price === 0 ? this.action(k < fit ? 'Fit · owned' : 'Fit · owned', 'buy', () => this.fitLevel())
       : this.action(j.coins >= price ? `Upgrade · ${fmtCoins(price)}` : `Need ${fmtCoins(price - j.coins)} more`, j.coins >= price ? 'buy' : 'poor', () => this.fitLevel())
     return el('div', 'gx-panel', [this.head('Upgrades', `${def.name} · ${p.blurb}`), parts, list, act])
@@ -627,7 +647,7 @@ export class Garage {
   /** UPGRADE: the level looked at fitted — paid for if it hasn't been bought; the car takes it at once. */
   private fitLevel(): void {
     const id = this.carId(), j = this.j(), p = PARTS[this.part], k = this.sel, u = this.ups(id)
-    if (k === fitted(u, p.id)) return
+    if (k === fitted(u, p.id) || notFor(vehicleDef(id).spec, p.id, k)) return
     const price = priceOf(u, p.id, k), lv = p.levels[k]
     if (price > 0 && !this.h.spend(price)) { this.say(`Not enough ◆ — ${lv.name} is ${fmtCoins(price)}, you have ${fmtCoins(j.coins)}. Find places, climb the towers, win events.`, true); this.render(); return }
     const all = (j.upgrades ??= {}), mine = (all[id] ??= {})

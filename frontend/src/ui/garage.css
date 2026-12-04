@@ -57,6 +57,10 @@
 .gx-panel { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; max-height: 100%; padding: 14px 16px; background: var(--oh-panel); border-top: 4px solid var(--oh-accent); overflow-y: auto; scrollbar-width: thin; animation: gx-fade 0.16s ease-out; }
 @keyframes gx-fade { from { opacity: 0.4; } to { opacity: 1; } }
 .gx-vehicle .gx-right { bottom: clamp(190px, 26vh, 230px); }
+/* (VEHICLE: only what can be done — a button, no box round it: 2026-12-04, the user) */
+.gx-panel.gx-slim { background: none; border-top: 0; padding: 0; gap: 6px; align-items: flex-end; overflow: visible; }
+.gx-panel.gx-slim .gx-act { width: auto; min-width: 200px; padding-left: 22px; padding-right: 22px; }
+.gx-panel.gx-slim .gx-line, .gx-panel.gx-slim .gx-note { padding: 6px 10px; background: var(--oh-panel); margin: 0; }
 /* (VEHICLE: the cars along the bottom — on a short screen the numbers' last rows give them room) */
 @media (max-height: 820px) { .gx-vehicle .gx-stat:nth-child(n + 6) { display: none; } }
 .gx-phead h3 { margin: 0; font-family: var(--oh-title); font-weight: 400; font-size: clamp(22px, 2.2vw, 30px); letter-spacing: 0.03em; text-transform: uppercase; }
@@ -86,6 +90,8 @@
 .gx-lst { color: var(--oh-accent); white-space: nowrap; }
 .gx-level.fitted .gx-lst { color: var(--gx-up); }
 .gx-level.poor .gx-lst { color: rgba(244, 239, 230, 0.4); }
+.gx-level.gx-no { opacity: 0.5; }
+.gx-level.gx-no .gx-lst { color: rgba(244, 239, 230, 0.5); }
 .gx-level.gx-sel { background: rgba(244, 239, 230, 0.14); border-left-color: var(--oh-accent); }
 .gx-level.fitted { border-left-color: var(--gx-up); }
 .gx-level.fitted.gx-sel { border-left-color: var(--oh-accent); }

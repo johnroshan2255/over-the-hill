@@ -37,7 +37,7 @@ const REF_FAN = 11
 const AMOUNT = Number(new URLSearchParams(location.search).get('grassamt') ?? 0.49) || 0.49
 
 /** The grass's ring in a lens: this much smaller. */
-const LENS_THIN = 1.5
+export const LENS_THIN = 1.5
 export class Grass {
   readonly group = new GFX.Group()
   private readonly rings: Ring[] = []
@@ -52,8 +52,8 @@ export class Grass {
   private readonly field: GrassField
   /** THE CAR'S FOOTPRINT (2026-11-05: the meadow grew up through its floor and dash — seen from inside): its centre
    *  (x, z) and heading's cos / sin, and its half width / length (m) — the blades in it lie flat. */
-  private readonly carBox = { value: new GFX.Vector4(0, 0, 1, 0) }
-  private readonly carHalf = { value: new GFX.Vector2(0, 0) }
+  readonly carBox = { value: new GFX.Vector4(0, 0, 1, 0) }
+  readonly carHalf = { value: new GFX.Vector2(0, 0) }
   /** Where the car stands now (main.ts, a frame). */
   car(x: number, z: number, heading: number, halfX: number, halfZ: number): void {
     this.carBox.value.set(x, z, Math.cos(heading), Math.sin(heading))
@@ -124,6 +124,15 @@ export class Grass {
   }
   private canopyBox: { d: Uint8Array; n: number } | null = null
   private canopyOut: { d: Uint8Array; n: number } | null = null
+  /** (Flowers.ts) the trees' shade on the grass at (x, z), 0 … 1 — the field's `shaded`: the crowns' stamp (the box's
+   *  grid, the outland's once placed), nearest texel; null: no stamp there (the mask's forest stands in) */
+  shadeAt(x: number, z: number): number | null {
+    const b = this.canopyBox, gb = this.canopyGrid.value as GFX.Vector4
+    if (b && Math.abs(x) < -gb.z && Math.abs(z) < -gb.z) { const i = Math.round((x - gb.z) / gb.y), j = Math.round((z - gb.z) / gb.y); return i >= 0 && j >= 0 && i < b.n && j < b.n ? b.d[j * b.n + i] / 255 : 0 }
+    const o = this.canopyOut, go = this.canopyOutGrid.value as GFX.Vector4
+    if (o && Math.abs(x) < -go.z && Math.abs(z) < -go.z) { const i = Math.round((x - go.z) / go.y), j = Math.round((z - go.z) / go.y); return i >= 0 && j >= 0 && i < o.n && j < o.n ? o.d[j * o.n + i] / 255 : 0 }
+    return null
+  }
   private readonly canopyOutGrid: GFX.IUniform = { value: new GFX.Vector4(0, 8, 0, 0) }
   /** the atlas: the box's grid at x 0, the outland's after it (a texel's gap), rows from 0 */
   private canopyUpload(): void {
@@ -266,7 +275,8 @@ export class Grass {
     return h
   }
 
-  private readonly thin = { value: 1 }
+  /** the LENS's thinning (uThin — Flowers.ts shares it) */
+  readonly thin = { value: 1 }
   private readonly lens: Ring = Object.create(null)
   /** A ring as a lens has it: its bounds drawn in by `thin`. */
   private lensRing(r: Ring, thin: number): Ring {
@@ -471,7 +481,10 @@ void main() {
   vec3 col0 = FA.rgb * FA.rgb;
   float grow = FA.a;
   float approach = FB.r * 1.15;
-  float flower = step(fract(aTuft.w * 71.37 + aBlade.x * 5.71), FB.b * 0.22);
+  // (NO FLOWER BLADES — 2026-12-04, the user: "the old flower … the colour on the terrain and the grass tips that
+  //  change colour to a flower — remove that": the wildflowers are Flowers.ts's now, real ones in clumps; a blade's top
+  //  is never painted a flower's colour, nor stands taller for it)
+  float flower = 0.0;
 #if defined(GLADE) && !defined(GLADE_NO_MOUND) && !defined(GLADE_NO_FIELDMOUND)
   // (the glade: the tallness × its MOUNDS baked into the field's B.g — fieldTall below: one noise read a vertex less)
   float tall = (0.6 + 1.1 * FB.g) * aBlade.z;
@@ -1045,8 +1058,7 @@ void main() {
   grow *= 1.0 - smoothstep(0.45, 0.75, g.screeNear);
   vec2 mudB = trailT.ba;
   float mud = mudB.r;
-  // WILDFLOWERS (mud.bin G): where the field blossoms, one blade in ~5 is a flower — a grass blade in bloom at its
-  // top (below), standing a little over the others
+  // (WILDFLOWERS: mud.bin G, the drift — once one blade in ~5 there in bloom at its top; none now: Flowers.ts's clumps)
   grow *= 1.0 - smoothstep(0.25, 0.55, mud); // (none in the mud: a reedy fringe round it, below)
   // (none on a lake's or a pond's floor — mapPrep.ts waterOwner G: the depth under it, 128 + 64 / m; the desert's oasis
   //  grew a carpet under the lagoon's shallows)

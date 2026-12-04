@@ -86,9 +86,10 @@ const AGAIN: u8 = 2;
 const AGAIN_TICKS: u32 = 2;
 /// Getting into another's car: this near it (m) — the door's walk is the game's.
 const SEAT_REACH: f32 = 20.0;
-/// TEN A ROOM (2026-11-30 — docs/MULTIPLAYER.md §11, docs/NEXT_coop.md §1): every kind of session holds at most this
-/// many (16 before); more players are more rooms.
-pub const MAX_ROOM: u32 = 10;
+/// FOUR A ROOM (2026-12-04 — the user: "in multiplayer limit it to 4 users in a room"; ten from 2026-11-30, docs/
+/// MULTIPLAYER.md §11; 16 before): every kind of session holds at most this many; more players are more rooms. Each
+/// is given one of the start's four BAYS (`Member::bay`, `Ev::Bay`): four arriving at once each park in their own.
+pub const MAX_ROOM: u32 = 4;
 /// A public room nobody has been in for this long is closed (`Hub::sweep`): matchmaking never fills a dead room.
 pub const EMPTY_FOR: Duration = Duration::from_secs(120);
 /// A seat held for a player matchmaking has just sent to a room, till their socket comes (`Hub::hold`).
@@ -105,7 +106,7 @@ pub struct Rules {
     pub regrow_min: u32,
     /// A worked-out rock or scrap heap is back after (min).
     pub refill_min: u32,
-    /// How many may be in at once — at most MAX_ROOM (docs/MULTIPLAYER.md §11: ten a room, many rooms).
+    /// How many may be in at once — at most MAX_ROOM (docs/MULTIPLAYER.md §16: four a room since 2026-12-04, many rooms).
     pub max_players: u32,
     pub claim_min_r: f32,
     pub claim_max_r: f32,
@@ -366,6 +367,9 @@ pub enum Ev<'a> {
     /// Player `sid` now in GARAGE `shop` (a repair shop's landmark id) — 0: in none (proto `Garage`). Told to everyone
     /// on a change and, for each player in one, to whoever joins.
     Garage { shop: u32, sid: u32 },
+    /// (to the one player, right after the welcome) their BAY at the start (0 … MAX_ROOM − 1): a new game's car parks
+    /// there, clear of everyone else's (proto `Bay`).
+    Bay { bay: u32 },
 }
 
 #[derive(Serialize)]
@@ -532,6 +536,9 @@ struct Member {
     car: String,
     /// Its paint as their garage has it ("#rrggbb", "" the car's own).
     paint: String,
+    /// Their BAY at the start (0 … MAX_ROOM − 1 — the lowest no one else in holds, given on joining): where a new
+    /// game's car is parked, apart from everyone's (the client's start.ts bays).
+    bay: u32,
     /// When they came (the order of joining: the host passes to whoever has been in longest).
     since: u64,
     dents: Vec<Dent>,
@@ -758,7 +765,8 @@ impl World {
                     }
                     None => Fight::new(),
                 };
-                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), since: self.joins, dents: vec![], rope: None, seat: None, pdmg: 0, say: 3.0, say_at: now, said: Default::default(), feats, udp: false, again: HashMap::new() });
+                let bay = (0..MAX_ROOM).find(|b| !self.members.values().any(|m| m.bay == *b)).unwrap_or(0);
+                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), bay, since: self.joins, dents: vec![], rope: None, seat: None, pdmg: 0, say: 3.0, say_at: now, said: Default::default(), feats, udp: false, again: HashMap::new() });
                 self.joins += 1;
                 self.stats.joins.fetch_add(1, Ordering::Relaxed);
                 self.online.store(self.members.len() as u32, Ordering::Relaxed);
@@ -770,6 +778,8 @@ impl World {
                     inv: self.invs.get(&m.pid).unwrap_or(&EMPTY_INV),
                 };
                 self.to(sid, &welcome);
+                // (their bay at the start: a new game's car parked there — never on another's)
+                self.to(sid, &Ev::Bay { bay });
                 // (the hour and the weather: the world's, not the newcomer's own)
                 self.to(sid, &self.sky_ev());
                 // (what the crew has explored together: theirs too)
@@ -1612,7 +1622,8 @@ impl World {
             }
             ClientMsg::Seat { to, seat } => self.seat(sid, to, seat),
             ClientMsg::Garage { shop, going_in } => {
-                if shop > 1_000_000 {
+                // (0 is "in none" on the wire — never a garage to be in)
+                if shop > 1_000_000 || (going_in && shop == 0) {
                     return Err("no such garage".into());
                 }
                 if !going_in {
@@ -2469,6 +2480,7 @@ mod tests {
         // A FLIES the Kestrel (kind 7) far from the car they left parked; b, c and d by its door take seats 1–3 — measured
         // from the plane, not the parked car (2026-12-02: "too far away"); a fifth is told it's taken; the pilot can't sit
         let mut w = world();
+        w.info.rules.max_players = 8; // (more than a room holds now — four: what's tested here is not the room's size)
         let (a, _ra) = join(&mut w, "a");
         let (b, _rb) = join(&mut w, "b");
         let (c, _rc) = join(&mut w, "c");
@@ -2532,6 +2544,7 @@ mod tests {
     #[test]
     fn passengers_in_anothers_car() {
         let mut w = world();
+        w.info.rules.max_players = 8; // (more than a room holds now — four: what's tested here is not the room's size)
         let (a, mut ra) = join(&mut w, "a");
         let (b, mut rb) = join(&mut w, "b");
         let (c, mut rc) = join(&mut w, "c");
@@ -2664,6 +2677,7 @@ mod tests {
         let got = events(&mut ra);
         assert!(got.iter().any(|e| e["t"] == "garage" && e["shop"] == 0 && e["sid"] == b), "{got:?}");
         assert!(act(&mut w, a, ClientMsg::Garage { shop: 2_000_000, going_in: true }).is_err());
+        assert!(act(&mut w, a, ClientMsg::Garage { shop: 0, going_in: true }).is_err());
     }
 
     #[test]
@@ -2911,6 +2925,7 @@ mod tests {
     #[test]
     fn a_vote_needs_more_than_half_of_the_others() {
         let mut w = world();
+        w.info.rules.max_players = 8; // (more than a room holds now — four: what's tested here is not the room's size)
         w.info.visibility = "public".into();
         let sids: Vec<(u32, mpsc::Receiver<Out>)> = (0..6).map(|k| join(&mut w, &format!("p{k}"))).collect();
         let s = |k: usize| sids[k].0;
@@ -3077,22 +3092,33 @@ mod tests {
     }
 
     #[test]
-    fn a_room_holds_ten() {
+    fn a_room_holds_four_each_in_a_bay() {
         let mut w = world();
         let mut keep = vec![];
         for k in 0..MAX_ROOM {
             keep.push(join(&mut w, &format!("p{k}")));
         }
         assert_eq!(w.members.len() as u32, MAX_ROOM);
-        // the eleventh: told plainly, not let in
+        // (four at once: four bays, none shared — each told theirs right after the welcome)
+        let mut bays: Vec<u32> = w.members.values().map(|m| m.bay).collect();
+        bays.sort();
+        assert_eq!(bays, (0..MAX_ROOM).collect::<Vec<_>>());
+        for (sid, rx) in keep.iter_mut() {
+            let told = events(rx).iter().find(|v| v["t"] == "bay").and_then(|v| v["bay"].as_u64());
+            assert_eq!(told, Some(w.members[sid].bay as u64), "sid {sid} told its bay");
+        }
+        // the fifth: told plainly, not let in
         let (tx, _rx) = mpsc::channel(8);
         let (rtx, mut rrx) = oneshot::channel();
         w.handle(Cmd::Join { pid: "late".into(), name: "LATE".into(), feats: Feats::default(), tx, reply: rtx });
         assert_eq!(rrx.try_recv().unwrap().unwrap_err(), "the session is full");
-        // one of the ten again (a reload): their old connection goes, they're in — still ten
+        // one of the four again (a reload): their old connection goes, they're in — still four, the bays still apart
         let (again, _r) = join(&mut w, "p3");
         assert!(w.members.contains_key(&again));
         assert_eq!(w.members.len() as u32, MAX_ROOM);
+        let mut bays: Vec<u32> = w.members.values().map(|m| m.bay).collect();
+        bays.sort();
+        assert_eq!(bays, (0..MAX_ROOM).collect::<Vec<_>>(), "the one back takes the bay left free");
     }
 
     #[test]

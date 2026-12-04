@@ -23,3 +23,9 @@ frontend/screenshots
 
 # the look's shots and the roads' audit sheets (scripts/harness/audit.mjs vg/...): local review, not committed
 frontend/vg
+
+# reference shots from Over the Hill's store page and videos (theirs: never committed)
+docs/ref
+
+# the local server's database (backend: cargo run)
+.play

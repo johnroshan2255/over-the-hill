@@ -654,3 +654,26 @@ leave the room; `Session.garageIn / garageOut / garageBy`, asked for again after
 has its door down and its circle red on every screen. The lock is per garage (another is free meanwhile) and the pause
 menu's GARAGE works anywhere. Checked by `world.rs one_player_in_a_garage_at_a_time`, the golden wire test, and
 `scripts/harness/coopgarage.mjs` (two players, end to end).
+
+## 16 · Four a room, each in a bay (2026-12-04)
+
+The user: *"in multiplayer limit it to 4 users in a room, and make sure even if 4 come at the same time we have space for
+all 4 — no car overlapping issues or one above another; like a small ground for 4 people; in solo the other places
+empty."* (§12's ten a room is history: the load test's numbers per player still hold, the rooms are smaller.)
+
+- **Four a room**: `world.rs MAX_ROOM = 4` — a new world's `max_players`, a saved one clamped to it on load (`db.rs`),
+  `/v1/worlds/join` refusing a fifth (`409 "That session is full (4 / 4)"`), public matchmaking opening a new room for
+  the fifth. A test that wants more (votes, the plane's four and a passenger) raises its own `max_players`.
+- **THE BAYS**: the valley's start (`src/oth/start.ts`, docs/LOOK.md) has four bays side by side on levelled grass by
+  the outpost's camp and tower, 4.5 m apart, all facing the lake. The server gives each member the lowest free bay on
+  joining (`Member::bay`) and tells them alone, right after the welcome: the event `bay {bay}` (wire 80;
+  `Session.bay`). Solo takes bay 0; the other three stay empty.
+- **The client** (`main.ts joinCoop`): a car still parked on the pad (within 22 m of bay 0) goes to its own bay — at
+  once if `bay` is in, else when it comes (it can follow `connect`'s resolving). On the pad `spreadOut` (the old step
+  aside when a car stands in ours) sends us to our bay instead, and the old spread along the first track is skipped
+  there — the bays ARE the spread. A car elsewhere (a saved journey, a reconnect) is never moved.
+- **Checked**: `world.rs a_room_holds_four_each_in_a_bay` (four distinct bays, each told, a fifth refused, kept apart
+  after a reload), `tests/flow.rs` (matchmaking at four), the golden wire test, `npm run test:wire`, and
+  `scripts/harness/coopbays.mjs` — four browsers loading one room AT THE SAME MOMENT: four bays, each car on its own,
+  the three others drawn on every screen, box to box ≥ 2.15 m apart, all within 0.1 m of one height, the fifth refused,
+  solo on bay 0 (run twice — the first runs caught the old track spread and the late `bay`, both fixed).

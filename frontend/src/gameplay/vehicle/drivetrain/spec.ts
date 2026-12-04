@@ -10,9 +10,7 @@ export type GearboxKind = 'manual' | 'auto' | 'dct' | 'cvt' | 'single'
 export type Layout = 'FF' | 'FR' | 'MR' | 'RR' | 'AWD-permanent' | 'AWD-on-demand' | 'part-time-4WD'
 export type Diff = 'open' | 'lsd' | 'torsen' | 'viscous' | 'locked'
 export type SuspensionType = 'macpherson' | 'double-wishbone' | 'multi-link' | 'torsion-beam' | 'solid-coil' | 'solid-leaf' | 'portal'
-/** ('comp': a COMPETITION mud tyre — the garage's last tyre upgrade, docs/GARAGE.md: an extreme mud-terrain's bite off the
- *  road with an all-terrain's on it) */
-export type TyreKind = 'road' | 'performance' | 'at' | 'mt' | 'winter' | 'comp'
+export type TyreKind = 'road' | 'performance' | 'at' | 'mt' | 'winter'
 export type AidLevel = 'off' | 'std' | 'full'
 export type Locker = 'front' | 'centre' | 'rear'
 
@@ -29,6 +27,9 @@ export interface AxleSpec {
   zeta?: [number, number]
   travel?: number
   brake?: 'disc' | 'drum'
+  /** THE COMPOUND (the garage's tyres — gameplay/vehicle/upgrades.ts): × the tyre's grip [on the road, off it] — the
+   *  car's own tread kept, a better rubber on it. Default [1, 1]. */
+  grip?: [number, number]
 }
 
 export interface VehicleSpec {
@@ -61,9 +62,14 @@ export interface VehicleSpec {
     efficiency?: number
     stall?: number
   }
-  drive: { layout: Layout; centre?: Diff; split?: number; low?: number; lockers?: Locker[] }
+  /** (`autoLock`: the garage's lockers — those that lock by themselves when a wheel of their axle spins at a crawl, low
+   *  range or not: Drivetrain.autoLockers; `autoQuick`: the pro ones — at the first slip, held to 55 km/h) */
+  drive: { layout: Layout; centre?: Diff; split?: number; low?: number; lockers?: Locker[]; autoLock?: Locker[]; autoQuick?: boolean }
   axles: AxleSpec[]
-  brakes?: { bias?: number; maxDecel?: number; abs?: boolean }
+  /** (`gain`: × the brakes' torque — the garage's brakes; `absLevel`: how finely the ABS holds a tyre at its grip peak —
+   *  0 the car's own (or the aids' assist ABS), 1 a modern one, 2 + an electronic distribution, 3 a race one: Drivetrain's
+   *  brake step) */
+  brakes?: { bias?: number; maxDecel?: number; abs?: boolean; gain?: number; absLevel?: number }
   steering?: { ratio?: number; lock?: number }
   aero?: { cd?: number; frontalArea?: number; cdA?: number }
   /** The driving aids the REAL car has (its "Car default" in Settings): a 1989 pickup or a 1972 van has none, a
@@ -141,6 +147,8 @@ export interface ResolvedAxle {
   zeta: [number, number]
   travel: number
   brake: 'disc' | 'drum'
+  /** The compound's grip [on the road, off it] (AxleSpec `grip`). */
+  grip: [number, number]
   /** Wheel spin inertia (kg·m²). */
   inertia: number
   /** Anti-roll bar rate (N/m of left-right travel difference). */
@@ -171,9 +179,9 @@ export interface Resolved {
     regen: number
   }
   gearbox: { kind: GearboxKind; ratios: number[]; reverse: number; final: number; range: [number, number]; shift: number; efficiency: number; transfer: number; K: number }
-  drive: { layout: Layout; centre: Diff; split: number; low: number; lockers: Locker[] }
+  drive: { layout: Layout; centre: Diff; split: number; low: number; lockers: Locker[]; autoLock: Locker[]; autoQuick: boolean }
   axles: ResolvedAxle[]
-  brakes: { bias: number; maxDecel: number; abs: boolean }
+  brakes: { bias: number; maxDecel: number; abs: boolean; absLevel: number }
   steering: { ratio: number; lock: number }
   cdA: number
   aids: AidLevel
@@ -247,6 +255,7 @@ export function resolveSpec(spec: VehicleSpec, geo: ChassisGeometry): Resolved {
       zeta: a.zeta ?? C.zeta,
       travel: a.travel ?? travelDefault(a.suspension),
       brake: a.brake ?? 'disc',
+      grip: a.grip ?? [1, 1],
       inertia: 0.6 * mw * r * r,
       arb: 0,
       z: axleZ[i],
@@ -264,9 +273,9 @@ export function resolveSpec(spec: VehicleSpec, geo: ChassisGeometry): Resolved {
   const D = spec.published?.turningCircle
   const lock = spec.steering?.lock ?? (D ? Math.asin(Math.min(0.9, wheelbase / (D / 2))) : 0.6)
   // ---- brakes ----
-  const kindMu = { road: 1, performance: 1.1, at: 0.95, mt: 0.9, winter: 0.95, comp: 0.95 }[axles[0].tyreKind]
+  const kindMu = { road: 1, performance: 1.1, at: 0.95, mt: 0.9, winter: 0.95 }[axles[0].tyreKind]
   const drums = axles.every((a) => a.brake === 'drum')
-  const maxDecel = spec.brakes?.maxDecel ?? (drums ? 0.65 : kindMu * 0.95)
+  const maxDecel = (spec.brakes?.maxDecel ?? (drums ? 0.65 : kindMu * 0.95)) * (spec.brakes?.gain ?? 1)
   // Bias for the DYNAMIC front load at that deceleration (static share + h/L × decel): sized on the static
   // share, a tall car's front brakes run out of torque before its front tyres run out of grip.
   const bias = spec.brakes?.bias ?? Math.max(0.5, Math.min(0.85, front + (comHeight / wheelbase) * maxDecel))
@@ -309,9 +318,11 @@ export function resolveSpec(spec: VehicleSpec, geo: ChassisGeometry): Resolved {
       split: spec.drive.split ?? 0.5,
       low: spec.drive.low ?? 1,
       lockers: spec.drive.lockers ?? [],
+      autoLock: spec.drive.autoLock ?? [],
+      autoQuick: spec.drive.autoQuick ?? false,
     },
     axles,
-    brakes: { bias, maxDecel, abs: spec.brakes?.abs ?? !drums },
+    brakes: { bias, maxDecel, abs: spec.brakes?.abs ?? !drums, absLevel: spec.brakes?.absLevel ?? 0 },
     steering: { ratio: spec.steering?.ratio ?? C.steerRatio, lock },
     cdA,
     aids: spec.aids ?? C.aids,

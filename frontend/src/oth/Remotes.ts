@@ -263,13 +263,26 @@ export class Remotes {
     return { plane: null, planeV: { v: 0, px: NaN, py: 0, pz: 0, vx: 0, vy: 0, vz: 0 }, solidPlane: null, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN } }
   }
 
+  /** Their car's damage — if what's built is the car they drive now (`ride`), else null: not built yet. */
+  private damageOf(a: Avatar): CarDamage | null {
+    const c = a.car, want = a.r.car
+    return c.damage && c.damageFor === c.id && (!want || c.id === want) ? c.damage : null
+  }
   /** Dents told before their car was in (a newcomer hears them all at once). */
-  private readonly pendingDents = new Map<number, [number, number, number, number, number, number, number, DentKind][]>()
+  private readonly pendingDents = new Map<number, { car: string; q: [number, number, number, number, number, number, number, DentKind][] }>()
   /** A BLOW TO THEIR CAR (the `dent` event — in its own space, as their game took it), or its repair. */
   dent(sid: number, px: number, py: number, pz: number, dx: number, dy: number, dz: number, dv: number, kind: DentKind): void {
-    const dm = this.avatars.get(sid)?.car.damage
-    // (their car not loaded yet — a newcomer is told every dent at once: kept till it is)
-    if (!dm) { const q = this.pendingDents.get(sid) ?? []; if (kind === 'repair') q.length = 0; else if (q.length < 160) q.push([px, py, pz, dx, dy, dz, dv, kind]); this.pendingDents.set(sid, q); return }
+    const a = this.avatars.get(sid), dm = a ? this.damageOf(a) : null
+    // (their car not loaded yet — a newcomer is told every dent at once: kept till it is. Nor the car they've just
+    //  changed to — its blows told right after it (a car of theirs come back damaged: CarDamage.retell) went onto the
+    //  last car's copy, thrown away as the new one was built: drawn whole, 2026-12-04)
+    // (each car's own: a car changed before the last was ever built — the last one's blows dropped, as the server does)
+    if (!dm) {
+      const car = a?.r.car ?? '', was = this.pendingDents.get(sid), p = was && was.car === car ? was : { car, q: [] }
+      if (kind === 'repair') p.q.length = 0; else if (p.q.length < 160) p.q.push([px, py, pz, dx, dy, dz, dv, kind])
+      this.pendingDents.set(sid, p)
+      return
+    }
     blow(dm, px, py, pz, dx, dy, dz, dv, kind)
   }
   /** (the repair kit's spanner — main.ts) each other player's car as drawn, if it's hurt: where, and whose */
@@ -649,8 +662,8 @@ export class Remotes {
         a.car.pose(ps.p, ps.q, 0, dt)
       }
       a.car.root.userData.on = (kind === Kind.Jeep || kind === Kind.E30 || !!parked?.live(t)) && !this.session.garageOf(r.sid) && !this.inBay?.(a.car.root.position.x, a.car.root.position.z)
-      { const q = this.pendingDents.get(r.sid), dm = a.car.damage
-        if (q && dm) { for (const d of q) blow(dm, ...d); this.pendingDents.delete(r.sid) } }
+      { const p = this.pendingDents.get(r.sid), dm = this.damageOf(a)
+        if (p && dm) { if (!p.car || p.car === a.car.id) for (const d of p.q) blow(dm, ...d); this.pendingDents.delete(r.sid) } }
       // (their car's own shape — its panels, not the box round its mirrors and bars: Vehicle.carSolid, as the enemy's)
       const shape = a.car.shape, box = a.car.box, R = this.physics.pw.R
       // (how fast their car goes, as drawn: eased over a few frames — carBoxes)

@@ -128,6 +128,8 @@
 .oh-hints kbd { margin-right: 6px; padding: 1px 6px 0; background: var(--oh-ink); color: var(--oh-sel-ink); font: 700 12px var(--oh-ui); }
 .oh-hints button { display: flex; align-items: center; }
 .oh-loading { position: absolute; left: clamp(20px, 5vw, 72px); bottom: clamp(24px, 6vh, 60px); font-size: 16px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; }
+.oh-loading span { display: inline-block; max-width: min(560px, 80vw); }
+.oh-loading b { margin-left: 12px; color: var(--oh-accent); font-variant-numeric: tabular-nums; }
 .oh-loading i { display: block; width: min(320px, 70vw); height: 4px; margin-top: 8px; background: rgba(244, 239, 230, 0.2); }
 .oh-loading i::after { content: ''; display: block; height: 100%; width: var(--p, 0%); background: var(--oh-accent); transition: width 0.2s; }
 

@@ -100,6 +100,8 @@ export type Ev =
   | { t: 'pdmg'; sid: number; parts: number }
   /** (2026-12-03 — docs/GARAGE.md) garage `shop` (a repair shop's landmark id) held by player sid — 0: free again */
   | { t: 'garage'; shop: number; sid: number }
+  /** (2026-12-04, to us alone, right after the welcome) our BAY at the start (0 … 3): a new game's car parks there */
+  | { t: 'bay'; bay: number }
 
 export type EventKind = 'race' | 'climb' | 'king' | 'hide' | 'drop' | 'convoy'
 /** Why a player is reported. */

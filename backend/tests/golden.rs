@@ -93,6 +93,8 @@ fn events() -> Vec<Value> {
         Ev::Pdmg { sid: 4, parts: 0 },
         Ev::Garage { shop: 410, sid: 3 },
         Ev::Garage { shop: 413, sid: 0 },
+        Ev::Bay { bay: 0 },
+        Ev::Bay { bay: 3 },
         Ev::Notice { text: "The server restarts for an update in 5 minutes — you'll be back in on your own" },
         Ev::Vote { sid: 3, by: 2, votes: 2, need: 5 },
         Ev::Said { sid: 2, phrase: 7 },

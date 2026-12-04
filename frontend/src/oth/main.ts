@@ -89,6 +89,7 @@ import { MOTO_ON, WEAPONS_ON } from './features'
 import { aimLodEye, lodEye } from './LodEye'
 import type { SkySet, WireWeapon } from '../net/wire'
 import { Builder } from './Bridges'
+import { START_SPOTS } from './start'
 import { coplanarLog } from '../assets/loadModels'
 
 /**
@@ -167,8 +168,9 @@ async function boot() {
   // ONE BAR from PLAY to playable (2026-11-17, the user: "why showing 2 loadings"): it read 100 % when the map's files
   // were in, sat there through the world's build, then began again at 0 for the 4×4 and the shaders. Now: the map
   // 0–40 %, the world's build 40–80 %, the 4×4 to 85 %, the shaders' warm-up to 100 % — one label, only forward.
-  let shown = 0
-  const loading = (f: number) => { shown = Math.max(shown, Math.min(1, f)); status.textContent = `Loading ${WORLDS[startId].name}… ${Math.round(shown * 100)}%` }
+  // (2026-12-04 — the user: "just showing Loading…, no other text": what it's doing named too — the title's bar shows it)
+  let shown = 0, step = 'the map'
+  const loading = (f: number, what?: string) => { if (what) step = what; shown = Math.max(shown, Math.min(1, f)); status.textContent = `Loading ${WORLDS[startId].name} · ${step}… ${Math.round(shown * 100)}%` }
   loading(0)
   const first = await MapData.load(WORLDS[startId].path, tier.terrainLeaf, (f) => loading(f * 0.4))
   // (the map fog's noise volume begun in its own worker, alongside the world's making — MapFog.ts)
@@ -177,7 +179,9 @@ async function boot() {
   const atmos = new Atmosphere(noise)
   atmos.uniforms.uFogRange.value.set(tier.fogNear, tier.haze)
   atmos.hazeLen = tier.haze
-  atmos.hour = num('hour', 15.5)
+  // (a NEW GAME starts at NOON — 2026-12-04, the user: "make the time noon with proper lighting", the car by the lake
+  //  (start.ts) with the sun high behind it; CONTINUE puts back the journey's own hour, below; ?hour= over both)
+  atmos.hour = num('hour', 12)
   // ?time=0 stops the clock (the shot harness); [ / ] an hour back / on, T stops / starts it
   if (q.get('time') === '0') atmos.dayMinutes = 0
   // ?freeze=1 (pixdiff.mjs): the shaders' clock held still — the wind, the water, the leaves the same in every capture,
@@ -245,6 +249,7 @@ async function boot() {
     // OCCLUSION CULLING: what the hills hide is skipped; ?occlusion=0 turns it off
     occlusion: q.get('occlusion') !== '0',
   }
+  loading(0.4, 'the land, trees and rivers')
   let world = await World.build(startId, env, undefined, (f) => loading(0.4 + 0.4 * f), first)
   // what lasts across worlds reads the current one's map through this
   const map = liveMap(() => world.map)
@@ -306,7 +311,7 @@ async function boot() {
   scene.add(sky.mesh, rain.mesh)
 
   // THE 4×4: the game's vehicle physics on this map's ground and rocks
-  loading(0.82) // (the 4×4)
+  loading(0.82, 'your car') // (the 4×4)
   performance.mark('oth:world-built')
   const physics = await OthPhysics.create(world.map, world.rocks)
   performance.mark('oth:physics')
@@ -336,6 +341,8 @@ async function boot() {
   // not teleporting me there"); ?at=plane: beside the Kestrel on Stillwater Field. Over a save's spot.
   if (q.get('at') === 'plane') car.spawnAt = { x: 5150, z: -1668, heading: (70 * Math.PI) / 180 + Math.PI }
   else if (q.get('drive') !== '0' && q.has('x') && q.has('z')) car.spawnAt = { x: num('x', 0), z: num('z', 0), heading: num('yaw', 0) }
+  // (the cars left damaged when the journey was saved: still damaged — a reload mends nothing)
+  if (saved) car.keepLogs(saved.damage)
   await car.setCar(q.get('car') ?? DEFAULT_VEHICLE)
   performance.mark('oth:car')
   // (the cars cost ◆ now — docs/PLAN_explore.md §6: the one a journey was already in is kept, bought or not)
@@ -630,8 +637,19 @@ async function boot() {
   /** (co-op) s left till our car is set down clear of the others' (everyone starts on one track: the last to come stood
    *  in the others' cars) — once their poses are in. */
   let coopSpread = 0
+  /** (co-op, a new game) our bay at the start (start.ts — the server's `bay`), if our car is still parked on the
+   *  start's pad (within 22 m of bay 0: on one of the four) — else null */
+  const startBay = () => {
+    const S = START_SPOTS[world.map.meta.id]
+    if (!coop || !S || !car.sim || onFoot || riding || flying || car.speedKmh > 3 || Math.hypot(car.pos.x - S.bays[0].x, car.pos.z - S.bays[0].z) > 22) return null
+    return S.bays[coop.session.bay] ?? S.bays[0]
+  }
+  /** onto our bay (if not on it) — four arriving at once each in their own, none on another */
+  const toBay = () => { const b = startBay(); if (b && Math.hypot(car.pos.x - b.x, car.pos.z - b.z) > 1) car.placeAt(b.x, b.z, b.heading) }
   const spreadOut = () => {
     if (!coop || !car.sim || onFoot || riding || flying || cut || car.speedKmh > 3) return
+    // (on the start's pad: our own bay, never a step aside — whoever stands in ours is on their way to theirs)
+    if (startBay()) { toBay(); return }
     const occ = coop.remotes.occupied(), half = car.half, me = Math.hypot(half.x, half.z)
     const clash = (x: number, z: number) => occ.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + me + 1)
     if (!clash(car.pos.x, car.pos.z)) return
@@ -2224,6 +2242,8 @@ async function boot() {
   /** The circle we were last taken in by (not again till we've left it); the "slow down" said a moment ago. */
   let garageNear: Shop | null = null
   let garageSlowT = 0
+  /** (s) since leaving a garage: no circle opens one (garageWatch) */
+  let garageQuiet = 0
   /** (the harness) what the last garage visit saw */
   const garageLog: string[] = []
   const garageWatch = (dt: number) => {
@@ -2233,7 +2253,9 @@ async function boot() {
     for (const sh of shops.list) shops.setBusy(sh, garage?.s === sh ? 'mine' : 'free')
     if (garage) return
     const s = driving && !onFoot && !riding && !flying && !passenger && !cut && !camHold && !climb && !pause && !behindTitle && !mapView.isOpen && car.sim ? shops.markAt(car.pos.x, car.pos.z) : null
+    garageQuiet -= dt
     if (!s) { garageNear = null; return }
+    if (garageQuiet > 0) garageNear = s
     if (s === garageNear) return
     if (car.speedKmh > 25) { if (garageSlowT <= 0) { toast('Slow down to drive into the garage', 1800); garageSlowT = 3 } return }
     garageNear = s
@@ -2384,6 +2406,10 @@ async function boot() {
       physics.follow(at.x, at.z)
       car.sim?.place(at.x, physics.surface(at.x, at.z, world.map.height(at.x, at.z)) + 0.6, at.z, at.heading)
       shops.setDoor(g.s, 0)
+      // (the circle passed on the way out: the frames between the bay and the apron draw the car half-way — in the
+      //  circle — and were read as driving in again: the garage shut and opened at once. A moment's quiet: a circle the
+      //  car is in then is the one it's leaving — it opens again once the car has left it and come back)
+      garageQuiet = 1.5
       camHold = null
       cut = null
       cineFov = null
@@ -2474,6 +2500,8 @@ async function boot() {
    */
   interface MenuStage { cam: GarageCam; show: RemoteCar; light: ReturnType<typeof studioLight>; id: string; last: number }
   let menuStage: MenuStage | null = null
+  /** (the menus' garage just shut — over the pause menu the world is drawn once again under it, not the room left) */
+  let stageShut = false
   let stageScene: GFX.Scene | null = null
   let stageCamera: GFX.PerspectiveCamera | null = null
   const stageQ = new GFX.Quaternion(), stageUp = new GFX.Vector3(0, 1, 0)
@@ -2483,7 +2511,7 @@ async function boot() {
     const fl = w.reduce((a, b) => (b[0] < 0 && b[2] < a[2] ? b : a), w.find((q) => q[0] < 0) ?? w[0])
     return [fl[0], fl[1], fl[2]]
   }
-  const openMenuStage = (first: string) => {
+  const openMenuStage = (first: string, quiet = false) => {
     if (menuStage || garage) return null
     const room = (garageRoom ??= new GarageRoom())
     const scene = (stageScene ??= new GFX.Scene())
@@ -2499,9 +2527,13 @@ async function boot() {
     cam.view('orbit', true)
     const st: MenuStage = { cam, show, light: studioLight(atmos, 0), id: '', last: performance.now() }
     menuStage = st
-    audio.indoors = true
-    // (the game's HUD under the screen hidden, as in a shop's garage)
-    document.body.classList.add('oth-garage')
+    // (quiet — warmed behind the title, unseen: the page's garage look not put on — it hides all but the 3D view, and
+    //  the room showed through the title for a moment, 2026-12-04)
+    if (!quiet) {
+      audio.indoors = true
+      // (the game's HUD under the screen hidden, as in a shop's garage)
+      document.body.classList.add('oth-garage')
+    }
     const paintOf = (id: string) => loadSettings().paints[id] ?? factoryPaint(id)
     const bring = async (id: string, onProgress?: (f: number) => void) => {
       if (menuStage !== st || st.id === id) return
@@ -2523,6 +2555,7 @@ async function boot() {
       close: () => {
         if (menuStage !== st) return
         menuStage = null
+        stageShut = true
         scene.remove(show.root)
         show.dispose()
         scene.remove(room.group)
@@ -2534,6 +2567,25 @@ async function boot() {
         releaseVehicles(0)
       },
     }
+  }
+  /** (behind the title's loader) the menus' garage opened and drawn till its car is on the turntable and nothing of it is
+   *  still compiling — 20 frames so, 10 s at most — then shut: its room kept, its pipelines made */
+  const warmMenuStage = async () => {
+    const t0 = performance.now()
+    const s = openMenuStage(loadSettings().car, true)
+    if (!s) return
+    await new Promise<void>((res) => {
+      let good = 0
+      const tick = () => {
+        const st = menuStage
+        // (its pipelines compiling off the thread: none — the world's own warm queue isn't drawn meanwhile, not waited on)
+        good = st && st.id && st.show.model && GFX.warm.inflight === 0 ? good + 1 : 0
+        if (good >= 20 || performance.now() - t0 > 10000) res(); else requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+    s.close()
+    garageLog.push(`stage warmed ${Math.round(performance.now() - t0)} ms`)
   }
   /** (the frame, while the menus' garage is up) the car on its turntable, the camera round it — that scene drawn */
   const stageFrame = (st: MenuStage) => {
@@ -2758,7 +2810,7 @@ async function boot() {
   const lastPos = new GFX.Vector3().copy(ride.pos)
   const save = () => {
     if (behindTitle || Number.isNaN(safe.x) || !saving || coop) return
-    saveProgress({ v: 1, map: map.meta.id, car: car.id, x: safe.x, z: safe.z, heading: safe.heading, hour: atmos.hour, travelled, playSeconds, savedAt: Date.now(), camp: myCamp, camps: { ...camps, [world.id]: myCamp } })
+    saveProgress({ v: 1, map: map.meta.id, car: car.id, x: safe.x, z: safe.z, heading: safe.heading, hour: atmos.hour, travelled, playSeconds, savedAt: Date.now(), camp: myCamp, camps: { ...camps, [world.id]: myCamp }, damage: car.damageLogs() })
   }
   addEventListener('pagehide', save)
   // A LOST GRAPHICS DEVICE (2026-11-18, the user: "yes do it"): the page is RELOADED and the journey continued from
@@ -3120,8 +3172,9 @@ async function boot() {
 
   const frame = () => {
     // (the menus' garage up — over the title or the pause menu: its scene drawn, nothing of the world run)
-    renderer.drawing = !pause || !!menuStage
+    renderer.drawing = !pause || !!menuStage || stageShut
     if (menuStage) { stageFrame(menuStage); return }
+    if (stageShut) { stageShut = false; if (pause) { fsr?.begin(); renderer.prepare(scene, camera); return } }
     if (pause) return
     const now = performance.now()
     frameMs += (now - last - frameMs) * 0.1
@@ -3456,7 +3509,7 @@ async function boot() {
     status.textContent = 'Joining the co-op world…'
     try {
       if (!acct) throw new Error('no account here — open CO-OP on the title screen')
-      // (a PUBLIC room that filled while we were on our way — ten in, we the eleventh: another found, as FIND A PUBLIC
+      // (a PUBLIC room that filled while we were on our way — four in, we the fifth: another found, as FIND A PUBLIC
       //  SESSION would; a room by its code says so plainly — "the session is full")
       let session: Session
       try { session = await Session.connect(acct, coopWorld) } catch (e) {
@@ -3474,6 +3527,12 @@ async function boot() {
       // (PASSENGERS — Seats.ts: the others who sit in OUR car are drawn in it, its doors opened for them)
       // (our plane in a bay of its own on the field — everyone's was parked on one spot, inside each other)
       plane.park(session.me.sid)
+      // THE START'S BAYS (start.ts — 2026-12-04, the user: four arriving at once, "no car overlapping or one above
+      // another"): a new game's car, still parked where solo parks it (bay 0), moved to the bay the server gave us
+      // — now if the server's `bay` is in, else when it comes (it follows the welcome, maybe after `connect` resolved);
+      // and then never spread along the track below: the bays ARE the spread there (spreadOut sends us to ours too)
+      const atStart = startBay() !== null
+      if (atStart) { toBay(); const off = session.on((e) => { if (e.t === 'bay') { off(); toBay() } }) }
       // (flying: OUR PLANE is what the others sit in — Plane.seatHost; else our car)
       coop.remotes.ourCar = () => flying && plane.ready ? plane.seatHost() : (car.sim && car.model ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
       coop.remotes.ground = surf
@@ -3591,9 +3650,14 @@ async function boot() {
         dm.onLand = (k, sv) => session.dent(k, 0, 0, 0, 0, 0, sv, 'land')
         dm.onBlast = () => session.dent(0, 0, 0, 0, 0, 0, 0, 'blast')
         dm.onDoor = (k, dx, dy, dz) => session.dent(0, 0, 0, dx, dy, dz, k, 'door')
+        // (a car come back with the damage it was left with — CarDamage.restore — or ours as we join: its blows told
+        //  again, after the car itself — a new car is whole on the server and on every other screen)
+        if (car.id) session.ride(car.id, car.paint ?? '')
+        dm.retell()
       }
       tellDamage()
       coopTellDamage = tellDamage
+      session.onRejoin = () => car.damage?.retell()
       // (ours, for the others' solids: theirs is made only once it's clear of our car and of us — Remotes.clear)
       const ourBox = { x: 0, z: 0, h: 0, hx: 1, hz: 2.3 }
       coop.remotes.ours = () => {
@@ -3631,7 +3695,7 @@ async function boot() {
       // (each player 12 m on from the one before, along the start's track — back along it where it goes back, else on
       //  ahead (the valley's start is the track's first point) — never all on the one spot; facing along the track)
       const k = (session.me.sid - 1) % 16
-      if (k && car.sim && !onFoot && !riding && !flying) {
+      if (k && !atStart && car.sim && !onFoot && !riding && !flying) {
         const L = map.meta.trails.lines[0]
         let i = 0
         for (let j = 1; j < L.length; j++) if ((L[j][0] - car.pos.x) ** 2 + (L[j][1] - car.pos.z) ** 2 < (L[i][0] - car.pos.x) ** 2 + (L[i][1] - car.pos.z) ** 2) i = j
@@ -3646,11 +3710,23 @@ async function boot() {
   }
   }
   if (!behindTitle) { takeInvites(); await joinCoop() }
+  // THE TITLE'S GARAGE READY FIRST (2026-12-04 — the user: from the title it "showed the older one first, then lags a
+  // bit, then loads the original one"): behind the title, before the world's own warm-up, the menus' garage opened
+  // unseen — the room, the chosen car on its turntable, drawn till nothing of it is compiling — and shut; then GARAGE on
+  // the title opens on the room at once (pressed before this: ui/Menu.ts waits on a bar, never the picture)
+  if (titleGate) {
+    loading(0.84, 'the garage')
+    performance.mark('oth:stage-warm')
+    await warmMenuStage()
+    performance.mark('oth:stage-warmed')
+    ;(window as unknown as { __othGarageReady?: boolean }).__othGarageReady = true
+    window.dispatchEvent(new Event('overhill:garage-ready'))
+  }
   // THE WARM-UP behind the loading text (gfx/scene.ts): every shader and pipeline of the world made now, 12 a frame —
   // not a stall each time a new kind of thing first comes into view (2026-11-08, the perf marks). In play it goes on
   // at 2 a frame for what's added later (a crossing's world: compileAsync, a new car, a variant)
   {
-    loading(0.85)
+    loading(0.85, 'the shaders')
     performance.mark('oth:warm-start')
     // (all of them at once: nothing is shown while it loads, and the compiles run off the thread, in parallel)
     GFX.warm.perFrame = 100000
@@ -3718,7 +3794,7 @@ async function boot() {
   // PLAY PRESSED (behind the title): what was chosen on the title taken — where the journey starts, its car, its
   // settings, the co-op world — before the first frames below
   if (titleGate) {
-    status.textContent = `Loading ${WORLDS[startId].name}… 100%`
+    status.textContent = `Loading ${WORLDS[startId].name} · ready… 100%`
     await titleGate
     performance.mark('oth:play')
     behindTitle = false
@@ -3741,7 +3817,22 @@ async function boot() {
       if (JSON.stringify(st[k]) !== JSON.stringify(was[k])) applySettings(st, k)
     }
     if (coopWorld) setCompanion(null)
+    // (the title's GARAGE pays from the saved journal — cars, upgrades, paints, kits bought there: ours, loaded at boot,
+    //  taken again, else the first keepJournal() wrote the old one back over them and the car ran on its old sheet)
+    if (saving) {
+      Object.assign(journal, loadJournal())
+      readouts.coins(journal.coins, 0)
+      readouts.kits(journal.kits ?? 0)
+    }
+    // (the cars left damaged when the journey was saved — the car built behind the title was built whole: its own
+    //  damage put on it now, the others' when they're next driven)
+    if (saved) {
+      car.keepLogs(saved.damage)
+      const mine = car.id ? car.dented.get(car.id) : undefined
+      if (mine && car.damage && !('meshes' in mine)) { car.damage.replay(mine); car.dented.delete(car.id) }
+    }
     if (st.car !== car.id) await applyRide('car', st.car)
+    else car.retune()
     // CONTINUE: back where the journey was saved, at its hour, its camp pitched
     if (saved && saved.map === map.meta.id) {
       car.placeAt(saved.x, saved.z, saved.heading)
@@ -4065,6 +4156,7 @@ function gameHud(coins0: number) {
     },
     coins(n: number, delta: number) {
       coinsN.textContent = `${n} ◆`
+      if (!delta) return // (set quietly: no pop)
       coins.dataset.d = delta < 0 ? `−${-delta}` : `+${delta}`
       coins.classList.remove('pop')
       void coins.offsetWidth // (restart the animation)

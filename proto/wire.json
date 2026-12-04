@@ -95,7 +95,8 @@
     "look": [76, [["sid", "var"], ["title", "str"], ["gear", { "list": "str" }]]],
     "earned": [77, [["items", { "list": "str" }], ["played", "var"], ["wins", "var"]]],
     "pdmg": [78, [["sid", "var"], ["parts", "var"]]],
-    "garage": [79, [["shop", "var"], ["sid", "var"]]]
+    "garage": [79, [["shop", "var"], ["sid", "var"]]],
+    "bay": [80, [["bay", "var"]]]
   },
   "intents": {
     "chat": [10, [["text", "str"]]],
