@@ -4,7 +4,13 @@ The user: *"when a new game is started in Far Cry or any other game, first they 
 first the birds in the sky, our camera beneath the birds, moving to the nature's beauty, and a car driving, and cut
 scenes, and events in co-op and all — so it is like a proper animation video when a new player starts in solo mode."*
 
-So: the first time a player starts a **new solo game**, they see a short film of about 50 seconds before they drive.
+**The rules (the user, 2026-12-04, settled):**
+- **Solo only.** It plays as Far Cry's opening does.
+- **A new game only.** Every NEW solo game starts with it. A continued or loaded game never shows it.
+- **Skippable.** The player can skip it at any moment.
+- **Co-op: no film, ever.** If it is the player's first game, only the helper shows (the tour, `Tour.ts`, as today).
+
+So: when a player starts a **new solo game**, they see a short film of about 50 seconds before they drive.
 It starts with the camera flying beneath a flock of birds high over the valley. It comes down over the land to its
 beauty, follows a car driving the back roads, and cuts to what co-op is: a drop race, a convoy, a tow, the plane. It
 ends by coming down over the lake to the player's own car at the outpost. There the camera settles into the chase
@@ -71,9 +77,12 @@ shows for 3 s at the first key or touch and again whenever one is pressed. Optio
   `intro.json`. A shot is framed by eye in the game, not by numbers in an editor.
 - **The world while it plays**: the player's car is parked and its physics asleep. No input reaches the game except
   the skip. The HUD, the minimap and the objectives are hidden. The companion is held back until shot 6.
-- **When**: **a new solo game, once** (`oth.intro`, kept as `Tour.due` is), before the tour.
-  - Not in co-op (§9). Not on a harness's `?save=0` run unless `?intro=1`; `?intro=0` turns it off.
-  - The pause menu gets *WATCH INTRO*, and SETTINGS › PLAY gets *Intro film: on / off*.
+- **When**: **every NEW solo game**, before the tour (the user's rule, top of this file).
+  - **Never on a continued or loaded game**, and **never in co-op**: joining a room goes straight to play. On a
+    player's first game in co-op, the **helper alone** shows (the tour, `Tour.ts`, as today: `Tour.due`, kept once
+    played or skipped).
+  - No replay from the pause menu and no setting: the new game is the only way in, and skip is the only way out.
+  - Not on a harness's `?save=0` run unless `?intro=1`; `?intro=0` turns it off for a developer.
 - **Skip**: a **hold** of 0.6 s (on a phone, a held touch), so a stray key doesn't skip it.
   - A skip fades through black in 0.4 s and lands in shot 6's last frame: the player's car, the chase camera, play.
   - A skip is always available, from the first frame.
@@ -194,16 +203,17 @@ say).
 
 ## 9 · What the user decides (before it's built)
 
+Settled already (top of this file): solo only, every new game, always skippable, co-op none (only the helper on a
+first game). Still open:
+
 | question | the options | the recommendation |
 |---|---|---|
 | **length** | 30 s / **50 s** / 90 s (Far Cry's length) | **~50 s**. A browser game's player leaves at a long wait; skip is always there |
 | **text in it** | none but the title / **three short cards in shot 5**: *EXPLORE · DRIVE · TOGETHER* / a narrator | **the title only**. The pictures say it; cards are easy to add after |
 | **music** | the game's own tracks (*Etirwer*, *In the middle of nowhere*, `ASSETS.md`) / **a new track cut to the film** (CC0 / CC-BY, found to fit the 50 s) | **a new track**: shot 5 is cut to its beats, so the music decides the cuts |
-| **co-op** | **no film** / a short version (10 s: the birds, then home) for each player | **no film in co-op**: the others are waiting in the room. The film is solo's, as asked |
 | **the cars in shot 4** | **the player's own new car** / a different car from the garage each time / always the same hero 4×4 | **a car from the roster that isn't theirs yet**: the garage is something to want |
 | **the plane in shot 5** | in / out | **in**: the player can find it, and it's the biggest surprise in the game |
 | **the hour** | **morning → noon** / noon all the way / golden evening (then the start's hour changes too) | **morning → noon**: the light warms as the camera comes down, and play starts at the noon chosen for the start |
-| **replays** | **once a new game**, with *WATCH INTRO* in the pause menu / every new game | **once**, replay by choice |
 
 ---
 
