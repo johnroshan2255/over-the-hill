@@ -452,6 +452,53 @@ for (const pl of places) {
   }
   if (!picks.length) console.warn(`drop: no course to ${pl.name} (${cand.length} starts ${lo}–${hi} m of road off, none with a level grid)`)
 }
+// (… and THE ISLAND'S RACE — 2026-12-06, the user: "in coop we have race right so make sure to add island as well": a
+//  drop race ON THE ISLAND: its grid on the spur by the BROKEN BRIDGE's island end, then south down the middle road,
+//  round the west loop back north, east to the climb and up it to LOOKOUT PEAK's plate — the king's ring. (Not from
+//  the shore road over the bridge: its line was ~10 m before a right angle onto the narrow deck — a bot at race pace
+//  hit the rail and went into the lake, and four cars at once would pile up there; the accepters are brought to the
+//  grid anyway.) The island's roads aren't in the bins this script reads (built at load: isle.ts), so its course is
+//  laid here from the baked roads (isleGrid.ts ISLE_ROADS) — the boxes by the same rules as above. The middle road's
+//  70 m between the Y and the loop is driven out and back (the loop's 460 m between). Its start ~120 m from the bays:
+//  the nearest drop race to a room there)
+{
+  const isles = JSON.parse(fs.readFileSync(path.join(root, 'frontend/src/oth/isles.json'), 'utf8'))
+  const I = isles[meta.id]
+  if (I) {
+    const gridSrc = fs.readFileSync(path.join(root, 'frontend/src/oth/isleGrid.ts'), 'utf8')
+    const RD = Object.fromEntries(JSON.parse(gridSrc.match(/export const ISLE_ROADS[^=]*= (\[.*\])\s*\n/)[1]).map((r) => [r.name, r.pts.map(([u, v]) => [I.x + u, I.z + v])]))
+    const near = (l, p) => l.reduce((b, q, i) => (Math.hypot(q[0] - p[0], q[1] - p[1]) < Math.hypot(l[b][0] - p[0], l[b][1] - p[1]) ? i : b), 0)
+    const mid = RD.middle, west = RD.west, loopJ = near(mid, west[0])
+    const pts = [
+      ...RD.spur, ...mid.slice(1),                                       // (the spur — the grid on it —, the middle road south to its end)
+      ...west.slice().reverse().slice(1),                                // (the west loop back north)
+      ...mid.slice(0, loopJ + 1).reverse(),                              // (the middle road back to the Y)
+      ...RD.east.slice(1), ...RD.climb.slice(1),                         // (east, and up the climb to the plate)
+    ]
+    for (let i = pts.length - 1; i > 0; i--) if (Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) < 0.5) pts.splice(i, 1)
+    const cum = along(pts), len = cum[cum.length - 1]
+    const grid = []
+    for (let r = 0; r < D.gridRows; r++) {
+      const d = D.gridRun - 6 - r * D.gridGap, c = at(pts, cum, d), f = dirAt(pts, cum, d), hd = Math.atan2(-f[0], -f[1])
+      for (const side of [-1, 1]) grid.push([r1(c[0] + -f[1] * D.gridSide * side), r1(c[1] + f[0] * D.gridSide * side), d3(hd)])
+    }
+    const ln = at(pts, cum, D.gridRun), lf = dirAt(pts, cum, D.gridRun)
+    const boxes = []
+    let last = D.gridRun
+    const bend = (d) => { const a = dirAt(pts, cum, d), b = dirAt(pts, cum, d + 30); return Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1]))) > (D.bendDeg * Math.PI) / 180 }
+    for (let d = D.gridRun + D.boxMin; d < len - D.finishClear; d += 5) {
+      const since = d - last
+      if (since >= D.boxMax || since >= D.boxEvery || (since >= D.boxMin && bend(d))) {
+        const c = at(pts, cum, d), f = dirAt(pts, cum, d)
+        boxes.push([r1(c[0]), r1(c[1]), d3(f[0]), d3(f[1])])
+        last = d
+      }
+    }
+    { const c = pts[pts.length - 1], f = dirAt(pts, cum, len - 8, 8); boxes.push([r1(c[0]), r1(c[1]), d3(f[0]), d3(f[1])]) }
+    const run = Math.round(len - D.gridRun), top = pts[pts.length - 1]
+    drop.push({ name: I.king, to: I.king, place: [r1(top[0]), r1(top[1])], len: run, start: [r1(ln[0]), r1(ln[1])], line: [r1(ln[0]), r1(ln[1]), d3(lf[0]), d3(lf[1])], pass: r1((meta.outland?.trails?.hw ?? meta.trails.hw) + D.passSlack), boxes, grid, limitTicks: Math.round((run / D.speedForLimit) * rules.tickHz) + D.limitSlackTicks })
+  }
+}
 // (two to one place: told apart)
 for (const c of drop) { const same = drop.filter((q) => q.name === c.name); if (same.length > 1 && !/ · [AB]$/.test(c.name)) same.forEach((q, i) => { q.name += ` · ${'AB'[i]}` }) }
 

@@ -125,3 +125,10 @@ triangles, draws and blades), −0.07 on `town`. The far trees are image cards (
   outland grid (a re-bake). Bigger bumps to make up the number would be lumps the valley doesn't have.
 - **The bare patches** have a sharp painted edge (the valley's mask is blurred): the outcrops stand by the noise's
   field instead (`map.bareRaw`). A softer paint edge if they read as stickers.
+
+## 2026-12-06 — the tyres' dust out there
+
+The dust (`Dust.ts`) read the ground with `maskAt` — the box's mask, zeros past it: every rock face of the outland
+threw the grass's thin brown earth (0.50, 0.45, 0.32). Now past the box it reads `outlandMaskAt`, the outland's ground
+as it's painted: rock grey off its rock (0.56, 0.54, 0.50 — the valley's), and as much of it as the valley's rock
+throws (spinning on the outland's bare rock: 10 brown puffs → 21 grey ones). 0.36 µs a wheel a frame.

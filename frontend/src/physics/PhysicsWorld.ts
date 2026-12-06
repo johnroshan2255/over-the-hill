@@ -28,6 +28,11 @@ export const Groups = {
    *  of (main.ts camGroups — 2026-11-29: on foot it slid into the buildings and the tower). Thin posts and legs aren't:
    *  the camera would jump in front of each it passed. */
   Place: 0x0400,
+  /** THE WALKERS' QUERY (Character.ts — the character controller's): NO COLLIDER IS A MEMBER, so nothing in the solver
+   *  changes. A car meets walkers by its convex HULLS (their filter lets this in) and never by its triangle mesh (the
+   *  query leaves VehicleMesh out; a parked car's fixed mesh — Vehicle.carSolid — refuses it): a capsule swept along
+   *  2 000 – 33 000 triangles was 15× the cost of the open ground, 85 ms frames on a phone (2026-12-06). */
+  Walker: 0x0800,
 } as const
 export const group = (member: number, filter: number) => ((member & 0xffff) << 16) | (filter & 0xffff)
 /** What a static trimesh meets: everything but a car's body mesh (see Groups.VehicleMesh). */

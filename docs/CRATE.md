@@ -41,6 +41,8 @@ beside it. Drive or walk up to it (within `reach`, 3.2 m) and it opens: **+200 â
 - **The hill point**: a co-op KING OF THE HILL course on the plate, **"Island Lookout"** (`docs/events/KING.md` â€” not
   "Lookout Peak": that's a valley region's name); a room at the bays called to king of the hill plays it (`rules.here`,
   `docs/EVENTS.md`).
+- **The island's race** (2026-12-06): a co-op DROP RACE, "Island Lookout", from the spur up to the same plate, round
+  the island's roads (`docs/events/DROP.md`, "The island's race").
 - **Its cost**: see `docs/PERF.md`'s log (2026-12-05).
 
 ## The rules

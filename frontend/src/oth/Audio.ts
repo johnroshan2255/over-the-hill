@@ -60,13 +60,16 @@ const moved = (p: AudioParam, v: number, t: number, small: number): boolean => {
 }
 /** Glide `p` to `v` (time constant tc, from t) — if it's moved enough to hear. */
 function glide(p: AudioParam, v: number, t: number, tc: number): void {
+  // (A VALUE THAT ISN'T A NUMBER IS LEFT OUT: an AudioParam throws on it, and the throw took the rest of the frame with
+  //  it — every frame, while it lasted: 101 508 of them in one evening, 2026-12-06. The sound holds where it was)
+  if (!Number.isFinite(v)) return
   if (!moved(p, v, t, 0.004)) return
   p.cancelScheduledValues(t)
   p.setTargetAtTime(v, t, tc)
 }
 /** Set `p` to `v` at once (a level eased by the caller, a pan) — if it's moved enough to hear. */
 function setParam(p: AudioParam, v: number, t: number): void {
-  if (moved(p, v, t, 0.002)) p.value = v
+  if (Number.isFinite(v) && moved(p, v, t, 0.002)) p.value = v
 }
 /** A call playing: where it is (it's re-panned as the camera turns). */
 interface Voice { kind: CallKind; x: number; z: number; pan: StereoPannerNode }
@@ -190,6 +193,7 @@ export class OthAudio {
    *  the machine-gun repeat"). False when none is loaded yet. */
   private take(set: string, n: number, gain: number, rate = 1, at = 0): boolean {
     const ctx = this.ctx!
+    if (!Number.isFinite(gain + rate + at)) return true
     let i = Math.floor(Math.random() * n)
     if (n > 1 && i === this.lastTake.get(set)) i = (i + 1) % n
     const buf = this.sfx.get(`${set}_${i}.mp3`)
@@ -210,7 +214,7 @@ export class OthAudio {
    *  noise). Blows close together (scraping along a wall: a blow every step) make one sound, not a rattle. */
   impact(kind: 'crash' | 'glass' | 'boom', k = 1): void {
     const ctx = this.ctx
-    if (!ctx || this.muted) return
+    if (!ctx || this.muted || !Number.isFinite(k)) return
     if (kind === 'crash' || kind === 'glass') {
       const K = Math.max(0, Math.min(1, k)), now = ctx.currentTime
       if (kind === 'crash') {

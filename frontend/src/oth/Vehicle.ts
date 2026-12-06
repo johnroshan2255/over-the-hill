@@ -311,11 +311,19 @@ export class Vehicle {
   async setCar(id: string): Promise<void> {
     if (this.loading || id === this.id) return
     this.loading = true
+    // (2026-12-06 — the user: "when i switch back … game stuck, car was not showing, in garage no cars showing": a model
+    //  that failed to load left `loading` set for good — every change of car after it ignored — and threw into the
+    //  garage's way out, which stopped half-way. Now the model is loaded FIRST, nothing of the car we're in touched till
+    //  it's in; failed, we stay in it and the caller is told (it throws); `loading` let go whatever happens)
+    const def = vehicleDef(id)
+    let truck: TruckModel
+    try { truck = await loadVehicle(def.id) } catch (e) { this.loading = false; throw e }
+    try { this.putCar(def, truck) } finally { this.loading = false }
+  }
+  private putCar(def: ReturnType<typeof vehicleDef>, truck: TruckModel): void {
     if (this.sim) this.onCarChange?.()
     // (the car left: its damage kept for when it's driven again — not mended by changing cars)
     if (this.id) { const snap = this.damage?.snapshot(); if (snap) this.dented.set(this.id, snap); else this.dented.delete(this.id) }
-    const def = vehicleDef(id)
-    const truck = await loadVehicle(def.id)
     let at: { x: number; z: number; heading: number }
     if (this.sim) {
       const t = this.sim.body.translation()
@@ -348,7 +356,6 @@ export class Vehicle {
     this.sim.place(ax, this.physics.surface(ax, az, this.map.height(ax, az)) + 0.6, az, at.heading)
     this.readPose(this.curP, this.curQ)
     this.prevP.copy(this.curP); this.prevQ.copy(this.curQ)
-    this.loading = false
   }
 
   /** Moved by (dx, dy, dz) as it drives — the same speed, the same spin (the crossing: the same road in another world). */
@@ -574,6 +581,7 @@ export class Vehicle {
   /** Fixed step (60 Hz), before world.step(). */
   fixed(dt: number): void {
     if (!this.sim || this.loading) return
+    if (!this.sane()) return
     if (this.parked) {
       // LEFT BEFORE IT STOOD (park): live till it stands on its wheels — nobody at the controls, the brakes locked —
       // then held; whatever it is doing after 4 s, held (the ground under it goes with its driver)
@@ -654,6 +662,33 @@ export class Vehicle {
       }
     }
     this.watchEnd()
+  }
+
+  /** Where the car last was a pose (the start of a step whose body was all numbers). */
+  private readonly good = { x: NaN, z: NaN, heading: 0 }
+  /**
+   * NEVER A CAR THAT ISN'T A NUMBER (2026-12-06 — the user: "game stuck, car was not showing, in garage no cars
+   * showing"; the dev server's log: a crash heard at NaN, then the tyres' sound NaN every frame for an hour and a half):
+   * a body whose place, turn or speed isn't numbers is drawn nowhere, the camera after it, and it stays so — whatever
+   * put it there. It's SET DOWN AGAIN where it last was a pose (else on the map's first track), its drivetrain new, its
+   * speed nothing; false that step. Every step: thirteen numbers read.
+   */
+  private sane(): boolean {
+    const b = this.sim.body, t = b.translation(), r = b.rotation(), v = b.linvel(), w = b.angvel(), g = this.good
+    if (Number.isFinite(t.x + t.y + t.z + r.x + r.y + r.z + r.w + v.x + v.y + v.z + w.x + w.y + w.z)) {
+      g.x = t.x; g.z = t.z; g.heading = this.sim.heading
+      return true
+    }
+    console.warn(`${this.id}: its physics weren't numbers — set down again where it last was`)
+    const at = Number.isFinite(g.x + g.z + g.heading) ? g : startOf(this.map)
+    b.resetForces(true); b.resetTorques(true)
+    this.retune()
+    this.physics.follow(at.x, at.z)
+    this.sim.place(at.x, this.physics.surface(at.x, at.z, this.map.height(at.x, at.z)) + 0.6, at.z, at.heading)
+    this.w0.on = false
+    this.readPose(this.curP, this.curQ)
+    this.prevP.copy(this.curP); this.prevQ.copy(this.curQ)
+    return false
   }
 
   // ------------------------------------------------------------------------------------------- damage (Damage.ts)
@@ -761,8 +796,13 @@ export class Vehicle {
     const at = b.translation()
     if (Math.hypot(at.x - s.px - s.vx * dt, at.y - s.py - s.vy * dt, at.z - s.pz - s.vz * dt) > 0.5) return
     const g = this.physics.pw.world.gravity.y * b.gravityScale()
+    // (a body whose mass isn't counted yet — its colliders new — divides by nothing: no blow read from that step)
+    if (!(m > 0)) return
     const dx = v.x - s.vx - (s.fx / m) * dt, dy = v.y - s.vy - (s.fy / m + g) * dt, dz = v.z - s.vz - (s.fz / m) * dt
     const d = Math.hypot(dx, dy, dz)
+    // (a change of velocity that isn't a number is no blow — let in, it put NaN into the damage, the damage into the
+    //  physics, and the car and the camera were nowhere: 2026-12-06)
+    if (!Number.isFinite(d)) return
     if (d > this.peakDv) this.peakDv = d
     if (d < DAMAGE.crash.minDv * 0.8) return
     this.blow(dx, dy, dz)
@@ -1735,11 +1775,14 @@ function beamMaterial(): GFX.ShaderMaterial {
  *  (two triangle meshes do not meet each other): the inner pieces, a few dozen of a hand's size, joined into SECTIONS
  *  along the car, 0.6 m each, each wrapped (our car's mesh is a thin shell: coming at it, it slipped between small
  *  pieces, a quarter of a metre in, measured; a few big solid ones stop it). Metal on metal either way. */
-export function carSolid(R: typeof RAPIER, shape: { mesh: Float32Array; hulls: Float32Array[]; front: number; rear: number }, friction = 0.6): RAPIER.ColliderDesc[] {
+/** A car's wheels, for what a walker meets of it (carSolid): the hubs (car space), the tyre's radius and half width. */
+export type CarWheels = { pos: [number, number, number][]; radius: number; halfWidth: number }
+export function carSolid(R: typeof RAPIER, shape: { mesh: Float32Array; hulls: Float32Array[]; front: number; rear: number; wheels?: CarWheels }, friction = 0.6): RAPIER.ColliderDesc[] {
   const out: RAPIER.ColliderDesc[] = []
   const idx = new Uint32Array(shape.mesh.length / 3)
   for (let i = 0; i < idx.length; i++) idx[i] = i
-  out.push(R.ColliderDesc.trimesh(shape.mesh, idx).setCollisionGroups(group(Groups.Static | Groups.StaticMesh, STATIC_MESH_FILTER)).setFriction(friction))
+  // (walkers meet it by its inner blocks below, not its triangles — Groups.Walker)
+  out.push(R.ColliderDesc.trimesh(shape.mesh, idx).setCollisionGroups(group(Groups.Static | Groups.StaticMesh, STATIC_MESH_FILTER & ~(Groups.Player | Groups.Monster | Groups.Walker))).setFriction(friction))
   const all: number[] = []
   for (const h of shape.hulls) for (let i = 0; i < h.length; i++) all.push(h[i])
   const L = 0.6, nSec = Math.max(1, Math.ceil((shape.rear - shape.front) / L))
@@ -1749,6 +1792,14 @@ export function carSolid(R: typeof RAPIER, shape: { mesh: Float32Array; hulls: F
     const d = pts.length >= 12 ? R.ColliderDesc.convexHull(new Float32Array(pts)) : null
     if (d) out.push(d.setCollisionGroups(group(Groups.Static, Groups.VehicleMesh)).setFriction(friction))
   }
+  // WHAT A WALKER MEETS (2026-12-06): its inner blocks themselves and a box per wheel, as your own car's (VehicleSim) —
+  // query-only (their filter Walker alone, a member of nothing: no contact with anything). Not the sections above:
+  // cut from the blocks' corners, a long block (the doors) left its middle slices empty or the roof's alone — a walker
+  // went through the side. Not the triangles: they cost the walkers' controller 3 ms a try.
+  const walker = group(Groups.Static, Groups.Walker)
+  for (const h of shape.hulls) { const d = R.ColliderDesc.convexHull(h); if (d) out.push(d.setCollisionGroups(walker)) }
+  const w = shape.wheels
+  if (w) for (const p of w.pos) out.push(R.ColliderDesc.cuboid(w.halfWidth + 0.03, w.radius + 0.1, w.radius + 0.03).setTranslation(p[0], p[1] + 0.1, p[2]).setCollisionGroups(walker))
   return out
 }
 
@@ -1840,9 +1891,10 @@ export class RemoteCar {
   get paintColor(): GFX.Color { return this.uniforms.uPaint.value as GFX.Color }
   /** ITS OWN SHAPE for the physics (the companion's car — Companion.ts): the body as a triangle soup, its inner
    *  convex pieces, its nose and tail (z, car space); null until its model is in. */
-  get shape(): { mesh: Float32Array; hulls: Float32Array[]; front: number; rear: number } | null {
+  get shape(): { mesh: Float32Array; hulls: Float32Array[]; front: number; rear: number; wheels: CarWheels } | null {
     const m = this.model
-    return m ? { mesh: m.mesh, hulls: m.hulls, front: m.front, rear: m.rear } : null
+    // (its collider, simplified: a parked car of 30 000 triangles cost whoever touched it — 2026-12-06)
+    return m ? { mesh: m.collider, hulls: m.hulls, front: m.front, rear: m.rear, wheels: { pos: m.wheelPos, radius: m.wheelRadius, halfWidth: m.tyreHalfWidth } } : null
   }
   /** Its half width and half length (m). */
   get half(): { x: number; z: number } { return this.model ? { x: this.model.half.x, z: this.model.half.z } : { x: 1, z: 2.2 } }
@@ -1900,9 +1952,12 @@ export class RemoteCar {
   /** Car `id` (the catalogue's: offroader; a shelved one's: g500, e30) in `paint` — its model loaded once (loadModels caches it). */
   async setCar(id: string, paint: string): Promise<void> {
     if (id === this.id) { (this.uniforms.uPaint.value as GFX.Color).set(paint); return }
+    const was = this.id
     this.id = id
     const def = vehicleDef(id)
-    const truck = await loadVehicle(def.id)
+    // (a model that failed to load: this one as it was — asked for again, tried again)
+    let truck: TruckModel
+    try { truck = await loadVehicle(def.id) } catch (e) { if (this.id === id) this.id = was; throw e }
     if (this.id !== id) return
     holdVehicle(truck, 1); holdVehicle(this.model, -1)
     this.model = truck

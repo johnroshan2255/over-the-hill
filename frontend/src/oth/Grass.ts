@@ -758,7 +758,7 @@ class Cotton {
     const mat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: { ...uniforms, uCotton: { value: u }, uLumpy: { value: lumpy } },
-      defines: { ...rimDefines() },
+      defines: { ...rimDefines(), ...(new URLSearchParams(location.search).get('cottondbg') ? { COTTON_DEBUG: '' } : {}) },
       vertexShader: COTTON_VERT,
       fragmentShader: COTTON_FRAG,
     })
@@ -786,6 +786,7 @@ uniform vec4 uCotton; // the snapped origin (x, z), the lumps' reach, the sheet'
 uniform float uLumpy; // 1: the near sheet (lumpy), 0: the far (flat — 1 cm under the near's flat edge)
 ${FIELD_GLSL}
 out vec3 vColor;
+out float vSunk;
 vec3 unpackN(vec2 e) { vec2 n = e * 2.0 - 1.0; return vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y); }
 // the lumps' height over the ground (m): soft, ~0.6 m and ~0.25 m across
 float lumps(vec2 p) {
@@ -808,7 +809,13 @@ void main() {
   //  height at other points than the terrain's mesh, and wherever that mesh lay more than 5 cm under it the sunk
   //  sheet came up through the rock: lens-shaped patches in the rock's grey, round the camera only. The grass's edge
   //  as before: the extra sink only where k is under 0.3 — the sheet is under the ground there anyway)
-  vec3 wp = vec3(p.x, g + k * mix(0.11 - 0.01 * (1.0 - uLumpy), L, lk) - 0.05 * (1.0 - k) - 0.45 * (1.0 - smoothstep(0.0, 0.3, k)), p.y);
+  // (… and where NOTHING AT ALL grows, TEN METRES — 2026-12-06, the user's frame of grey rock beside the car: "it's
+  //  shown only near the car and under the car". The drawn ground is triangles over 2 m cells near you (4 m, 8 m
+  //  further), the sheet the true height every 25 cm (1 m far): in a crease or over a bump of rock the triangles cut
+  //  under the true surface — by more than the half metre on 1 % of the rock's 2 m cells, up to 3 m on a cliff, 7 m on
+  //  4 m cells (measured) — and the sunk sheet came up through them, round the camera only. Under the ground it's never
+  //  seen however deep; ?cottondbg=1 paints the sunk sheet magenta: none on screen at 48 rock spots)
+  vec3 wp = vec3(p.x, g + k * mix(0.11 - 0.01 * (1.0 - uLumpy), L, lk) - 0.05 * (1.0 - k) - 0.45 * (1.0 - smoothstep(0.0, 0.3, k)) - 10.0 * (1.0 - smoothstep(0.0, 0.1, k)), p.y);
   // the ground's normal (the box's, the world's past it), bent by the lumps' slope
   vec3 N;
   float eb = uBoxHalf - uInGrid.y;
@@ -824,6 +831,7 @@ void main() {
   vec3 V = normalize(uCamPos - wp);
   vec3 c = shade(col, N, V, 0.9, 0.03, 1.0, sunVisibility(p), 0.62) + headlight(col, N, wp);
   vColor = applyAtmos(c, wp);
+  vSunk = 1.0 - smoothstep(0.0, 0.3, k);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `
@@ -831,10 +839,16 @@ const COTTON_FRAG = /* glsl */ `
 ${FRAG_OUT}
 ${ATMOS_GLSL}
 in vec3 vColor;
+in float vSunk;
 void main() {
   gl_FragColor = vec4(vColor, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+#ifdef COTTON_DEBUG
+  // (?cottondbg=1 — a measurement: the sheet where it's meant to be SUNK, magenta; the rest not drawn)
+  if (vSunk < 0.5) discard;
+  gl_FragColor = vec4(1.0, 0.0, 1.0, 1.0);
+#endif
 }
 `
 

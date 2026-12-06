@@ -881,9 +881,8 @@ harness's: their place's radius past its 60 m reach, every spot water — the sa
 (0.3 ms on the laptop); now only what moved (its position, quaternion or scale, or its parent's). The same matrices.
 ~−0.4 ms a frame, ABBA. `?umw=0`: every one, every frame (the A/B).
 
-**The look's new costs** (the rock and the buildings, docs/LOOK.md 2026-12-06): the outcrops 0 … +0.23 ms (noise), the
-rock's broad relief +0.10 … +0.26 ms on a hillside of rock, 0 elsewhere (HIGH / ULTRA PCs only — phones don't run the
-relief); the buildings' crisp edges and finer occlusion: places.glb 3.1 → 3.6 MB, near triangles 1.4–2.6× (inside
+**The look's new costs** (the rock and the buildings, docs/LOOK.md 2026-12-06): the outcrops 0 … +0.23 ms (noise) (a broad
+relief in the rock's shader, +0.10 … +0.26 ms, taken out again the same day at the user's word — the look as before); the buildings' crisp edges and finer occlusion: places.glb 3.1 → 3.6 MB, near triangles 1.4–2.6× (inside
 70 m only; the far LODs unchanged).
 
 **The whole map, every way on a phone's CPU** (`waytour.mjs SET=all`, a production build, ×4): 151 ways, 186.5 km,
@@ -933,3 +932,91 @@ frame. **On a phone's CPU (×4, `outlandjob.mjs`): placed in 4.4 min (was 8.6), 
 placed (worst 80 ms; this morning 54 of 14 265, worst 128), none after.** The island's drive (`isletest.mjs`): two
 frames over 50 ms on the PC as before today's work — 83 ms in its first two seconds (the woods still being placed) and
 63 ms at the peak's first view; with `SETTLE=1` (placed first) none over 33 ms.
+
+## 2026-12-06 — what TOUCHING costs (the user's video: "fps drop to 50, 20 … when in human mode … the companion or my human run into the car collider"; then "it can happen with all kinds of colliders, even two cars — check all and fix all")
+
+**What it was.** The video: 143 fps, down to 50 … 10 while he and the companion walked into the parked car; the GPU ~1–3
+ms throughout, the CPU 4 → 15 … 85 ms. Profiled (`walkcar.mjs`): Rapier's character controller
+(`computeColliderMovement`) 27 % of all the CPU. **A car's collider was its exact render mesh — 12 000 – 33 000
+triangles** — and everything that touched it paid for them: the walkers' capsule swept along it (one try against the
+door 3.3 ms, the open ground 0.07), another car pushing it, a rock it leant on. And a slow frame steps the physics more
+to catch up (`PhysicsWorld.advance`, up to 4 steps a frame) — on a phone it ran away.
+
+**What changed:**
+- **the car's collider simplified** (`gameplay/vehicle/collisionMesh.ts`, built once per model — `loadModels collider`):
+  meshoptimizer's simplifier (quadric edge collapse, MIT — a dependency since; a 42 KB module, 15 KB gzipped, fetched
+  with the first car), the mesh welded first, its error held to 1 cm and raised only while it's over 2 000 triangles,
+  never past 5 cm: the garage's cars ~2 000 within 3.4 – 5.1 cm, the offroader 32 630 → 3 985 (its small parts floor
+  it). The same for the companion's and co-op's cars (`Vehicle.carSolid` via `RemoteCar.shape`). Never drawn. The
+  hulls inside the body (crashes, the ground) are still made from the exact mesh. `?carmesh=exact`: the old (the A/B).
+- **walkers meet a car by its HULLS** — the few convex pieces inside its body — not its triangles: a query-only group
+  (`Groups.Walker`; `Character.ts WALKER_MEETS`; the car's hulls and `carSolid`'s sections let it in, their triangle
+  meshes keep it out), and the wheel arches the hulls leave open closed by a box per wheel that only that query meets
+  (`VehicleSim` — no mass, no contact, never in a crash or on the ground). One try against the door: 3.3 ms → 0.3.
+  Pressed against the door, the bonnet, the rear and a wheel: he stands at the panel, as before (pictures checked).
+  The companion's and co-op's cars (`Vehicle.carSolid`) the same — their inner blocks and wheel boxes, walker-only:
+  the 0.6 m sections they had were cut from the blocks' corners, so a long block's middle (the doors) was left empty
+  or roof-high. **All 19 cars, both sides, as your own car and as theirs: he stops with his centre 0.27 – 0.34 m off
+  the panel** (his radius 0.3); in a real room of two (`coopwalkcar.mjs` — each into the other's car, its side and its
+  wheel): 0.44 – 0.53 m, the controller 0.3 – 0.4 ms a frame against it.
+
+**Measured** (`collidecost.mjs` — every kind of touch held for seconds: on foot into the car, a rock, a tree, a
+building's walls; in the car into a rock, a tree, the companion's car; ms a frame of the physics / the controller):
+
+| case | before | now | ×4 CPU before → now |
+|---|---|---|---|
+| walk · car (controller) | 2.82 (frames p95 13 ms) | **0.18** (p95 7.3; the open 9.1) | 56 → **5.1** (the open 6–11) |
+| car · car pushed (step) | 1.38 | **0.34** | 77 → **20** |
+| car · the companion's car (step) | — | — | 9.2 → **7.4** (driving 4–12) |
+| car · rock (step) | 1.08 (a 52 ms frame) | 0.24 | 12.8 → 13.6 (driving 11.8) |
+| walk · rock / tree / building, car · tree | 0.05 – 0.26 | the same | — |
+
+The whole map searched for any other heavy collider (the car carried to all 601 places, every triangle mesh over
+800 triangles listed): **none but the car's own** — the rest are boxes, cylinders, convex hulls and the ground. Driving
+on the autopilot (`drivecam.mjs` A, a phone's CPU): the same either way (no touching). `walkcar.mjs`: against the car
+p95 6.3 – 7.1 ms, with the companion pressed there too 6.6 – 7.6 (the open 11.9). The production build: the simplifier
+fetched, the same collider; TO PLAY 21.77 MB (`download.mjs`, which runs on Windows now too).
+
+**Left:** the physics' catch-up (4 steps a frame at most) still multiplies any slow step on a phone — nothing touching
+is slow now; `damagetest.mjs`'s two "no blow" checks fail at the start's bay with either collider (knocks against its
+camp, before this work — fewer now); `ramtest.mjs` needs `companion=enemy`, off since the enemy was (`features.ts`).
+
+## 2026-12-07 — the whole map DRIVEN, with the player's own settings (the user: "I travelled 500 m and got so many sudden fps drops … drive all the map, mark the places, fix them; maybe it's something else, so check a place drops twice; with the companion and without, him in his own car, and co-op")
+
+**A new harness that drives** (`scripts/harness/drivetour.mjs`): `waytour.mjs` carries the car (placeAt every frame —
+the streaming, never the car's own physics) and the autopilot crawls (~150 m a minute); here a driver of the harness's
+own takes the controls (`Vehicle.pilot`, as the autopilot does), looks ahead along each valley track and outland road,
+slows for its bends (22 m/s on the straights) and is put back on the line when stuck, rolled or off it (a reset — the 3 s
+after one not counted). The car repaired at each way's start (damage is on: a wrecked car can't drive). Chrome's profiler
+on; a frame of 25 ms or more is a DROP (the PC at ULTRA: a frame is ~3–6 ms) with its place and the functions in it.
+`PLAIN=1` the game as the player has it (sound, tips, the tour, the solo race's offers, the clock running); `AGAIN=
+drops.json` drives only a stretch round each drop of an earlier run (250 m before, 120 m after) — a place that drops
+twice is the place's; `COMPCAR=1` the companion in his own car, following; `COOP=n` a room of n in a convoy, 30 m apart
+(the server on :5280); `TRACE=` Chrome's trace of each way.
+
+**The player's settings** (their Chrome's `overhill.settings.v1` / `progress.v1`, read 2026-12-07): ULTRA, resolution
+auto on a 1536 × 864 screen at 125 %, the steppe, the companion a friend, the bot, events, damage, the FPS overlay, sound —
+and NIGHT (23:48, the clock running), at (−713, 731). Every run below: `PLAIN=1 QS=hour=23.8&car=steppe&companion=friend`.
+
+**The results — one browser alone, nothing else of the harness's running:**
+- every valley track (68): alone, **0.0008 %** of frames ≥ 25 ms (11 of 1 379 243), the worst 38 ms (tracks 9–67 of
+  that pass mostly hopped — the car wrecked); again with the car repaired, beside a second browser, 25 km: 0.0105 % (31 of
+  294 190), single frames of 25–36 ms but for one cluster as the other browser loaded — and the four places that had
+  dropped most, driven again twice each: none came back at its place;
+- the outland's roads' 21 worst places from a tour run beside others (163–756 ms there): driven again alone, **20 with
+  no frame ≥ 25 ms** (the worst 8–26 ms), one with four of 25–35 ms;
+- track 0 (3.3 km) three ways: the companion off — riding with you — in his own car: p50 4.0–4.1 ms, p99 6.5–6.7, no
+  drop in any; the FPS overlay (MiniStats) on / off, three each, interleaved: no difference;
+- co-op, two in a room on this one PC, two tracks in a convoy: 0.014 % (13 of 94 249), the worst 35 ms;
+- the land's shadow with the clock running (`TerrainShadow`): re-baked every 1.5° of sun — a bake ~9 s in its worker,
+  so the worker never rests (one core); its landing every ~9 s is no long frame (none ≥ 20 ms parked a minute, either way).
+
+**No place on the map drops by itself.** The big drops the first tours saw (100–750 ms, clusters of half a second at a
+time, frames holding no samples or more than their own length) came from the MACHINE: three or more of the harness's
+browsers at once, and the PC then at **39.1 of its 40.7 GB of commit** (Chrome 11.3 GB, the Android emulator 5.8 GB,
+22 node processes — the other projects' dev servers among them). And the emulator (the Pixel 7 AVD) had never finished
+booting — its boot animation running for hours, its compositor ~200 CPU-minutes, drawn on the same GPU as the game:
+the likeliest cause of the drops the user saw. Nothing in the game changed for this round.
+
+**Left:** the outland's roads not all driven alone (the 21 worst of the tour beside others were); a real window
+(`HEADFUL=1`) not measured; the shadow's worker never rests while the clock runs (by night it bakes the MOON's shadows — Atmosphere puts the moon in uSunDir, so they are drawn): a core a phone could use, not changed.

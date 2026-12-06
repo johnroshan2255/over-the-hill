@@ -148,3 +148,14 @@ not widened to make up). `?grassamt=0.7` brings the field before back (the A/B).
 (`abq.mjs "grassamt=0.7|" spawn,omeadow 4`): blades drawn 185 555 → 129 802 at the start; the frame within the noise
 (spawn 3.16 → 3.36 ms, its runs 2.8–3.5; the outland meadow 2.42 → 2.44) — the grass a small share of the frame here;
 on a phone's GPU it should show (measure it with the phone's runs).
+
+## 2026-12-06 — the cotton through the rock (the user's frame: a pale patch on grey rock by the car, "shown only near the car and under the car")
+
+The cotton is sunk where nothing grows — half a metre (2026-12-02). But the drawn ground is triangles over 2 m cells
+near you (4 m and 8 m further out) and the sheet takes the true height every 25 cm (1 m far): in a crease or over a
+bump of rock the triangles cut UNDER the true surface — by more than 0.45 m on 1 % of the rock's 2 m cells (up to 3 m
+on a cliff), on 10–20 % of its 4 m cells (up to 7 m) — and the sheet came up through them as a patch round the camera.
+Now, where nothing at all grows (growth under 0.1), it goes TEN METRES down (`Grass.ts` COTTON_VERT); the grass's edge
+as before. Unseen however deep, the same triangles: no cost. `?cottondbg=1` paints the sunk sheet magenta (a
+measurement); `scripts/harness/cottonrock.mjs`: 24 rock spots, the valley's and the outland's, 11° – 33° — none on
+screen (before: slivers in the creases, 140 px at the North Ridge); 48 spots: one pixel at a grass edge.

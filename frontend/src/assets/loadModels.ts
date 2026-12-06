@@ -3,6 +3,7 @@ const { GLTFLoader, mergeGeometries } = GFX
 import hullUrl from './models/vehicles/boat_hull.lod0.glb?url'
 import { vehicleDef, type VehicleDef } from '../gameplay/vehicle/catalogue'
 import { bodyHulls, triangles } from '../gameplay/vehicle/hulls'
+import { collisionMesh, collisionReady } from '../gameplay/vehicle/collisionMesh'
 import { dropHidden } from './underCabin'
 import { separateMeshes } from '../oth/coplanar'
 /** NOTHING IN ONE PLANE, the car as loaded (2026-12-03 — docs/ZFIGHT.md): the faces of one part lying in one plane — a
@@ -68,8 +69,11 @@ export interface TruckModel {
   overhang: { front: number; rear: number }
   /** Half the tyre width (m), from the wheel mesh: the tyre envelope samples its tread edges too. */
   tyreHalfWidth: number
-  /** Body + glass + closed doors as one triangle soup (xyz… per corner): the car's exact collider. */
+  /** Body + glass + closed doors as one triangle soup (xyz… per corner): the car's exact shape (its hulls are cut from it). */
   readonly mesh: Float32Array
+  /** `mesh` with ≤ 2 000 triangles (gameplay/vehicle/collisionMesh): the car's collider — what walkers, cars, rocks
+   *  and trees touch (12 000 – 33 000 triangles cost every touch — 2026-12-06). */
+  readonly collider: Float32Array
   /** Convex pieces cut from `mesh` (gameplay/vehicle/hulls): the body against terrain and formations. */
   readonly hulls: Float32Array[]
   /** Body texture, or null for flat-coloured models (colour is in the vertices). */
@@ -303,7 +307,8 @@ export function loadVehicle(id: string, onProgress?: (f: number) => void): Promi
       if (e.lengthComputable) total = e.total
       onProgress?.(Math.min(1, e.loaded / total))
     })
-    p = Promise.all([car, loadHull()]).then(([g, hull]) => {
+    // (the collider's simplifier with it — collisionMesh: the model's `collider` is made when the car is built)
+    p = Promise.all([car, loadHull(), collisionReady()]).then(([g, hull]) => {
       const m = bakeVehicle(g.scene, def)
       // (the paint mask has read the full image: now the size this device draws)
       if (m.map && detail.maxTexture) m.map = downscaleTexture(m.map, detail.maxTexture)
@@ -1059,7 +1064,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
   for (const g of [body, wheel, glass, steeringWheel]) if (g) (g.computeBoundingBox(), g.computeBoundingSphere())
   const bb = body.boundingBox!.clone()
   const tyreHalfWidth = (wheel.boundingBox!.max.x - wheel.boundingBox!.min.x) / 2
-  let mesh: Float32Array | undefined, hulls: Float32Array[] | undefined
+  let mesh: Float32Array | undefined, hulls: Float32Array[] | undefined, collider: Float32Array | undefined
   if (doors.length) bb.union(outline)
   if (map) map.colorSpace = GFX.SRGBColorSpace
   const paintMap = map ? buildPaintMap(map, !!def.whitePaint) : null
@@ -1088,6 +1093,11 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
         ...doors.flatMap((d) => [{ g: d.body, at: d.hinge }, { g: d.glass, at: d.hinge }]),
         // (a part may be an empty placeholder — a door glass with no vertices: switching to it threw here)
       ].filter((p) => p.g?.getAttribute('position')).map((p) => ({ position: p.g!.getAttribute('position').array, index: p.g!.index?.array ?? null, offset: p.at }))))
+    },
+    get collider() {
+      // (?carmesh=exact — the A/B: the render mesh as the collider, as before 2026-12-06)
+      const exact = typeof location !== 'undefined' && new URLSearchParams(location.search).get('carmesh') === 'exact'
+      return (collider ??= exact ? this.mesh : collisionMesh(this.mesh))
     },
     get hulls() {
       // (?hulls=old — the A/B: the 92-piece hulls of before 2026-11-29, hulls.ts)

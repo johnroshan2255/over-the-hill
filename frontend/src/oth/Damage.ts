@@ -295,6 +295,9 @@ export class CarDamage {
   hit(px: number, py: number, pz: number, dx: number, dy: number, dz: number, dv: number, kind: 'crash' | 'shot' = 'crash'): void {
     // (THE ARMOUR the garage fitted — docs/GARAGE.md: a crash's force less what it takes; told to the others as it
     //  landed, so their copy of the car takes the same)
+    // (a blow that isn't numbers — a step gone wrong, a word garbled on the wire — never reaches the metal, the wheels or
+    //  the engine: NaN there went on into the physics and was kept with the car, 2026-12-06)
+    if (!Number.isFinite(px + py + pz + dx + dy + dz + dv)) return
     if (kind === 'crash') dv *= this.toughness
     this.tell(['hit', px, py, pz, dx, dy, dz, dv, kind])
     const shot = kind === 'shot'
@@ -413,7 +416,7 @@ export class CarDamage {
   /** A hard LANDING on wheel k: its shock on its stops at `sv` m/s — the axle bends, the tyre may burst. */
   landing(k: number, sv: number): void {
     const w = this.wheels[k], L = C.landing, W = C.wheel
-    if (w.off || sv < L.bendFrom) return
+    if (!w || w.off || !Number.isFinite(sv) || sv < L.bendFrom) return
     this.tell(['land', k, sv])
     const h = this.hub[k], was = w.bend
     w.bend = Math.min(W.maxCamber * 1.25, w.bend + L.bendPerMs * (sv - L.bendFrom))

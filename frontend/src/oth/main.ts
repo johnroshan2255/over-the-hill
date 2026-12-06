@@ -5,7 +5,7 @@ import { gameplayStart, gameplayStop, happytime, initPlatform, inviteLink, loadi
 import { KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
 import { SECRET } from './Wardens'
 import { type Camp, continueRequested, loadProgress, requestContinue, saveProgress } from '../save'
-import { gameParams, loadSettings, type Settings } from '../settings'
+import { gameParams, loadSettings, saveSettings, type Settings } from '../settings'
 import { MapFog } from './MapFog'
 import { Survey } from './Survey'
 import { SurveyNote } from './SurveyNote'
@@ -64,6 +64,7 @@ import { ActionWheel, ICONS } from './Wheel'
 import { Say } from './Say'
 import { Chat } from './Chat'
 import { CoopEvents } from './Events'
+import { SoloRace } from './SoloRace'
 import { TITLE_NAMES, remotePlane, type PlaneGone } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
@@ -651,6 +652,10 @@ async function boot() {
   })
   /** THE ROOM'S EVENTS (Events.ts — docs/EVENTS.md): shown and joined; made with the session. */
   let coopEvents: CoopEvents | null = null
+  /** THE SOLO TIME RACE (SoloRace.ts — 2026-12-06): offered now and then in solo play; made once the tour is (below) */
+  let soloRace: SoloRace | null = null
+  /** (its waypoint — the GPS's while one runs: set, given back) */
+  let soloWp: object | null = null
   const eventPays: number[] = []
   /** WHAT HOLDS OUR CAR ON ITS BRAKES — an event's count, a seeker's wait, the repair kit, a shop's bay: each its own
    *  hold, the car held while any is (one flag shared, the first to let go let go for all — a kit used in a count) */
@@ -800,7 +805,7 @@ async function boot() {
   guide.setWorld(world.id, world.map, obstacles(world))
   // (the objective's own waypoint arrives quietly — its line says what's next; an "Arrived" toast there buried "your
   //  notes are done")
-  guide.onArrive = (w) => { if (w === objWp) return; toast(`Arrived · ${w.name}`, 3200); audio.chime() }
+  guide.onArrive = (w) => { if (w === objWp || w === soloWp) return; toast(`Arrived · ${w.name}`, 3200); audio.chime() }
   // THE AUTOPILOT (Autopilot.ts — 2026-11-11, the user: "an option to turn on autopilot and off, so it will safely go
   // there"): it drives the 4×4 along the GPS's route; O, the action wheel, the button over the speed. The player's
   // hands on the controls take it back
@@ -835,6 +840,7 @@ async function boot() {
     if (who) for (const o of who) othersOut.push(o)
     // (co-op: the room's event — its start ring, then its own place: a diamond on the map and the minimap)
     coopEvents?.marks(othersOut)
+    soloRace?.marks(othersOut)
     if (marks) for (const o of marks) if (regions.open(o.x, o.z)) othersOut.push(o)
     return othersOut
   }
@@ -1290,6 +1296,15 @@ async function boot() {
   /** THE GARAGE's pick taken where you are (2026-11-05, the user: "car to bike must be chosen where we choose the jeep
    *  and the BMW"): the car (another model swapped in; you're put in it — it's brought to you if it's far), or a
    *  two-wheeler (taken off the car beside you — on foot, beside you; the car parked where it is). */
+  /** A car whose model wouldn't load (the network, the server): said — we stay in the car we're in; asked for again,
+   *  it's fetched again (loadModels forgets a failed load). */
+  const carFailed = (id: string) => {
+    toast(`Couldn't load the ${vehicleDef(id).name} — try again in a moment`, 4500)
+    // (the garage's pick saved as the car driven: put back to the one we're in — the garage, the title and a Continue
+    //  agree with what we drive; picked again, it's tried again)
+    const st = loadSettings()
+    if (car.id && st.car !== car.id && (st.ride ?? 'car') === 'car') { st.car = car.id as Settings['car']; saveSettings(st) }
+  }
   const applyRide = async (r: 'car' | 'moto', carId: string) => {
     if (cut || !car.sim) return
     if (flying) { toast('Land and get out of the plane first'); return }
@@ -1298,7 +1313,10 @@ async function boot() {
     clearFallen(r === 'moto' ? moto : undefined)
     if (r === 'car') {
       // (each car its own paint — settings `paints`; none: its factory colour)
-      if (car.id !== carId) { car.paint = loadSettings().paints[carId] ?? null; await car.setCar(carId) }
+      if (car.id !== carId) {
+        car.paint = loadSettings().paints[carId] ?? null
+        try { await car.setCar(carId) } catch (e) { console.error('the car would not load', e); carFailed(carId); car.paint = loadSettings().paints[car.id] ?? null }
+      }
       if (riding) { toggleRide(two); return }
       if (onFoot) {
         const p = hero.pos.clone(), h = hero.heading
@@ -1842,6 +1860,23 @@ async function boot() {
     onEnd: (completed) => { if (completed) objectives.taught() },
   })
   keyGate = (e) => tour.gate(e)
+  // THE SOLO TIME RACE (SoloRace.ts): offered while we drive our own car in solo play, nothing else on (not the tour,
+  // a menu, the map, the garage, a ladder, the plane); its place the GPS's waypoint while it runs — set over the
+  // objective's or the player's own (it was accepted), given back after
+  soloRace = new SoloRace({
+    map: () => world.map, camera, scene, pos: () => ride.pos,
+    canOffer: () => !coop && !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !tour.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
+    live: () => !coop && !behindTitle,
+    toast, chime: () => audio.chime(), tick: () => audio.tick(),
+    say: (l) => { if (audio.announcer) audio.say(l); else if (/^[123]$/.test(l)) audio.tick(); else if (l !== 'hurry_up') audio.chime() },
+    pay: (n) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
+    gps: (t) => {
+      if (!t) { if (soloWp && guide.waypoint === soloWp) guide.set(null); soloWp = null; if (!guide.waypoint) objectives.gpsAgain(); return }
+      if (guide.waypoint === objWp) objWp = null
+      guide.set({ world: world.id, x: t.x, z: t.z, name: t.name }, ride.pos)
+      soloWp = guide.waypoint
+    },
+  })
   const startTour = () => { releaseMouse(); note.close(); tour.start() }
   /** THE NOTE'S MOMENTS (twice a second): the tracker for the region you're in while its note's open; a locked region's
    *  tower reached — however you came, car, bike or on foot — its note shown, the first time each visit (40 m). */
@@ -2445,9 +2480,13 @@ async function boot() {
     g.ui = null
     garageLog.push(`out ${g.s.l.id}`)
     void fadeAround(async () => {
-      // (the car looked at put back for the one driven; its own paint on it)
-      if (car.id !== g.driven) { car.paint = loadSettings().paints[g.driven] ?? null; await car.setCar(g.driven) }
-      else car.setPaint(loadSettings().paints[car.id] ?? null)
+      // (the car looked at put back for the one driven; its own paint on it — a car that won't load (its model failed)
+      //  leaves us in the one in the bay, said; the way out goes on whatever: half-way, the world stayed hidden, the
+      //  camera on the turntable, the pause menu shut — the game "stuck", 2026-12-06)
+      if (car.id !== g.driven) {
+        car.paint = loadSettings().paints[g.driven] ?? null
+        try { await car.setCar(g.driven) } catch (e) { console.error('garage: the car would not load', e); carFailed(g.driven); car.setPaint(loadSettings().paints[car.id] ?? null) }
+      } else car.setPaint(loadSettings().paints[car.id] ?? null)
       garageFocus(g, false)
       car.show = null
       const at = clearSpot(g.s)
@@ -2585,9 +2624,11 @@ async function boot() {
     const paintOf = (id: string) => loadSettings().paints[id] ?? factoryPaint(id)
     const bring = async (id: string, onProgress?: (f: number) => void) => {
       if (menuStage !== st || st.id === id) return
-      await loadVehicle(id, onProgress)
-      if (menuStage !== st) return
-      await show.setCar(id, paintOf(id))
+      try {
+        await loadVehicle(id, onProgress)
+        if (menuStage !== st) return
+        await show.setCar(id, paintOf(id))
+      } catch (e) { console.error('garage: the car would not load', e); carFailed(id); return }
       if (menuStage !== st || show.id !== id || !show.model) return
       st.id = id
       const m = show.model
@@ -2656,10 +2697,10 @@ async function boot() {
     if (car.id === id || garage !== g) return
     // (its model fetched first — once: loadVehicle keeps one promise a car, so a car asked for twice downloads once —
     //  the screen shows how far it's come)
-    await loadVehicle(id, onProgress)
+    try { await loadVehicle(id, onProgress) } catch (e) { console.error('garage: the car would not load', e); carFailed(id); return }
     if (garage !== g || car.id === id) return
     car.paint = loadSettings().paints[id] ?? null
-    await car.setCar(id)
+    try { await car.setCar(id) } catch (e) { console.error('garage: the car would not load', e); carFailed(id); return }
     if (garage !== g) return
     car.sim?.place(g.at.x, g.at.y + 0.35, g.at.z, g.at.heading)
     g.settle = 0.7
@@ -3322,6 +3363,7 @@ async function boot() {
     if (coopSpread > 0 && (coopSpread -= dt) <= 0) spreadOut()
     coop?.frame(dt, localNow())
     coopEvents?.update(dt)
+    soloRace?.update(dt)
     dailyCrate.update(dt)
     carShove(dt)
     garageWatch(dt)
@@ -4074,6 +4116,11 @@ async function boot() {
     get sceneKids() { return scene.children.filter((o) => o.visible).length },
     /** (the harness — coopevent.mjs) the room's event as this game shows it; (coopcost.mjs MODE=event) shown or not */
     get events() { return coopEvents },
+    get soloRace() { return soloRace },
+    /** (the harness) the menus' garage — its car on the turntable */
+    get menuStage() { return menuStage },
+    /** (the harness) why a shop's garage would not open: what garageWatch asks */
+    get garageGate() { return { near: garageNear?.l.name ?? null, quiet: +garageQuiet.toFixed(2), driving, onFoot, riding, flying, passenger: !!passenger, cut: !!cut, camHold: !!camHold, climb: !!climb, pause: !!pause, behindTitle, map: mapView.isOpen, sim: !!car.sim, at: shops.markAt(car.pos.x, car.pos.z)?.l.name ?? null } },
     setEvents: (on: boolean) => { eventsOn = on },
     /** (the harness — coopsurvey.mjs) the crew's survey as this game has it; the regions unlocked here; a region's
      *  places and tower; the region a spot is in */
@@ -4122,6 +4169,7 @@ async function boot() {
     thirdPerson: () => { fpp = false; chase.snap() },
     get fpp() { return fpp },
     get camDir() { const d = camera.getWorldDirection(new GFX.Vector3()); return [d.x, d.y, d.z] },
+    get camPos() { return [camera.position.x, camera.position.y, camera.position.z] },
     startBot,
     stopBot,
     /** (co-op) gathering on foot (scripts/harness/gathertest.mjs) */

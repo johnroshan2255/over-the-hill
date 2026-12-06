@@ -368,14 +368,13 @@ outside it will look real"*.
   repair shops (40 m), the bridges' ends (14 m), the start's road and pad (16 m), the island's box (+ 20 m). Written into
   the inner grid (2 m) before the normals; the physics reads the same grid. The prep's cache key includes it.
   `?outcrops=0`: the old ground (the A/B); `?prepcache=0`: the prep run again, the cache not read.
-- **The rock's BROAD relief** (`rockRelief.ts rockBroad`, Terrain.ts after the fine creases): the fine relief is
-  centimetres and gone past ~0.9 m a pixel — from a car's roof or the air a rock patch was one smooth sheet. Slabs and
-  fissures (ridged noise ~11 m and ~4.5 m over a ~27 m swell, ~0.8 m deep) bend the light the same way, held to ~6 m a
-  pixel; the fissures shaded deeper only where the fine creases are gone (near, a dark fissure read as a tyre mark). The
-  outland's painted rock gets it too. `?rbroad=0`: none. COSTS (uncapped 1080p, the laptop, ABBA × 5, prod build): the outcrops 0 … +0.23 ms (noise — more
-  ground pixels in view, no more draws), the broad relief +0.10 … +0.26 ms on a hillside of rock (`rockhill`), nothing
-  at the start or among the boulders; one sample and the GPU's 2 × 2 differences instead of three measured the same.
-  Phones (`tier.rockRelief` off) pay neither shader cost.
+- **The rock's look KEPT AS IT WAS** (the same day, the user: "what i asked … was a flat ground with rock texture, so i
+  want it to be not flat … not to change how it looks"): a broad slab-and-fissure relief added to the rock's shader
+  (`rockBroad`) was taken out again — the height is the GROUND's (the outcrops above), the shader the one from before.
+  Of the valley's flat painted rock (242 930 cells of the inner grid) 91 % is raised 0.3 m or more; the rest eased
+  out at an outcrop's edge (3.6 %), at the box's rim (2.4 %), beside the tracks — kept flat so they stay drivable
+  (2.4 %) —, by the rivers, bridges, shops and places (0.5 %). The outcrops' cost: 0 … +0.23 ms (noise — more ground
+  pixels in view, no more draws).
 - **NO PLANTS ON ROCK** (`MapData.ts ROCK_BARE = 0.22`): the paint shows rock from a mask of ~0.22 (`paint.ts`: 0.42 ±
   0.2 of noise); the placers stopped at 0.3–0.6 — ferns, bushes and trees stood on bare grey. One threshold now, in every
   placer: Trees, Bushes (and their outland checks), Groves, Flowers, Clutter. The woods' layout moved where it touched

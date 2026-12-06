@@ -149,7 +149,7 @@ export class Terrain {
       uShore0: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore1: { value: new GFX.Vector4(0, 0, 0, 0) },
       uShore2: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore3: { value: new GFX.Vector4(0, 0, 0, 0) },
     }
-    const defines: Record<string, string> = { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(gameParams().get('painttri') === '0' ? { OTH_PAINT_FLAT: '' } : {}), ...(gameParams().get('wallN') === '0' ? { OTH_WALLN_OFF: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...(gameParams().get('rbroad') === '0' ? { OTH_NO_BROAD: '' } : {}), ...shapeDefines(), ...rimDefines() }
+    const defines: Record<string, string> = { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(gameParams().get('painttri') === '0' ? { OTH_PAINT_FLAT: '' } : {}), ...(gameParams().get('wallN') === '0' ? { OTH_WALLN_OFF: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...shapeDefines(), ...rimDefines() }
     if (tier.groundCache > 0 && gameParams().get('gcache') !== '0') {
       this.cache = new GroundCache(renderer, tier.groundCache, 2 * map.farHalf, this.uniforms, defines, HEIGHT_GLSL, SURF_GLSL)
       Object.assign(this.uniforms, this.cache.uniforms)
@@ -1111,9 +1111,6 @@ void main() {
   // user: "all should have the same … the same as 2 days before"; GroundCache's bake says why)
 #if defined(OTH_ROCK_RELIEF) && !defined(TC_RELIEF)
   N = rockRelief(vWorld, N, s.relief, dpx, dpy, cav);
-#ifndef OTH_NO_BROAD
-  N = rockBroad(vWorld, N, s.rock * (1.0 - s.trail), dpx, dpy, cav);
-#endif
 #endif
 #ifdef TC_RDBG
   // (?tcut=rdbg: R the relief's strength, G how much survives the pixel's size, B cached)

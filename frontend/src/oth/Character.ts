@@ -61,7 +61,8 @@ export type FightClip = 'guard' | 'jab' | 'cross' | 'hook' | 'uppercut' | 'body_
  * Player (Remotes), the ground and the rest for anything.
  * NEVER A BIKE (as before): a body marked `noWalker` (MtbSim: the bike, its thrown rider) is walked through.
  */
-const WALKER_MEETS = group(Groups.Player | Groups.Monster, Groups.Terrain | Groups.Static | Groups.Vehicle | Groups.VehicleMesh)
+// (a car met by its hulls, never its triangle mesh — Groups.Walker, 2026-12-06)
+const WALKER_MEETS = group(Groups.Player | Groups.Monster | Groups.Walker, Groups.Terrain | Groups.Static | Groups.Vehicle)
 const notWalkerFree = (c: RAPIER.Collider): boolean => !(c.parent()?.userData as { noWalker?: boolean } | undefined)?.noWalker
 
 interface Channel { bone: number; path: 'translation' | 'rotation'; times: Float32Array; values: Float32Array }

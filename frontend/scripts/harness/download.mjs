@@ -10,8 +10,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 const DIST = process.env.DIST || 'dist'
 const PORT = process.env.PORT || 4173, SETTLE = Number(process.env.SETTLE || 8), TOP = Number(process.env.TOP || 25)
-const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 600000,
-  args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio', '--window-size=1280,720'], defaultViewport: { width: 1280, height: 720 } })
+const WIN = process.platform === 'win32'
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || (WIN ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 600000,
+  args: [`--use-angle=${WIN ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio', '--window-size=1280,720'], defaultViewport: { width: 1280, height: 720 } })
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { try { await b.close() } catch {} process.exit(130) })
 const p = await b.newPage(), cdp = await p.createCDPSession()
 await cdp.send('Network.enable'); await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })

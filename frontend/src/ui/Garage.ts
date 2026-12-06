@@ -308,9 +308,9 @@ export class Garage {
   }
 
   // ------------------------------------------------------------------------------------------ drawing
-  private scrollKept = new Map<string, number>()
+  private scrollKept = new Map<string, [number, number]>()
   private render(): void {
-    for (const e of this.root.querySelectorAll<HTMLElement>('[data-keep]')) this.scrollKept.set(`${this.tab}/${e.dataset.keep}`, e.scrollTop)
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-keep]')) this.scrollKept.set(`${this.tab}/${e.dataset.keep}`, [e.scrollLeft, e.scrollTop])
     this.root.classList.toggle('gx-vehicle', this.tab === 'Vehicle' && !this.inspect)
     const kids: HTMLElement[] = [this.stage]
     if (!this.live) kids.push(this.picture())
@@ -322,8 +322,22 @@ export class Garage {
     else kids.push(this.top(), this.left(), this.right(), ...(this.tab === 'Vehicle' ? [this.carousel()] : []))
     kids.push(this.hints())
     this.root.replaceChildren(...kids)
-    for (const e of this.root.querySelectorAll<HTMLElement>('[data-keep]')) { const v = this.scrollKept.get(`${this.tab}/${e.dataset.keep}`); if (v) e.scrollTop = v }
-    this.root.querySelector<HTMLElement>('.gx-sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    // (each kept list where it was — AT ONCE: the strip's `scroll-behavior: smooth` would glide it there from its start;
+    //  its sideways place kept too — it wasn't (2026-12-06, the user: the carousel "jiggling" at each arrow — every press
+    //  the strip was rebuilt at its left end and glided back to the car: back, then forth))
+    let kept = false
+    for (const e of this.root.querySelectorAll<HTMLElement>('[data-keep]')) {
+      const v = this.scrollKept.get(`${this.tab}/${e.dataset.keep}`)
+      if (v) { e.scrollTo({ left: v[0], top: v[1], behavior: 'instant' }); if (e.classList.contains('gx-strip')) kept = true }
+    }
+    // THE CAROUSEL slides from where it was to the car looked at, in the middle (as far as its ends let it): one way, the
+    // way pressed — at once when it's first drawn; only the strip moves (scrollIntoView moved what holds it too)
+    const sel = this.root.querySelector<HTMLElement>('.gx-sel'), strip = sel?.parentElement
+    if (sel && strip?.classList.contains('gx-strip')) {
+      const sr = strip.getBoundingClientRect(), tr = sel.getBoundingClientRect()
+      const to = Math.max(0, Math.min(strip.scrollWidth - strip.clientWidth, strip.scrollLeft + (tr.left - sr.left) - (sr.width - tr.width) / 2))
+      if (Math.abs(to - strip.scrollLeft) > 0.5) strip.scrollTo({ left: to, behavior: kept ? 'smooth' : 'instant' })
+    } else sel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     this.measure()
   }
   /** WHERE THE CAR GOES: the part of the screen the panels leave free — the camera fits the car into it (GarageCam

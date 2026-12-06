@@ -206,7 +206,9 @@ export class Dust {
       }
       return
     }
-    const m = this.map.maskAt(c.x, c.z, this.mk)
+    // (the ground's mask — the box's, or out past it the OUTLAND's, as its ground is painted (MapData.outlandMaskAt):
+    //  maskAt is zeros out there, and every rock face threw the grass's brown earth — 2026-12-06)
+    const m = this.map.inBox(c.x, c.z) ? this.map.maskAt(c.x, c.z, this.mk) : this.map.outlandMaskAt(c.x, c.z, this.mk)
     const track = Math.max(0, Math.min(1, (0.8 - this.map.wayEdge(c.x, c.z)) / 1.2))
     const bank = m[2] > 0.75 ? 1 - track : 0
     const rock = Math.min(1, m[0] * 1.6) * (1 - track) * (1 - bank)

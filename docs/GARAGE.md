@@ -210,3 +210,67 @@ with Esc, ×4–6; a full collection before each reading): out of the garage the
 - (DONE 2026-12-04: a car's damage is KEPT when another is looked at or driven, and through a reload — docs/DAMAGE.md
   §5b; no more mending by switching cars.)
 - The idea of each car's own upgrades on the server (saves are local for now — `save.ts`).
+
+## Changing cars and back (2026-12-06)
+
+The user: *"i bought a new car with money, drove it a bit, then switched back to my previous car — it was damaged, so
+persist the damage until it's repaired. also when i switch back … the game got stuck: the car was not showing, in the
+garage no cars showing."*
+
+- **The damage was kept already.** A car left damaged keeps its dents, glass, wheels, doors and engine (`Vehicle.dented`).
+  It is put back when the car is driven again, is saved with the journey (`save.ts damage`), and stays until it is
+  repaired. `carswap.mjs` checks it:
+  - in the pause menu's garage, four times there and back;
+  - over a reload, with the car not driven when the journey was saved;
+  - through a shop's garage.
+- **What happened in the user's game: the car's numbers went NaN.** The dev server's log (vite forwards the page's
+  errors) showed the sequence:
+  - 3:40:31, a garage opened;
+  - 3:40:34, the bronc loaded (the switch back to it);
+  - 3:40:45, a crash sound played at NaN (`Audio.take`);
+  - then the tyres' gravel sound threw on NaN every frame for an hour and a half, 101 508 times, until the dev server
+    itself stopped answering.
+
+  A NaN speed or place is drawn nowhere, and the chase camera's eased values took the NaN and kept it, so the world, the
+  car and the garage's turntable showed nothing. The audio's throw also cut short the rest of every frame. The first
+  NaN's own cause was **not found**: the same cars, damage of every kind, the shop's bay, a purchase, the sound on and the
+  pause menu all stayed numbers (`nanprobe`, `nanshop` — probes since deleted). So every link of the chain is closed
+  instead:
+  - `Vehicle.sane` reads the body's 13 numbers at each step. One that isn't a number: the car is **set down again** where
+    it last was good (else on the map's first track), with a new drivetrain and no speed, and the console says so.
+  - `Vehicle.crashWatch` reads no blow from a body without a mass yet, nor a change of velocity that isn't a number.
+  - `Damage.hit` and `Damage.landing` leave out a blow that isn't numbers, so NaN never reaches the dents, the wheels,
+    the engine, the physics or the co-op wire.
+  - `ChaseCam.update` keeps the camera where it was while the pose isn't a number, and any eased value gone bad starts
+    again from rest.
+  - `Audio`'s `glide`, `setParam`, `take` and `impact` skip a value that isn't a number instead of throwing.
+
+  `scripts/harness/nancar.mjs` (the sound on) drives, then makes the car's speed and its place NaN and tells its damage a
+  NaN crash and a NaN landing. After each: the car is drawn, a number, and driving again (40+ km/h); the camera is a
+  number; the garage's turntable shows a car; nothing is thrown. Cost: 13 numbers read a physics step.
+- **A car's model that fails to load** (a network blip, the server) was a second way to the same look, found on the way. `Vehicle.setCar` set `loading` and never let it go, so every change of car after it was silently ignored.
+  It also threw into the shop garage's way out, which stopped half-way: the world hidden, the camera still on the
+  turntable, `garage` never cleared, so the pause menu was refused. That looked exactly like a stuck game with no car
+  shown. What changed:
+  - `setCar` loads the model **first**, touching nothing of the car you're in until it's in, and always lets `loading` go.
+  - Every place that changes car catches a failure: the way out of a garage, the bay's preview, the pause menu's pick and
+    the turntable (`RemoteCar.setCar` forgets the id it failed on).
+  - On a failure you stay in your car and are told "Couldn't load the … — try again in a moment", and the saved pick goes
+    back to the car you're in. Picked again, it's fetched again.
+- `scripts/harness/carswap.mjs` (a fresh browser profile; `PORT`) covers all of the above. **Step 7** blocks one car's
+  download and checks:
+  - looked at in a shop's bay, nothing breaks, and you leave the garage with the world drawn;
+  - picked in the pause menu, you stay in your car with nothing left waiting, and the menu still opens;
+  - once the download is let through again, picking it works.
+  `__oth.garageGate` says why a shop's garage wouldn't open (each of `garageWatch`'s conditions), and `__oth.menuStage`
+  is the pause menu's turntable.
+
+## The carousel slides one way (2026-12-06 — "when I click the arrow it moves but it's jiggling … if I move left it must go left, or right")
+
+Each press re-draws the screen (`Garage.render`), and only a kept list's `scrollTop` was carried over — the strip's
+sideways place wasn't: it was rebuilt at its LEFT END each time and `scrollIntoView` glided it (the strip's
+`scroll-behavior: smooth`) back to the car — back 764 px, then forth, every press once the car was off its first screen.
+Now both places are kept and put back AT ONCE, then the strip alone slides from there to the car looked at, in the
+middle (as far as its ends let it) — at once when first drawn. `carousel.mjs`: › and ‹ eight times, slowly and quickly,
+the strip read every frame — never back the other way (was 764 px), its biggest step 26 – 42 px a frame, the car
+looked at the one asked for and in the middle.

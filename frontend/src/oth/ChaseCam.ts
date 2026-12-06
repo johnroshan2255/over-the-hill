@@ -155,6 +155,24 @@ export class ChaseCam {
     if (!this.car.sim) return
     // (the DRAWN heading — the physics one moves at 60 Hz only: the camera turned in steps on a 120 / 144 Hz screen)
     const h = this.car.yaw ?? this.car.sim.heading
+    // (NEVER A CAMERA THAT ISN'T A NUMBER — 2026-12-06, the user: "game stuck, car was not showing, in garage no cars
+    //  showing": the car's pose was NaN for a moment, the eased values below took it and kept it — NaN eased is NaN —
+    //  and the camera stood nowhere: nothing drawn, the world, the car or the garage's. A pose that isn't one: the
+    //  camera stays where it was; any eased value gone bad starts again from its rest)
+    const F = Number.isFinite, P = this.car.pos
+    if (!F(P.x + P.y + P.z) || !F(h)) return
+    if (!F(this.yaw)) this.yaw = h
+    if (!F(this.orbit)) this.orbit = 0
+    if (!F(this.pitch)) this.pitch = 0.22
+    if (!F(this.distTo)) this.distTo = 9
+    if (!F(this.dist)) this.dist = this.distTo
+    if (!F(this.room)) this.room = 1e4
+    if (!F(this.lift)) this.lift = 0
+    if (!F(this.speedNow)) this.speedNow = 0
+    if (!F(this.sideNow)) this.sideNow = 0
+    if (!F(this.lookHNow)) this.lookHNow = this.lookH
+    if (!F(this.aerialK)) this.aerialK = 0
+    if (!F(this.shakeK)) this.shakeK = 0
     let d = h - this.yaw
     d = Math.atan2(Math.sin(d), Math.cos(d))
     if (this.foot) {

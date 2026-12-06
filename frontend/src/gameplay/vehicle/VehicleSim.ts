@@ -132,7 +132,7 @@ abstract class VehicleBase {
       for (const s of spec.shapes) {
         const d = shapeDesc(R, s)
         const g = 'trimesh' in s ? group(Groups.VehicleMesh, 0xffff & ~Groups.Player & ~Groups.Terrain & ~Groups.TerrainMesh & ~Groups.StaticMesh)
-          : exact ? group(Groups.Vehicle, Groups.Terrain | Groups.StaticMesh) : groups
+          : exact ? group(Groups.Vehicle, Groups.Terrain | Groups.StaticMesh | Groups.Walker) : groups
         if (d) {
           const col = physics.world.createCollider(d.setDensity(0).setFriction('trimesh' in s || !exact ? 0.35 : 0.15).setRestitution(0.05).setCollisionGroups(g), this.body)
           if ('trimesh' in s) (this.meshCollider = col), (this.meshGroups = g)
@@ -400,8 +400,10 @@ export interface TruckDims {
   overhang?: { front: number; rear: number }
   /** Body collision hulls cut from the mesh (gameplay/vehicle/hulls); absent: the frame + cab boxes collide. */
   hulls?: Float32Array[]
-  /** The body's render triangles (xyz… per corner, closed doors): the exact collider for everything but terrain. */
+  /** The body's render triangles (xyz… per corner, closed doors): its exact shape. */
   mesh?: Float32Array
+  /** `mesh` simplified (≤ 2 000 triangles — collisionMesh.ts): the collider for everything but terrain; absent: `mesh`. */
+  collider?: Float32Array
   /** Half the tyre width (m): the tyre envelope also samples the tread edges. Absent: the centre line only. */
   tyreHalfWidth?: number
 }
@@ -504,7 +506,7 @@ export class TruckSim extends VehicleBase {
       suspension: { rest: 0.32, travel: 0.24, stiffness: t.suspension, compression: 2.6, relaxation: 3.8 },
       frictionSlip: t.grip,
       sideStiffness: 0.55,
-      shapes: d.hulls && [...d.hulls.map((hull): Shape => ({ hull })), ...(d.mesh ? [{ trimesh: d.mesh }] : [])],
+      shapes: d.hulls && [...d.hulls.map((hull): Shape => ({ hull })), ...((d.collider ?? d.mesh) ? [{ trimesh: (d.collider ?? d.mesh)! }] : [])],
     })
     this.tune = t
     this.massShare = this.spec.boxes.map((b) => b.mass / t.mass)
@@ -513,6 +515,17 @@ export class TruckSim extends VehicleBase {
     this.mode = 'legacy'
     // Keep the colliders for live retuning (mass).
     for (let i = 0; i < this.body.numColliders(); i++) this.colliders.push(this.body.collider(i))
+    // THE WHEELS TO A WALKER (2026-12-06): walkers meet a car by its hulls (Groups.Walker — its triangle mesh cost the
+    // walkers' controller 3 ms a try, 50× the open ground), and the hulls leave the wheel arches open for the tyres:
+    // a box per wheel — the tyre and the arch over it — that ONLY the walkers' query meets (its filter Walker alone,
+    // a member of nothing else's): no mass, no contact, never in a crash or on the ground.
+    if (d.hulls) {
+      const hw = (d.tyreHalfWidth ?? 0.14) + 0.03
+      for (const w of this.spec.wheels) {
+        physics.world.createCollider(this.R.ColliderDesc.cuboid(hw, w.radius + 0.1, w.radius + 0.03).setTranslation(w.hub[0], w.hub[1] + 0.1, w.hub[2]).setDensity(0)
+          .setCollisionGroups(group(Groups.Vehicle, Groups.Walker)), this.body)
+      }
+    }
   }
 
   /** ARCADE drive (see `arcade`): longitudinal force, drift state, nitro; the wheels roll free (visuals, contacts). */

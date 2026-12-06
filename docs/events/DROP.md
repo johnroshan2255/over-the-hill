@@ -61,6 +61,16 @@ different sides. Each course is checked there:
 They go into `proto/events.json` (`courses.drop`): each one's place, length, start line, boxes `[x, z, dx, dz]` (the
 way through, as a unit vector), the grid's ten slots `[x, z, heading]`, and its limit in ticks.
 
+**THE ISLAND'S RACE** (2026-12-06 — the user: *"in coop we have race right so make sure to add island as well"*): one
+more course, **"Island Lookout"**, 1.03 km and 9 boxes, laid from the island's own roads (`isleGrid.ts ISLE_ROADS`).
+The island is raised at load, so its ground is missing from the bins the generator reads. The grid is on the spur by
+the broken bridge's island end. The course runs south down the middle road, round the west loop back north, through
+the Y (a ~130° junction hairpin there), along the east road and up the climb to LOOKOUT PEAK's plate. Its start is
+~120 m from the bays, so a room there is offered it among its five nearest. It does not start from the shore road
+over the bridge: that line stood ~10 m before a right angle onto the narrow deck, and a bot at race pace hit the
+rail into the lake. The accepters are brought to the grid anyway. It was driven whole by a bot through all 9 boxes
+to the finish (~133 s against its 174 s limit) and played by three browsers in `coopdrop.mjs`'s steps.
+
 **The server picks** among the five courses whose start is nearest the room's players' middle (so the trip to the
 start is a short fade), never the course it ran last.
 
