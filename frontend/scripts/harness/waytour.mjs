@@ -5,6 +5,7 @@
 // worst functions printed; everything to out.json.
 //   node scripts/harness/waytour.mjs drops.json   env: SET (all | tracks | roads) SPEED (30) CPU (4) LONG (70)
 //        WAYS (all | 0,5,9 — indices into the set) DEV (phone | pc) QS PORT (5200) INTERVAL (1000 µs) REPEAT (1)
+//        NOWAIT (1: drive while the outland's woods are still being placed)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 const file = process.argv[2] || 'waytour.json'
@@ -22,7 +23,9 @@ async function open() {
   p.on('pageerror', (e) => console.log('page error', e.message.slice(0, 200)))
   await p.goto(`http://localhost:${process.env.PORT || 5200}/?save=0&sound=0&hour=12&time=0&weather=clear&tour=0&tips=0${PHONE ? '' : '&tier=ultra&dpr=fixed'}${process.env.QS ? '&' + process.env.QS : ''}`, { waitUntil: 'load' })
   await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 300000, polling: 500 })
-  await p.waitForFunction(() => window.__oth.outlandPlaced !== false, { timeout: 900000, polling: 1000 })
+  // (NOWAIT=1: driven at once, the outland's woods still being placed a few ms a frame under the throttle — as a
+  //  phone's player drives in the first minutes; else they're waited for, at the PC's full speed)
+  if (!process.env.NOWAIT) await p.waitForFunction(() => window.__oth.outlandPlaced !== false, { timeout: 900000, polling: 1000 })
   const cdp = await p.createCDPSession()
   if (CPU > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU })
   await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: Number(process.env.INTERVAL || 1000) })

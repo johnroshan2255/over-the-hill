@@ -4,7 +4,8 @@
 import puppeteer from 'puppeteer-core'
 const q = process.argv[2] || ''
 const PORT = process.env.PORT || 5200
-const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio'], defaultViewport: { width: 1920, height: 1080 } })
+const CHROME = process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio'], defaultViewport: { width: 1920, height: 1080 } })
 const p = await b.newPage()
 const t0 = Date.now()
 await p.goto(`http://localhost:${PORT}/?tier=ultra&hour=12&time=0&weather=clear&sound=0&save=0&${q}`, { waitUntil: 'load' })

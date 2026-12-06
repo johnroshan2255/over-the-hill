@@ -26,7 +26,8 @@
       "hide",
       "convoy"
     ],
-    "nearest": 3
+    "nearest": 3,
+    "here": 200
   },
   "kinds": {
     "climb": {
@@ -844,6 +845,12 @@
         "start": [-1009.7, 1560.2],
         "top": [-866, 1606, 124.1],
         "roadOff": 28
+      },
+      {
+        "name": "Island Lookout",
+        "start": [-400.6, -1243.3],
+        "top": [-334, -1587, 94],
+        "roadOff": 0
       },
       {
         "name": "The knoll by Thunder Knob Tower",

@@ -53,7 +53,7 @@ export function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Land
   const half = map.half - 140
   const H = (x: number, z: number) => map.height(x, z)
   const mk: [number, number, number, number] = [0, 0, 0, 0]
-  const mask = (x: number, z: number) => map.maskAt(x, z, mk)
+  const mask = (x: number, z: number) => map.placeMask(x, z, mk)
   /** Rise and fall across a disc (its rim and half-rim, 16 ways): how far from flat. */
   const relief = (x: number, z: number, r: number) => {
     let lo = Infinity, hi = -Infinity
@@ -63,7 +63,7 @@ export function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Land
   const dry = (x: number, z: number, r: number) => {
     for (let a = 0; a < 8; a++) for (const f of [0, 1]) {
       const px = x + Math.cos(a * 0.785) * r * f, pz = z + Math.sin(a * 0.785) * r * f
-      if (mask(px, pz)[2] > 0.45 || map.waterLevel(px, pz) !== null || map.mudAt(px, pz) > 0.3 || map.bridgeAt(px, pz) !== null) return false
+      if (mask(px, pz)[2] > 0.45 || map.onIsle(px, pz) || map.waterLevel(px, pz) !== null || map.mudAt(px, pz) > 0.3 || map.bridgeAt(px, pz) !== null) return false
     }
     return true
   }

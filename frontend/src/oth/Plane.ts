@@ -650,12 +650,20 @@ export class Plane {
     if (up) c.throttle = Math.min(1, c.throttle + dt * 0.7)
     if (down) c.throttle = Math.max(0, c.throttle - dt * 0.9)
     if (this.padThr) c.throttle = Math.max(0, Math.min(1, c.throttle + this.padThr * dt * (this.padThr > 0 ? 0.7 : 0.9)))
-    // (S held with the power off, on the ground: the brakes — as the car's)
-    c.brake = k.has('Space') || t.brake || this.padBrake || (down && c.throttle <= 0 && this.sim.grounded) ? 1 : 0
+    // (S held with the power off, on the ground: the brakes — as the car's; held on once she's STOPPED, she BACKS UP
+    //  — 2026-12-05, the user: "plan wont go back if i clikc s on ground" — the brakes let go, a push back to a walk
+    //  (FlightSim Controls.reverse), as a car's reverse after its brake)
+    const gv = this.sim.v, stopped = Math.hypot(gv.x, gv.z) < 0.6
+    const backing = down && !up && c.throttle <= 0 && this.sim.grounded && !k.has('Space')
+    this.backT = backing && (stopped || this.backT > 0) ? this.backT + dt : 0
+    c.reverse = this.backT > 0.4 ? Math.min(1, (this.backT - 0.4) * 2) : 0
+    c.brake = k.has('Space') || t.brake || this.padBrake || (down && c.throttle <= 0 && this.sim.grounded && c.reverse <= 0) ? 1 : 0
     this.pilot?.(this.sim, dt)
   }
   private padThr = 0
   private padBrake = false
+  /** how long S has been held on, stopped on the ground (s) — over 0.4 she backs up */
+  private backT = 0
   private readonly padWas: boolean[] = []
   private pad(): Gamepad | null {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return null

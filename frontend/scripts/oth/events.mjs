@@ -294,6 +294,18 @@ for (const p of apart(tops(8, 40, (x, z, h) => {
   king.push({ name: `The knoll by ${region.name}`, start: [r1(n[0]), r1(n[1])], top: [r1(p.x), r1(p.z), r1(p.y)], roadOff: Math.round(nearestNode(p.x, p.z)[1]) })
   if (king.length >= 4) break
 }
+// (… and THE ISLAND'S HILL — the co-op HILL POINT, 2026-12-04 (src/oth/isle.ts, isles.json; the user: "make it like a
+//  hill with a co-op hill point"): its top a level plate 17 m in radius, 20 m over the lake, raised at load — not in
+//  the bins this script reads, so put here as it's built (isle.ts isleKing). Its start on the start's shore by the
+//  bridge (12 m back along it), where a new room's cars stand: the course the rooms there are offered first)
+{
+  const isles = JSON.parse(fs.readFileSync(path.join(root, 'frontend/src/oth/isles.json'), 'utf8'))
+  const I = isles[meta.id]
+  if (I) {
+    const L = Math.hypot(I.x - I.shore[0], I.z - I.shore[1]), dx = (I.x - I.shore[0]) / L, dz = (I.z - I.shore[1]) / L
+    king.push({ name: I.king, start: [r1(I.shore[0] - dx * 12), r1(I.shore[1] - dz * 12)], top: [r1(I.x + I.hill.u), r1(I.z + I.hill.v), r1(meta.water.lake.level + I.hill.top)], roadOff: 0 })
+  }
+}
 // (… and out in the outland: a knoll a region at most, by a road)
 {
   const used = new Set()

@@ -826,3 +826,110 @@ walls, places' boxes, rocks, trunks, props; the ground and decks leave it out), 
 come again — 274 fps twice: the user's own Chrome open beside it.) The three outland lakes "with no ground" are the
 harness's: their place's radius past its 60 m reach, every spot water — the same lakes held from their shores.
 `garagetest.mjs`, `coopgarage.mjs`: all pass after it.
+
+## 2026-12-05 — the whole map in co-op and solo again (the user: "travel all the map in co-op and solo to find fps drops and fix all")
+
+- **Solo, every way on a phone's CPU** (`waytour.mjs`, a production build, ×4): 149 ways, 187 km, 301 375 frames —
+  **11 over 70 ms (0.004 %)**; the worst, 532–562 ms, on track 0 at (−144, −212), every time, about 1.5 km into the
+  first drive of a session.
+- **What it was — THE GPS's FIRST ROUTE.** Not the place: started 1 km short it never came; driven backwards it came at a
+  different spot, ~52 s in; waited a minute before driving, it still came ~52 s into the drive. A Chrome trace: the
+  game's own `tick` ran 939 ms, the heap 310 → 395 MB in that one frame (three scavenges) where the 20 s before had none;
+  the sampling heap profiler named it: `Objectives.update → gps → Nav.set → plan` — the objective's first route,
+  asked for when the target changed, gathered the GPS's obstacles WHOLE (every trunk in the country, ~390 000 once the
+  outland's woods are in, and the boulders and places: ~68 MB) and built the ROAD GRAPH (every track, road and narrow
+  way and their junctions: ~20 MB) in that frame. (The tour's own "(no game frame)" was the production bundle's names —
+  no `/src/` in them; the dev server's stacks have them.)
+- **Fixed:** the obstacles gathered AHEAD from the moment play starts, the valley's trunks 20 000 a frame, then the
+  boulders and places (`Nav.adopt`, main.ts — the outland's join them as before, once placed); the road graph built
+  behind the loading (`RoadGraph.of` before "Getting the valley ready…": 40–55 ms there, `oth:roadgraph`). Track 0 again:
+  worst 125 ms (was 532–562); the ways that dropped re-driven: 4 frames over 70 ms in 19 033, none over 125 ms.
+  `navtest.mjs` (every place routed, 8–29 ms a plan), `gpsdrive.mjs` (driven there by the GPS): good.
+- **Co-op, the whole map by four at once** (`coopways.mjs` — new: a room of four, each in their own browser, every track
+  and road shared out between them and driven at the same time, 30 m/s): 128 ways, 187 km, 852 382 frames —
+  3 over 100 ms (250–305 ms, each early in a player's first ways: the same first route); the session never closed, each
+  page drawing the other three at the end, no page errors.
+- Left as they are: one-off 70–80 ms frames on the PC with the main thread idle (the GPU — a driver's stall; the next run
+  puts it elsewhere), and the island test's frames all under 50 ms otherwise.
+
+### 2026-12-05 — the walker's judder, the camera on foot, Continue in the outland
+
+- The user's video: on foot the camera flickered and jumped. The walker moved at the physics' 60 Hz and was drawn
+  where the last step left him (`Character.drawn` / `drawnHeading` now: between the last two steps by
+  `physics.pw.alpha`, as the cars are). The camera on foot no longer turns after his heading while you steer him
+  (A / D circled him — the camera chased the heading that the keys read from the camera), and when something comes
+  between, it eases in (16 /s) instead of snapping, and never lifts over him. The cars' camera is as it was.
+- CONTINUE IN THE OUTLAND: the outland's trees and bushes were placed a little a frame after PLAY (`World.outlandJob`,
+  25 s on the PC, ~500 s on a phone's CPU) — a save out there woke on bare ground. Now, when the car starts outside
+  the valley, the job runs before PLAY in 40 ms slices ("Getting the outland ready…", `oth:outland-early`;
+  `?obudget0=`): 11 s more on the PC, 112 s at ×4 CPU on the dev server. Left: place the trees near the car
+  first (co-op numbers them in their order — the order must stay the same on every screen).
+
+## 2026-12-06 — the load, the frame, and the whole map again (the user: "make sure loading is too fast … make overall game faster and increase fps"; then "check all the map and fix all fps drop issues")
+
+**The load** — profiled (`startup.mjs`); what the wait was, and what changed:
+
+| what | before | now | the switch (A/B) |
+|---|---|---|---|
+| the map's preparation (`mapPrep.prepareMap`: knolls, peaks, banks, narrow ways, beds, the outland's rock) | 5.2 s of the map's worker on the PC, ~20 s on a phone's CPU, every start | kept in IndexedDB by a key of the code, the map's bytes and the options (`prepCache.ts`, 71 MB); a second visit reads it back — the cheap parts (normals, the road field, water, the pyramid: ~1 s) made again | `?prepcache=0` |
+| GLSL → WGSL (naga, main thread, ~180 shaders) | 0.74 s every start on the PC | each translation kept in the browser by its source, stage and naga's version (`gfx/core.ts`) | `?wgslcache=0` |
+| the land's shadow (its worker marches the sun: ~9 s) | first asked by the frame loop after the world, the car and the shaders — the loading waited on it at the end; its worker made late, idle until the build ended | its worker made at boot (`startShadowWorker`), the bake asked as soon as the hour is known — it runs while the world is built | — |
+| the textures made from code (the paint noise, leaves, fronds: ~0.5 s) | after the map, the main thread idle 1.7 s before them | while the map's worker works (`main.ts makeAhead`) | — |
+| the outland's woods | placed row by row from one corner, joined at the end (25 s on a PC, minutes on a phone; the player's own land bare) | in 528 m TILES, the player's first, then those in view, then the rest; each joined as it's done (`World.ts`, `Trees.ts` tiles) — each cell its own seed, so co-op's names agree (`Trees.wireOf`) | — |
+
+**The frame** — `scene.ts updateMatrixWorld`: ~830 matrices were recomposed every frame, a handful of which change
+(0.3 ms on the laptop); now only what moved (its position, quaternion or scale, or its parent's). The same matrices.
+~−0.4 ms a frame, ABBA. `?umw=0`: every one, every frame (the A/B).
+
+**The look's new costs** (the rock and the buildings, docs/LOOK.md 2026-12-06): the outcrops 0 … +0.23 ms (noise), the
+rock's broad relief +0.10 … +0.26 ms on a hillside of rock, 0 elsewhere (HIGH / ULTRA PCs only — phones don't run the
+relief); the buildings' crisp edges and finer occlusion: places.glb 3.1 → 3.6 MB, near triangles 1.4–2.6× (inside
+70 m only; the far LODs unchanged).
+
+**The whole map, every way on a phone's CPU** (`waytour.mjs SET=all`, a production build, ×4): 151 ways, 186.5 km,
+274 354 frames — **19 over 70 ms (0.007 %)**, the worst 146 ms (track 0 at −338, −767), 130 and 129 (tracks 34 and 1);
+each on a way's FIRST drive only — driven again (×2, the dev server, its stacks named) the same ways had none; what ran
+in them is native (`(program)`, no script under it), the physics' catch-up after it. Left as they are.
+
+**THE FIRST MINUTES ON A PHONE — what the tour didn't see.** The tour waits for the outland's woods at the PC's full
+speed before it throttles; a phone's player drives while they're placed (`World.outlandJob`, 3 ms a frame — 8.6 min at
+×4 CPU, 527 tiles). Measured standing at the start (`outlandjob.mjs`, ×4, the phone's screen): **54 frames over 70 ms of
+14 265** (0.37 %, worst 128 ms) while they're placed, **none** after. Profiled (named stacks, the dev server), the long
+frames held THE MAP'S CHART painting itself (`Chart.step` → `paint` / `paintFar`: `farTint`, `nearLake`, the heights)
+— a step was 8–16 rows of a 768–1536 px canvas, 10–25 thousand pixels, 30–60 ms at ×4, and `step(2.5)` checks its
+budget only between steps. Now a yield every row (every 4 in the heights' pass): the same picture. And the woods' own
+steps: a yield every 24 cells, not 96 (96 cells of groups were up to 22 ms at ×4). Again: **2 frames over 70 ms of
+15 566** while placed (worst 119 ms — a GC landing in a step), none after (worst 59 ms). The median while they're placed
+stays ~6 ms over the after's at ×4 (35 vs 28 ms): the job's 3 ms and its single steps (a tile's trees joined, the array
+grown by half, the canopy stamped: 7–10 ms at ×4). `waytour.mjs NOWAIT=1`: driven while they're placed.
+
+**THE GPS's PLAN ON THE MAIN THREAD.** Two of the drops that came back each run stood at fixed spots: (−341, −760) by
+a repair shop on track 0, and a bridge on track 6. What happened there (a probe of the page's DOM beside the frames):
+the autopilot's hint and a new distance came up — the tour's car reached the objective and the next one was PLANNED
+(`Nav.ts Guide.plan` → `RoadGraph.route`), on the main thread: a Dijkstra over the whole country's graph (33 029
+points) every time, and the legs off the tracks to and from each end (up to 160 a side, the ground every 8 m, the
+trunks every 2.5 m) — 8.7 ms on average on the PC, 29 at worst, ×4 on a phone; at each objective reached, each
+re-route. Now the search STOPS once the next point's time is no less than the best way found through one of the
+destination's ends, and an end's leg is worked out only when the search reaches it and its straight line could still
+beat the best. `navstop.mjs`: 300 routes planned both ways — **the same route every time**; 8.7 → 5.4 ms on average, the
+worst 28.6 → 13.4 (what's left: the search 2.6, the ground 1.8, the trunks 1.0). `?navstop=0`: the whole graph (the A/B).
+
+**The load, measured** (`loadtwice.mjs`, the production build, the laptop, ULTRA): to `oth:shown`, the first visit
+20.0–20.5 s with the caches or without them (nothing is kept yet); the SECOND visit **20.4 → 13.9 s** with the map's
+preparation and the shaders' translations read back (`?prepcache=0&wgslcache=0`: 20.4 s again). A phone's second visit
+saves the ~20 s of its CPU's preparation.
+
+**Left:** a handful of 70–140 ms frames on a way's first drive at ×4 CPU (track 0's at the shop by (−341, −760) every
+run, track 34's, track 40's) — native time (`(program)`), not the game's script, not the toast, the fonts or the GPS;
+0.01–0.02 % of frames. The phone itself (docs/PLAN_phone_test.md) is the judge of those.
+
+**The woods placed in half the time.** The profile of the first seconds after PLAY: most of the placing was each tree
+tested against EVERY disc kept clear in the outland (its places, bridges' ends, the boulder fields, the bog, the wilds'
+landmarks) — `Trees.ts placeTrees` now puts the discs in a 64 m grid and tests a tree against its own cell's: the same
+trees (`outnear.mjs`: the same order-free hash of all 361 988 trees and 238 934 bushes, the same co-op names). The job
+25 s → 12 s on the PC. That made a flaw plain: the job's 3 ms was each PHASE's (a tile has eight), so once quick a
+tile's phases shared one frame — 12.8 ms a frame for 3; now the slice is the frame's (`World.ts outlandJob`): 3.1 ms a
+frame. **On a phone's CPU (×4, `outlandjob.mjs`): placed in 4.4 min (was 8.6), 3 frames over 70 ms of 7 110 while
+placed (worst 80 ms; this morning 54 of 14 265, worst 128), none after.** The island's drive (`isletest.mjs`): two
+frames over 50 ms on the PC as before today's work — 83 ms in its first two seconds (the woods still being placed) and
+63 ms at the peak's first view; with `SETTLE=1` (placed first) none over 33 ms.

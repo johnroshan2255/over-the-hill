@@ -128,12 +128,19 @@ async function fastWgsl(device: pc.GraphicsDevice): Promise<void> {
       return !(o && uses.get(o[1]) === 1)
     }).join('\n')
   }
+  // THE TRANSLATIONS KEPT (2026-12-06 — the load profiled: naga turned ~180 shaders from GLSL into WGSL on the main
+  // thread, 0.74 s of every start on a PC, the same answers each time): each one kept in this browser by its source
+  // and stage (and naga's version) and read back at the next start before the first shader. `?wgslcache=0`: off.
+  const kept = await keptWgsl()
   glslang.compileGLSL = (src: string, type: string) => ({ deferred: true, src, type })
   tw.convertSpirV2WGSL = (code: unknown) => {
     const c = code as { deferred?: boolean; src: string; type: string }
     if (!c?.deferred) return head + convert(code)
     if (naga) {
-      try { return head + naga.translate({ from: 'glsl', source: clean(c.src), parse: { stage: c.type as 'vertex' | 'fragment' }, to: 'wgsl' }) }
+      const src = clean(c.src), k = kept ? wgslKey(c.type, src) : ''
+      const was = kept?.get(k)
+      if (was !== undefined) { kept!.used.add(k); return head + was }
+      try { const w = naga.translate({ from: 'glsl', source: src, parse: { stage: c.type as 'vertex' | 'fragment' }, to: 'wgsl' }); kept?.add(k, w); return head + w }
       catch (e) { console.warn('naga: falling back to glslang + twgsl for a shader —', (e as { formatted?: string }).formatted ?? e) }
     }
     if (!real) {
@@ -145,3 +152,40 @@ async function fastWgsl(device: pc.GraphicsDevice): Promise<void> {
   }
 }
 
+
+/** THE SHADER TRANSLATIONS KEPT (fastWgsl): IndexedDB, one record — naga's version and every translation by its key. */
+interface KeptWgsl { get(k: string): string | undefined; add(k: string, w: string): void; used: Set<string> }
+const WGSL_DB = 'oth-wgsl', WGSL_KEEP = 1500
+function wgslKey(stage: string, src: string): string {
+  let a = 0x811c9dc5, b = 0x9e3779b9
+  for (let i = 0; i < src.length; i++) { const c = src.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13) }
+  return `${stage[0]}${src.length}:${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`
+}
+async function keptWgsl(): Promise<KeptWgsl | null> {
+  if (new URLSearchParams(location.search).get('wgslcache') === '0' || typeof indexedDB === 'undefined') return null
+  const db = await new Promise<IDBDatabase | null>((res) => {
+    try { const r = indexedDB.open(WGSL_DB, 1); r.onupgradeneeded = () => r.result.createObjectStore('w'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null) } catch { res(null) }
+  })
+  if (!db) return null
+  const rec = await new Promise<{ v: string; m: Record<string, string> } | null>((res) => {
+    try { const r = db.transaction('w', 'readonly').objectStore('w').get('all'); r.onsuccess = () => res(r.result ?? null); r.onerror = () => res(null) } catch { res(null) }
+  })
+  const m = new Map<string, string>(rec && rec.v === __NAGA_V__ ? Object.entries(rec.m) : [])
+  const used = new Set<string>()
+  let dirty = false, timer = 0
+  // (written a few seconds after the last new one — the warm-up makes most at once; what this start used kept first,
+  //  the older ones only up to WGSL_KEEP)
+  const save = () => {
+    dirty = false
+    const out: Record<string, string> = {}
+    let n = 0
+    for (const k of used) { const w = m.get(k); if (w !== undefined) { out[k] = w; n++ } }
+    for (const [k, w] of m) { if (n >= WGSL_KEEP) break; if (!(k in out)) { out[k] = w; n++ } }
+    try { db.transaction('w', 'readwrite').objectStore('w').put({ v: __NAGA_V__, m: out }, 'all') } catch { /* (full: not kept) */ }
+  }
+  return {
+    get: (k) => m.get(k),
+    add: (k, w) => { m.set(k, w); used.add(k); dirty = true; clearTimeout(timer); timer = window.setTimeout(() => { if (dirty) save() }, 4000) },
+    used,
+  }
+}

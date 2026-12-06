@@ -49,6 +49,9 @@ export class ChaseCam {
   /** ON FOOT (main.ts, each frame): the rise over what's followed when something's close behind it held lower — 34°,
    *  not the car's 66° — on a rock slope the walker was seen from straight above (2026-11-29). */
   foot = false
+  /** The nearest the camera comes to what it follows when something's in the way (m — main.ts: the plane's 6.5, its
+   *  wings 11 m across; else 0). */
+  minRoom = 0
   /** How high over the vehicle it looks (m): the car's 1.6, the bike's lower. */
   private lookH = 1.6
   private lookHNow = 1.6
@@ -83,19 +86,21 @@ export class ChaseCam {
       this.lx = e.clientX; this.ly = e.clientY
       this.idle = 0
     })
-    onMouseLook((dx, dy) => {
-      if (!this.enabled) return
-      // (kept within ±π: round and round, the ease back behind the car takes the short way)
-      const o = this.orbit - dx * 0.005
-      this.orbit = Math.atan2(Math.sin(o), Math.cos(o))
-      this.pitch = GFX.MathUtils.clamp(this.pitch + dy * 0.0035, PITCH_MIN, 1.2)
-      this.idle = 0
-    })
+    onMouseLook((dx, dy) => { if (this.enabled) this.turn(dx, dy) })
     dom.addEventListener('wheel', (e) => { if (this.enabled) this.zoom(e.deltaY > 0 ? 1.12 : 0.89) }, { passive: true })
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Equal' || e.code === 'NumpadAdd') this.zoom(0.85)
       if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.zoom(1.18)
     })
+  }
+
+  /** The mouse's turn (px) — mouseLook.ts calls it; a harness too. */
+  turn(dx: number, dy: number): void {
+    // (kept within ±π: round and round, the ease back behind the car takes the short way)
+    const o = this.orbit - dx * 0.005
+    this.orbit = Math.atan2(Math.sin(o), Math.cos(o))
+    this.pitch = GFX.MathUtils.clamp(this.pitch + dy * 0.0035, PITCH_MIN, 1.2)
+    this.idle = 0
   }
 
   /** How far back it is (m, eased) — PerfMarks keeps it. */
@@ -152,7 +157,16 @@ export class ChaseCam {
     const h = this.car.yaw ?? this.car.sim.heading
     let d = h - this.yaw
     d = Math.atan2(Math.sin(d), Math.cos(d))
-    this.yaw += d * Math.min(1, dt * 3.2)
+    if (this.foot) {
+      // ON FOOT (2026-12-05 — the user: "camera in human is really bad"): the MOUSE owns the view — its turn folded
+      // into the yaw, never eased back behind him. It swung after his heading as a car's does, and W A S D walk the
+      // way the camera looks: A turned him, the camera after him, him again — round and round. Now it comes round
+      // behind him only as he walks AWAY from it (within ~70° of its own way), gently, a moment after the last turn of
+      // the mouse; walking at it, or across it, leaves it where it is (as GTA's).
+      this.yaw = Math.atan2(Math.sin(this.yaw + this.orbit), Math.cos(this.yaw + this.orbit)); this.orbit = 0
+      const sp = Math.abs(this.car.sim.speed)
+      if (sp > 0.8 && this.idle > 0.6 && Math.abs(d) < 1.2) this.yaw += d * Math.min(1, dt * 0.9 * Math.min(1, sp / 4))
+    } else this.yaw += d * Math.min(1, dt * 3.2)
     if (!this.drag) {
       this.idle += dt // (the mouse look zeroes it as it turns)
       if (this.idle > 1.5) this.orbit *= Math.max(0, 1 - dt * 1.8)
@@ -193,9 +207,17 @@ export class ChaseCam {
       const hit0 = hitLow === null ? hitTop : hitTop === null ? hitLow : Math.min(hitLow, hitTop)
       const hit = hit0 === null ? null : Math.max(0, hit0 - 0.7)
       const free = hit === null ? 1e4 : Math.max(1.2, hit - 0.6) // (finite: Infinity − Infinity in the ease was NaN — a black screen)
-      this.room = free < this.room ? free : this.room + (free - this.room) * Math.min(1, dt * 2.5)
-      dd = Math.min(dist, this.room)
-      const blocked = free < Math.min(dist, 4.5) ? 1 : 0
+      // (on foot IN quickly but not in one frame — a parked car's corner or a bump of ground across the line for a
+      //  frame or two threw the camera to his back and out again: the video's "flickering"; no LIFT on foot either:
+      //  with a car beside him it rose and looked down on his head)
+      //  (the plane's camera as well: 17 m out, a car crossing its line threw it 10 m in one frame)
+      const ease = this.foot || this.minRoom > 0
+      this.room = free < this.room ? (ease ? this.room + (free - this.room) * Math.min(1, dt * (this.foot ? 16 : 8)) : free) : this.room + (free - this.room) * Math.min(1, dt * (this.foot ? 1.6 : 2.5))
+      // (never nearer than `minRoom` — the PLANE: a pump or a hangar a few metres off its side pulled the camera to
+      //  1.2 m from its middle, into the cabin beside the pilot — 2026-12-05, the user: "inside plane its looks so bad";
+      //  rather through the thing in the way than inside our own; it rises over the plane instead, below)
+      dd = Math.max(Math.min(dist, this.minRoom), Math.min(dist, this.room))
+      const blocked = !this.foot && free < Math.min(dist, Math.max(4.5, this.minRoom)) ? 1 : 0
       this.lift += (blocked - this.lift) * Math.min(1, dt * (blocked ? 4 : 1.2))
     }
     const cx = p.x + sx + ux * dd

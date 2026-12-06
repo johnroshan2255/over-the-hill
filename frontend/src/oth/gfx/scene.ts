@@ -15,6 +15,7 @@ import { Box3, Euler, Matrix4, Quaternion, Sphere, Vector3 } from './math'
  * re-uploaded attributes, the instancing buffer, the instance count), the draw order, each material's own uniforms.
  */
 let objectIds = 0
+const UMW = (() => { try { return new URLSearchParams(location.search).get('umw') !== '0' } catch { return true } })()
 
 export class Object3D {
   readonly isObject3D = true
@@ -39,6 +40,11 @@ export class Object3D {
   receiveShadow = false
   userData: Record<string, unknown> = {}
   readonly up = new Vector3(0, 1, 0)
+  /** (updateMatrixWorld: the position / quaternion / scale its matrix was last made from; its world matrix's version,
+   *  and its parent's as last read) */
+  private readonly _ls = new Float64Array(10).fill(NaN)
+  _wv = 0
+  private _pw = -1
 
   constructor() {
     this.rotation = syncedEuler(this.quaternion)
@@ -48,7 +54,7 @@ export class Object3D {
     for (const o of objs) {
       if (o === this) continue
       o.parent?.remove(o)
-      o.parent = this
+      o.parent = this; o._ls[0] = NaN   // (a new parent: its world made again)
       this.children.push(o)
     }
     return this
@@ -56,7 +62,7 @@ export class Object3D {
   remove(...objs: Object3D[]): this {
     for (const o of objs) {
       const i = this.children.indexOf(o)
-      if (i >= 0) { this.children.splice(i, 1); o.parent = null }
+      if (i >= 0) { this.children.splice(i, 1); o.parent = null; o._ls[0] = NaN }
     }
     return this
   }
@@ -71,10 +77,24 @@ export class Object3D {
   }
 
   updateMatrix(): void { this.matrix.compose(this.position, this.quaternion, this.scale) }
+  /** ONLY WHAT MOVED (2026-12-06, the fps — a CPU profile: 0.3 ms a frame on the laptop recomposing ~830 matrices
+   *  of which a handful change): the matrix made again only when its position, quaternion or scale did; the world
+   *  matrix only when that or its parent's did. One set by hand (`matrixAutoUpdate = false`) is taken as changed every
+   *  frame, as before. The same matrices as ever. `?umw=0`: every one every frame (the A/B). */
   updateMatrixWorld(force = false): void {
-    if (this.matrixAutoUpdate) this.updateMatrix()
-    if (this.parent) this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix)
-    else this.matrixWorld.copy(this.matrix)
+    let changed = force || !UMW
+    if (this.matrixAutoUpdate) {
+      const p = this.position, q = this.quaternion, sc = this.scale, l = this._ls
+      if (changed || l[0] !== p.x || l[1] !== p.y || l[2] !== p.z || l[3] !== q.x || l[4] !== q.y || l[5] !== q.z || l[6] !== q.w || l[7] !== sc.x || l[8] !== sc.y || l[9] !== sc.z) {
+        l[0] = p.x; l[1] = p.y; l[2] = p.z; l[3] = q.x; l[4] = q.y; l[5] = q.z; l[6] = q.w; l[7] = sc.x; l[8] = sc.y; l[9] = sc.z
+        this.updateMatrix()
+        changed = true
+      }
+    } else changed = true
+    const par = this.parent
+    if (par) {
+      if (changed || this._pw !== par._wv) { this._pw = par._wv; this.matrixWorld.multiplyMatrices(par.matrixWorld, this.matrix); this._wv++ }
+    } else if (changed) { this.matrixWorld.copy(this.matrix); this._wv++ }
     const ch = this.children
     for (let i = 0; i < ch.length; i++) ch[i].updateMatrixWorld(force)
   }
@@ -83,6 +103,7 @@ export class Object3D {
     if (this.matrixAutoUpdate) this.updateMatrix()
     if (this.parent) this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix)
     else this.matrixWorld.copy(this.matrix)
+    this._wv++
     if (updateChildren) for (const c of this.children) c.updateWorldMatrix(false, true)
   }
   /** Turn to face a point (three's lookAt: −z toward it for cameras, +z for everything else). */
@@ -166,6 +187,8 @@ interface Pick {
   entry: PcEntry
   /** the geometry's own (not instanced) streams the layout draws */
   streams: { name: string; a: BufferAttribute; sem: string }[]
+  /** (its entry warmed: the warm-up's set not asked again each frame) */
+  warm?: boolean
 }
 
 const DTYPE = (a: TypedArray) => (a instanceof Float32Array ? pc.TYPE_FLOAT32 : a instanceof Uint8Array ? pc.TYPE_UINT8 : a instanceof Int8Array ? pc.TYPE_INT8 : a instanceof Uint16Array ? pc.TYPE_UINT16 : a instanceof Int16Array ? pc.TYPE_INT16 : a instanceof Uint32Array ? pc.TYPE_UINT32 : pc.TYPE_INT32)
@@ -752,7 +775,7 @@ export class Scene extends Object3D {
       // (the loading: only what would be seen once the scene is shown — the rest warmed after, in the background)
       if (warm.onlyVisible && !wv) return
       const pk = o.pick
-      if (pk && warmed.has(pk.entry)) return
+      if (pk) { if (pk.warm) return; if (warmed.has(pk.entry)) { pk.warm = true; return } }
       if (left <= 0) { pending++; return }
       // (a hidden mesh never made: made here within the same HIDDEN_MS a frame as below — unbudgeted, every mesh of a
       //  world joined hidden whose material was warmed already was made here in its first frame)

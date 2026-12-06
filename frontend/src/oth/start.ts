@@ -5,7 +5,7 @@
  * road to the main road"; "put a small tower near me and some wooden things — make it look like something is there"):
  *
  * the valley's new game puts the car on the big lake's north shore, west of the Lakeside Shack, on the grass by the
- * outpost's camp and tower FACING THE LAKE (round 3, the user's word — main.ts: a new game's hour is 12), beside
+ * outpost's camp and tower FACING THE LAKE (round 3, the user's word — main.ts: a new game's hour was 12, 17:00 since 12-05: golden hour), beside
  *  - THE SHORE ROAD: a dirt road along the shore in front of the cars to the main track's end by the shack (startGround:
  *    graded as the dead ends' joins are, one of the outland's kind of road — painted, the grass and woods keep off, the
  *    GPS routes over it);
@@ -34,6 +34,14 @@ export interface StartSpot {
   /** a few CLUMPS of wildflowers about the camp (Flowers.ts): x, z, kind (0 white daisies, 1 yellow, 2 red cups,
    *  3 orange, 4 lupines) — off the bays, the road and the chase cameras' ground behind the cars */
   flowers?: [number, number, number][]
+  /** THE MOUNDS (2026-12-05 — the user marked them on the new game's view: "some small terrain lifting"): grassy knolls
+   *  — world x, z, radius, height (m over the ground there) — ON THE LAND behind the beach (the user: "small bumps on
+   *  the land", not the water): a row of four past the fingerpost — three small ones on the strip between the shore track
+   *  and the beach —, one west of the camp, two east of the bridge; each on ground ≥ 0.5 m over the lake, off the sand,
+   *  ≥ 5.5 m from a road's line and clear of a narrow way's edge (the big ones 3 m past their foot and 2 m round it, the
+   *  strip's small ones 1 m), clear of the outpost, the bays, the bridge
+   *  and the hill race's start (mapPrep startMounds: faded out under 0.8 m over the lake — the waterline never moves) */
+  mounds?: [number, number, number, number][]
 }
 
 /** THE FRAME everything here is given in: the first spot the car stood (along the shore, facing ENE) */
@@ -76,6 +84,10 @@ export const START_SPOTS: Record<string, StartSpot> = {
     ],
     // (in the gaps between the cars' noses — in the first view, by the car —; by the road's head, behind the camp, by
     //  the tower — off the camp's floor, where the grass is kept short, and off the road's short verge: as tall as the grass)
+    // (the user's three marks, projected from their screenshot onto the ground: the west shore past the road's head and
+    //  the fingerpost, ~40–100 m off, 3–6.5 m; west of the camp, ~2.5 m; the shore east of the bridge, between the road
+    //  and the water, ~4 m — clear of the road, the bridge's end, the camp and the bays)
+    mounds: [[-519, -1273, 10, 4.6], [-499, -1271, 6, 2.8], [-487, -1268, 4, 2], [-475, -1262, 4, 2], [-481, -1250, 10, 4.8], [-384, -1216, 9, 4.2], [-312, -1219, 6, 3]],
     flowers: [[...at(33.7, 6.3), 0], [...at(42.7, 6.3), 2], [...at(10, 8), 1], [...at(31, 23), 4], [...at(60, 9), 3], [...at(40, 21), 1], [...at(12, 17), 0]],
   },
 }

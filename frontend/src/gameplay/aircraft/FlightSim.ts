@@ -180,6 +180,9 @@ export interface Controls {
   brake: number
   /** pitch trim (OFF / STANDARD aids), −1 … 1 */
   trim: number
+  /** 0 … 1: BACK UP on the ground (2026-12-05 — the user: "plan wont go back if i clikc s on ground") — a game's
+   *  help, not a Cessna's: a push back to ~2.5 m/s, the engine running, the wheels down (Plane.ts: S held, stopped) */
+  reverse: number
 }
 export type Aids = 'full' | 'standard' | 'off'
 
@@ -210,7 +213,7 @@ export class FlightSim {
   /** the principal inertia (body axes: x pitch, y yaw, z roll) — kg m² */
   readonly I = v3(1950, 2900, 1450)
   readonly surfaces = makeSurfaces()
-  readonly ctl: Controls = { pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0, brake: 0, trim: 0 }
+  readonly ctl: Controls = { pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0, brake: 0, trim: 0, reverse: 0 }
   aids: Aids = 'full'
   // the engine
   engine = true
@@ -373,6 +376,12 @@ export class FlightSim {
       const ts = SPEC.staticThrust * (P / SPEC.powerW), tp = (eta * P) / Math.max(1, fwd)
       T = Math.pow(Math.pow(ts, -4) + Math.pow(tp, -4), -0.25)
     } else T = -0.5 * rho * fwd * Math.abs(fwd) * (this.propBent ? 0.15 : 0.3) // (a windmilling / stopped prop drags)
+    // (BACKING UP on the ground: a push back, eased off toward 2.5 m/s backwards OVER THE GROUND — Controls.reverse;
+    //  by the airspeed a tailwind of 2 m/s read as backing already: she barely moved)
+    if (running && this.ctl.reverse > 0 && this.grounded) {
+      const nose = rot(this.t2, this.q, set(this.t3, 0, 0, -1)), gf = this.v.x * nose.x + this.v.y * nose.y + this.v.z * nose.z
+      T -= this.ctl.reverse * 4000 * Math.max(0, Math.min(1, (2.5 + gf) / 1.5))
+    }
     this.thrust = T
     // (thrust along the crankshaft — the body's −z)
     const thrustW = rot(this.t2, this.q, set(this.t3, 0, 0, -T))
@@ -581,7 +590,8 @@ export class FlightSim {
       bl *= k; br *= k
     }
     // (FULL: held on its brakes when it stands with the throttle closed — a parking hold)
-    if (full && onGround && gs < 1.2 && c.throttle < 0.05) { bl = Math.max(bl, 1); br = Math.max(br, 1) }
+    //  (not while it's backing up — Controls.reverse)
+    if (full && onGround && gs < 1.2 && c.throttle < 0.05 && c.reverse <= 0) { bl = Math.max(bl, 1); br = Math.max(br, 1) }
     d.brakeL = bl; d.brakeR = br
   }
 

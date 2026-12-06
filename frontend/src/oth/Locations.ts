@@ -722,20 +722,37 @@ export function shop(c: Ctx): void {
   const wall: RGB = [0.13, 0.2, 0.27], rib: RGB = shade(wall, 0.8), trim: RGB = [0.62, 0.6, 0.55]
   // (painted sheet, kept clean: the metal surface's rust smears read as a mess over a whole wall)
   b.setSurf(SURF.plain)
-  // a wall of corrugated steel from (x0, z0) to (x1, z1), y0 … y1: the sheet, its ribs every 0.45 m on the outside
-  const sheet = (x0: number, z0: number, x1: number, z1: number, ya: number, yb: number, out: number) => {
-    const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, nx = -uz * out, nz = ux * out
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
+  // a wall of corrugated steel from (x0, z0) to (x1, z1), y0 … y1: the sheet and its ribs every 0.45 m — on BOTH faces,
+  // the outside's and the inside's between them, as a corrugated sheet is (2026-12-06 — the user, on a frame of this
+  // wall: "it's actually a paper … make sure it looks real, properly rotated": its side vector pointed INTO the shop on
+  // every wall, so all the ribs were inside and from out on the apron each wall was one flat slab of paint)
+  const sheet = (x0: number, z0: number, x1: number, z1: number, ya: number, yb: number) => {
+    const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L
+    // (outward: away from the shop's middle)
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, sgn = -uz * cx + ux * cz >= 0 ? 1 : -1, nx = -uz * sgn, nz = ux * sgn
     b.box(V(cx, (ya + yb) / 2, cz), V(ux, 0, uz), Y, V(nx, 0, nz), L / 2, (yb - ya) / 2, 0.06, wall)
     // (the ribs 1 cm short of the sheet's top and foot: their ends were in the sheet's, 2026-12-03)
-    for (let s = 0.22; s < L; s += 0.45) b.box(V(x0 + ux * s + nx * 0.07, (ya + yb) / 2, z0 + uz * s + nz * 0.07), V(ux, 0, uz), Y, V(nx, 0, nz), 0.05, (yb - ya) / 2 - 0.01, 0.025, rib)
+    for (let s = 0.22; s < L - 0.05; s += 0.45) {
+      b.box(V(x0 + ux * s + nx * 0.07, (ya + yb) / 2, z0 + uz * s + nz * 0.07), V(ux, 0, uz), Y, V(nx, 0, nz), 0.05, (yb - ya) / 2 - 0.01, 0.025, rib)
+      const si = s + 0.225
+      if (si < L - 0.1) b.box(V(x0 + ux * si - nx * 0.07, (ya + yb) / 2, z0 + uz * si - nz * 0.07), V(ux, 0, uz), Y, V(nx, 0, nz), 0.05, (yb - ya) / 2 - 0.02, 0.025, shade(rib, 0.9))
+    }
   }
-  sheet(-W, D, -W, -D, y0, top, 1)          // the left wall
-  sheet(W, -D, W, D, y0, top, 1)            // the right
-  sheet(-W, -D, W, -D, y0, top, 1)          // the back
-  sheet(W, D, doorHW, D, y0, top, 1)        // the front, beside the door
-  sheet(-doorHW, D, -W, D, y0, top, 1)
-  sheet(doorHW, D, -doorHW, D, doorTop + 0.55, top, 1)   // over the door
+  sheet(-W, D, -W, -D, y0, top)          // the left wall
+  sheet(W, -D, W, D, y0, top)            // the right
+  sheet(-W, -D, W, -D, y0, top)          // the back
+  sheet(W, D, doorHW, D, y0, top)        // the front, beside the door
+  sheet(-doorHW, D, -W, D, y0, top)
+  sheet(doorHW, D, -doorHW, D, doorTop + 0.55, top)   // over the door
+  // the CORNER POSTS (steel angle, the trim's colour) up each corner, outside the ribs; a concrete PLINTH round the foot
+  b.setSurf(SURF.metal)
+  for (const [px, pz] of [[-W, -D], [W, -D], [-W, D], [W, D]] as const) box(b, px + Math.sign(px) * 0.1, (y0 + top) / 2 + 0.05, pz + Math.sign(pz) * 0.1, 0.09, (top - y0) / 2 + 0.03, 0.09, trim)
+  b.setSurf(SURF.plain)
+  const pl: RGB = [0.42, 0.41, 0.39]
+  box(b, -W - 0.16, y0 + 0.36, 0, 0.07, 0.36, D + 0.03, pl)
+  box(b, W + 0.16, y0 + 0.36, 0, 0.07, 0.36, D + 0.03, pl)
+  box(b, 0, y0 + 0.36, -D - 0.16, W + 0.03, 0.36, 0.07, pl)
+  for (const sx of [-1, 1]) box(b, sx * (W + doorHW) / 2 + sx * 0.02, y0 + 0.36, D + 0.16, (W - doorHW) / 2 - 0.02, 0.36, 0.07, pl)
   c.col(-W, (y0 + top) / 2, 0, 0.12, (top - y0) / 2, D)
   c.col(W, (y0 + top) / 2, 0, 0.12, (top - y0) / 2, D)
   c.col(0, (y0 + top) / 2, -D, W, (top - y0) / 2, 0.12)
@@ -764,6 +781,11 @@ export function shop(c: Ctx): void {
   b.setGlow(1)
   for (const s of [-1, 1]) box(b, s * 1.1, sy + 0.78, sz + 0.25, 0.16, 0.06, 0.1, [0.9, 0.8, 0.55])
   box(b, 0, doorTop + 0.66, D + 0.38, 0.35, 0.05, 0.12, [0.9, 0.8, 0.55])
+  b.setGlow(0)
+  // (each lamp on its arm back to the wall — they hung in the air: 2026-12-06)
+  for (const s of [-1, 1]) { box(b, s * 1.1, sy + 0.71, (sz - 0.08 + sz + 0.15) / 2, 0.025, 0.025, (sz + 0.15 - (sz - 0.08)) / 2, C.dark); box(b, s * 1.1, (sy + 0.3 + sy + 0.7) / 2, sz - 0.11, 0.025, (0.4) / 2 + 0.01, 0.025, C.dark) }
+  for (const s of [-1, 1]) box(b, s * 0.25, doorTop + 0.585, D + 0.27, 0.025, 0.025, 0.12, C.dark)
+  b.setGlow(1)
   for (const z of [-2.2, 1.4]) box(b, 0, top - 0.25, z, 0.9, 0.04, 0.12, [0.9, 0.85, 0.7])
   b.setGlow(0)
   // INSIDE: a workbench along the back with a vice, the tool board over it, tyres in the corner, a jack

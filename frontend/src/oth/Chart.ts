@@ -52,7 +52,7 @@ export class Chart {
     const H = new Float32Array(S * S)
     for (let j = 0; j < S; j++) {
       for (let i = 0; i < S; i++) H[j * S + i] = map.height(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell)
-      if ((j & 15) === 15) yield
+      yield   // (every row: on a PC the far chart's row is 1 536 heights)
     }
     for (let j = 0; j < S; j++) {
       for (let i = 0; i < S; i++) {
@@ -85,7 +85,9 @@ export class Chart {
         img.data[o + 2] = Math.min(255, (b * k * 0.86 + 0.78 * 0.14) * 255)
         img.data[o + 3] = 255
       }
-      if ((j & 7) === 7) yield
+      // (A YIELD EVERY ROW — 2026-12-06, the frame drops on a phone's CPU in the first minutes: a step was 8–16 rows,
+      //  10–25 thousand pixels, 30–60 ms at ×4, and step() checks its 2.5 ms only between steps. The same picture.)
+      yield
     }
     g.putImageData(img, 0, 0)
     // (the box's chart is drawn from here on; the outland's waits for `farGo`)
@@ -98,7 +100,7 @@ export class Chart {
     const H = new Float32Array(S * S)
     for (let j = 0; j < S; j++) {
       for (let i = 0; i < S; i++) H[j * S + i] = map.height(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell)
-      if ((j & 31) === 31) yield
+      yield   // (every row: on a PC the far chart's row is 1 536 heights)
     }
     for (let j = 0; j < S; j++) {
       for (let i = 0; i < S; i++) {
@@ -114,7 +116,7 @@ export class Chart {
         img.data[o + 2] = Math.min(255, (b * k * 0.86 + 0.78 * 0.14) * 255)
         img.data[o + 3] = 255
       }
-      if ((j & 15) === 15) yield
+      yield   // (every row, as above)
     }
     g.putImageData(img, 0, 0)
   }

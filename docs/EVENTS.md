@@ -159,6 +159,11 @@ and public event as well".*
   21 races, 13 climbs, 10 knolls, 15 hiding grounds, 84 drop courses, 52 convoys. (`events.mjs` read only the valley's
   five towers' shape and stopped at fifteen since 12-02; `--check` works again. HIDE's grounds by Ridge Lookout and
   Lookout Peak: `events/HIDE.md`.) `cargo test a_turn_event_runs_near_the_room`.
+  **2026-12-04 — A COURSE RIGHT HERE**: one whose start lies within **200 m** of the room's players' middle
+  (`rules.here`) is the one played (the nearest of them), not one of the three at random — THE ISLAND'S HILL
+  (`src/oth/isle.ts`, the user: "make it like a hill with a co-op hill point"): its king's start is on the start's
+  shore by the bridge, so a room at the bays called to king of the hill plays its own hill. `cargo test
+  a_course_right_here_is_the_one`.
 - **Not driven by people yet**: the harness sets cars down on the checkpoints; whether 170 m between them, 22 m
   across and four minutes are right at the wheel, on a phone, is for a play-test to say (the numbers are in the specs).
 - **No spectating**: a player not in an event sees its card and its standings, nothing more.
@@ -186,6 +191,7 @@ and public event as well".*
   "holdSlack": 10,
   "pay": { "part": 40, "places": [120, 60, 30] },
   "order": ["race", "climb", "king", "hide", "convoy"],
-  "nearest": 3
+  "nearest": 3,
+  "here": 200
 }
 ```

@@ -2,7 +2,7 @@ import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 import { LOOK, type Atmosphere } from './Atmosphere'
 import { Builder, SURF, woodMaterial } from './Bridges'
-import type { MapData } from './MapData'
+import { type MapData, ROCK_BARE } from './MapData'
 import type { Tier } from './quality'
 import type { TerrainShadow } from './TerrainShadow'
 import { detailKeep } from './Wardens'
@@ -211,7 +211,7 @@ export class Clutter {
           const y = map.height(x, z)
           // (not on a lake's shore, a slope along it, nor where the ground falls away ACROSS it — a bay hung off a cliff's edge)
           if (map.lakeShore(x, z, y, 0.6) || Math.abs(map.height(x + ux * 1.3, z + uz * 1.3) - map.height(x - ux * 1.3, z - uz * 1.3)) > 1.6 || Math.abs(map.height(x - uz * 1.2, z + ux * 1.2) - map.height(x + uz * 1.2, z - ux * 1.2)) > 1.0) continue
-          map.maskAt(x, z, this.mk)
+          map.placeMask(x, z, this.mk)
           if (this.mk[2] > 0.5) continue
           // (… nor its posts driven into bare rock — the box's mask, or the outland's: as the clutter below)
           if ((map.inBox(x, z) ? this.mk[0] : map.outlandMaskAt(x, z, this.mo)[0]) > 0.22) continue
@@ -282,13 +282,13 @@ export class Clutter {
       if (map.lakeShore(x, z, y, 0.8)) continue
       const sl = Math.hypot(map.height(x + 1.5, z) - map.height(x - 1.5, z), map.height(x, z + 1.5) - map.height(x, z - 1.5)) / 3
       if (sl > 0.75) continue
-      map.maskAt(x, z, this.mk)
-      if (this.mk[2] > 0.5) continue // (water, its gravel)
+      map.placeMask(x, z, this.mk)
+      if (this.mk[2] > 0.5 || map.onIsle(x, z)) continue // (water, its gravel; the lake's island — isle.ts: its own things, no stones)
       // (NOTHING on bare ROCK — 2026-11-30, the user's frame: ferns and dead branches strewn over a grey slab: the box's
       //  mask only reached 0.45 here, the ground paints rock from ~0.22 — its noise ±0.2 —, and out of the box the mask
       //  is the outland's, which the clutter never asked: Terrain.ts / MapData.outlandMaskAt, its bare patches too)
       const rockHere = map.inBox(x, z) ? this.mk[0] : map.outlandMaskAt(x, z, this.mo)[0]
-      if (rockHere > 0.22) continue
+      if (rockHere > ROCK_BARE) continue
       let k: Kind
       if (this.mk[0] > 0.45 || sl > 0.45) { if (rnd() > 0.3) continue; k = 'stones' } // (thin on bare rock: evenly sprinkled, they read as dice)
       else if (way < 6 && pick < 0.4) k = LOOK && pick < 0.16 ? 'boulder' : 'stones'

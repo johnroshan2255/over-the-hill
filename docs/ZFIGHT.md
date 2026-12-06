@@ -114,6 +114,7 @@ turned out to be there.
 - `node scripts/harness/zfightmodels.mjs` — the places' models as loaded (`?zeps=` keeps their parts for it).
 - `node scripts/harness/zfightcars.mjs [car,car …]` — each car as drawn, the pass on and off.
 - `node scripts/harness/zfightscene.mjs` — every mesh in the loaded world (not the instanced ones). `CARONLY=1`: the player's car after a set of dents. `EPS`, `Q` (extra URL params).
+- `node scripts/harness/sheets.mjs` (2026-12-06, its sibling — "it's actually a paper"): every drawn mesh split into connected pieces (vertices merged at 1 mm); an OPEN piece ≤ `THICK` (3 cm) thick and ≥ `AREA` (0.25 m²) is a SHEET — seen from behind, it's gone. Listed by area and the nearest place. Env `PORT`, `TOP`, `Q`. Clapboards and shingles are thin closed boxes and aren't counted; a lap of open sheets is — the wonders' water and haze are sheets by design. Also INSIDE OUT: a closed piece wound inward (its signed volume below zero; a two-faced panel's is ~0 and isn't counted) — `DETAIL=<place>` lists each one's size, colour and volume. Offline, for a model: `node scripts/harness/insideout.mjs <file.glb …>`.
 
 ## Costs
 

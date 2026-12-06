@@ -122,6 +122,8 @@ const ensureCar = async (p) => {
     await sleep(600)
     await p.evaluate(() => window.__oth.foot())
     await p.waitForFunction(() => !window.__oth.onFoot, { timeout: 12000, polling: 200 }).catch(() => {})
+    // (why not, if not: what F offered there, the hero's state, how far the door)
+    if (await p.evaluate(() => window.__oth.onFoot)) console.log(`   (still on foot: ${JSON.stringify(await p.evaluate(() => { const o = window.__oth; return { act: o.actionNow, state: o.hero.state, cut: !!o.busy?.cut, car: [Math.round(o.car.pos.x), Math.round(o.car.pos.z)], hero: [Math.round(o.hero.pos.x), Math.round(o.hero.pos.z)] } }))})`)
   }
   await p.waitForFunction(() => !window.__oth.onFoot && !window.__oth.busy.cut, { timeout: 20000, polling: 200 }).catch(() => {})
   await p.evaluate(() => { if (window.__oth.survey?.noteOpen) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' })) })
@@ -173,7 +175,8 @@ async function play(S, kind) {
   // ---- in
   if (kind === 'drop') {
     for (const p of P) { await p.bringToFront(); await p.keyboard.press('KeyY'); await sleep(400) }
-    check((await ev(A)).entrants.length === 3, 'Y on each: all three accepted')
+    // (the server's entrants reach the host's screen on its next state — a beat after the third Y)
+    check(await A.waitForFunction(() => window.__oth.events?.state?.entrants?.length === 3, { timeout: 6000, polling: 100 }).then(() => true, () => false), 'Y on each: all three accepted')
   } else {
     const spots = await lineUp(A, course.start)
     for (const [i, p] of P.entries()) await put(p, spots[i][0], spots[i][1], 500, spots[i][2])
@@ -253,7 +256,13 @@ const BODY = {
       }
       await put(p, tw.x + 9, tw.z, 900)
       await p.bringToFront()
-      await p.evaluate(() => window.__oth.foot())
+      // (out as a player gets out: the car stopped first — set down by the tower's foot it can still be rolling, and F
+      //  refuses over 5 km/h ("Stop the car to get out") — then F again until it takes)
+      for (let k = 0; k < 10 && !(await p.evaluate(() => window.__oth.onFoot)); k++) {
+        await p.waitForFunction(() => window.__oth.car.speedKmh < 3, { timeout: 8000, polling: 100 }).catch(() => {})
+        await p.evaluate(() => window.__oth.foot())
+        await sleep(1500)
+      }
       await p.waitForFunction(() => window.__oth.onFoot && window.__oth.hero.state === 'move', { timeout: 20000, polling: 100 })
       await p.evaluate(() => { const o = window.__oth, e = o.events.state, l = o.world.places.find((q) => Math.abs(q.x - e.target.x) < 1 && Math.abs(q.z - e.target.z) < 1), z = 2.65 + 0.3 + 0.45 + 0.5; o.hero.appear(l.x + z * Math.sin(l.rot), l.z + z * Math.cos(l.rot), l.rot) })
       await sleep(600)
@@ -261,8 +270,13 @@ const BODY = {
     }
     const racing = [drive(B, 900), drive(A, 1500), drive(C, 2600, 3)]
     await sleep(3500)
-    const names = await C.evaluate(() => [...document.querySelectorAll('.oth-event-stand div')].map((d) => d.querySelector('u')?.textContent))
-    check(names[0] === S.N[1] && names[1] === S.N[0] && names[2] === 'You', `the standings on the third's screen, 3 s in: ${names.join(', ')}`)
+    // (the order the RACE has them in — each one's checkpoints as the server counts them: a teleport that went by a
+    //  gate unseen leaves its driver a checkpoint short, so the order is the game's to say, not the bot's plan)
+    const [names, rows] = await C.evaluate(() => [[...document.querySelectorAll('.oth-event-stand div')].map((d) => d.querySelector('u')?.textContent), window.__oth.events.stand.map((r) => ({ sid: r.sid, score: r.score }))])
+    const sids = await Promise.all([A, B, C].map((p) => p.evaluate(() => window.__oth.coop.session.me.sid)))
+    const sc = sids.map((sid) => rows.find((r) => r.sid === sid)?.score ?? 0), shown = names.map((n) => (n === 'You' ? 2 : S.N.indexOf(n)))
+    const ordered = shown.length === 3 && shown.every((k, i) => k >= 0 && (i === 0 || sc[shown[i - 1]] >= sc[k]))
+    check(ordered && shown.includes(2), `the standings on the third's screen, 3 s in, best first: ${names.join(', ')} (checkpoints ${S.N.map((n, i) => `${n} ${sc[i]}`).join(', ')})`)
     check(/Checkpoint \d of \d+ · \d+ m/.test((await card(B))?.line ?? ''), `the second's card: "${(await card(B))?.line}"`)
     await racing[0]; await climb(B)
     await racing[1]; await climb(A)
@@ -381,6 +395,11 @@ const BODY = {
     }
     // (where each stands at the end: its card's line — a waypoint never counted shows here)
     console.log(`   at the end: ${(await Promise.all(S.P.map(async (p) => `"${(await card(p))?.line ?? '—'}"`))).join(' · ')}`)
+    // (one short of the end: where its game has it, and why — on foot, its car's state, the waypoint it waits for)
+    for (const [i, p] of S.P.slice(0, 2).entries()) {
+      const why = await p.evaluate(() => { const o = window.__oth, c = o.car.pos, t = o.events.state?.target, d = o.car.damage; return { line: document.querySelector('.oth-event span')?.textContent, car: [Math.round(c.x), Math.round(c.z)], onFoot: o.onFoot, hero: o.onFoot ? [Math.round(o.hero.pos.x), Math.round(o.hero.pos.z)] : null, target: t ? [Math.round(t.x), Math.round(t.z)] : null, dmg: d ? { whole: d.whole, dead: d.dead, wrecked: d.wrecked } : null, passenger: !!o.passenger } })
+      if (/alone|Waypoint/.test(why.line ?? '')) console.log(`   (${S.N[i]} not there: ${JSON.stringify(why)})`)
+    }
     check(/with the convoy/.test(mid?.a ?? ''), `halfway, A beside B: "${mid?.a}"`)
     check(/alone — close up/.test(mid?.c ?? ''), `C, ${LAG * STEP} m behind: "${mid?.c}"`)
     const w = EV.kinds.convoy.wholePay

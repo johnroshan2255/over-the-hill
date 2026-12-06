@@ -1,0 +1,9 @@
+{
+  "about": "THE DAILY CRATE on the lake's island (docs/CRATE.md): where it stands (world x, z — the game's isle.ts builds it there, the server checks a taker's pose against it), its turn, what it pays (◆), how near a player must come to take it (m), and how far from it the server lets a taker's last pose be (m — the pose's age and lag).",
+  "x": -340,
+  "z": -1450.5,
+  "rot": 0,
+  "coins": 200,
+  "reach": 3.2,
+  "poseReach": 40
+}

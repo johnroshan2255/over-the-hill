@@ -1,4 +1,5 @@
 import * as GFX from './gfx'
+import { DailyCrate } from './dailyCrate'
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { gameplayStart, gameplayStop, happytime, initPlatform, inviteLink, loadingStop, platform } from '../platform'
 import { KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
@@ -44,16 +45,17 @@ import { PassMist } from './PassMist'
 import { FlyCam } from './FlyCam'
 import { MapData } from './MapData'
 import { MapView } from './MapView'
-import { Guide, Obstacles } from './Nav'
+import { Guide, Obstacles, RoadGraph } from './Nav'
 import { Autopilot } from './Autopilot'
 import { OthPhysics } from './Physics'
 import { group, Groups } from '../physics/PhysicsWorld'
-import { createPaintTexture } from './noiseTex'
+import { createPaintTexture, paintData } from './noiseTex'
+import { createFrondTexture, createLeafTexture } from './leafTexture'
 import { Rain } from './Rain'
 import { pickTier } from './quality'
 import { Radar } from './Radar'
 import { Sky } from './Sky'
-import { TerrainShadow } from './TerrainShadow'
+import { startShadowWorker, TerrainShadow } from './TerrainShadow'
 import { TREE_STRIDE } from './Trees'
 import { TyreTracks } from './TyreTracks'
 import { factoryPaint, RemoteCar, Vehicle } from './Vehicle'
@@ -67,7 +69,7 @@ import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, World, type WorldEnv, type WorldId, WORLDS } from './World'
 import { Fsr } from './Fsr'
-import { initMouseLook, lockMouse, lookBlocked, mouseLocked, onMouseLook, releaseMouse } from './mouseLook'
+import { initMouseLook, lockMouse, lookBlocked, lookBy, mouseLocked, onMouseLook, releaseMouse } from './mouseLook'
 import { PerfMarks, type PerfSnap } from './PerfMarks'
 import { carKind, Coop, type Local } from './Coop'
 import { DEFAULT_VEHICLE, vehicleDef } from '../gameplay/vehicle/catalogue'
@@ -172,16 +174,25 @@ async function boot() {
   let shown = 0, step = 'the map'
   const loading = (f: number, what?: string) => { if (what) step = what; shown = Math.max(shown, Math.min(1, f)); status.textContent = `Loading ${WORLDS[startId].name} · ${step}… ${Math.round(shown * 100)}%` }
   loading(0)
-  const first = await MapData.load(WORLDS[startId].path, tier.terrainLeaf, (f) => loading(f * 0.4))
+  startShadowWorker() // (up while the map loads: TerrainShadow)
+  // THE TEXTURES MADE FROM CODE ALONE made while the map's worker works (2026-12-06, the load profiled: the main thread
+  // idle 1.7 s waiting on the map, then ~0.5 s painting the paint noise and the leaves) — once the worker has said it's
+  // running (a worker waits on this thread to start: TerrainShadow's)
+  let madeAhead = false
+  const makeAhead = () => { if (madeAhead) return; madeAhead = true; paintData(); createLeafTexture(); createFrondTexture() }
+  const first = await MapData.load(WORLDS[startId].path, tier.terrainLeaf, (f) => { loading(f * 0.4); if (f > 0) setTimeout(makeAhead, 0) })
+  makeAhead()
   // (the map fog's noise volume begun in its own worker, alongside the world's making — MapFog.ts)
   void MapFog.prepare().catch(() => {})
   const noise = createPaintTexture()
   const atmos = new Atmosphere(noise)
   atmos.uniforms.uFogRange.value.set(tier.fogNear, tier.haze)
   atmos.hazeLen = tier.haze
-  // (a NEW GAME starts at NOON — 2026-12-04, the user: "make the time noon with proper lighting", the car by the lake
-  //  (start.ts) with the sun high behind it; CONTINUE puts back the journey's own hour, below; ?hour= over both)
-  atmos.hour = num('hour', 12)
+  // (a NEW GAME starts at 17:00, GOLDEN HOUR — 2026-12-05, the user: "when a new game starts it's noon; make it the
+  //  time where we have god rays, like evening or near evening" (it was noon since 12-04): the sun ~16° up in the west —
+  //  long warm light; its shafts (Glow.ts: a low sun in front, among the trees) as soon as you turn west — the start
+  //  faces the lake, north. CONTINUE puts back the journey's own hour, below; ?hour= over both)
+  atmos.hour = num('hour', 17)
   // ?time=0 stops the clock (the shot harness); [ / ] an hour back / on, T stops / starts it
   if (q.get('time') === '0') atmos.dayMinutes = 0
   // ?freeze=1 (pixdiff.mjs): the shaders' clock held still — the wind, the water, the leaves the same in every capture,
@@ -237,6 +248,13 @@ async function boot() {
   const shadow = new TerrainShadow(first)
   let shadowReady = false
   shadow.onBaked = () => { shadowReady = true; (window as unknown as { __shadowAt?: number }).__shadowAt ??= performance.now() }
+  // THE LAND'S SHADOW BAKED FROM HERE (2026-12-06 — the user: "make sure loading is too fast"): its worker marches the
+  // sun over the ground — ~9 s on a PC — and it was first asked by the frame loop, after the world, the car and the
+  // shaders: the loading waited on it at the end (startup.mjs: the shadow in 9 ms before the game was shown). Asked
+  // now, for the hour the journey starts at, it bakes while the world is built; the forests' shade follows on its own.
+  if (saved && !q.has('hour')) atmos.hour = saved.hour
+  atmos.update(camera.position, 0)
+  shadow.update(atmos.uniforms.uSunDir.value)
   const sky = new Sky(atmos, false)
   const rain = new Rain(atmos, tier)
   const journal = loadJournal()
@@ -600,11 +618,11 @@ async function boot() {
   const ride = {
     // (thrown off the bike: the camera follows the rider's body, not the bike — GTA's)
     // (a PASSENGER in another's car: the car they sit in — Seats.ts)
-    get pos(): GFX.Vector3 { if (seatedNow()) return passengerCar; if (flying) return plane.pos; const bl = riding ? two.sim?.bail : null; return onFoot ? hero.pos : bl ? bailAt.set(bl.x, bl.y - 0.9, bl.z) : riding ? two.pos : car.pos },
+    get pos(): GFX.Vector3 { if (seatedNow()) return passengerCar; if (flying) return plane.pos; const bl = riding ? two.sim?.bail : null; return onFoot ? hero.drawn : bl ? bailAt.set(bl.x, bl.y - 0.9, bl.z) : riding ? two.pos : car.pos },
     get sim() { if (seatedNow()) return passengerSim; if (flying) return plane.chaseSim; return onFoot ? hero.sim : riding ? two.sim : car.sim },
     get heading(): number { if (seatedNow()) return passengerSim.heading; if (flying) return plane.heading; return onFoot ? hero.heading : riding ? two.heading : car.sim?.heading ?? 0 },
     /** (the chase camera) the car's heading as drawn this frame — interpolated; on foot, the bike, a passenger: theirs */
-    get yaw(): number | undefined { if (flying) return plane.drawnHeading; return seatedNow() || onFoot || riding || !car.sim ? undefined : car.smoothHeading },
+    get yaw(): number | undefined { if (flying) return plane.drawnHeading; if (onFoot && !seatedNow()) return hero.drawnHeading; return seatedNow() || riding || !car.sim ? undefined : car.smoothHeading },
     get speedKmh(): number { if (seatedNow()) return passengerSim.speed * 3.6; if (flying) return plane.speedKmh; return onFoot ? hero.speed * 3.6 : riding ? two.speedKmh : car.speedKmh },
     get gear(): string { return onFoot || flying ? '' : riding ? two.gear : car.gear },
     // (a passenger: the car they sit in — the camera's rays leave it out, as the driver's leave out his own)
@@ -623,6 +641,14 @@ async function boot() {
   addEventListener('keydown', (e: KeyboardEvent) => { if (e.code === 'KeyB' && !e.repeat && !coop && !pause && !document.querySelector('.oh-front')) toast('Building needs a co-op world — CO-OP on the title screen', 3500) })
   // CO-OP: the session (null: playing alone), and what we are this frame for it — Coop.ts
   let coop: Coop | null = null
+  // THE DAILY CRATE on the lake's island (dailyCrate.ts — docs/CRATE.md): ◆ 200 a day — solo, once a day for this player;
+  // co-op, once a day for the room (the server's word), never twice a day for anyone
+  const dailyCrate = new DailyCrate({
+    saving, isle: () => world.isle, session: () => coop?.session ?? null, pos: () => ride.pos,
+    idle: () => behindTitle || !!pause,
+    pay: (n) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
+    toast: (m, ms) => toast(m, ms), chime: () => audio.chime(),
+  })
   /** THE ROOM'S EVENTS (Events.ts — docs/EVENTS.md): shown and joined; made with the session. */
   let coopEvents: CoopEvents | null = null
   const eventPays: number[] = []
@@ -758,13 +784,17 @@ async function boot() {
   // chart, the map and the radar are each world's)
   const guide = new Guide()
   // (what an off-road leg must go round: this world's trunks and big boulders)
+  // (the big boulders; and the PLACES — the cabins, the ruins, the towers, the camps: an off-road leg goes round a
+  //  building, not through it — 2026-11-11, the autopilot drove the route into the Old Hut's wall)
+  const obstacleRest = (w: World, o: Obstacles) => {
+    w.rocks.each((k) => { if (k.s > 1.3) o.add(k.x, k.z, 0.55 * k.s) })
+    for (const l of w.places) if (l.r > 0) o.add(l.x, l.z, Math.min(14, l.r * 0.8 + 1))
+  }
+  // (all of it at once — a world set; the game's own start gathers it a slice a frame instead: Nav.adopt, below)
   const obstacles = (w: World) => () => {
     const o = new Obstacles(), d = w.trees.data
     for (let i = 0; i < w.trees.count; i++) o.add(d[i * TREE_STRIDE], d[i * TREE_STRIDE + 2], 0.6)
-    w.rocks.each((k) => { if (k.s > 1.3) o.add(k.x, k.z, 0.55 * k.s) })
-    // (and the PLACES — the cabins, the ruins, the towers, the camps: an off-road leg goes round a building, not through
-    //  it — 2026-11-11, the autopilot drove the route into the Old Hut's wall)
-    for (const l of w.places) if (l.r > 0) o.add(l.x, l.z, Math.min(14, l.r * 0.8 + 1))
+    obstacleRest(w, o)
     return o
   }
   guide.setWorld(world.id, world.map, obstacles(world))
@@ -795,6 +825,7 @@ async function boot() {
   let playStarted = false
   /** (the outland's woods and bushes placed — World.outlandJob, after the start) */
   let outlandPlaced = false
+  const outlandDir = new GFX.Vector3()
   /** Who and what the map and the minimap mark: the others (co-op) or the companion, the weapons' places — one list,
    *  filled again each time it's asked for (every frame, by the minimap: no new arrays). */
   const othersOut: { x: number; z: number; heading: number; colour: string; name: string; site?: boolean }[] = []
@@ -854,13 +885,19 @@ async function boot() {
     // (ON FOOT the ground too — 2026-11-29, the on-foot camera: on a slope it was lifted over the walker by the ground
     //  behind and looked straight down; now it comes in front of the hillside, as a wall)
     const footGroups = group(0xffff, Groups.StaticMesh | Groups.VehicleMesh | Groups.Place | Groups.Terrain | Groups.TerrainMesh)
+    const staticGroups = group(0xffff, Groups.Static)
     chase.obstruct = (ox, oy, oz, dx, dy, dz, len) => {
       ray ??= new physics.pw.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 })
       ray.origin.x = ox; ray.origin.y = oy; ray.origin.z = oz
       ray.dir.x = dx; ray.dir.y = dy; ray.dir.z = dz
       // (solid false: a ray starting in rock finds where it leaves it, not 0)
       const hit = physics.pw.world.castRay(ray, len, false, undefined, onFoot ? footGroups : camGroups, undefined, ride.body)
-      return hit ? hit.timeOfImpact : null
+      // (THE PLANE too, when it isn't what's followed — its hulls are Static, the trunks' group, not the camera's: on
+      //  foot beside it the camera stood in its wing and drew it cut open — 2026-12-05; its body alone, so no trunk)
+      const pb = plane.body
+      const hp = pb && pb !== ride.body ? physics.pw.world.castRay(ray, len, false, undefined, staticGroups, undefined, undefined, (c) => c.parent() === pb) : null
+      const t = Math.min(hit ? hit.timeOfImpact : Infinity, hp ? hp.timeOfImpact : Infinity)
+      return t < Infinity ? t : null
     }
   }
   chase.snap()
@@ -1301,6 +1338,10 @@ async function boot() {
     }
     return null
   }
+  /** F by a friend's car (its middle d m off) rather than our own: within 6 m and NEARER than our car — both measured to
+   *  the car's middle, ours by half a metre's grace (2026-12-05 — it was "nearer than our door + 1 m", the friend's middle
+   *  against our door: parked side by side after an event, F at our own car put us in theirs; coopall.mjs). */
+  const friendFirst = (d: number): boolean => d < 6 && (!car.sim || d < Math.hypot(car.pos.x - hero.pos.x, car.pos.z - hero.pos.z) - 0.5)
   /** Our own car's driver's door, how far. */
   const ownDoorD = (): number => {
     if (!car.sim) return Infinity
@@ -1471,7 +1512,7 @@ async function boot() {
       const t = towerNear()
       if (t) { startClimb(t); return }
       const o = otherCarNear()
-      if (o && o.d < 6 && o.d < ownDoorD() + 1 && boardOther(o.sid)) return
+      if (o && friendFirst(o.d) && boardOther(o.sid)) return
       getIn()
     } else getOut()
   }
@@ -1483,7 +1524,7 @@ async function boot() {
     if (onFoot) {
       if (hero.state !== 'move') return null
       { const t = towerNear(); if (t) return `Climb ${t.name}` }
-      { const o = otherCarNear(); if (o && o.d < 6 && o.d < ownDoorD() + 1) return `Ride with ${o.name}` }
+      { const o = otherCarNear(); if (o && friendFirst(o.d)) return `Ride with ${o.name}` }
       if (fallenNear()) return 'Get on'
       if (plane.canBoard(hero.pos)) return 'Fly the Kestrel'
       for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) return 'Get on'
@@ -1912,7 +1953,12 @@ async function boot() {
       const l = world.places.find((p) => p.id === r.tower)
       if (!l) continue
       const f = ladderFoot(l)
-      if (Math.hypot(f.x - hero.pos.x, f.z - hero.pos.z) < 1.3 && Math.abs(hero.pos.y - f.y) < 3) return l
+      if (Math.hypot(f.x - hero.pos.x, f.z - hero.pos.z) < 1.3 && Math.abs(hero.pos.y - f.y) < 3) {
+        // (YOUR OWN DOOR NEARER than the ladder's foot: F is the car's — 2026-12-05: after a race to the tower the car
+        //  stands by the ladder, and F at its door climbed the tower again; the nearer of the two wins, as GTA's does)
+        if (ownDoorD() < 3.2 && ownDoorD() < Math.hypot(f.x - hero.pos.x, f.z - hero.pos.z)) return null
+        return l
+      }
     }
     return null
   }
@@ -2339,12 +2385,14 @@ async function boot() {
     const y0 = world.map.height(base.x, base.z)
     const sr = Math.sin(s.l.rot), cr = Math.cos(s.l.rot)
     // (the others in this garage with us may come out this very moment — none of them on the apron yet to be kept clear
-    //  of: each of us starts at our own spot along the list, by our place among them)
+    //  of: each of us starts at our own spot along the list, BY OUR PLACE IN THE ROOM (four at most — four spots apart).
+    //  2026-12-05: it was our place among those in this garage — but the first one out leaves that list before the
+    //  other has chosen, and their car isn't on our screen on the apron yet: both took the first spot, 2.3 m into each
+    //  other — coopgarage.mjs)
     let first = 0
     if (coop && !coop.session.closed) {
-      const ses = coop.session, inHere = [...ses.garages].filter(([, shop]) => shop === s.l.id).map(([sid]) => sid)
-      if (!inHere.includes(ses.me.sid)) inHere.push(ses.me.sid)
-      first = inHere.sort((a, b) => a - b).indexOf(ses.me.sid)
+      const ses = coop.session, room = [ses.me.sid, ...ses.remotes.keys()]
+      first = room.sort((a, b) => a - b).indexOf(ses.me.sid)
     }
     const spots = ([[0, 0], [5, 0], [-5, 0], [0, 7], [5, 7], [-5, 7], [10, 0], [-10, 0], [10, 7], [-10, 7], [0, 14], [5, 14], [-5, 14], [0, 21], [10, 14], [-10, 14], [5, 21], [-5, 21]] as [number, number][])
     for (let i = 0; i < spots.length; i++) {
@@ -3264,7 +3312,7 @@ async function boot() {
     if (coop && plane.ready) coop.session.planeDamage(plane.damageBits)
     // (the wreck went up: the pilot thrown clear — on foot beside it)
     if (flying && plane.thrown) leavePlane(true)
-    hero.update(dt)
+    hero.update(dt, physics.pw.alpha)
     arsenal.update(dt)
     winch.hands()
     pickups?.update(dt)
@@ -3274,6 +3322,7 @@ async function boot() {
     if (coopSpread > 0 && (coopSpread -= dt) <= 0) spreadOut()
     coop?.frame(dt, localNow())
     coopEvents?.update(dt)
+    dailyCrate.update(dt)
     carShove(dt)
     garageWatch(dt)
     shops.update(dt, camera.position.x, camera.position.z)
@@ -3393,7 +3442,7 @@ async function boot() {
       if (!rising && !passenger && !climb && (cut || (onFoot && hero.state === 'action'))) { if (doorCam === 0) doorCamFrom.copy(camera.position); if (!placeDoorCam(dt)) chase.update(dt) }
       // (no snap after it: from the door's camera — outside, by the car's flank — the chase camera eases round behind)
       else if (fpp) { if (doorCam > 0) doorCam = 0; placeFpp(dt) }
-      else { if (doorCam > 0) doorCam = 0; chase.foot = onFoot; chase.update(dt) }
+      else { if (doorCam > 0) doorCam = 0; chase.foot = onFoot && !seatedNow(); chase.minRoom = flying || (seatedNow() && passengerHost()?.id === 'kestrel') ? 6.5 : 0; chase.update(dt) }
     } else fly.update(dt)
     arsenal.afterCamera()
     // (the mouse turns the camera in use only; a menu, the map or the wheel takes the cursor back — mouseLook.ts)
@@ -3545,6 +3594,8 @@ async function boot() {
       // THE SKY (sky.rs): the world's hour and weather, followed — told on joining, every 5 s, at once on a change
       if (session.sky) atmos.follow(session.sky, true)
       session.on((e) => { if (e.t === 'sky') atmos.follow(e) })
+      // (the island's daily crate: ours kept as taken; another's said — dailyCrate.ts)
+      session.on((e) => dailyCrate.onEvent(e, session.me.sid))
       // (a friend's repair kit used on our car — fixFriend there: mended here, and the repair told to everyone)
       session.on((e) => {
         if (e.t !== 'fix' || e.to !== session.me.sid || session.resyncing) return
@@ -3792,7 +3843,10 @@ async function boot() {
     // (a few frames more for the overlays, then down)
     // (long enough for each to come and go as in play: the toast's 0.35 s each way, the coins' 1.4 s pop, the banner's)
     // (long enough for the toast to come and go once — 0.35 s each way; the pop and the banner start their programs at once)
-    if (warmUi) await new Promise<void>((res) => setTimeout(res, 700))
+    //  (… counted from when they were put up, at the warm-up's start: it has usually run longer than that — 2026-12-06,
+    //  the load: 0.7 s waited after it every time for nothing)
+    const upFor = performance.now() - (performance.getEntriesByName('oth:warm-start').at(-1)?.startTime ?? performance.now())
+    if (warmUi && upFor < 700) await new Promise<void>((res) => setTimeout(res, 700 - upFor))
     if (mapView.isOpen) mapView.toggle()
     cineEl.classList.remove('on', 'in', 'title')
     warmBanner.remove()
@@ -3857,10 +3911,38 @@ async function boot() {
     audio.release()
     await joinCoop()
   }
+  // THE GPS's ROAD GRAPH made behind the loading (Nav.ts RoadGraph.of — built once per map, every track, road and narrow
+  // way of the country and their junctions): made when first asked, it was the objective's first route, mid-drive —
+  // with the obstacles below, a second's stall on a phone (2026-12-05, waytour.mjs)
+  { const t0 = performance.now(); RoadGraph.of(world.map.meta); performance.measure('oth:roadgraph', { start: t0 }) }
   // THE FIRST FRAMES BEHIND THE LOADING TOO (2026-11-28, the smoothness pass): the terrain's shadow baked and the
   // pipelines the view makes as it first draws — a GPU stall of up to 10 s. The valley's map shrunk, the loading ended
   // before it, and the game stood frozen on screen that long (scripts: gapcmp — the old build hid it, loading 9 s
   // longer). Held till the shadow is in and 20 frames in a row come under 60 ms (30 s at most).
+  // THE OUTLAND'S WOODS ROUND YOU FIRST (2026-12-05 — the user: "i click continue … it put me the place i left off …
+  // see nothing is there, no tree nothing"; 2026-12-06: "wherever the user is … start from there"): they're placed a
+  // TILE at a time, nearest the player first (World.outlandJob). The tiles within 800 m of where the game starts are
+  // placed HERE, behind the loading, 40 ms a frame (`?obudget0=`) — none in most of the valley, a few out there — the
+  // rest after PLAY a few ms a frame, nearest first (and what's in view before what's behind).
+  const outlandFocus = () => {
+    const p = ride.pos, d = camera.getWorldDirection(outlandDir)
+    return { x: p.x, z: p.z, dx: d.x, dz: d.z }
+  }
+  // (each tile's trunks into the physics' grid, and the GPS's way round them once it has gathered — Nav.adopt below)
+  const outlandTile = (first: number, count: number) => {
+    physics.trunksDirty()
+    const o = guide.gathered, d = world.trees.data
+    if (o && gpsFrom <= first) for (let i = first; i < count; i++) o.add(d[i * TREE_STRIDE], d[i * TREE_STRIDE + 2], 0.6)
+  }
+  let gpsFrom = Infinity
+  { const job = world.outlandJob
+    if (job) {
+      const t0 = performance.now(), p = ride.pos
+      if (Math.abs(p.x) > world.map.half - 600 || Math.abs(p.z) > world.map.half - 600) status.textContent = 'Getting the outland ready…'
+      await job(num('obudget0', 40), () => new Promise<void>((r) => requestAnimationFrame(() => r())), { focus: outlandFocus, within: num('onear', 800), onTile: outlandTile })
+      performance.measure('oth:outland-early', { start: t0 })
+    }
+  }
   status.textContent = 'Getting the valley ready…'
   performance.mark('oth:overlays-done')
   await new Promise<void>((res) => {
@@ -3880,22 +3962,27 @@ async function boot() {
   // (the outland's part of the map painted from now on — Chart.farGo: not while the world was still building)
   playStarted = true
   chart.farGo = true
-  // THE OUTLAND'S WOODS AND BUSHES placed now (World.outlandJob — kept out of the load): a few
-  // ms a frame (?obudget=ms); then the trunks, the GPS's way round them and the clutter know them
-  { const job = world.outlandJob
-    world.outlandJob = null
+  // THE GPS's OBSTACLES gathered ahead (Nav.adopt): the valley's trunks 20 000 a frame, then the boulders and the places —
+  // planned with as they fill; the outland's trunks join them below once its woods are placed
+  // (… every tree placed so far — the outland's tiles round the start too; those placed after: outlandTile)
+  { const o = new Obstacles(), w = world, end = w.trees.count
+    guide.adopt(o)
+    gpsFrom = end
     const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
-    if (job) void job(num('obudget', 3), frame).then(async () => {
-      physics.trunksDirty()
-      // (the GPS's obstacles: the outland's trunks added to what it has gathered, 20 000 a frame — gathering all
-      //  ~390 000 again at its next plan was one long frame)
-      const o = guide.gathered, w = world, d = w.trees.data
-      if (o && w.outlandFirst >= 0) for (let i = w.outlandFirst; i < w.trees.count; i++) {
+    void (async () => {
+      for (let i = 0; i < end; i++) {
+        const d = w.trees.data
         o.add(d[i * TREE_STRIDE], d[i * TREE_STRIDE + 2], 0.6)
-        if ((i - w.outlandFirst) % 20000 === 19999) await frame()
+        if (i % 20000 === 19999) await frame()
       }
-      outlandPlaced = true
-    })
+      await frame()
+      obstacleRest(w, o)
+    })() }
+  // THE REST OF THE OUTLAND'S WOODS AND BUSHES placed now (World.outlandJob — kept out of the load): a few ms a frame
+  // (?obudget=ms), a tile at a time, nearest you first
+  { const job = world.outlandJob
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    if (job) void job(num('obudget', 3), frame, { focus: outlandFocus, onTile: outlandTile }).then(() => { outlandPlaced = true })
     else outlandPlaced = true }
   // THE TOUR the first time a game starts (Tour.ts — kept once played or skipped; not over a harness's ?save=0 run
   //  unless ?tour=1). How to play stays in the title's and the pause menu's.
@@ -3932,7 +4019,13 @@ async function boot() {
     foot: () => pressF(),
     /** the foot camera snapped behind him (a harness's walk: W then goes the way he faces) */
     footCam,
+    /** (harnesses) the chase camera — turned round by `chase.turn(dx, dy)` (camplane.mjs) */
+    chase,
+    /** (harnesses) the mouse's turn (px), to whatever it turns now — the chase camera, the eyes in first person */
+    lookBy,
     get onFoot() { return onFoot },
+    /** what F would do now ("Get in", "Climb …", …) — the harnesses' look at the prompt */
+    get actionNow() { return actionNow() },
     youPos: () => ({ x: ride.pos.x, y: ride.pos.y, z: ride.pos.z }),
     youHeading: () => ride.heading,
     get riding() { return riding },
@@ -3991,6 +4084,8 @@ async function boot() {
     regionAt: (x: number, z: number) => regions.of(x, z).id,
     /** (the harness) a region unlocked as a survey would (the money, the map, co-op told); ◆ given */
     unlockRegion: (id: number) => unlockRegion(regions.list[id]),
+    /** (the harness) the daily crate as this player sees it (docs/CRATE.md) */
+    get crate() { return { ...dailyCrate.state(), drawn: world.isle?.crateShown ?? false } },
     giveCoins: (n: number) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
     get carsOwned() { return [...(journal.cars ?? [])] },
     towToShop,
@@ -4065,6 +4160,7 @@ async function boot() {
     setHour: (h: number) => { atmos.hour = h; atmos.update(camera.position, 0) },
     /** (scripts/harness/timeshot.mjs) the land's shadows against the sun; a camp's rest till an hour */
     shadowState: () => shadow.state(atmos.uniforms.uSunDir.value),
+    shadowMs: () => shadow.bakeMs,
     restTill: (h: number) => rest(h),
     sunDir: () => atmos.uniforms.uSunDir.value.toArray(),
     /** Resolves when the GPU has finished what's been submitted (fps.mjs: the honest frame time — WebGPU's rAF runs ahead). */
@@ -4270,7 +4366,7 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
   const MOTO_HELP = 'W throttle · S brake · A D steer · ↓ wheelie · ↑ stoppie · ↑ ↓ flips · Space jump · R back on · F off · Q menu · Esc pause'
   const FOOT_HELP = 'W A S D move · Shift sprint · Ctrl walk · Space jump · F get in · J quests · Alt cursor · Q menu · Esc pause'
   const RIDER_HELP = 'Riding along · F get out (stopped) · V first / third person · mouse look round · Tab map · Q menu · Esc pause'
-  const PLANE_HELP = 'W S power · A D roll · steer · ↑ ↓ nose down / up · Z C rudder · G B flaps · Space brakes · F get out · R reset · Tab map · Q menu · Esc pause'
+  const PLANE_HELP = 'W S power (S held, stopped: back up) · A D roll · steer · ↑ ↓ nose down / up · Z C rudder · G B flaps · Space brakes · F get out · R reset · Tab map · Q menu · Esc pause'
   let onBike = -1, pad: HTMLElement | null = null, door: HTMLButtonElement | null = null
   let helpT = 0
   const HELP_MS = 12_000

@@ -316,7 +316,9 @@ on the 1st), then set clear of the others' cars once their poses are in (`spread
 tells newcomers, puts everyone out of a car whose player leaves or changes cars). A car's seats come from its doors: the
 driver's (the front left, its owner's); SEAT 1 the front passenger's (front right); SEAT 2 the back left and SEAT 3 the
 back right where the model has back doors (the off-roader, the grandwagon, the wagon63, the wayfarer, the boar). F by
-another player's stopped car (nearer than your own's door) takes the first free of 1, 2, 3 — "full" when they're all
+another player's stopped car (within 6 m and nearer than your own car — both measured to the car's middle, yours by half a
+metre's grace; 2026-12-05: it was the friend's middle against your door + 1 m, and parked side by side after an event F
+at your own car put you in theirs) takes the first free of 1, 2, 3 — "full" when they're all
 taken. You walk (jog, further than 4 m) to its door — round the end of the car to a door on the far side —, the door is
 pulled open by the hand and shut again in step with Mixamo's getting-in clip (the driver's own), sat with your hands on
 your knees; on the right-hand side the clips MIRRORED (`Character.mirrorClip`: each bone takes its partner's turn

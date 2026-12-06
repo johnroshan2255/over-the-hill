@@ -370,6 +370,9 @@ pub enum Ev<'a> {
     /// (to the one player, right after the welcome) their BAY at the start (0 … MAX_ROOM − 1): a new game's car parks
     /// there, clear of everyone else's (proto `Bay`).
     Bay { bay: u32 },
+    /// THE DAILY CRATE (docs/CRATE.md): taken on `day` (days since 1970, UTC) by player `sid` (`name`: theirs —
+    /// they may have left since). Told to everyone when it's taken and to whoever joins the same day.
+    Crate { sid: u32, day: u32, name: &'a str },
 }
 
 #[derive(Serialize)]
@@ -617,6 +620,33 @@ pub struct World {
     /// WHO IS IN A GARAGE (docs/GARAGE.md): a player → the repair shop they're in. Any number a garage (2026-12-04 — the
     /// user: "all can use it"): each player's garage is their own room; their car, in its bay, is drawn by nobody else.
     garages: HashMap<u32, u32>,
+    /// THE DAILY CRATE (docs/CRATE.md): who took it in this room, and on what day (days since 1970, UTC) — a new day,
+    /// it's there again …
+    crate_took: Option<(u32, u32, String)>,
+    /// … and every room's takers (a player id → the day they last took one): one a player a day across the server
+    /// (the Hub's, shared — a room alone in the tests).
+    pub crates: Crates,
+}
+
+/// The daily crate's takers across every room: a player id → the day they took it (docs/CRATE.md).
+pub type Crates = Arc<std::sync::Mutex<HashMap<String, u32>>>;
+
+/// THE DAILY CRATE's spot and pay (proto/crate.json — the game builds it there).
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrateSpec {
+    pub x: f32,
+    pub z: f32,
+    pub coins: u32,
+    pub pose_reach: f32,
+}
+pub fn crate_spec() -> &'static CrateSpec {
+    static S: std::sync::OnceLock<CrateSpec> = std::sync::OnceLock::new();
+    S.get_or_init(|| serde_json::from_str(include_str!("../../proto/crate.json")).expect("proto/crate.json"))
+}
+/// Today, as the crate counts days: days since 1970, UTC.
+pub fn crate_day(now_ms: u64) -> u32 {
+    (now_ms / 86_400_000) as u32
 }
 
 impl World {
@@ -634,6 +664,8 @@ impl World {
             crew,
             events,
             garages: HashMap::new(),
+            crate_took: None,
+            crates: Crates::default(),
             info,
             db,
             ground,
@@ -799,6 +831,12 @@ impl World {
                     } else if f.hp < weapons::specs().health {
                         self.to(sid, &Ev::Health { sid, hp: f.hp, by: 0, weapon: Weapon::Fists, zone: Zone::Body });
                     }
+                }
+                // (the daily crate: taken today in this room — by whom)
+                if let Some((day, by, name)) = &self.crate_took
+                    && *day == crate_day(now_ms())
+                {
+                    self.to(sid, &Ev::Crate { sid: *by, day: *day, name });
                 }
                 // (who is in a garage, and which)
                 for (&by, &shop) in &self.garages {
@@ -1425,6 +1463,38 @@ impl World {
         }
     }
 
+    /// THE DAILY CRATE OPENED (docs/CRATE.md) by `sid` on their `day`, the server's being `today`: refused on another
+    /// day, if anyone in this room has had it today, if they've had one today in any room, or if their last pose is
+    /// far from it; else theirs — everyone told (the game pays itself: its coins are its own).
+    fn take_crate(&mut self, sid: u32, day: u32, today: u32) -> R {
+        if day != today {
+            return Err("a new day — the crate's there again".into());
+        }
+        if let Some((d, _, name)) = &self.crate_took
+            && *d == today
+        {
+            return Err(format!("{name} has already opened today's crate"));
+        }
+        let m = self.members.get(&sid).ok_or("not in the room")?;
+        let spec = crate_spec();
+        let near = m.last.is_some_and(|(_, p)| (p[0] - spec.x).hypot(p[2] - spec.z) <= spec.pose_reach);
+        if !near {
+            return Err("too far from the crate".into());
+        }
+        let (pid, name) = (m.pid.clone(), m.name.clone());
+        {
+            let mut book = self.crates.lock().unwrap();
+            if book.get(&pid) == Some(&today) {
+                return Err("you've had today's crate".into());
+            }
+            book.retain(|_, d| *d >= today);
+            book.insert(pid, today);
+        }
+        self.all(&Ev::Crate { sid, day: today, name: &name });
+        self.crate_took = Some((today, sid, name));
+        Ok(())
+    }
+
     fn pose(&mut self, sid: u32, t: u16, ents: Vec<Entity>) {
         let Some(m) = self.members.get_mut(&sid) else { return };
         // (OLDER than the one we have — over UDP frames can pass each other: never put a player back where they were.
@@ -1621,6 +1691,7 @@ impl World {
                 Ok(())
             }
             ClientMsg::Seat { to, seat } => self.seat(sid, to, seat),
+            ClientMsg::Crate { day } => self.take_crate(sid, day, crate_day(now_ms())),
             ClientMsg::Garage { shop, going_in } => {
                 // (0 is "in none" on the wire — never a garage to be in)
                 if shop > 1_000_000 || (going_in && shop == 0) {
@@ -2294,6 +2365,8 @@ pub struct WorldHandle {
 #[derive(Default)]
 pub struct Hub {
     worlds: Mutex<HashMap<String, WorldHandle>>,
+    /// The daily crate's takers across every room (docs/CRATE.md): handed to each world as it's loaded.
+    crates: Crates,
     /// MATCHMAKING's own book (never held across an await): the seats held, when each public room was last lived in.
     book: std::sync::Mutex<Book>,
     stats: Arc<Stats>,
@@ -2323,7 +2396,8 @@ impl Hub {
         let maps = maps.clone();
         let map = info.map.clone();
         let ground = tokio::task::spawn_blocking(move || maps.get(&map)).await?;
-        let world = World::with_stats(info, rows, db.clone(), ground, self.stats.clone());
+        let mut world = World::with_stats(info, rows, db.clone(), ground, self.stats.clone());
+        world.crates = self.crates.clone();
         let (tx, rx) = mpsc::channel(1024);
         let h = WorldHandle { tx, online: world.online.clone() };
         tokio::spawn(world.run(rx));
@@ -2635,6 +2709,42 @@ mod tests {
         w.handle(Cmd::Leave { sid: b });
         assert_eq!(host_of(&events(&mut rc)), Some(c));
         act(&mut w, c, ClientMsg::Sky { hour: None, weather: proto::SkySet::Rain, wait: false }).unwrap();
+    }
+
+    #[test]
+    fn the_daily_crate_one_a_room_one_a_player() {
+        // (docs/CRATE.md) A, far off, is refused; at it, takes it — everyone told; B, at it, refused (taken here); a
+        // newcomer told who took it; another day, B takes it; the same player in another room the same day: refused
+        // (the hub's book is shared); C there, the same day: theirs (another room's crate)
+        let spec = crate_spec();
+        let today = crate_day(now_ms());
+        let mut w = world();
+        let (a, mut ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let _ = (names(&mut ra), names(&mut rb));
+        at(&mut w, a, spec.x + 300.0, spec.z, false);
+        assert!(act(&mut w, a, ClientMsg::Crate { day: today }).is_err());
+        at(&mut w, a, spec.x + 2.0, spec.z, false);
+        assert!(act(&mut w, a, ClientMsg::Crate { day: today + 1 }).is_err(), "another day than the server's");
+        act(&mut w, a, ClientMsg::Crate { day: today }).unwrap();
+        let got = events(&mut rb);
+        assert!(got.iter().any(|e| e["t"] == "crate" && e["sid"] == a && e["day"] == today && e["name"] == "A"), "{got:?}");
+        at(&mut w, b, spec.x, spec.z + 1.0, false);
+        assert!(act(&mut w, b, ClientMsg::Crate { day: today }).is_err(), "one a room a day");
+        let (_c, mut rc) = join(&mut w, "c");
+        let got = events(&mut rc);
+        assert!(got.iter().any(|e| e["t"] == "crate" && e["sid"] == a), "a newcomer told: {got:?}");
+        // another room sharing the hub's book: A again the same day — refused; C — theirs
+        let mut w2 = world();
+        w2.crates = w.crates.clone();
+        let (a2, _r) = join(&mut w2, "a");
+        let (c2, _r2) = join(&mut w2, "c");
+        at(&mut w2, a2, spec.x, spec.z, false);
+        at(&mut w2, c2, spec.x, spec.z, false);
+        assert!(w2.take_crate(a2, today, today).is_err(), "one a player a day, any room");
+        w2.take_crate(c2, today, today).unwrap();
+        // the next day: there again — B's
+        w.take_crate(b, today + 1, today + 1).unwrap();
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { gameParams } from '../settings'
-import type { MapData } from './MapData'
+import { type MapData, ROCK_BARE } from './MapData'
 import { cellSeed, type Rocks } from './Rocks'
 
 /**
@@ -39,8 +39,8 @@ export function grovesOf(map: MapData, rocks: Rocks): Grove[] {
   }
   // a spot a tree / a bush can stand on (trailDist saturates a few metres off a track: past that, trackDist)
   const ground = (x: number, z: number, edge: number) => {
-    map.maskAt(x, z, mk)
-    return mk[2] < 0.75 && mk[0] < 0.45 && map.trailDist(x, z) > hw + Math.min(edge, 3) && map.trackDist(x, z) > hw + edge && !rocky(x, z) && slope(x, z) < 0.8 && map.stillDepth(x, z) < -0.2
+    map.placeMask(x, z, mk)
+    return mk[2] < 0.75 && mk[0] < ROCK_BARE && !map.onIsle(x, z) && map.trailDist(x, z) > hw + Math.min(edge, 3) && map.trackDist(x, z) > hw + edge && !rocky(x, z) && slope(x, z) < 0.8 && map.stillDepth(x, z) < -0.2
       && (x - sp.x) ** 2 + (z - sp.z) ** 2 > 18 * 18
   }
   for (let cz = -half; cz < half; cz += CELL) for (let cx = -half; cx < half; cx += CELL) {
@@ -51,8 +51,8 @@ export function grovesOf(map: MapData, rocks: Rocks): Grove[] {
     let at: [number, number] | null = null
     for (let t = 0; t < 8 && !at; t++) {
       const x = cx + (0.15 + 0.7 * rnd()) * CELL, z = cz + (0.15 + 0.7 * rnd()) * CELL
-      map.maskAt(x, z, mk)
-      if (mk[3] > 0.55 || mk[2] > 0.5 || mk[0] > 0.3 || map.trackDist(x, z) < 16 || slope(x, z) > 0.45) continue
+      map.placeMask(x, z, mk)
+      if (mk[3] > 0.55 || mk[2] > 0.5 || mk[0] > ROCK_BARE || map.onIsle(x, z) || map.trackDist(x, z) < 16 || slope(x, z) > 0.45) continue
       if (ground(x, z, 6)) at = [x, z]
     }
     if (!at) continue

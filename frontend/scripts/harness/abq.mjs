@@ -3,7 +3,7 @@
 // (only the front tab renders — a hidden tab's rAF stops, so the GPU is never shared) and its frame timed GPU-drained.
 // Interleaved, so the machine's drift (heat, clocks) falls on every variant alike. ULTRA, 1920 × 1080, uncapped.
 //   node scripts/harness/abq.mjs "|tcut=flat" spawn,lake 4          node scripts/harness/abq.mjs "|hide=water|hide=trees" lake
-// env TIER (ultra), PORT (5200), BASE (the server's address instead — e.g. https://localhost:5300, the LAN one), API (webgpu | webgl2: the default backend when unset)
+// env TIER (ultra), CPU (n: each tab's CPU n× slower once loaded — a phone's), PORT (5200), BASE (the server's address instead — e.g. https://localhost:5300, the LAN one), API (webgpu | webgl2: the default backend when unset)
 import puppeteer from 'puppeteer-core'
 import { PACE } from './pace.mjs'
 const variants = (process.argv[2] ?? '').split('|')
@@ -16,6 +16,8 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   boxedge: ['valley', false, 672, -2015, 2.5, 0, -0.08], gorge: ['valley', false, -4520, -1600, 35, 2.35, -0.45], tarn: ['valley', false, 5430, -4020, 30, 2.356, -0.35], giant: ['valley', false, 2200, 250, 3, 2.3, 0.0], ring: ['valley', false, -330, -4190, 3, 0.4, -0.02],   // (the box's rim on a road; a gorge's walls — 2026-11-11)
   forest: ['valley', false, 260, 640, 2.2, 0.6, -0.05], fortGate: ['valley', false, 4160.0, -1155.3, 3, 0.0915, -0.12],   // (a Warden fort's gate from inside: the masonry, its camp, a watchtower — the look, 2026-11-13)
   lake: ['valley', false, -160, -1320, 3, -1.2, -0.04],
+  isle: ['valley', false, -392, -1390, 3, -0.8, -0.06], ibridge: ['valley', false, -398, -1300, 3, 0.0, -0.04], ihill: ['valley', false, -336, -1583, 3, 0.4, -0.06],   // (the lake's island, 2026-12-04, twice the size 2026-12-05, from the user's heightmap later that day — isle.ts: on it past the bridge, the woods and the hut ahead; on the broken bridge, the island ahead; on Lookout Peak's plate)
+  istart: ['valley', false, -407, -1242, 3, 0.05, -0.04],   // (a new game's bays: the island, its woods and the shore's mounds ahead — 2026-12-05)
   boulders: ['valley', false, -1396, -44, 4, -0.785, -0.12],   // (the valley's thickest boulders)
   // (the flowing water — 2026-11-30, PlayCanvas's water recipe on it: a waterfall into its pool, a cascade, the river
   //  from its bank, a stream's rapids under falls)
@@ -49,6 +51,9 @@ for (const view of views) {
     // (a variant's hide=a+b: those parts of the world not drawn — what they cost; trees.2: only the part's 3rd child)
     const hide = new URLSearchParams(q).get('hide')
     if (hide) await p.evaluate((h) => { const parts = window.__oth.parts(); for (const k of h.split('+')) { const [n, i] = k.split('.'); const o = parts[n]; if (!o) continue; if (i === undefined) o.visible = false; else if (o.children[+i]) o.children[+i].visible = false } }, hide)
+    // (CPU=n: the tab's CPU slowed n× once it's loaded and placed — a phone's CPU, docs/PERF.md; its frames then
+    //  the CPU's, the load itself unthrottled so the outland's placing doesn't take ten minutes a tab)
+    if (Number(process.env.CPU) > 1) await (await p.target().createCDPSession()).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU) })
     pages.push(p)
   }
   const res = variants.map(() => [])

@@ -1,4 +1,6 @@
 import { asset } from '../paths'
+import { Isle } from './IsleBuild'
+import { isleOf } from './isle'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK } from './Atmosphere'
 import { Birds } from './Birds'
@@ -23,7 +25,7 @@ import type { Tier } from './quality'
 import { Rocks } from './Rocks'
 import { Terrain } from './Terrain'
 import type { TerrainShadow } from './TerrainShadow'
-import { placeTrees, Trees, TREE_STRIDE } from './Trees'
+import { parklandOf, placeTrees, Trees, TREE_STRIDE } from './Trees'
 import { Water } from './Water'
 import { freshTowers, seatTowers } from './Regions'
 import { SHOPS } from './Shops'
@@ -65,6 +67,14 @@ export interface WorldEnv {
 /** About how many steps a world's build reports (World.build's progress: distinct step labels). */
 const BUILD_STEPS = 29
 
+/** World.outlandJob's: where the player is and looks (each tile chosen by it), how far to go this run, each tile's news. */
+export interface OutlandOpts {
+  focus(): { x: number; z: number; dx: number; dz: number }
+  /** stop when the nearest tile left is further than this (m); undefined: place them all */
+  within?: number
+  /** a tile placed: the trees from `first` to `count` new (the trunks, the GPS) */
+  onTile?(first: number, count: number): void
+}
 export class World {
   readonly group = new GFX.Group()
   /** How long each step took to build (ms) — the dev stats, the crossing's budget. */
@@ -81,6 +91,8 @@ export class World {
   mist: Mist | null = null
   /** The Wardens' country (Wardens.ts: the outland's ruins, giants, writings). */
   wardens: Wardens | null = null
+  /** THE LAKE'S ISLAND's things and its daily crate (IsleBuild.ts — isle.ts; null: a world without one, ?isle=0) */
+  isle: Isle | null = null
 
   private constructor(
     readonly id: WorldId,
@@ -264,6 +276,9 @@ export class World {
     const wonders = await step('wonders', () => new Wonders(map, atmos, shadow, tier, env.farGrid))
     wonders.horizon = horizon
     landmarks.colliders.push(...wonders.colliders)
+    // THE LAKE'S ISLAND (isle.ts): its hut, wrecks and daily crate — run into as the landmarks are
+    const isle = isleOf(id) && gameParams().get('isle') !== '0' ? await step('isle', () => new Isle(map, atmos, shadow, tier, env.farGrid, rocks.footprint)) : null
+    if (isle) { isle.horizon = horizon; landmarks.colliders.push(...isle.colliders) }
     wonders.addLakes(water.poolMaterial())
     // (the Wardens' named sites join the landmarks — found, on the map and the signposts, the GPS round them — after
     //  Landmarks is built: their stones are Wardens' own; their colliders stream with the props')
@@ -282,25 +297,24 @@ export class World {
       (x, z) => open(x, z) && placeKeep.every(([kx, kz, r]) => (x - kx) ** 2 + (z - kz) ** 2 > r * r)))
     const birds = env.birds ? await step('birds', () => new Birds(atmos, terrain)) : null
     const w = new World(id, map, terrain, rocks, grass, water, falls, trees, bushes, horizon, bridges, glow, landmarks, props, birds, places)
-    w.outlandJob = late ? async (budget: number, frame: () => Promise<void>) => {
-      const tJob = performance.now()
-      // (a slice of `budget` ms, then the frame; the same generators as the load's, their outland part alone. Each phase's
-      //  longest single step kept — w.ojob: a step is what can't be cut, the frame's floor while it runs)
-      let busy = 0, frames = 0
-      const run = async <R>(k: string, gen: Generator<void, R, void>): Promise<R> => {
-        let s = performance.now(), worst = 0
-        for (;;) {
-          const t = performance.now(), r = gen.next()
-          worst = Math.max(worst, performance.now() - t)
-          if (r.done) { w.ojob[k] = Math.round(worst * 10) / 10; busy += performance.now() - s; return r.value }
-          if (performance.now() - s > budget) { busy += performance.now() - s; frames++; await frame(); s = performance.now() }
-        }
+    // NEAREST FIRST (2026-12-06 — the user: "the vegetation placement should be … wherever the user is … and wherever he
+    // is in his screen it starts from there"): the outland in TILES of 528 m, the one the player stands in — then those
+    // in view, then the rest — first; each tile's trees, bushes, the clutter's woods, the grass's canopy, the trunks and
+    // the GPS's way round them joined as it's done (was: all of it, row by row from one corner, joined at the end —
+    // 25 s on a PC, minutes on a phone, of land placed out of sight while the player's own stood bare). Each cell keeps
+    // its own seed: a tile is the same whatever order it's placed in, and co-op names its trees by tile (Trees.wireOf).
+    if (late) {
+      const TS = 528, P = map.play, NT = Math.ceil((2 * P) / TS), hb = map.half - 50
+      const tiles: { id: number; rect: [number, number, number, number]; cx: number; cz: number }[] = []
+      for (let j = 0; j < NT; j++) for (let i = 0; i < NT; i++) {
+        const x0 = -P + i * TS, z0 = -P + j * TS, x1 = x0 + TS, z1 = z0 + TS
+        if (x0 >= -hb && x1 <= hb && z0 >= -hb && z1 <= hb) continue   // (wholly the box's)
+        // (the edge tiles open out: a road's stretch past ±play still has one)
+        tiles.push({ id: j * NT + i, rect: [i === 0 ? -1e9 : x0, j === 0 ? -1e9 : z0, i === NT - 1 ? 1e9 : x1, j === NT - 1 ? 1e9 : z1], cx: x0 + TS / 2, cz: z0 + TS / 2 })
       }
-      // (… and what's on the places' ground taken off, as the valley's were — a slice at a time: 250 a step, the
-      //  places' and the Wardens' look-ups are ~20 µs a tree on a phone's CPU)
-      // (… and a TREE kept off the outland's small things — Places.ts chose them before these trees were there: a log,
-      //  a stump, a pile, stones, a cairn each clear of a trunk by what it would have kept from one, as in the load —
-      //  27 of them had a trunk through them)
+      // (what's on the places' ground taken off, as the valley's were — 250 a step, the places' and the Wardens' look-ups
+      //  are ~20 µs a tree on a phone's CPU; and a TREE kept off the outland's small things — Places.ts chose them before
+      //  these trees were there: a log, a stump, a pile, stones, a cairn each clear of a trunk by what it would have kept)
       const PC: Partial<Record<string, number>> = { log: 2.1, stump: 1.4, logs: 1.7, stones: 0.95, cairn: 1.5 }
       const pg = new Map<number, number[]>()
       for (const p of placed.props) {
@@ -323,26 +337,62 @@ export class World {
           if ((i / stride) % 250 === 249) yield
         }
       }
-      const tOut: number[] = [], bOut: number[] = [], tKeep: number[] = [], bKeep: number[] = []
-      await run('placeTrees', placeTrees(map, rocks, tOut, 'out'))
-      await run('placeBushes', placeBushes(map, rocks, bOut, 'out'))
-      await run('keepTrees', keep(tOut, TREE_STRIDE, tKeep, true))
-      await run('keepBushes', keep(bOut, 7, bKeep, false))
-      tOut.length = bOut.length = 0
-      // THE JOINS, each a slice at a time too (all at once they were 130 + 50 + 15 ms on a phone's CPU — the tiles, the
-      // woods' counts): the trees, the bushes, the clutter's woods. The physics' grid, the GPS's obstacles: main.ts
-      // (World.outlandFirst — from where the outland's trees are numbered)
-      const first = await run('trees', trees.append(new Float32Array(tKeep)))
-      w.outlandFirst = first
-      await run('bushes', bushes.append(new Float32Array(bKeep)))
-      if (clutter) await run('clutter', clutter.addTrees(trees.data, first, trees.count, TREE_STRIDE))
-      // (… and the grass shortened under them, not over the forest mask's whole zone — Grass.setCanopyOut)
-      await run('canopy', grass.setCanopyOut(trees.data, TREE_STRIDE, first, trees.count, CROWN, map.play, map.half))
-      w.ojob.perFrame = Math.round((busy / Math.max(1, frames)) * 100) / 100
-      w.ojob.frames = frames
-      w.timings.outland = performance.now() - tJob
-      w.timings.outlandTrees = trees.count - first
-    } : null
+      let tJob = 0, busy = 0, frames = 0, placedTiles = 0, sinceCanopy = 0
+      w.outlandJob = async (budget, frame, o) => {
+        if (!tJob) tJob = performance.now()
+        // (a slice of `budget` ms A FRAME, then the frame; each phase's longest single step kept — w.ojob: what can't be
+        //  cut. The slice is the frame's, shared by the phases — 2026-12-06: it was each phase's own, and once the
+        //  placing got quick a tile's eight phases ran in one frame at up to `budget` each — 12 ms a frame for 3)
+        let fst = performance.now()
+        const run = async <R>(k: string, gen: Generator<void, R, void>): Promise<R> => {
+          let worst = 0
+          for (;;) {
+            if (performance.now() - fst > budget) { frames++; await frame(); fst = performance.now() }
+            const t = performance.now(), r = gen.next(), dt = performance.now() - t
+            worst = Math.max(worst, dt); busy += dt
+            if (r.done) { w.ojob[k] = Math.max(w.ojob[k] ?? 0, Math.round(worst * 10) / 10); return r.value }
+          }
+        }
+        while (tiles.length) {
+          // the next: the nearest to the player, a tile in view as if it stood at 0.55 of its distance — chosen again
+          // each tile (the player moves, the camera turns)
+          const f = o.focus()
+          let best = 0, bestK = Infinity
+          for (let k = 0; k < tiles.length; k++) {
+            const t = tiles[k], dx = Math.max(Math.abs(t.cx - f.x) - TS / 2, 0), dz = Math.max(Math.abs(t.cz - f.z) - TS / 2, 0)
+            let d = Math.hypot(dx, dz)
+            const vx = t.cx - f.x, vz = t.cz - f.z, vl = Math.hypot(vx, vz) || 1
+            if ((vx * f.dx + vz * f.dz) / vl > 0.5) d *= 0.55
+            if (d < bestK) { bestK = d; best = k }
+          }
+          if (o.within !== undefined && bestK > o.within) return
+          const t = tiles.splice(best, 1)[0]
+          const tOut: number[] = [], bOut: number[] = [], tKeep: number[] = [], bKeep: number[] = []
+          const parkFrom = parklandOf(map).length
+          await run('placeTrees', placeTrees(map, rocks, tOut, 'out', t.rect))
+          await run('placeBushes', placeBushes(map, rocks, bOut, 'out', t.rect, parkFrom))
+          await run('keepTrees', keep(tOut, TREE_STRIDE, tKeep, true))
+          await run('keepBushes', keep(bOut, 7, bKeep, false))
+          const first = await run('trees', trees.append(new Float32Array(tKeep), 8000, t.id))
+          if (w.outlandFirst < 0) w.outlandFirst = first
+          await run('bushes', bushes.append(new Float32Array(bKeep)))
+          if (clutter && trees.count > first) await run('clutter', clutter.addTrees(trees.data, first, trees.count, TREE_STRIDE))
+          // (… and the grass shortened under them — Grass.setCanopyOut: stamped each tile, sent up while the first few
+          //  tiles come and then every 12th — the atlas is 2.4 MB — and at the end)
+          placedTiles++
+          const up = placedTiles <= 9 || ++sinceCanopy >= 12 || !tiles.length
+          if (up) sinceCanopy = 0
+          if (trees.count > first || up) await run('canopy', grass.setCanopyOut(trees.data, TREE_STRIDE, first, trees.count, CROWN, map.play, map.half, up))
+          o.onTile?.(first, trees.count)
+        }
+        w.outlandJob = null
+        w.ojob.perFrame = Math.round((busy / Math.max(1, frames)) * 100) / 100
+        w.ojob.frames = frames
+        w.ojob.tiles = placedTiles
+        w.timings.outland = performance.now() - tJob
+        w.timings.outlandTrees = w.outlandFirst >= 0 ? trees.count - w.outlandFirst : 0
+      }
+    }
     w.farGrid.copy(farGrid)
     w.deadEnds = deadEnds
     Object.assign(w.timings, timings)
@@ -359,6 +409,7 @@ export class World {
     if (gameParams().get('wdraw') !== '0') w.group.add(wardens.group)
     w.group.add(props.group, landmarks.group, terrain.mesh, grass.group, rocks.group, trees.group, bushes.group, water.group, falls.group, bridges.group)
     if (airstrips) { w.airstrips = airstrips; w.group.add(airstrips.group) }
+    if (isle) { w.isle = isle; w.group.add(isle.group) }
     // (THE KESTREL: main.ts makes it now — Plane.ts, flown; ParkedPlane.ts, only to look at, is gone)
     if (glow) w.group.add(glow.group)
     if (birds) w.group.add(birds.mesh)
@@ -380,9 +431,10 @@ export class World {
     return w
   }
 
-  /** THE OUTLAND'S WOODS AND BUSHES (World.build: placed after the game has begun — main.ts runs it, `budget` ms a
-   *  slice, `frame` between): null when there's no outland or once it's run. */
-  outlandJob: ((budget: number, frame: () => Promise<void>) => Promise<void>) | null = null
+  /** THE OUTLAND'S WOODS AND BUSHES (World.build: placed after the game has begun, a tile at a time nearest the player
+   *  first — main.ts runs it, `budget` ms a slice, `frame` between; `o.within`: stop when the nearest tile left is
+   *  further — it's run again for the rest): null when there's no outland or once all of it is placed. */
+  outlandJob: ((budget: number, frame: () => Promise<void>, o: OutlandOpts) => Promise<void>) | null = null
   /** (the outland job: each phase's longest single step, ms — for the harness) */
   readonly ojob: Record<string, number> = {}
   /** (roadjoin.ts) every road end that stopped for nothing, and whether a join reached it */
@@ -403,7 +455,7 @@ export class World {
   focus(on: boolean): void {
     if (on === !!this.focusWas) return
     if (on) {
-      const objs = [this.grass.group, this.rocks.group, this.trees.group, this.bushes.group, this.props.group, this.water.group, this.falls.group, this.bridges.group, this.glow?.group, this.birds?.mesh, this.wardens?.group, this.clutter?.group, this.flowers?.group, this.mist?.mesh, this.wonders?.group, this.airstrips?.group].filter((o): o is GFX.Object3D => !!o)
+      const objs = [this.grass.group, this.rocks.group, this.trees.group, this.bushes.group, this.props.group, this.water.group, this.falls.group, this.bridges.group, this.glow?.group, this.birds?.mesh, this.wardens?.group, this.clutter?.group, this.flowers?.group, this.mist?.mesh, this.wonders?.group, this.airstrips?.group, this.isle?.group].filter((o): o is GFX.Object3D => !!o)
       this.focusWas = objs.map((o) => [o, o.visible])
       for (const o of objs) o.visible = false
     } else {
@@ -440,6 +492,7 @@ export class World {
     this.bridges.cull()
     this.falls.cull()
     this.airstrips?.cull()
+    this.isle?.cull(camera.position)
   }
 }
 

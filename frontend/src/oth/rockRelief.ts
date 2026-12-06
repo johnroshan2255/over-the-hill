@@ -79,5 +79,42 @@ vec3 rockRelief(vec3 p, vec3 N, float k, vec3 dpx, vec3 dpy, out float cav) {
   cav = mix(1.0, 0.9 + 0.1 * smoothstep(0.3, 0.8, h0), fade);
   return normalize(abs(det) * N - grad);
 }
+// THE ROCK'S BROAD SHAPE (2026-12-06 — the user, on a grey patch seen from above: "it must have a heightmap, must not be
+// flat"): the creases above are centimetres and gone past ~1 m a pixel; from a car's roof or the sky a patch of rock
+// was one smooth sheet. Here its SLABS and FISSURES — ridged noise ~11 m and ~4.5 m across over a swell ~27 m, ~0.8 m
+// from a fissure's floor to a slab's top — bend the light the same way (the surface's slope, three projections, the
+// pixel's own two steps), and the fissures are shaded deeper (cav). It holds to ~6 m a pixel: from the air too. The
+// ground only (Terrain.ts) — the boulders and the masonry keep their own. ?rbroad=0: none (the A/B).
+float broadH1(vec2 uv, float wi, float o, float lod) {
+  if (wi < 0.03) return 0.0;
+  uv += gReliefWarp;
+  float a = textureLod(uNoise, uv * (1.0 / 11.0) + vec2(0.13, 0.71) + o * 0.29, lod).b;
+  float b = textureLod(uNoise, uv * (1.0 / 4.5) + vec2(0.57, 0.23) + o * 0.41, lod + 1.3).r;
+  float c = textureLod(uNoise, uv * (1.0 / 27.0) + vec2(0.91, 0.37) + o * 0.11, max(lod - 1.3, 0.0)).g;
+  // (slabs: flat-topped where the ridged noise is high, a fissure where it crosses its middle)
+  float slab = smoothstep(0.0, 0.55, 1.0 - abs(a * 2.0 - 1.0));
+  float chip = 1.0 - abs(b * 2.0 - 1.0);
+  return wi * (0.55 * slab + 0.2 * chip + 0.45 * c);
+}
+float broadH(vec3 p, vec3 w, float lod) { return broadH1(p.zy, w.x, 0.0, lod) + broadH1(p.xz, w.y, 1.0, lod) + broadH1(p.xy, w.z, 2.0, lod); }
+vec3 rockBroad(vec3 p, vec3 N, float k, vec3 dpx, vec3 dpy, inout float cav) {
+  float px = max(length(dpx), length(dpy));
+  float fade = k * (1.0 - smoothstep(2.5, 6.0, px));
+  if (fade <= 0.02) return N;
+  // (a mip that keeps a 4.5 m chip a few pixels wide)
+  float lod = max(log2(max(px * (256.0 / 11.0), 1e-4)) + 0.5, 0.0);
+  vec3 w = pow(abs(N), vec3(4.0));
+  w /= w.x + w.y + w.z;
+  gReliefWarp = 4.5 * vec2(sin(0.107 * p.x + 0.071 * p.z + 1.3 * sin(0.043 * p.y)), sin(0.083 * p.y - 0.131 * p.z + 1.1 * sin(0.037 * p.x)));
+  // (three samples, not one and the GPU's 2 × 2 differences: measured the same, 2026-12-06 — and those are blocky)
+  float h0 = broadH(p, w, lod), hx = broadH(p + dpx, w, lod), hy = broadH(p + dpy, w, lod);
+  vec2 dB = vec2(hx - h0, hy - h0) * (0.8 * fade);
+  vec3 R1 = cross(dpy, N), R2 = cross(N, dpx);
+  float det = dot(dpx, R1);
+  vec3 grad = sign(det) * (dB.x * R1 + dB.y * R2);
+  // (the fissures' shade only where the fine creases are gone — near, a dark fissure read as a smudge, a tyre mark)
+  cav *= mix(1.0, 0.72 + 0.28 * smoothstep(0.25, 0.75, h0), fade * smoothstep(0.02, 0.12, px));
+  return normalize(abs(det) * N - grad);
+}
 #endif
 `

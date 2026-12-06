@@ -9,9 +9,11 @@ import { fetchGrid } from './pack'
 import { pathField, planPaths } from './paths'
 import { gradeJoins, planJoins } from './roadjoin'
 import { START_SPOTS } from './start'
+import { isleBox, isleBridge, isleHeight, isleMask, isleOf, isleRoads } from './isle'
 import { VALLEY_REGIONS } from './Regions'
 import { SHOPS } from './shopDefs'
 import AIRSTRIPS from './airstrips.json'
+import { keep, kept, keyOf, warmKept, type KeptPrep } from './prepCache'
 
 /** Everything MapData and Terrain need, the arrays transferable. */
 export interface PreparedMap {
@@ -504,9 +506,10 @@ function joinDeadEnds(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array
  * The box's grid only: the spot is well inside it.
  */
 
-function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array): void {
+function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array, mounds = true): void {
   const S = START_SPOTS[meta.id], g = meta.inner
   if (!S) return
+  if (mounds && S.mounds?.length) startMounds(meta, S.mounds, innerRaw, innerH, mask)
   // the road: smoothed, every 4 m, its profile the ground's eased
   let L = S.road.map(([x, z]) => [x, z] as [number, number])
   for (let it = 0; it < 2; it++) {
@@ -539,6 +542,182 @@ function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array)
   if (O) (O.trails ??= { hw, lines: [] }).lines.push(pts)
 }
 
+/**
+ * THE START'S MOUNDS (start.ts — 2026-12-05, the user's marks on the new game's view: "some small terrain lifting"; then
+ * — "you put those bumps on water, I said small bumps on the LAND"): small grassy knolls on the dry ground behind the
+ * beach, a dome each (a cosine, its edge wandering ±12 %) ADDED TO THE GROUND THERE (it follows the land's own slope),
+ * h m at its middle — and FADED OUT where the ground stands under 0.8 m over the lake (none at all under 0.4 m): the
+ * waterline, the beach and the shallows exactly as they were, whatever the numbers. Their slopes ≤ ~30°. The mask over
+ * each a DAMP MEADOW (wet ~0.68: no blue-grey scree on its slopes — on a knoll this small it read as puddles; under
+ * 0.86, never water or bare earth; no rock), its cells as they were kept for the placers (meta.keptMask: no tree, rock or
+ * bush in the valley moves). Before the shore road's grading.
+ */
+function startMounds(meta: MapMeta, mounds: [number, number, number, number][], innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array): void {
+  const g = meta.inner, n = g.n, k = 65535 / g.range, level = meta.water.lake.level, M = meta.mask
+  const ss = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+  // the dome's rise at (x, z) and its share (0 … 1, its rim … its middle)
+  let share = 0
+  const rise = (x: number, z: number) => {
+    let y = 0
+    share = 0
+    for (const [mx, mz, r, h] of mounds) {
+      const a = Math.atan2(z - mz, x - mx), re = r * (1 + 0.12 * Math.sin(3 * a + mx * 0.37)), d = Math.hypot(x - mx, z - mz)
+      if (d < re) { const c = 0.5 + 0.5 * Math.cos((Math.PI * d) / re); y = Math.max(y, h * c); share = Math.max(share, c) }
+    }
+    return y
+  }
+  // (the ground before any mound — read for the fade: two mounds' feet meeting never fade each other)
+  const before = innerH.slice()
+  for (const [mx, mz, r] of mounds) {
+    const R = r * 1.13
+    const i0 = Math.max(0, Math.floor((mx - R - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((mx + R - g.origin) / g.step))
+    const j0 = Math.max(0, Math.floor((mz - R - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((mz + R - g.origin) / g.step))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const q = j * n + i, y0 = before[q], y = y0 + rise(g.origin + i * g.step, g.origin + j * g.step) * ss(level + 0.4, level + 0.8, y0)
+      if (y > innerH[q]) { innerRaw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k))); innerH[q] = innerRaw[q] / k + g.min }
+    }
+  }
+  // the mask: kept as it was for the placers, then the damp meadow where a mound raised the ground
+  for (const [mx, mz, r] of mounds) {
+    const R = r * 1.13
+    const a0 = Math.max(0, Math.floor((mx - R - M.origin) / M.step)), a1 = Math.min(M.n - 1, Math.ceil((mx + R - M.origin) / M.step))
+    const b0 = Math.max(0, Math.floor((mz - R - M.origin) / M.step)), b1 = Math.min(M.n - 1, Math.ceil((mz + R - M.origin) / M.step))
+    const w = a1 - a0 + 1, h = b1 - b0 + 1, d = new Uint8Array(w * h * 4)
+    for (let j = 0; j < h; j++) d.set(mask.subarray(((b0 + j) * M.n + a0) * 4, ((b0 + j) * M.n + a1 + 1) * 4), j * w * 4)
+    ;(meta.keptMask ??= []).push({ i0: a0, j0: b0, w, h, d })
+    for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) {
+      const x = M.origin + i * M.step, z = M.origin + j * M.step, c = (j * M.n + i) * 4
+      const up = sampleGrid(innerH, g, x, z) - sampleGrid(before, g, x, z)
+      if (up < 0.05) continue
+      rise(x, z)
+      const e = ss(0, 0.12, share)
+      mask[c + 2] = Math.round(mask[c + 2] + (173 - mask[c + 2]) * e)
+      mask[c] = Math.round(mask[c] * (1 - e))
+    }
+  }
+}
+
+/**
+ * THE ISLAND IN THE LAKE (isle.ts — 2026-12-04; since 2026-12-05 the user's heightmap's, baked — isleGrid.ts): its
+ * ground raised out of the lake's bed (only ever raised: the deeper of the two kept past its bank) — the peak, the
+ * valleys, the river's channel under the lake's level (the lake's own water floods it: waterOwner), the roads' beds and
+ * the pads as graded in the bake; its ROADS laid as outland roads (painted, the GPS's — their ground already theirs);
+ * the MASK painted (green, the rock where it's steep, the water's edge); THE BROKEN BRIDGE from the start's beach added —
+ * last of the bridges (Bridges.ts builds them in order from one seed: none of the others' planks move). The box's grid
+ * only. Before the beds, the normals and the water's owner: they read the island as land. ?isle=0: none (the A/B; the
+ * placers' check — docs/CRATE.md).
+ */
+function isleGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array): void {
+  const I = isleOf(meta.id), g = meta.inner
+  if (!I) return
+  const level = meta.water.lake.level, n = g.n, k = 65535 / g.range, X = isleBox()
+  const put = (q: number, y: number) => { innerRaw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k))); innerH[q] = innerRaw[q] / k + g.min }
+  const i0 = Math.max(0, Math.floor((I.x + X.u0 - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((I.x + X.u1 - g.origin) / g.step))
+  const j0 = Math.max(0, Math.floor((I.z + X.v0 - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((I.z + X.v1 - g.origin) / g.step))
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const y = isleHeight(I, g.origin + i * g.step - I.x, g.origin + j * g.step - I.z, level)
+    const q = j * n + i
+    if (y !== null && y > innerH[q]) put(q, y)
+  }
+  // the bridge: from the start's beach (the deck at the ground there) to where the island's landing comes up to it
+  const B = isleBridge(I, level), y0 = sampleGrid(innerH, g, B.ax, B.az)
+  ;(meta.bridges ??= []).push({ x0: B.ax, z0: B.az, x1: B.bx + B.dx * 0.6, z1: B.bz + B.dz * 0.6, y: y0, y0, y1: B.y1 + 0.6 * ((B.y1 - y0) / Math.hypot(B.bx - B.ax, B.bz - B.az)), w: I.w, kind: 'broken' })
+  // the roads (their beds graded in the bake)
+  const O = meta.outland, hw = O?.trails?.hw ?? meta.trails.hw
+  if (O) (O.trails ??= { hw, lines: [] }).lines.push(...isleRoads(I, level).lines)
+  // the mask: its 4 m cells
+  const M = meta.mask, out: [number, number, number, number] = [0, 0, 0, 0]
+  const a0 = Math.max(0, Math.floor((I.x + X.u0 - M.origin) / M.step)), a1 = Math.min(M.n - 1, Math.ceil((I.x + X.u1 - M.origin) / M.step))
+  const b0 = Math.max(0, Math.floor((I.z + X.v0 - M.origin) / M.step)), b1 = Math.min(M.n - 1, Math.ceil((I.z + X.v1 - M.origin) / M.step))
+  // (the lake's cells kept as they were: the placers read those — MapData.placeMask)
+  const w = a1 - a0 + 1, h = b1 - b0 + 1, d = new Uint8Array(w * h * 4)
+  for (let j = 0; j < h; j++) d.set(mask.subarray(((b0 + j) * M.n + a0) * 4, ((b0 + j) * M.n + a1 + 1) * 4), j * w * 4)
+  ;(meta.keptMask ??= []).push({ i0: a0, j0: b0, w, h, d })
+  for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) {
+    if (!isleMask(I, M.origin + i * M.step - I.x, M.origin + j * M.step - I.z, out)) continue
+    mask.set(out, (j * M.n + i) * 4)
+  }
+}
+
+/**
+ * THE ROCK'S OWN SHAPE (2026-12-06 — the user, on a frame of a grey patch lying dead flat in the meadow: "flat rock
+ * texture / shader, it must have a heightmap, must not be flat"): the box's rock patches (the mask's rock) on gentle
+ * ground were paint on a level field — from above, a sheet of grey paper. As the map loads, the 2 m grid under them is
+ * LIFTED into an outcrop: risen from its rim with the rock's share (nothing where the ground isn't painted rock —
+ * mask under 0.25 — all of it from 0.7), a broad swell over it, broken by slabs and fissures (ridged noise, ~9 m and
+ * ~4 m) and stepped into low ledges (0.45 m strata, half-blended) — 0.5 … ~2.2 m over the meadow round it. Steep
+ * ground keeps its own shape (its rock is a face, not a patch: faded out from slope 0.5 to 0.9); kept off the tracks
+ * (their edge + 2 m, eased in to + 9 m), the water's shores (8 → 20 m), the places, shops and towers (their pad + 6 m),
+ * the start's road and bays, the island, and the box's rim. Its flanks stay under ~40° (no stretched paint). Before the
+ * water's beds and the normals: the drawn ground, its light, the wheels, the grass, everything reads this one shape.
+ * ?outcrops=0: as the file has it (the A/B).
+ */
+export function rockOutcrops(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array, fields: PreparedMap['fields']): number {
+  if (meta.id !== 'valley') return 0
+  const g = meta.inner, n = g.n, st = g.step, k = 65535 / g.range, M = meta.mask, half = -g.origin
+  const hw = meta.outland?.trails?.hw ?? meta.trails.hw
+  const C = 4, fn = fields.n
+  const fieldAt = (f: Float32Array, x: number, z: number) => f[Math.max(0, Math.min(fn - 1, Math.round((z + half) / C))) * fn + Math.max(0, Math.min(fn - 1, Math.round((x + half) / C)))]
+  // the mask's rock, bilinear (its 4 m cells)
+  const rockAt = (x: number, z: number) => {
+    const fx = (x - M.origin) / M.step, fz = (z - M.origin) / M.step, i = Math.floor(fx), j = Math.floor(fz)
+    if (i < 0 || j < 0 || i >= M.n - 1 || j >= M.n - 1) return 0
+    const u = fx - i, v = fz - j, a = (q: number) => mask[q * 4] / 255
+    const q = j * M.n + i
+    return (a(q) * (1 - u) + a(q + 1) * u) * (1 - v) + (a(q + M.n) * (1 - u) + a(q + M.n + 1) * u) * v
+  }
+  // what keeps it off: the places, the shops, the start's road and bays, the island
+  const keep: [number, number, number][] = []
+  for (const L of meta.landmarks ?? []) keep.push([L.x, L.z, (L.r || 10) + 6])
+  for (const s of SHOPS) keep.push([s.x, s.z, 40])
+  for (const b of meta.bridges ?? []) { keep.push([b.x0, b.z0, 14]); keep.push([b.x1, b.z1, 14]) }
+  const S = START_SPOTS[meta.id]
+  if (S) for (const [x, z] of [...S.road, ...S.pad]) keep.push([x, z, 16])
+  const I = isleOf(meta.id), X = I ? isleBox() : null
+  // (the keeps by a 64 m grid: a sample asks only its own cell's)
+  const kh = new Map<number, [number, number, number][]>()
+  for (const kp of keep) {
+    const m = Math.ceil(kp[2] / 64)
+    for (let j = -m; j <= m; j++) for (let i = -m; i <= m; i++) { const q = (Math.floor(kp[0] / 64) + i) * 8192 + Math.floor(kp[1] / 64) + j; const l = kh.get(q); if (l) l.push(kp); else kh.set(q, [kp]) }
+  }
+  const src = innerH.slice(), H = (i: number, j: number) => src[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))]
+  const ridge = (x: number, z: number, c: number, s: number) => 1 - Math.abs(2 * vn2(x / c + s, z / c - s) - 1)
+  let moved = 0
+  for (let j = 2; j < n - 2; j++) {
+    const z = g.origin + j * st
+    for (let i = 2; i < n - 2; i++) {
+      const x = g.origin + i * st
+      const r = rockAt(x, z)
+      if (r < 0.25) continue
+      let w = sm(0.25, 0.7, r) * (1 - sm(half - 120, half - 40, Math.max(Math.abs(x), Math.abs(z))))
+      if (w <= 0.01) continue
+      // (a face keeps its own shape)
+      const sl = hyp(H(i + 1, j) - H(i - 1, j), H(i, j + 1) - H(i, j - 1)) / (2 * st)
+      w *= 1 - sm(0.5, 0.9, sl)
+      if (w <= 0.01) continue
+      const dt = fieldAt(fields.track, x, z)
+      w *= sm(hw + 2, hw + 9, dt)
+      if (w <= 0.01) continue
+      w *= sm(8, 20, fieldAt(fields.river, x, z))
+      if (w <= 0.01) continue
+      if (I && X && x > I.x + X.u0 - 20 && x < I.x + X.u1 + 20 && z > I.z + X.v0 - 20 && z < I.z + X.v1 + 20) continue
+      for (const [kx, kz, kr] of kh.get(Math.floor(x / 64) * 8192 + Math.floor(z / 64)) ?? []) { w *= sm(kr, kr + 14, hyp(x - kx, z - kz)); if (w <= 0.01) break }
+      if (w <= 0.01) continue
+      // the swell, its slabs and fissures, its ledges
+      const swell = 0.55 + 0.45 * vn2(x / 23 + 1.7, z / 23 - 4.1)
+      const slab = 0.62 * ridge(x, z, 9.5, 3.3) + 0.38 * ridge(x, z, 4.1, 7.9)
+      let h = 2.2 * swell * (0.35 + 0.65 * slab)
+      h = h * 0.5 + Math.floor(h / 0.45) * 0.45 * 0.5
+      h *= w
+      if (h < 0.03) continue
+      const q = j * n + i
+      innerRaw[q] = Math.max(0, Math.min(65535, Math.round((src[q] + h - g.min) * k)))
+      innerH[q] = innerRaw[q] / k + g.min
+      moved++
+    }
+  }
+  return moved
+}
 
 /**
  * WHERE THE RIVER ENDS (2026-11-30, the whole country played): the valley's river leaves the box to the south and its
@@ -1429,8 +1608,11 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean } = {}): Promise<PreparedMap> {
-  const meta = (await (await fetch(`${base}/meta.json`)).json()) as MapMeta
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+  const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
+  if (useKept) warmKept()
+  const metaText = await (await fetch(`${base}/meta.json`)).text()
+  const meta = JSON.parse(metaText) as MapMeta
   // (the valley alone when it's asked for — ?outland=0 (MapData.outlandOn); the terrain's own shaping of the outland's
   //  ground runs as ever below, from the meta as it was: the hills round the valley look as they did)
   const whole = o.whole === true || meta.id !== 'valley'
@@ -1449,6 +1631,12 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   let tl = performance.now()
   const lap = (k: string) => { const t2 = performance.now(); ms[k] = Math.round(t2 - tl); tl = t2 }
   lap('fetch')
+  // THE PREPARATION KEPT (prepCache.ts): this code, these files, these options — what came out last time, the quick
+  // parts made again from it
+  const key = useKept ? keyOf([base, String(leaf), JSON.stringify({ ...o, cache: undefined }), metaText, h, f, m, t, u]) : ''
+  const was = useKept ? await kept(base, key) : null
+  lap('kept')
+  if (was) return fromKept(was, leaf, ms, lap, onProgress)
   joinRoads(shaped, new Uint8Array(t), farRaw)   // (first: the joined ends are ROAD to everything after — the sculpt keeps off them)
   if (o.beds !== false && whole) tarnsOf(meta, farRaw)   // (the falls' tarns: lakes before anything keeps off the lakes)
   lap('joinRoads')
@@ -1498,7 +1686,12 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   if (o.joins !== false && meta.id === 'valley') joinDeadEnds(meta, innerRaw, innerH, farRaw, farH)
   lap('joins')
   // (where a new game starts — start.ts: its road to the main track and its bays' pad laid and graded)
-  startGround(meta, innerRaw, innerH)
+  startGround(meta, innerRaw, innerH, mask, o.mounds !== false)   // (?mounds=0: the start's shore without its mounds — the A/B)
+  // (the island in the lake — isle.ts: its ground, roads, mask and broken bridge; after the start's road, before the water's beds)
+  if (o.isle !== false) isleGround(meta, innerRaw, innerH, mask)   // (?isle=0: the lake as it was — the A/B)
+  // (the rock patches' own shape — after the start and the island, before the water's beds and the normals)
+  if (o.outcrops !== false) rockOutcrops(meta, innerRaw, innerH, mask, fields)
+  lap('outcrops')
   // THE WATER TO THE GROUND, THEN THE GROUND TO THE WATER (carveBeds — 2026-11-30): before the normals and everything
   // else read the heights
   if (o.beds !== false && whole) endRiver(meta, farH)
@@ -1522,7 +1715,29 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   // (the stream roads' stone walls thinned: the stones gone are rock in the mask — Rocks.ts places the rest)
   if (o.walls !== false) wallsToRock(meta, mask)
   lap('walls')
-  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail: new Uint8Array(t), mud: new Uint8Array(u), fields, water, waterBody, pyramid, courts, vales, ms }
+  const trail = new Uint8Array(t), mud = new Uint8Array(u)
+  if (useKept) { await keep(base, { key, meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, courts, vales }); lap('keep') }
+  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, fields, water, waterBody, pyramid, courts, vales, ms }
+}
+
+/** A KEPT preparation (prepCache.ts) made whole: the normals, the road field, the water and the pyramid made again
+ *  from it, as prepareMap makes them. */
+function fromKept(k: KeptPrep, leaf: number, ms: Record<string, number>, lap: (s: string) => void, onProgress?: (f: number) => void): PreparedMap {
+  const { meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock } = k
+  const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock)
+  lap('normals')
+  onProgress?.(0.8)
+  const road = roadField(meta)
+  if (meta.paths?.lines.length && road.n > 2) pathField(road.tex, road.n, road.half, ROAD_STEP, meta.paths.lines)
+  lap('roadField')
+  const { tex: water, body: waterBody } = waterOwner(meta, innerH)
+  lap('water')
+  onProgress?.(0.9)
+  const pyramid = pyramidOf(meta, innerH, farH, leaf)
+  lap('pyramid')
+  onProgress?.(1)
+  ms.fromKept = 1
+  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, fields, water, waterBody, pyramid, courts: k.courts as PreparedMap['courts'], vales: k.vales as PreparedMap['vales'], ms }
 }
 
 /**

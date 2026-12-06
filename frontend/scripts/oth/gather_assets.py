@@ -201,6 +201,9 @@ def tube(bm, uvl, path, radii, mat, sides=10, ov=0.0):
                 lp[uvl].uv = (vv / max(L, 1e-3) * 0.9 + ov, uu / sides * 0.12)   # (the grain along it)
     f = bm.faces.new(list(reversed(rings[0]))); f.material_index = mat
     f = bm.faces.new(rings[-1]); f.material_index = mat
+    # (RIGHT WAY OUT, 2026-12-06: each ring runs clockwise about d — side × up = −d — so the sides and both caps faced
+    #  in, as assetkit.tube's did: the handles, the pipe. Turned whole.)
+    bmesh.ops.reverse_faces(bm, faces=list({f for r in rings for v in r for f in v.link_faces}))
     return rings
 
 def handle_path(L, curve):

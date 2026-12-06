@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
@@ -66,12 +68,47 @@ function rapierWasm(): Plugin {
   }
 }
 
+// THE MAP'S PREPARATION KEPT BETWEEN VISITS (src/oth/prepCache.ts — 2026-12-06, the user: "make sure loading is too
+// fast"): its version is a hash of every source file under src/ — any edit, a new build or a hot reload alike, and the
+// kept preparation of an older one is never used. `virtual:prep-version` (the map's worker imports it).
+function prepVersion(): Plugin {
+  const ID = 'virtual:prep-version', RID = '\0' + ID
+  const src = fileURLToPath(new URL('src/', import.meta.url))
+  const hashAll = () => {
+    const h = crypto.createHash('sha1')
+    const walk = (d: string) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        const p = path.join(d, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (/\.(ts|json|js|mjs)$/.test(e.name)) { h.update(path.relative(src, p)); h.update(fs.readFileSync(p)) }
+      }
+    }
+    walk(src)
+    return h.digest('hex').slice(0, 20)
+  }
+  return {
+    name: 'oth-prep-version',
+    resolveId(id) { return id === ID ? RID : null },
+    load(id) { return id === RID ? `export default ${JSON.stringify(hashAll())}` : null },
+    configureServer(server) {
+      const stale = (f: string) => {
+        if (!path.resolve(f).startsWith(path.resolve(src))) return
+        const m = server.moduleGraph.getModuleById(RID)
+        if (m) server.moduleGraph.invalidateModule(m)
+      }
+      server.watcher.on('change', stale); server.watcher.on('add', stale); server.watcher.on('unlink', stale)
+    },
+  }
+}
+
 export default defineConfig({
   // RELATIVE (2026-11-29 — CrazyGames serves the game from a folder: absolute paths fail to load there): the built page
   // refers to its scripts, chunks, workers and public files relative to itself — src/paths.ts for the rest
   base: './',
-  plugins: [rapierWasm(), packAssets()],
-  worker: { format: 'es' },
+  plugins: [rapierWasm(), packAssets(), prepVersion()],
+  worker: { format: 'es', plugins: () => [prepVersion()] },
+  // (naga's version — gfx/core.ts keeps its shader translations by it)
+  define: { __NAGA_V__: JSON.stringify(JSON.parse(fs.readFileSync(new URL('node_modules/naga-wasm/package.json', import.meta.url), 'utf8')).version) },
   resolve: { alias: [{ find: /^playcanvas$/, replacement: pcBuild }] },
   // (each build its own pre-bundled copy: two dev servers, one of each, never serve each other's)
   cacheDir: process.env.PCDEBUG === '1' ? 'node_modules/.vite-dbg' : 'node_modules/.vite',

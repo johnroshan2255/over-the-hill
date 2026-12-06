@@ -102,6 +102,8 @@ export type Ev =
   | { t: 'garage'; shop: number; sid: number }
   /** (2026-12-04, to us alone, right after the welcome) our BAY at the start (0 … 3): a new game's car parks there */
   | { t: 'bay'; bay: number }
+  /** (2026-12-04 — docs/CRATE.md) the island's DAILY CRATE taken on `day` (days since 1970, UTC) by player sid, named `name` */
+  | { t: 'crate'; sid: number; day: number; name: string }
 
 export type EventKind = 'race' | 'climb' | 'king' | 'hide' | 'drop' | 'convoy'
 /** Why a player is reported. */
@@ -149,6 +151,7 @@ export type Intent =
   | { t: 'wear'; title: string; gear: string[] }
   | { t: 'pdmg'; parts: number }
   | { t: 'garage'; shop: number; in: boolean }
+  | { t: 'crate'; day: number }
 
 // ---- the schema, compiled once
 type Ty =

@@ -149,6 +149,12 @@ export class RoadGraph {
   private readonly junction: Uint8Array
   private readonly cells = new Map<number, number[]>()
   private static readonly CELL = 32
+  /** THE SEARCH STOPPED WHEN IT CAN'T DO BETTER (2026-12-06 — the frame drops on a phone's CPU: a plan settled every node
+   *  of the country's graph, 8–29 ms on the PC, ~30–120 ms at ×4 — at each objective reached and each re-route): the
+   *  legs off the tracks into the destination's ends worked out first, and the search ended once the next node's time
+   *  is no less than the best way found through one of them — every node after it is no sooner. The same route.
+   *  `?navstop=0` (or false here): the whole graph, as before — the A/B. */
+  static early = typeof location === 'undefined' || new URLSearchParams(location.search).get('navstop') !== '0'
 
   /** The graph of a map's tracks (built once per meta). */
   static of(meta: MapMeta): RoadGraph {
@@ -275,10 +281,25 @@ export class RoadGraph {
     let any = false
     for (const k of S) { const t = leg(sx, sz, this.x[k], this.z[k]); if (t < dist[k]) { dist[k] = t; heap.push(k, t); any = true } }
     if (!any) for (const k of S.slice(0, 6)) { dist[k] = (Math.hypot(this.x[k] - sx, this.z[k] - sz) / V_OFF) * 3; heap.push(k, dist[k]) }
+    const T = this.ends(tx, tz), early = RoadGraph.early
+    // (the legs into the destination's ends: early, each only when the search reaches its end, and only if it could
+    //  still beat the best — no leg is quicker than its straight line at the off-road pace. Those not worked out can't
+    //  win: their end was reached no sooner than the best, or never)
+    const legT = new Map<number, number>(), isT = new Set(T)
+    if (!early) for (const k of T) if (!legT.has(k)) legT.set(k, leg(this.x[k], this.z[k], tx, tz))
+    let bound = Infinity
     while (heap.size) {
       const a = heap.pop()
       const da = dist[a]
       if (heap.key > da) continue
+      if (early) {
+        if (da >= bound) break
+        if (isT.has(a) && !legT.has(a) && da + Math.hypot(this.x[a] - tx, this.z[a] - tz) / V_OFF < bound) {
+          const e = leg(this.x[a], this.z[a], tx, tz)
+          legT.set(a, e)
+          if (da + e < bound) bound = da + e
+        }
+      }
       for (let e = this.off[a]; e < this.off[a + 1]; e++) {
         const b = this.to[e], nd = da + this.cost[e]
         if (nd < dist[b]) { dist[b] = nd; prev[b] = a; via[b] = this.junction[e]; heap.push(b, nd) }
@@ -286,10 +307,11 @@ export class RoadGraph {
     }
     // the way off the tracks to the destination
     let best = -1, bt = Infinity, bEnd = 0
-    const T = this.ends(tx, tz)
     for (const k of T) {
       if (!Number.isFinite(dist[k])) continue
-      const e = leg(this.x[k], this.z[k], tx, tz), t = dist[k] + e
+      const e = legT.get(k)
+      if (e === undefined) continue
+      const t = dist[k] + e
       if (t < bt) { bt = t; best = k; bEnd = e }
     }
     if (best < 0) for (const k of T) if (Number.isFinite(dist[k])) {
@@ -469,6 +491,10 @@ export class Guide {
   /** What's in the way as gathered so far (null: not yet — gathered whole when first asked): more is added to it (the
    *  outland's trunks, a slice a frame — main.ts) rather than all of it gathered again in one frame. */
   get gathered(): Obstacles | null { return this.built }
+  /** What's in the way, GATHERED AHEAD (main.ts: a slice a frame from the moment play starts) — planned with as it fills,
+   *  never gathered whole at the first plan (2026-12-05: ~390 000 trunks and the boulders in one frame, ~68 MB — a
+   *  second's stall on a phone 1.5 km into the first drive, when the objective first asked for a route; waytour.mjs). */
+  adopt(o: Obstacles): void { this.built = o }
   /** Metres / seconds still to go. */
   get remaining(): number { return this.route?.remaining ?? 0 }
   get remainingTime(): number { return this.route?.remainingTime ?? 0 }

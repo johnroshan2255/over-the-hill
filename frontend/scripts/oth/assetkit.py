@@ -80,6 +80,12 @@ def box(bm, uvl, c, half, mat=0, k=1.0, u=Vector((1, 0, 0)), v=Vector((0, 1, 0))
             x, y, z = key[0] * hx, key[1] * hy, key[2] * hz
             uu, vv = {'yz': (y, z), 'xz': (x, z), 'xy': (x, y)}[pl]
             lp[uvl].uv = (uu * k + c.x * 0.37, vv * k + c.z * 0.29)
+    # RIGHT WAY OUT (2026-12-06 — the user: "it's actually a paper showing nothing inside"): the faces above wind outward
+    # for a LEFT-handed basis only (u × v = −w); for any other — the default x, y, z — every face pointed in, and the
+    # game (one side drawn) showed a box's far inner faces from outside: an open box of paper. ~7 700 of the places'
+    # boxes, 1 300 of the kit's, the trailer's. Turned here, whatever the basis.
+    if Vector(u).cross(Vector(v)).dot(Vector(w)) > 0:
+        bmesh.ops.reverse_faces(bm, faces=list({f for vv_ in vs.values() for f in vv_.link_faces}))
     return vs
 
 
@@ -103,6 +109,9 @@ def tube(bm, uvl, path, radii, mat=0, sides=10, caps=True, k=1.0):
     if caps:
         f = bm.faces.new(list(reversed(rings[0]))); f.material_index = mat
         f = bm.faces.new(rings[-1]); f.material_index = mat
+    # (RIGHT WAY OUT, 2026-12-06: each ring runs clockwise about the tube's direction — side × up = −d — so the sides
+    #  and both caps all faced in: wheels, barrels, lamps, pipes. Turned whole.)
+    bmesh.ops.reverse_faces(bm, faces=list({f for r in rings for v in r for f in v.link_faces}))
     return rings
 
 

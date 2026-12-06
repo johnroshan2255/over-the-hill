@@ -151,6 +151,9 @@ pub enum ClientMsg {
         #[serde(rename = "in")]
         going_in: bool,
     },
+    /// THE DAILY CRATE TAKEN (2026-12-04 — docs/CRATE.md): this player opens the island's crate on `day` (days since
+    /// 1970, UTC — the game's own count). One a room a day, one a player a day across every room; told as `crate`.
+    Crate { day: u32 },
 }
 
 /// The survey's grid: a cell's side (m) — the game's Survey.ts CELL — and how near its middle a player must pass.

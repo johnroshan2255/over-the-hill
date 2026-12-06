@@ -1,9 +1,10 @@
 import { grovesOf } from './Groves'
+import { isleOf, isleTrees } from './isle'
 import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 import type { Horizon } from './Horizon'
 import { ATMOS_GLSL, FRAG_OUT, LOOK, LOOK_REACH, type Atmosphere } from './Atmosphere'
-import type { MapData } from './MapData'
+import { type MapData, ROCK_BARE } from './MapData'
 import type { Tier } from './quality'
 import { gameParams } from '../settings'
 import { cellSeed, type Rocks } from './Rocks'
@@ -185,20 +186,59 @@ export class Trees {
    *  cast no shade (the shade's grid is the box's). A GENERATOR: the data joined at once, the tiles taken a slice of
    *  `slice` trees a step — a tree counts (drawn, a trunk, felled) once it's in its tile (373 000 tiled at once were
    *  130 ms on a phone's CPU — World.outlandJob runs it within its budget). Returns the first's number. */
-  *append(more: Float32Array, slice = 8000): Generator<void, number, void> {
+  *append(more: Float32Array, slice = 8000, tile = -1): Generator<void, number, void> {
     const first = this.count
     if (!more.length) return first
-    const d = new Float32Array(this.data.length + more.length)
-    d.set(this.data); d.set(more, this.data.length)
-    this.data = d
+    // (ROOM TO GROW — 2026-12-06: the outland's woods come a TILE at a time now, nearest first — a few hundred appends:
+    //  the array grown by half again when it's full, not copied whole each time. Past `count`, nothing is read)
+    this.used ??= this.data.length
+    if (this.used + more.length > this.data.length) {
+      const d = new Float32Array(Math.max(this.used + more.length, Math.ceil((this.data.length * 1.5) / TREE_STRIDE) * TREE_STRIDE))
+      d.set(this.data.subarray(0, this.used))
+      this.data = d
+    }
+    this.data.set(more, this.used)
+    this.used += more.length
+    if (tile >= 0) this.named.push([first, more.length / TREE_STRIDE, tile])
     yield
-    const n = d.length / TREE_STRIDE
+    const n = this.used / TREE_STRIDE
     while (this.count < n) {
       this.tile(Math.min(n, this.count + slice))
       this.lastPos.set(1e9, 0, 0)
       yield
     }
     return first
+  }
+
+  /** floats of `data` in use (the rest: room to grow — append) */
+  private used: number | null = null
+
+  // ============================================================================================ co-op's numbers
+  /** CO-OP'S NUMBER for a tree (Gather.ts, Bot.ts, the server's stumps — 2026-12-06): the box's trees are their index;
+   *  the outland's are placed a TILE at a time in the order THIS screen wants them (nearest it first — World.outlandJob),
+   *  so their index differs from screen to screen. On the wire they're named by their tile and their place in it —
+   *  OUT_WIRE + tile × TILE_IDS + k — the same on every screen. (A stump the server kept under an older number is found
+   *  by where it stood: Gather.local.) */
+  static readonly OUT_WIRE = 1 << 24
+  static readonly TILE_IDS = 1 << 15
+  /** each tile's trees: [its first index here, how many, the tile] — in index order */
+  private readonly named: [number, number, number][] = []
+  private readonly tileFirst = new Map<number, [number, number]>()
+  wireOf(i: number): number {
+    const a = this.named
+    if (!a.length || i < a[0][0]) return i
+    let lo = 0, hi = a.length - 1
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m][0] <= i) lo = m; else hi = m - 1 }
+    const [f, n, t] = a[lo]
+    return i < f + n ? Trees.OUT_WIRE + t * Trees.TILE_IDS + (i - f) : i
+  }
+  /** the tree here by its co-op number — −1: an outland tree not placed here yet */
+  fromWire(w: number): number {
+    if (w < Trees.OUT_WIRE) return w
+    const t = Math.floor((w - Trees.OUT_WIRE) / Trees.TILE_IDS), k = (w - Trees.OUT_WIRE) % Trees.TILE_IDS
+    if (this.tileFirst.size !== this.named.length) for (const [f, n, tt] of this.named) this.tileFirst.set(tt, [f, n])
+    const r = this.tileFirst.get(t)
+    return r && k < r[1] ? r[0] + k : -1
   }
 
   // ============================================================================================ felling (co-op)
@@ -986,7 +1026,7 @@ void main() {
 /** part: 'box' the valley's own (the box, its groves, off its roads), 'out' the outland's woods and parkland alone,
  *  'all' both — the outland's cells each on their own seed, so 'box' then 'out' is 'all' (World.build: the outland's
  *  placed after the game has begun). */
-export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'all' | 'box' | 'out' = 'all'): Generator<void, void, void> {
+export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'all' | 'box' | 'out' = 'all', rect?: [number, number, number, number]): Generator<void, void, void> {
   const G = 6.5, half = map.half - 50
   const woods = gameParams().get('woods') !== '0'
   const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
@@ -1019,7 +1059,7 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
     for (let gx = -half; gx < half; gx += G) {
       // (jittered past the cell's edges: no rows — a dense grove's cells all hold a tree, and an even grid shows)
       const x = gx + (rnd() * 1.7 - 0.35) * G, z = gz + (rnd() * 1.7 - 0.35) * G
-      map.maskAt(x, z, mk)
+      map.placeMask(x, z, mk)
       const forest = Math.min(1, Math.max(0, (mk[3] - 0.22) / 0.45))
       // (OTH woods are open: clumps and gaps, the ground showing between; lone trees on the meadows — fewer pines:
       //  the user, "no need of that many pine trees")
@@ -1049,7 +1089,7 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
           + 0.005 + 0.034 * Math.max(0, mk[3] - 0.08)
       const r = rnd()
       if (r > p) continue
-      if (mk[2] > 0.75 || mk[0] > 0.45) continue // water / its banks, rock
+      if (mk[2] > 0.75 || mk[0] > ROCK_BARE || map.onIsle(x, z)) continue // water / its banks, rock (the lake's island — isle.ts: as the lake it was)
       if (map.trailDist(x, z) < hw + 3) continue
       if ((x - sp.x) ** 2 + (z - sp.z) ** 2 < 16 * 16) continue
       if (hiddenClear(x, z)) continue
@@ -1113,6 +1153,12 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
     }
     out.length = w
   }
+  // THE LAKE'S ISLAND'S TREES (isle.ts isleTrees — 2026-12-05, the user: "add some trees in the island"): after the box's
+  // own, each spot hashed — no tree above moves (?isle=0: none)
+  const isle = isleOf(map.meta.id)
+  if (part !== 'out' && isle && map.onIsle(isle.x, isle.z)) {
+    for (const [x, z, H, sp, rot, seed, rank] of isleTrees(isle, map.meta.water.lake.level, map.meta.outland?.trails?.hw ?? hw)) out.push(x, map.height(x, z) - 0.3, z, H, rot, sp, seed, rank)
+  }
   // THE OUTLAND'S WOODS (2026-11-10 — the playable land beyond the box, MapData.play; scripts/oth/outland.py): no forest
   // mask out there, so the land itself says where: STANDS (a slow noise picks the wooded country, a faster one the
   // stands in it) on the valley floors and the lower flanks, thinning from 420 m and gone by 640 m (the tree line: the
@@ -1142,12 +1188,35 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
       ...(map.meta.outland?.zones ?? []).flatMap((Z) => (Z.kind === 'rocks' ? [[Z.x, Z.z, Z.r * 1.1]] : Z.kind === 'bog' ? [[Z.x, Z.z, Z.r * 0.85]] : []) as [number, number, number][]),
       // (… and of the wilds' places: the World Tree stands alone on its hill, the crater's floor is a meadow, the arch's feet are bare)
       ...(map.meta.outland?.places ?? []).flatMap((q) => (q.kind === 'worldtree' ? [[q.x, q.z, 1.4 * (q.h ?? 150)]] : q.kind === 'crater' ? [[q.x, q.z, (q.floor ?? 170) + 20]] : q.kind === 'arch' ? [[q.x, q.z, 42]] : q.kind === 'view' ? [[q.x, q.z, 22]] : []) as [number, number, number][])]
-    // (a yield every 96 cells, not only at a row's end: a row is ~1 100 cells, 15–35 ms on a phone's CPU — the outland
+    // (… in a grid of 64 m cells, each disc in every cell it reaches — 2026-12-06: every tree tested against all of them
+    //  was the most of the outland's placing, on a phone's CPU minutes of it. The same test, the same trees)
+    const KC = 64, kGrid = new Map<number, [number, number, number][]>()
+    for (const d of keepOff) {
+      for (let i = Math.floor((d[0] - d[2]) / KC); i <= Math.floor((d[0] + d[2]) / KC); i++) for (let j = Math.floor((d[1] - d[2]) / KC); j <= Math.floor((d[1] + d[2]) / KC); j++) {
+        const k = (i + 4096) * 8192 + (j + 4096), l = kGrid.get(k)
+        if (l) l.push(d); else kGrid.set(k, [d])
+      }
+    }
+    const keptOff = (x: number, z: number): boolean => {
+      const l = kGrid.get((Math.floor(x / KC) + 4096) * 8192 + Math.floor(z / KC) + 4096)
+      if (l) for (const [kx, kz, kr] of l) if ((x - kx) ** 2 + (z - kz) ** 2 < kr * kr) return true
+      return false
+    }
+    // (a yield every 24 cells, not only at a row's end: a row is ~1 100 cells, 15–35 ms on a phone's CPU — the outland
     //  is placed after the start, a slice a frame: World.outlandJob)
+    // (TILES — World.outlandJob, 2026-12-06: `rect` [x0, z0, x1, z1] — only the cells whose corner is in it; each cell
+    //  its own seed, so a tile's trees are the same whatever order the tiles are placed in)
+    const rowsIn = (G0: number): [number, number] => {
+      const n = Math.ceil((2 * ho) / G0 - 1e-9)
+      return rect ? [Math.max(0, Math.ceil((rect[1] + ho) / G0 - 1e-9)), Math.min(n, Math.ceil((rect[3] + ho) / G0 - 1e-9))] : [0, n]
+    }
     let cells = 0
-    for (let gz = -ho; gz < ho; gz += GO, yield) for (let gx = -ho; gx < ho; gx += GO) {
-      if (++cells % 96 === 0) yield
+    const [j0, j1] = rowsIn(GO)
+    for (let j = j0, gz = -ho + j0 * GO; j < j1; j++, gz = -ho + j * GO, yield) for (let gx = -ho; gx < ho; gx += GO) {
+      if (rect && gx >= rect[2]) break
       if (gx > -hb && gx < hb && gz > -hb && gz < hb) { gx = hb; continue }       // (the box: placed above)
+      if (rect && gx < rect[0]) continue
+      if (++cells % 24 === 0) yield   // (24, not 96 — 2026-12-06: 96 cells of groups were up to 22 ms at ×4 CPU, the job's budget 3)
       const region = vn(gx / 420 + 7.3, gz / 420 - 2.1)
       if (region < R0) continue
       const stand = smooth(0.44, 0.6, vn(gx / 58 - 11, gz / 58 + 4))
@@ -1161,13 +1230,13 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
       if (r1() > pw) continue
       // one tree at (x, z), its height × hK; its kind given (a group's) or picked here — the kind it took, or −1 (none)
       const plant = (x: number, z: number, hK: number, given: number): number => {
-        if (keepOff.some(([kx, kz, kr]) => (x - kx) ** 2 + (z - kz) ** 2 < kr * kr)) return -1
+        if (keptOff(x, z)) return -1
         if (map.roadEdge(x, z) < 4.0 || map.pathEdge(x, z) < 1.4) return -1          // (off the outland's roads, and their verges — and the narrow ways)
         // (… and CLEARINGS along them — 2026-11-17, the outland as the valley: the woods walled both verges twice as often
         //  as the valley's tracks; now stretches where the road runs out in the open, a slow noise along it. ?oroads=0)
         if (OROADS && map.roadEdge(x, z) < 7.9 && vn(x / 85 + 13.7, z / 85 - 6.1) > 0.56) return -1
         if (rocks.onCrag(x, z, 1.5)) return -1                                        // (… and the crags, the ledges: Rocks.ts)
-        if (OVEG && map.onOutlandRock(x, z, 0.5)) return -1                            // (… and the knolls' bare caps: mapPrep.outlandRock)
+        if (OVEG && map.onOutlandRock(x, z, ROCK_BARE)) return -1                            // (… and the knolls' bare caps: mapPrep.outlandRock)
         const y = map.height(x, z)
         if (map.lakeShore(x, z, y, 0.6)) return -1   // (not in a lake, nor on its wet shore)
         if (y > 640 || r1() < (y - 420) / 220) return -1
@@ -1210,20 +1279,24 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
     // or aspen orange, 4–9 together, the tallest in the middle) or a LONE BIG TREE standing out on the meadow (the eye
     // always has one to go to). Off the roads (8 m), the lakes, the slopes a tree couldn't hold, the places. The groves'
     // middles are kept (parklandOf) — the bushes ring their feet (Bushes.ts). ?park=0: none (the A/B).
-    const park: [number, number, number][] = []
+    // (a tile's groves added to those placed before — parklandOf: the bushes ring them)
+    const park: [number, number, number][] = rect ? (PARK.get(map) ?? []) : []
     PARK.set(map, park)
     if (gameParams().get('park') !== '0') {
       const PG = 72
-      for (let gz = -ho; gz < ho; gz += PG, yield) for (let gx = -ho; gx < ho; gx += PG) {
-        if (++cells % 24 === 0) yield
+      const [p0, p1] = rowsIn(PG)
+      for (let j = p0, gz = -ho + p0 * PG; j < p1; j++, gz = -ho + j * PG, yield) for (let gx = -ho; gx < ho; gx += PG) {
+        if (rect && gx >= rect[2]) break
         if (gx > -hb && gx < hb && gz > -hb && gz < hb) { gx = hb; continue }
+        if (rect && gx < rect[0]) continue
+        if (++cells % 24 === 0) yield
         let q = cellSeed(Math.round(gx), Math.round(gz), 97)
         const r1 = () => ((q = (Math.imul(q ^ (q >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
         const region = vn(gx / 420 + 7.3, gz / 420 - 2.1)
         if (r1() > (WOODS ? (region < R0 ? 0.9 : 0.5) : region < 0.34 ? 0.78 : 0.34)) continue
         const cx = gx + (0.1 + 0.8 * r1()) * PG, cz = gz + (0.1 + 0.8 * r1()) * PG
         const ok = (x: number, z: number) => {
-          if (keepOff.some(([kx, kz, kr]) => (x - kx) ** 2 + (z - kz) ** 2 < kr * kr) || map.roadEdge(x, z) < 6.5 || map.pathEdge(x, z) < 1.4 || rocks.onCrag(x, z, 2)) return null
+          if (keptOff(x, z) || map.roadEdge(x, z) < 6.5 || map.pathEdge(x, z) < 1.4 || rocks.onCrag(x, z, 2)) return null
           const y = map.height(x, z)
           if (y > 760 || map.lakeShore(x, z, y, 0.8)) return null
           // (up the hillsides too — half the outland is over 23°, and that was where it stood bare: to ~37°)

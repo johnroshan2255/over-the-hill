@@ -11,6 +11,12 @@ import type { MapData } from './MapData'
 /** The world's shade texture: 1025² (16 m on a 16 km world) for every world — the worlds share the one texture. */
 const SH_WORLD_N = 1025
 
+/** THE WORKER STARTED AT BOOT (2026-12-06, the load — startup.mjs): one made when the shadow is, just before the world's
+ *  build, began its first bake only when the build had ended (~5 s later on a PC): a new worker waits on the main
+ *  thread to start, and the build keeps it busy. Made at boot (main.ts) it's up and idle while the map downloads. */
+let early: Worker | null = null
+export function startShadowWorker(): void { early ??= new Worker(new URL('./terrainShadow.worker.ts', import.meta.url), { type: 'module' }) }
+
 export class TerrainShadow {
   readonly box: GFX.DataTexture
   readonly world: GFX.DataTexture
@@ -62,11 +68,18 @@ export class TerrainShadow {
     this.treeTex.needsUpdate = true
     this.uniforms.uTreeSh.value = this.treeTex
     this.uniforms.uTreeShGrid.value.set(tn, map.inner.step, map.inner.origin, 0)
-    this.worker = new Worker(new URL('./terrainShadow.worker.ts', import.meta.url), { type: 'module' })
+    this.worker = early ?? new Worker(new URL('./terrainShadow.worker.ts', import.meta.url), { type: 'module' })
+    early = null
     this.setMap(map)
     this.worker.onmessage = (e) => {
       const m = e.data
+      // (the forests' shade alone — setTrees: its own count, the hills' bake not touched)
+      if (m.tid !== undefined) {
+        if (m.tid === this.tid && m.trees) { this.treeTex.image.data = m.trees; this.treeTex.needsUpdate = true; this.treeReady = true; this.show() }
+        return
+      }
       this.busy = false
+      this.bakeMs = m.ms
       if (m.id !== this.id) return
       // (the worker's arrays — transferred, its own no more — become the textures' data: not copied in, 2026-11-07)
       this.box.image.data = m.box
@@ -87,6 +100,8 @@ export class TerrainShadow {
   }
 
   onBaked?: () => void
+  /** the last bake's time in the worker, ms — its parts (the harnesses: startup) */
+  bakeMs: Record<string, number> | null = null
   /** A bake asked of the worker and not back yet. */
   get baking(): boolean { return this.busy }
   /** The ground the worker has (setMap). */
@@ -134,8 +149,15 @@ export class TerrainShadow {
    *  height. Re-bakes at the next update. */
   setTrees(trees: Float32Array, crown: number): void {
     this.worker.postMessage({ type: 'trees', trees, crown, grid: { n: this.treeTex.image.width, step: this.treeGrid.y, origin: this.treeGrid.z } })
-    this.baked.set(0, -1, 0)
+    // (THE FORESTS' SHADE ALONE for the sun already asked (2026-12-06 — the load: the hills' bake now starts before the
+    //  trees are placed, and a new set of trees re-baked the hills too, ~9 s on a PC for what's 80 ms of stamping):
+    //  none asked yet — the first bake will have them, the worker takes its messages in order)
+    if (this.baked.y === -1) return
+    const b = this.baked
+    this.worker.postMessage({ type: 'treebake', tid: ++this.tid, sun: [b.x, b.y, b.z] })
   }
+  /** the last forests'-shade-alone bake asked (setTrees) */
+  private tid = 0
   private get treeGrid(): GFX.Vector4 { return this.uniforms.uTreeShGrid.value }
 
   /** (scripts/harness/timeshot.mjs) How far the drawn shadows are behind the sun (deg), whether one is being baked. */

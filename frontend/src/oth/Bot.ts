@@ -417,7 +417,7 @@ export class Bot {
         await this.walkTo(tr.x + Math.cos(a) * 1.8, tr.z + Math.sin(a) * 1.8, 0.6)
         this.face(tr.x, tr.z)
         for (let k = 0; k < 3; k++) await this.pause(850)
-        try { await S.ask({ t: 'cut_tree', tree: t, x: tr.x, z: tr.z, h: tr.h }); await this.pause(2600) /* (it falls; its logs land) */ } catch { fails++; this.skipTrees.add(t) }
+        try { await S.ask({ t: 'cut_tree', tree: w.trees.wireOf(t), x: tr.x, z: tr.z, h: tr.h }); await this.pause(2600) /* (it falls; its logs land) */ } catch { fails++; this.skipTrees.add(t) }
       } else {
         const b = this.pickBoulder(sx, sz)
         if (!b) { this.say('No rocks near — the next place'); fails = 9; break }

@@ -120,7 +120,9 @@ out make sure each user's car is placed correctly — no collision and overlappi
   free of the other players' cars and walkers (driven or parked), the companion's car, the plane, the bike, **box to box
   with 1 m between** (`footGap`: each car's own box turned its own way — a circle round a car wasted the apron and still
   let two side by side touch). Two players leaving the same garage at the same moment (neither on the apron yet for the
-  other to keep clear of) start at their own spot along the list, by their place among those in it.
+  other to keep clear of) start at their own spot along the list, **by their place in the room** (four at most: four
+  spots apart — 2026-12-05: it was their place among those in the garage, but the first out leaves that list before the
+  other chooses, and both took the first spot, 2.3 m into each other; `coopgarage.mjs` step 3).
 - The door and circle: ours shown as ours (the door down behind us, on our screen only); nobody's garage is red.
 
 ## The cost — "unload the cost-consuming things"

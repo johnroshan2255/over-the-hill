@@ -349,7 +349,7 @@ export class Rocks {
       return Math.hypot(dx, dz) / 6
     }
     // not in / at the water, never on a track
-    const dry = (x: number, z: number) => map.maskAt(x, z, mk)[2] < 0.8 && map.trailDist(x, z) > map.meta.trails.hw + 2.5
+    const dry = (x: number, z: number) => map.placeMask(x, z, mk)[2] < 0.8 && map.trailDist(x, z) > map.meta.trails.hw + 2.5 && !map.onIsle(x, z) // (and off the lake's island — isle.ts: as the lake it was)
     const add = (x: number, z: number, size: number, sink: number) => {
       // (sunk by the ground's fall across the rock, so its uphill side never floats)
       const r = size * 0.5
@@ -367,7 +367,7 @@ export class Rocks {
       for (let gx = -half; gx < half; gx += 40) {
         const x = gx + rnd() * 40, z = gz + rnd() * 40
         const sl = slope(x, z)
-        map.maskAt(x, z, mk)
+        map.placeMask(x, z, mk)
         // (none ON the outcrops — they're terrain now; a few loose boulders round their edge)
         if (mk[0] > 0.55) continue
         const p = Math.min(0.6, Math.max(0, (sl - 0.22) * 1.6) + mk[0] * 1.2) * (dry(x, z) ? 1 : 0) * (1 - mk[3] * 0.5)
@@ -387,7 +387,7 @@ export class Rocks {
     // the ground is stepped into strata there instead (mapPrep.sculptCliffs) and painted rock. The meadows' keep theirs.
     if (LOOK) {
       const steep = (x: number, z: number) => Math.hypot(map.height(x + 4, z) - map.height(x - 4, z), map.height(x, z + 4) - map.height(x, z - 4)) / 8
-      for (let i = out.length - 1; i >= outcrop0; i--) if (steep(out[i].x, out[i].z) > 0.3 || map.maskAt(out[i].x, out[i].z, mk)[0] > 0.35) out.splice(i, 1)
+      for (let i = out.length - 1; i >= outcrop0; i--) if (steep(out[i].x, out[i].z) > 0.3 || map.placeMask(out[i].x, out[i].z, mk)[0] > 0.35) out.splice(i, 1)
     }
     // (2026-11-06, the user: "lot of routes are impossible to drive" — a bot on every track, scripts/harness/
     //  trackdrive.mjs: an outcrop's block is kept off the track by its CENTRE only, and a big one (5–14 m) reached into

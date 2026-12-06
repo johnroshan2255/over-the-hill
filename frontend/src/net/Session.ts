@@ -383,6 +383,10 @@ export class Session {
     if (this.garages.get(this.me.sid) === shop) this.garages.delete(this.me.sid)
     if (!this.closed) this.send(encodeIntent({ t: 'garage', shop, in: false }))
   }
+  /** THE DAILY CRATE (docs/CRATE.md): who took it in this room and on what day (the server's word; null: nobody yet). */
+  crate: { sid: number; day: number; name: string } | null = null
+  /** We open the island's crate on `day` — resolves if it's ours, rejects with the server's reason. */
+  takeCrate(day: number): Promise<void> { return this.ask({ t: 'crate', day }) }
   /** The garage player `sid` is in — 0: none. */
   garageOf(sid: number): number { return this.garages.get(sid) ?? 0 }
 
@@ -623,6 +627,7 @@ export class Session {
       case 'bay': this.bay = e.bay; break
       case 'pdmg': { const r = this.remotes.get(e.sid); if (r) r.pdmg = e.parts; break }
       case 'garage': { if (e.shop) this.garages.set(e.sid, e.shop); else this.garages.delete(e.sid); break }
+      case 'crate': { this.crate = { sid: e.sid, day: e.day, name: e.name }; break }
       case 'survey': this.crew = e; break
       case 'look': { if (e.sid === this.me.sid) { this.title = e.title; this.gear = e.gear } const r = this.remotes.get(e.sid); if (r) { r.title = e.title; r.gear = e.gear } break }
       case 'rope': {

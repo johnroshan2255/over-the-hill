@@ -29,7 +29,7 @@ os.makedirs(OUT, exist_ok=True)
 SPAN = 10.92
 CHORD = 1.50                    # constant chord (10.92 × 1.5 = 16.4 m² with the fuselage's share)
 LE = 2.05                       # the wing's leading edge: station (m aft of the spinner's tip)
-WING_Z = 2.12                   # its underside at the root (on the cabin roof)
+WING_Z = 2.22                   # its underside at the root (on the cabin roof — 2026-12-06: 2.12 → 2.22, the cabin 10 cm taller)
 DIHEDRAL = math.radians(1.7)
 STRUT_X = 2.75                  # where the struts meet the wing (the inner / outer panels' joint)
 FLAP = (0.60, 2.68)             # the flaps' span (x)
@@ -48,7 +48,7 @@ WHITE = lin(234, 231, 222); STRIPE = lin(176, 46, 32); STRIPE2 = lin(36, 52, 74)
 GREY = lin(150, 153, 156); DARK = lin(46, 48, 52); BLACK = lin(22, 22, 24); RUBBER = lin(26, 26, 27)
 STEEL = lin(120, 124, 128); ALU = lin(186, 189, 192); CARPET = lin(58, 56, 54); SEATC = lin(92, 72, 52)
 PANEL = lin(104, 108, 112); TRIM = lin(122, 118, 110); DIAL = lin(16, 16, 17); BEZEL = lin(110, 112, 116); NEEDLE = lin(236, 236, 228)
-LINER = lin(170, 164, 152); RED = lin(200, 30, 24); GREEN = lin(30, 180, 70); CLEAR = lin(236, 238, 240)
+LINER = lin(170, 164, 152); SIDE = lin(68, 64, 60); FLOOR = lin(44, 42, 40); INSERT = lin(70, 56, 42); RED = lin(200, 30, 24); GREEN = lin(30, 180, 70); CLEAR = lin(236, 238, 240)
 PROPC = lin(34, 34, 36); TIP = lin(230, 220, 70)
 
 LOW = False      # (the phone file: fewer segments)
@@ -60,7 +60,17 @@ def P(x, s, z):
     return Vector((x, -s, z))
 
 def new_bm():
-    bm = bmesh.new(); bm.loops.layers.color.new('Col'); return bm
+    bm = bmesh.new(); bm.loops.layers.color.new('Col'); bm.faces.layers.int.new('shell'); return bm
+
+# THE CABIN'S SHELL FACES (2026-12-06 — the user: "plane in fpp needs an inside body like other vehicles have"): the
+# liner, the door cards, the bulkhead are OPEN shells, and obj()'s recalc_face_normals turned every one of their faces
+# OUTWARD — the game draws one side: from the pilot's seat the whole lining was culled (156 of 156 faces facing away),
+# the grass seen through the walls and the tail through the back. Marked here (1: face the cabin's long axis, 2: face
+# the cabin's middle — the bulkhead) and turned after the recalc.
+def shell(bm, faces, kind=1):
+    lay = bm.faces.layers.int['shell']
+    for f in faces: f[lay] = kind
+CABIN_MID = (0.0, 2.6, 1.5)
 
 def paint(bm, faces, col):
     # (a bmesh colour layer is a BYTE colour: it stores sRGB as it's given — the colours here are linear (lin()), so they
@@ -143,6 +153,14 @@ def obj(name, bm, origin=(0, 0, 0), extras=None, mat='kestrel'):
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004)
     if (extras or {}).get('kind') not in ('hinge',) or not name.startswith('door'):
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    lay = bm.faces.layers.int.get('shell')
+    if lay is not None:
+        mid = P(*CABIN_MID)
+        for f in bm.faces:
+            if not f[lay]: continue
+            c = f.calc_center_median() + origin
+            to = Vector((0.0, c.y, mid.z)) - c if f[lay] == 1 else mid - c
+            if f.normal.dot(to) < 0: f.normal_flip()
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     me.color_attributes.active_color = me.color_attributes['Col']; me.color_attributes.render_color_index = 0
@@ -192,15 +210,20 @@ def materials():
 
 # ------------------------------------------------------------------------------------------------------ the fuselage
 # STATIONS: (s, half width, belly z, top z) — the cowling, the cabin (its windows' band 1.48 … 2.00), the tail cone
+# (2026-12-06 — the user: "plane in fpp needs an inside body like other vehicles have": the cabin was 1.10 m floor to
+#  roof, the pilot's eye level with the side windows' TOP — every look to the side was down through the glass at the
+#  grass, the door card out of view below. The Cessna 180's cabin is 1.22 m: the roof and the wing on it 10 cm higher,
+#  the windows' top with it — the eye two thirds of the way up the side window, as in the real one; the tail as it was)
 STATIONS = [
     (0.30, 0.36, 1.08, 1.66), (0.45, 0.46, 1.00, 1.75), (0.80, 0.50, 0.97, 1.79), (1.20, 0.52, 0.96, 1.80),
-    (1.45, 0.53, 0.95, 1.81), (1.55, 0.54, 0.93, 1.83), (1.82, 0.55, 0.91, 1.98), (2.05, 0.55, 0.90, 2.12),
-    (2.40, 0.55, 0.90, 2.12), (2.74, 0.55, 0.91, 2.12), (2.95, 0.55, 0.92, 2.12), (3.25, 0.54, 0.94, 2.11),
-    (3.52, 0.52, 0.97, 2.10), (3.78, 0.49, 1.01, 2.07), (4.40, 0.38, 1.10, 1.95), (5.20, 0.28, 1.19, 1.82),
+    (1.45, 0.53, 0.95, 1.81), (1.55, 0.54, 0.93, 1.83), (1.82, 0.55, 0.91, 2.04), (2.05, 0.55, 0.90, 2.22),
+    (2.40, 0.55, 0.90, 2.22), (2.74, 0.55, 0.91, 2.22), (2.95, 0.55, 0.92, 2.22), (3.25, 0.54, 0.94, 2.21),
+    (3.52, 0.52, 0.97, 2.19), (3.78, 0.49, 1.01, 2.14), (4.40, 0.38, 1.10, 1.99), (5.20, 0.28, 1.19, 1.84),
     (6.00, 0.20, 1.26, 1.71), (6.70, 0.14, 1.32, 1.64), (7.30, 0.085, 1.38, 1.58), (7.60, 0.05, 1.42, 1.55),
 ]
 CABIN = (1.55, 3.78)
-WIN0, WIN1 = 1.64, 2.00   # (the sill: 2026-12-02 raised from 1.48 — from the seat the grass showed beside the panel)
+LINER_END = 4.40         # (the baggage bulkhead — the liner runs to it)
+WIN0, WIN1 = 1.64, 2.10   # (the sill: 2026-12-02 raised from 1.48 — from the seat the grass showed beside the panel; the top 2.00 → 2.10 with the roof, 2026-12-06)
 
 def section(s, hw, zb, zt):
     """The right half of a cross-section, belly middle → top middle: 8 points (x, z)."""
@@ -230,7 +253,9 @@ def fuselage(skip, liner=False):
     inner lining (the cabin's stations only, 3 cm in, facing in)."""
     bm = new_bm()
     rings = []
-    sts = [st for st in STATIONS if (not liner or CABIN[0] - 0.01 <= st[0] <= CABIN[1] + 0.01)]
+    # (the liner: the cabin and the baggage space behind the back seat, to its bulkhead — 2026-12-06: it stopped at the
+    #  cabin's end and from the seat, looking back, the tail showed through the skin)
+    sts = [st for st in STATIONS if (not liner or CABIN[0] - 0.01 <= st[0] <= LINER_END + 0.01)]
     for st in sts:
         pts = ring_pts(st)
         if liner:
@@ -245,7 +270,10 @@ def fuselage(skip, liner=False):
             vs = (rings[a][k], rings[a][(k + 1) % n], rings[a + 1][(k + 1) % n], rings[a + 1][k])
             f = bm.faces.new(vs)
             # (the paint: white; a STRIPE down the side, the belly a shade grey; the liner the cabin's)
-            if liner: col = LINER
+            if liner:
+                # (as a car's: the floor carpeted, the walls a dark trim to the window line, the headliner light)
+                col = FLOOR if k in (0, 13) else SIDE if k in (1, 2, 3, 12, 11, 10) else LINER
+                shell(bm, [f])
             else:
                 zc = sum(v.co.z for v in vs) / 4
                 st = STATIONS[idx[a]]
@@ -259,7 +287,11 @@ def fuselage(skip, liner=False):
         f = bm.faces.new(rings[-1]); paint(bm, [f], WHITE)
         for sx in (-1, 1): box(bm, P(sx * 0.24, 0.29, 1.25), (0.11, 0.012, 0.07), BLACK)
     else:
-        for f in bm.faces: f.normal_flip()
+        # THE BAGGAGE BULKHEAD: the last ring closed — the cabin's back wall (a hat shelf's edge across it)
+        f = bm.faces.new(rings[-1]); paint(bm, [f], SIDE); shell(bm, [f], 2)
+        st = sts[-1]
+        zs = st[2] + 0.62 * (st[3] - st[2])
+        box(bm, P(0, st[0] - 0.12, zs), (st[1] * 0.80, 0.11, 0.012), SIDE)
     return bm
 
 def st_index(s): return min(range(len(STATIONS)), key=lambda i: abs(STATIONS[i][0] - s))
@@ -296,7 +328,7 @@ def panel_from(faces_spec, col_by_band, glass_band=None, extra_inset=0.0, liner=
             # (its inner trim, 3 cm in, facing the cabin: from inside a door is the cabin's lining, not its outside paint)
             inn = [Vector((v.x - math.copysign(0.03, v.x), v.y, v.z)) for v in (a, b, c, d)]
             tb = trim if trim is not None else bm
-            f2 = tb.faces.new([tb.verts.new(v) for v in reversed(inn)]); paint(tb, [f2], LINER)
+            f2 = tb.faces.new([tb.verts.new(v) for v in reversed(inn)]); paint(tb, [f2], SIDE if k in (2, 11, 3, 10) else LINER); shell(tb, [f2])
     return bm, gm
 
 # ----------------------------------------------------------------------------------------------------------- wings
@@ -520,6 +552,17 @@ def gear():
     revolve(bm, c, Vector((1, 0, 0)), prof, RUBBER, seg(16, 10))
     obj('tailwheel', bm, c, {'kind': 'spin', 'axis': gl(Vector((1, 0, 0))), 'radius': TAIL_R})
 
+# THE WINDOW'S FRAME round its glass, inside (2026-12-06 — scripts/harness/cabinholes.mjs: the door card stands 3 cm in
+# from the skin, and over the sill, looking down, the eye saw into that slot and out through the skin's back — the frame
+# was a 1.8 cm tube 3.5 cm in: now 2.2 cm, from the skin to past the card's edge, round every side window)
+def window_frame(bm, side, i0, i1, r=0.022):
+    win = band(side, 'win')
+    lo_k, hi_k = (win, win + 1) if side > 0 else (win + 1, win)
+    ins = lambda p, d=0.024: Vector((p.x - math.copysign(d, p.x), p.y, p.z))
+    for k in (lo_k, hi_k):
+        for i in range(i0, i1): tube(bm, ins(ring_point(i, k)), ins(ring_point(i + 1, k)), r, TRIM, 6)
+    for i in (i0, i1): tube(bm, ins(ring_point(i, lo_k)), ins(ring_point(i, hi_k)), r, TRIM, 6)
+
 # ------------------------------------------------------------------------------------------------------ the doors
 def doors_and_glass(cut):
     i_ws0, i_ws1 = st_index(1.55), st_index(2.05)
@@ -538,12 +581,10 @@ def doors_and_glass(cut):
         # INSIDE (2026-12-02): the window's frame round its glass, an armrest and the inner handle — what the pilot sees
         # at his elbow, as a car's door
         i_d0, i_d1 = st_index(1.82), st_index(2.74)
-        lo_k, hi_k = (win, win + 1) if side > 0 else (win + 1, win)
-        ins = lambda p, d=0.035: Vector((p.x - math.copysign(d, p.x), p.y, p.z))
-        for k in (lo_k, hi_k):
-            for i in range(i_d0, i_d1): tube(tm, ins(ring_point(i, k)), ins(ring_point(i + 1, k)), 0.018, TRIM, 6)
-        for i in (i_d0, i_d1): tube(tm, ins(ring_point(i, lo_k)), ins(ring_point(i, hi_k)), 0.02, TRIM, 6)
+        window_frame(tm, side, i_d0, i_d1)
         box(tm, P(side * 0.47, 2.36, 1.56), (0.035, 0.22, 0.03), SEATC)            # the armrest
+        box(tm, P(side * 0.49, 2.30, 1.25), (0.018, 0.20, 0.07), FLOOR)           # the map pocket
+        box(tm, P(side * 0.476, 2.30, 1.33), (0.006, 0.20, 0.008), TRIM)          # (its lip)
         box(tm, P(side * 0.505, 2.12, 1.62), (0.012, 0.05, 0.012), STEEL)          # the inner handle
         # the glass inside the same door: joined as a second material
         ob = obj(f'door_{nm}', bm, Vector((hinge_at.x, hinge_at.y, 1.45)), {'kind': 'hinge', 'axis': gl(Vector((0, 0, side))), 'limits': [0, 85], 'note': 'deg; + = opens outward (hinged at its front edge)'})
@@ -555,6 +596,7 @@ def doors_and_glass(cut):
         if nm == 'L':
             tm2 = new_bm()
             bm, gm = panel_from(cut['rear_L'], lambda k: STRIPE if k == 11 else WHITE, glass_band=win, liner=True, trim=tm2)
+            window_frame(tm2, side, st_index(2.95), st_index(3.52))
             h2 = ring_point(st_index(2.95), win)
             ob = obj('door_cargo', bm, Vector((h2.x, h2.y, 1.45)), {'kind': 'hinge', 'axis': gl(Vector((0, 0, -1))), 'limits': [0, 95], 'note': 'deg; + = opens outward (front hinge) — the way to the back left seat'})
             gob = obj('glass_cargo', gm, Vector((h2.x, h2.y, 1.45)), {'kind': 'glass', 'follows': 'door_cargo'}, mat='glass'); gob.parent = ob; gob.location = (0, 0, 0)
@@ -562,6 +604,8 @@ def doors_and_glass(cut):
         else:
             _, gm = panel_from(cut['rear_R'], lambda k: WHITE, glass_band=win)
             obj('glass_rear_R', gm, P(0.55, 3.2, 1.75), {'kind': 'glass'}, mat='glass')
+            fm = new_bm(); window_frame(fm, side, st_index(2.95), st_index(3.52))
+            obj('trim_rear_R', fm, P(0.53, 3.2, 1.85), {'kind': 'cabin'})
 
 # ------------------------------------------------------------------------------------------------------ the cabin
 def cabin():
@@ -583,12 +627,12 @@ def cabin():
     i0, i18, i1 = st_index(1.55), st_index(1.82), st_index(2.05)
     def inward(p, d=0.025):
         return Vector((p.x - math.copysign(d, p.x) if abs(p.x) > 0.02 else p.x, p.y, p.z - d * 0.6))
-    def bar(pts, r=0.016):
-        for a, b in zip(pts, pts[1:]): tube(bm, inward(a), inward(b), r, TRIM, 6)
-    bar([ring_point(i, 7) for i in range(i0, i1 + 1)], 0.014)                                     # the centre post
+    def bar(pts, r=0.016, d=0.025):
+        for a, b in zip(pts, pts[1:]): tube(bm, inward(a, d), inward(b, d), r, TRIM, 6)
+    bar([ring_point(i, 7) for i in range(i0, i1 + 1)], 0.014, 0.04)                               # the centre post (clear of the glass: it flickered in it)
     for k5 in (5, 9):                                                                             # the A-pillars
         bar([ring_point(i, k5) for i in range(i0, i1 + 1)], 0.02)
-    bar([ring_point(i1, k) for k in (5, 6, 7, 8, 9)], 0.022)                                      # the header
+    bar([ring_point(i1, k) for k in (5, 6, 7, 8, 9)], 0.022, 0.04)                                # the header (2026-12-06: clear of the liner, now drawn)
     obj('frame', bm, P(0, 1.8, 1.95), {'kind': 'cabin'})
     # THE DIALS (faces + bezels) and THEIR NEEDLES (each about its own centre — the panel's normal)
     face = 1.711
@@ -600,25 +644,27 @@ def cabin():
     bm = new_bm()
     for nm, (x, z) in dials.items():
         r = 0.048 if nm in ('asi', 'att', 'alt', 'tc', 'hdg', 'vsi') else 0.036
-        disc(bm, P(x, face + 0.002, z), Vector((0, -1, 0)), r, DIAL, seg(16, 10))
-        tube(bm, P(x, face - 0.004, z), P(x, face + 0.006, z), r + 0.008, BEZEL, seg(16, 10), r1=r + 0.006, caps=False)
+        disc(bm, P(x, face + 0.006, z), Vector((0, -1, 0)), r, DIAL, seg(16, 10))
+        tube(bm, P(x, face - 0.004, z), P(x, face + 0.010, z), r + 0.008, BEZEL, seg(16, 10), r1=r + 0.006, caps=False)
         # (its scale: white ticks round the rim — every one a long one on the phone's file — read from the seat)
         n = seg(12, 6)
         for t in range(n):
             a = 2 * math.pi * t / n
             L = 0.0065 if t % 3 == 0 or LOW else 0.004
-            box(bm, P(x + math.cos(a) * (r - L - 0.002), face + 0.0035, z + math.sin(a) * (r - L - 0.002)), (L, 0.0008, 0.0014), NEEDLE, rot=Matrix.Rotation(-a, 3, 'Y'))
+            box(bm, P(x + math.cos(a) * (r - L - 0.002), face + 0.0095, z + math.sin(a) * (r - L - 0.002)), (L, 0.0008, 0.0014), NEEDLE, rot=Matrix.Rotation(-a, 3, 'Y'))
     obj('dials', bm, P(0, face, 1.65), {'kind': 'cabin'})
     for nm, (x, z) in dials.items():
         bm = new_bm()
         L = 0.04 if nm in ('asi', 'alt', 'vsi', 'rpm', 'map') else 0.03
         if nm == 'att':
             # (the attitude's sky/ground ball: a half-blue half-brown disc that turns and tilts)
-            disc(bm, P(x, face + 0.004, z + 0.012), Vector((0, -1, 0)), 0.036, lin(60, 110, 170), 12)
-            disc(bm, P(x, face + 0.0045, z - 0.012), Vector((0, -1, 0)), 0.036, lin(120, 80, 40), 12)
+            # (two HALVES — sky over ground — side by side in one plane, not two whole discs one on the other)
+            for t0, col in ((0.0, lin(60, 110, 170)), (math.pi, lin(120, 80, 40))):
+                f = poly(bm, [P(x + 0.036 * math.cos(t0 + math.pi * i / 6), face + 0.010, z + 0.036 * math.sin(t0 + math.pi * i / 6)) for i in range(7)], col)
+                if f.normal.y > 0: f.normal_flip()
         else:
-            box(bm, P(x + L / 2 - 0.006, face + 0.007, z), (L / 2, 0.0015, 0.0025), NEEDLE)
-        obj(f'needle_{nm}', bm, P(x, face + 0.007, z), {'kind': 'hinge', 'axis': gl(Vector((0, -1, 0))), 'limits': [-360, 360], 'note': 'deg about the dial\'s axis (toward the pilot): + = ANTI-clockwise as the pilot sees it — the gauges read clockwise: set −angle'})
+            box(bm, P(x + L / 2 - 0.006, face + 0.0145, z), (L / 2, 0.0015, 0.0025), NEEDLE)
+        obj(f'needle_{nm}', bm, P(x, face + 0.0145, z), {'kind': 'hinge', 'axis': gl(Vector((0, -1, 0))), 'limits': [-360, 360], 'note': 'deg about the dial\'s axis (toward the pilot): + = ANTI-clockwise as the pilot sees it — the gauges read clockwise: set −angle'})
     bm = new_bm(); box(bm, P(0.0, 1.62, 1.88), (0.02, 0.025, 0.02), lin(220, 220, 200))
     obj('card_compass', bm, P(0, 1.62, 1.88), {'kind': 'hinge', 'axis': gl(Vector((0, 0, 1))), 'limits': [-360, 360]})
     # THE YOKES ×2: a shaft out of the panel, a ram's-horn wheel — push-pull along y, turn about y
@@ -675,16 +721,59 @@ def cabin():
     obj('trimwheel', bm, P(0, 1.95, 1.10), {'kind': 'hinge', 'axis': gl(Vector((1, 0, 0))), 'limits': [-720, 720], 'note': 'deg — turns with the stabiliser trim'})
     bm = new_bm(); tube(bm, P(0, 1.80, 1.03), P(0, 1.80, 1.06), 0.03, RED, 8); box(bm, P(0, 1.80, 1.065), (0.035, 0.008, 0.006), RED)
     obj('fuelsel', bm, P(0, 1.80, 1.05), {'kind': 'hinge', 'axis': gl(Vector((0, 0, 1))), 'limits': [-90, 90], 'note': 'deg: −90 LEFT, 0 BOTH, 90 RIGHT'})
-    # THE SEATS: two front (the pilot's left), a split rear bench
+    # THE SEATS: two front (the pilot's left), a split rear bench — (2026-12-06, "an inside like the other vehicles have")
+    # upholstered as the cars' are: a cushion with a rolled front and side bolsters, a back with its bolsters and a
+    # stitched insert, a HEADREST on two posts, the seat's rails on the floor; the bench the same, two places
+    bm = new_bm()
+    def seat(x, s0, w, back_tilt, back_h, head):
+        # (the cushion: s0 its middle; its top at z 1.23 — 2026-12-02: 10 cm lower, the eyes 13 cm under the headliner)
+        box(bm, P(x, s0, 1.18), (w, 0.23, 0.05), SEATC)
+        tube(bm, P(x - w + 0.025, s0 - 0.22, 1.21), P(x + w - 0.025, s0 - 0.22, 1.21), 0.035, SEATC, seg(10, 6))      # the rolled front (its ends in from the sides)
+        for sx in (-1, 1):
+            box(bm, P(x + sx * (w - 0.052), s0 + 0.01, 1.245), (0.035, 0.21, 0.03), SEATC)               # the side bolsters
+        box(bm, P(x, s0 + 0.02, 1.236), (w - 0.075, 0.17, 0.004), INSERT)                          # (the insert)
+        R = Matrix.Rotation(math.radians(back_tilt), 3, 'X')
+        sb = s0 + 0.26
+        # (the back about its foot: its middle back_h up the tilt)
+        foot = P(x, sb, 1.23)
+        box(bm, foot + R @ Vector((0, 0, back_h)), (w - 0.01, 0.05, back_h), SEATC, rot=R)   # (a cm in from the cushion's sides: not in their plane)
+        for sx in (-1, 1):
+            box(bm, foot + R @ Vector((sx * (w - 0.055), 0.045, back_h)), (0.024, 0.03, back_h * 0.92), SEATC, rot=R)
+        o = R @ Vector((0, 0.056, 0))      # (Blender +y: forward — its face toward the occupant)
+        box(bm, foot + R @ Vector((0, 0, back_h)) + o, (w - 0.07, 0.004, back_h * 0.8), INSERT, rot=R)
+        if head:
+            # (the headrest over the back's top, its posts into it; tilted with the back)
+            top = foot + R @ Vector((0, 0, 2 * back_h))
+            for sx in (-0.07, 0.07): tube(bm, top + Vector((sx, 0, -0.02)), top + Vector((sx, 0, 0.07)), 0.006, STEEL, 6)
+            box(bm, top + R @ Vector((0, 0, 0.13)), (0.12, 0.045, 0.07), SEATC, rot=R)
+    for x in (-0.27, 0.27):
+        seat(x, 2.40, 0.21, 12, 0.30, True)
+        for fx in (-0.18, 0.18): tube(bm, P(x + fx, 2.32, 0.95), P(x + fx, 2.32, 1.13), 0.012, STEEL, 6)
+        for fx in (-0.15, 0.15): box(bm, P(x + fx, 2.40, 1.07), (0.012, 0.30, 0.008), STEEL)       # the seat's rails
+    for x in (-0.24, 0.24): seat(x, 3.25, 0.22, 14, 0.28, True)
+    obj('seats', bm, P(0, 2.8, 1.25), {'kind': 'cabin'})
+    # OVERHEAD (2026-12-06): the SUN VISORS at the windscreen's header (folded up to the roof), the roof's CONSOLE down
+    # its middle with the dome light, the cabin's AIR VENTS at the wing roots
     bm = new_bm()
     for x in (-0.27, 0.27):
-        # (2026-12-02: 10 cm lower — the eyes 13 cm under the headliner, the panel and the yoke in view as a car's dash)
-        box(bm, P(x, 2.40, 1.18), (0.21, 0.23, 0.05), SEATC)
-        box(bm, P(x, 2.66, 1.52), (0.21, 0.05, 0.32), SEATC, rot=Matrix.Rotation(math.radians(-12), 3, 'X'))
-        for fx in (-0.18, 0.18): tube(bm, P(x + fx, 2.32, 0.95), P(x + fx, 2.32, 1.13), 0.012, STEEL, 6)
-    for x in (-0.25, 0.25): box(bm, P(x, 3.25, 1.18), (0.22, 0.24, 0.05), SEATC)
-    box(bm, P(0, 3.52, 1.52), (0.48, 0.05, 0.30), SEATC, rot=Matrix.Rotation(math.radians(-14), 3, 'X'))
-    obj('seats', bm, P(0, 2.8, 1.25), {'kind': 'cabin'})
+        box(bm, P(x, 2.12, 2.135), (0.16, 0.085, 0.008), INSERT, rot=Matrix.Rotation(math.radians(6), 3, 'X'))
+        tube(bm, P(x - 0.17, 2.05, 2.145), P(x - 0.17, 2.05, 2.17), 0.006, STEEL, 6)
+    box(bm, P(0, 2.55, 2.168), (0.075, 0.40, 0.014), TRIM)
+    disc(bm, P(0, 2.75, 2.148), Vector((0, 0, -1)), 0.035, CLEAR, seg(12, 8))
+    for x in (-0.32, 0.32):
+        tube(bm, P(x, 2.30, 2.21), P(x, 2.30, 2.15), 0.028, DARK, seg(10, 6))                       # the air vents (up into the roof)
+        tube(bm, P(x, 2.30, 2.15), P(x, 2.30, 2.145), 0.02, BLACK, seg(10, 6))
+    obj('trim_overhead', bm, P(0, 2.5, 2.15), {'kind': 'cabin'})
+    # THE PANEL'S SWITCHES (under the six-pack): the master, the beacon, the nav lights, the landing light, the pitot heat
+    # — toggles on a strip — and the MAGNETO KEY at its left
+    bm = new_bm()
+    box(bm, P(-0.28, 1.718, 1.50), (0.17, 0.003, 0.025), BLACK)
+    for i in range(5):
+        x = -0.40 + i * 0.055
+        tube(bm, P(x, 1.719, 1.50), P(x, 1.745, 1.505), 0.004, STEEL, 6)
+    disc(bm, P(-0.49, 1.716, 1.50), Vector((0, -1, 0)), 0.02, BEZEL, seg(12, 8))
+    box(bm, P(-0.49, 1.73, 1.50), (0.004, 0.012, 0.011), DARK)
+    obj('trim_switches', bm, P(-0.3, 1.72, 1.5), {'kind': 'cabin'})
     # THE OCCUPANTS: hips, eyes, where each gets in (docs/PLANE.md §9: 0 pilot, 1 co-pilot, 2 back left, 3 back right)
     for i, (x, s, zh, door, ins) in enumerate(((-0.27, 2.42, 1.28, 'door_L', (-1.25, 2.3)), (0.27, 2.42, 1.28, 'door_R', (1.25, 2.3)),
                                                (-0.25, 3.27, 1.28, 'door_cargo', (-1.25, 3.2)), (0.25, 3.27, 1.28, 'door_R', (1.25, 2.4)))):
@@ -707,7 +796,7 @@ def lamps_and_details():
     bm = new_bm()
     tube(bm, P(-3.6, LE + 0.30, wing_z(3.6) - 0.06), P(-3.6, LE - 0.20, wing_z(3.6) - 0.06), 0.008, ALU, 6)      # PITOT
     box(bm, P(-2.2, LE - 0.005, wing_z(2.2) + 0.0), (0.02, 0.01, 0.003), ALU)                                     # the STALL VANE
-    tube(bm, P(0, 3.70, 2.07), P(0, 3.85, 2.62), 0.006, DARK, 6)                                                 # the WHIP antenna
+    tube(bm, P(0, 3.70, 2.14), P(0, 3.85, 2.66), 0.006, DARK, 6)                                                 # the WHIP antenna
     box(bm, P(0, 4.6, 1.09), (0.006, 0.12, 0.10), DARK)                                                          # the belly BLADE
     obj('details', bm, P(0, 3.0, 1.5), {'kind': 'detail'})
 

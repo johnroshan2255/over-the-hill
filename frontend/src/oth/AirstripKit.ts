@@ -189,7 +189,8 @@ function hangar(b: Parameters<typeof box>[0], gl: Ground, w: number, d: number, 
   gableRoof(b, w + 0.3, d + 0.3, 0.2 + h, w * 0.22, 0.5, { col: roof, gable: wall, tin: true })
   // the opening: 70 % of its front, the floor to a little under the eaves — dark inside
   const ow = w * 0.35, oh = h - 0.7
-  b.setSurf(SURF.plain); box(b, 0, 0.2 + oh / 2, d / 2 + 0.07, ow, oh / 2, 0.01, C.dark); b.setSurf(SURF.wood)
+  // (5 cm clear of the battens — 2 cm flickered in the user's video, 2026-12-05)
+  b.setSurf(SURF.plain); box(b, 0, 0.2 + oh / 2, d / 2 + 0.1, ow, oh / 2, 0.01, C.dark); b.setSurf(SURF.wood)
   // the doors slid aside, outside the opening (each half the opening, along the front)
   for (const sx of [-1, 1]) box(b, sx * (ow + ow / 2 - 0.2), 0.2 + oh / 2, d / 2 + 0.18, ow / 2, oh / 2, 0.06, shade(wall, 0.9))
   beam(b, V(-w / 2, 0.2 + oh + 0.15, d / 2 + 0.22), V(w / 2, 0.2 + oh + 0.15, d / 2 + 0.22), 0.08, 0.1, C.steel, Y)

@@ -247,6 +247,16 @@ export class Character {
   /** Where the feet are (world) and the heading (rad, 0 = facing −z, + turns left — the game's). */
   readonly pos = new GFX.Vector3()
   heading = 0
+  /** Where he's DRAWN this frame (2026-12-05 — the user: "camera flickering jittering"): `pos` moves only at the 60 Hz
+   *  physics steps, so on a 120 / 144 Hz screen the camera that follows it stood still two frames and jumped the third —
+   *  the world juddered round him. Between the last step's start and its end at the frame's `alpha` (update), as the
+   *  cars are; the step's own place where he was moved outside a step (an action, a seat, a teleport). The chase camera
+   *  follows this. */
+  readonly drawn = new GFX.Vector3()
+  drawnHeading = 0
+  private readonly stepFrom = new GFX.Vector3()
+  private stepHeadFrom = 0
+  private stepLive = false
   /** Touch controls (main.ts's pads). */
   readonly touch = { gas: 0, brake: 0, left: 0, right: 0, hop: 0, lean: 0, mx: 0, my: 0, sprint: 0 }
   /** The camera's yaw (main.ts): W walks away from it. */
@@ -1178,8 +1188,12 @@ export class Character {
     }
     for (let b = 0; b < this.bones.length; b++) {
       mul4(this.world[b], this.bones[b].ibm, s)
-      // (first person: the head shrunk to its neck — the camera is inside it)
-      if (this.hideHead && b === B.Head) { const w = this.world[b]; s.fill(0); s[12] = w[12]; s[13] = w[13]; s[14] = w[14]; s[15] = 1 }
+      // (first person: the head shrunk to a point — the camera is inside it. The NECK with it, to the same point
+      //  (2026-12-05 — the user, in the plane: "inside plane its looks so bad"): the face's lower half, the beard, the
+      //  hat's brim are weighted to the neck too, and with the head alone gone they were left half-way — a squashed face
+      //  just under the eye, there whenever he looked round or down. The point the NECK's joint, down in the collar: to
+      //  the head's, the collar was drawn up into a tent round the eye)
+      if (this.hideHead && (b === B.Head || b === B.Neck)) { const w = this.world[B.Neck]; s.fill(0); s[12] = w[12]; s[13] = w[13]; s[14] = w[14]; s[15] = 1 }
       const o = b * 12
       // rows of the 3 × 4 (column-major s)
       this.bonesU[o] = s[0]; this.bonesU[o + 1] = s[4]; this.bonesU[o + 2] = s[8]; this.bonesU[o + 3] = s[12]
@@ -1347,6 +1361,7 @@ export class Character {
 
   /** Fixed step (60 Hz): the keys, the controller, gravity, the jump. */
   fixed(dt: number): void {
+    this.stepFrom.copy(this.pos); this.stepHeadFrom = this.heading; this.stepLive = false
     if (this.state === 'hidden' || this.state === 'action' || !this.body) return
     if (this.leads) this.physics.follow(this.pos.x, this.pos.z)
     const k = this.keys, T = this.touch
@@ -1432,6 +1447,7 @@ export class Character {
     if (next.y - 0.9 < gh - 0.3) { next.y = gh + 0.9; this.vy = 0; this.grounded = true }
     this.body.setNextKinematicTranslation(next)
     this.pos.set(next.x, next.y - 0.85, next.z)
+    this.stepLive = true
     // FALLING (off a ledge, or a jump that goes on): the jump's tucked pose held — no flailing skydive
     if (!this.grounded) {
       this.airT += dt
@@ -1495,7 +1511,7 @@ export class Character {
   }
 
   /** Render frame: the clips advanced, the bones, the place, the contact shadow. */
-  update(dt: number): void {
+  update(dt: number, alpha = 1): void {
     if (this.state === 'hidden' || !this.mesh) return
     this.pose(dt)
     if (this.down) this.downStep(dt)
@@ -1512,6 +1528,7 @@ export class Character {
         this.root.position.copy(this.ride.root.position)
       }
       this.pos.copy(this.root.position)
+      this.drawn.copy(this.pos); this.drawnHeading = this.heading
       this.root.updateMatrixWorld(true)
       this.shadow.visible = false
       return
@@ -1522,17 +1539,25 @@ export class Character {
       this.root.quaternion.copy(c.quaternion)
       this.root.position.copy(this.seat.at).applyQuaternion(c.quaternion).add(c.position)
       this.pos.copy(this.root.position)
+      this.drawn.copy(this.pos); this.drawnHeading = this.heading
       this.root.updateMatrixWorld(true)
       this.shadow.visible = false
       return
     }
-    this.root.position.copy(this.pos)
-    this.root.quaternion.setFromAxisAngle(new GFX.Vector3(0, 1, 0), this.heading)
+    // (between the last step's start and its end — a step that moved him over 2 m was a teleport: no slide)
+    if (this.stepLive && this.stepFrom.distanceToSquared(this.pos) < 4) {
+      const k = Math.max(0, Math.min(1, alpha))
+      this.drawn.lerpVectors(this.stepFrom, this.pos, k)
+      const dh = Math.atan2(Math.sin(this.heading - this.stepHeadFrom), Math.cos(this.heading - this.stepHeadFrom))
+      this.drawnHeading = this.stepHeadFrom + dh * k
+    } else { this.drawn.copy(this.pos); this.drawnHeading = this.heading }
+    this.root.position.copy(this.drawn)
+    this.root.quaternion.setFromAxisAngle(new GFX.Vector3(0, 1, 0), this.drawnHeading)
     this.root.updateMatrixWorld(true)
     const sp = this.shadow.geometry.attributes.position as GFX.BufferAttribute
     const a = sp.array as Float32Array, base = this.shadowBase
     for (let i = 0; i < sp.count; i++) {
-      const x = this.pos.x + base[i * 3] * 0.9, z = this.pos.z + base[i * 3 + 2] * 0.9
+      const x = this.drawn.x + base[i * 3] * 0.9, z = this.drawn.z + base[i * 3 + 2] * 0.9
       a[i * 3] = x; a[i * 3 + 1] = this.map.height(x, z) + 0.03; a[i * 3 + 2] = z
     }
     sp.needsUpdate = true

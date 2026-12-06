@@ -643,8 +643,10 @@ export class Vehicle {
     this.sim.keepAbove(this.map.height(t.x, t.z))
     // FORDING (a river, a stream, a pond's edge): the water drags the car back by its depth (and holds it up a little
     // when it's deep) — a crossing is slow, a deep one a struggle
-    const lvl = this.map.waterAt(t.x, t.z)
-    if (lvl !== null) {
+    // (never ON A BRIDGE's deck — 2026-12-04, the island's: the depth was the water's over the ground far under the
+    //  deck, and a car crossing any bridge was held back as if fording it — 15 km/h on the lake's bridge, flat out)
+    const lvl = this.map.waterAt(t.x, t.z), deck = lvl !== null ? this.map.bridgeAt(t.x, t.z) : null
+    if (lvl !== null && !(deck !== null && t.y > deck - 0.5)) {
       const depth = lvl - this.map.height(t.x, t.z)
       if (depth > 0.15) {
         const b = this.sim.body, v = b.linvel(), m = b.mass(), k = Math.min(1.2, depth) * 0.9

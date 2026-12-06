@@ -33,6 +33,7 @@ def log(*a): print('[places]', *a, flush=True)
 
 rng = np.random.default_rng(23)
 R = lambda a=0.0, b=1.0: float(rng.uniform(a, b))
+FLIPPED = 0   # (prisms turned right way out — prism())
 Z = Vector((0, 0, 1))
 
 reset()
@@ -84,6 +85,7 @@ class Part:
         for f in {f for v in verts for f in v.link_faces}: f[self.pcl] = self.cur
     def box(self, c, half, mat, u=Vector((1, 0, 0)), v=Vector((0, 1, 0)), w=Vector((0, 0, 1))):
         vs = box(self.bm, self.uvl, Vector(c), half, self.mi(mat), KREP[mat], u, v, w)
+        # (inside out before 2026-12-06 — assetkit.box now winds outward whatever the basis)
         self._mark(vs.values())
         if mat == 'siding':
             # (painted trim, posts, frames: the scan's grain along the piece, within one board — no laps across it)
@@ -111,6 +113,10 @@ class Part:
         #  normal leaves its slanted faces cos(their tilt) of that apart — 4 mm left 1.5–2.8, 2026-12-03 round 2)
         if not os.environ.get('NO_COPLANAR'): separate_coplanar(self.bm, sep=0.006, tol=0.0055, log=log, name=self.name)
         o = obj(self.name, self.bm, [M[n] for n in ORDER], smooth)
+        # CRISP EDGES (2026-12-06 — "make sure it looks real"): a box shares its 8 corners, so smoothed every face was
+        # shaded across from light to dark — boards, frames, trims read soft as paper. Smooth only where faces meet
+        # under 40° (a wheel, a pipe, a log stay round); a box's edges sharp
+        if smooth and not os.environ.get('SOFT'): o.data.set_sharp_from_angle(angle=math.radians(40))
         if bev: bevel(o, bev, 2, 32)
         o['pal'] = json.dumps(self.pal); o['panes'] = json.dumps(self.panes)
         return o
@@ -612,21 +618,46 @@ def stone_ruin(name, big):
             if q[i] < 0: i += 1; continue
             j = i
             while j < cols and q[j] >= 0: j += 1
-            pts = [(i * L / cols, -0.5 - lift)]
-            for c in range(i, j): pts += [(c * L / cols, q[c] + lift), ((c + 1) * L / cols, q[c] + lift)]
-            pts.append((j * L / cols, -0.5 - lift))
-            pts = [p_ for k_, p_ in enumerate(pts) if k_ == 0 or (abs(p_[0] - pts[k_ - 1][0]) > 1e-4 or abs(p_[1] - pts[k_ - 1][1]) > 1e-4)]
+            # (2026-12-06 — the user, on this ruin: "a paper … make sure it looks real": the section was ONE n-gon each side,
+            #  its stepped skyline non-convex — the exporter fanned it into long triangles, some outside the outline, and
+            #  the occlusion bake smeared black to white across them; no stone showed. Now a GRID: a column every
+            #  0.5 m, a row every course (0.36 m), the vertices shared — fronts, backs, the steps' risers, the tops, the
+            #  two ends and the foot: closed, every face small)
             bm = P.bm
-            Fv = [bm.verts.new(o0 + a * t + n * (th / 2) + Z * z) for t, z in pts]
-            Bv = [bm.verts.new(o0 + a * t - n * (th / 2) + Z * z) for t, z in pts]
-            fs = [bm.faces.new(Fv), bm.faces.new(list(reversed(Bv)))]
-            m_ = len(pts)
-            for k_ in range(m_):
-                k2 = (k_ + 1) % m_
-                fs.append(bm.faces.new((Fv[k2], Fv[k_], Bv[k_], Bv[k2])))
+            foot = -0.5 - lift
+            lv = lambda top: [foot] + [-0.25 + m * ck + lift for m in range(1, 200) if -0.25 + m * ck + lift <= top + 1e-6]
+            cache = {}
+            def V_(side, bnd, z):
+                key = (side, bnd, round(z, 4))
+                v = cache.get(key)
+                if v is None:
+                    v = bm.verts.new(o0 + a * (bnd * L / cols) + n * (side * th / 2) + Z * z); cache[key] = v
+                return v
+            fs = []
+            def quad(vs):
+                try: fs.append(bm.faces.new(vs))
+                except ValueError: pass
+            for c in range(i, j):
+                L_ = lv(q[c] + lift)
+                for k in range(len(L_) - 1):
+                    quad((V_(1, c, L_[k]), V_(1, c + 1, L_[k]), V_(1, c + 1, L_[k + 1]), V_(1, c, L_[k + 1])))
+                    quad((V_(-1, c + 1, L_[k]), V_(-1, c, L_[k]), V_(-1, c, L_[k + 1]), V_(-1, c + 1, L_[k + 1])))
+                top = L_[-1]
+                quad((V_(1, c, top), V_(1, c + 1, top), V_(-1, c + 1, top), V_(-1, c, top)))
+                quad((V_(1, c + 1, foot), V_(1, c, foot), V_(-1, c, foot), V_(-1, c + 1, foot)))
+            # the risers between columns of different heights, and the two ends
+            for bnd in range(i, j + 1):
+                ha = q[bnd - 1] + lift if bnd > i else foot
+                hb = q[bnd] + lift if bnd < j else foot
+                lo, hi = min(ha, hb), max(ha, hb)
+                if hi - lo < 1e-4: continue
+                Lh = [z for z in lv(hi) if z >= lo - 1e-6]
+                for k in range(len(Lh) - 1):
+                    quad((V_(1, bnd, Lh[k]), V_(1, bnd, Lh[k + 1]), V_(-1, bnd, Lh[k + 1]), V_(-1, bnd, Lh[k])))
             bmesh.ops.recalc_face_normals(bm, faces=fs)
+            P.paint((0.5, 0.49, 0.47))
             for f in fs:
-                f.material_index = P.mi('stone'); f[P.pcl] = 0; f.normal_update(); fn = f.normal
+                f.material_index = P.mi('stone'); f[P.pcl] = P.cur; f.normal_update(); fn = f.normal
                 for lp in f.loops:
                     qv = lp.vert.co - o0
                     if abs(fn.dot(n)) > 0.7: uv = (qv.dot(a), qv.z)
@@ -634,6 +665,40 @@ def stone_ruin(name, big):
                     else: uv = (qv.dot(n), qv.z)
                     lp[P.uvl].uv = (uv[0] * KREP['stone'], uv[1] * KREP['stone'])
             i = j
+        # THE STONES (2026-12-06 — the user, on this ruin: "a paper … make sure it looks real, so even if it's empty
+        # inside, from outside it will look real"): the flat look has no texture (Pieces.ts FLAT_MAP) — a smooth slab of
+        # one grey read as cardboard. Now fieldstone LAID IN COURSES on both faces: rows 0.16–0.26 m high, stones
+        # 0.24–0.62 m long, each standing 2.5–7 cm proud of the darker core (the mortar between them), tipped a little,
+        # its own grey; under the wall's stepped top only, clear of the quoins and the gap
+        # (their own dice: the stones drawn from the main stream moved every building made after the ruins — 2026-12-06)
+        srng = np.random.default_rng(1000 + nwall[0] + (17 if big else 0))
+        SR = lambda a_=0.0, b_=1.0: float(srng.uniform(a_, b_))
+        def top_over(t0, t1):
+            c0, c1 = max(0, int(t0 / L * cols)), min(cols - 1, int(t1 / L * cols))
+            return min(q[c] + lift for c in range(c0, c1 + 1)) if all(q[c] >= 0 for c in range(c0, c1 + 1)) else -1.0
+        for side in (1, -1):
+            nn = n * side
+            z = -0.12
+            while z < max(q) + lift:
+                hrow = SR(0.16, 0.26)
+                t = SR(0.5, 0.75)
+                while t < L - 0.55:
+                    ln = min(SR(0.24, 0.62), L - 0.5 - t)
+                    if ln < 0.15: break
+                    tp = top_over(t, t + ln)
+                    h = min(hrow, tp - 0.025 - z)
+                    if h > 0.07:
+                        p = SR(0.025, 0.07); dh = (p + 0.04) / 2
+                        ang = SR(-0.06, 0.06); ca, sa = math.cos(ang), math.sin(ang)
+                        a2 = (a * ca + Z * sa).normalized(); z2 = (Z * ca - a * sa).normalized()
+                        g = SR(0.78, 1.06); warm = SR(-0.04, 0.04)
+                        P.paint((min(1, g + warm), g, min(1, g - warm)))
+                        c = o0 + a * (t + ln / 2) + nn * (th / 2 + p - dh) + Z * (z + h / 2)
+                        # (assetkit.box faces OUT for a left-handed basis only — a × n = −Z: the back face's stones
+                        #  were inside out, 2026-12-06)
+                        P.box(c, (ln / 2 - 0.018, dh, h / 2 - 0.018), 'stone', a2 * side, nn, z2)
+                    t += ln + SR(0.0, 0.03)
+                z += hrow
         # the ragged top: loose stones on it
         for i in range(cols):
             if tops[i] < 0: continue
@@ -681,7 +746,9 @@ def stone_ruin(name, big):
                 v.co = c + Vector((p.x * s.x * jj, p.y * s.y * jj, p.z * s.z * jj))
                 for lp in v.link_loops: lp[P.uvl].uv = (v.co.x * KREP['rock'] * 2, v.co.z * KREP['rock'] * 2 + v.co.y)
             for f in {f for v in ico['verts'] for f in v.link_faces}: f.material_index = P.mi('rock'); f.smooth = False; f[P.pcl] = 0
-    o = P.done(0.0)
+    # (FLAT shading: the walls, stones and quoins are boxes sharing their corners — smoothed, each face shaded black to
+    #  white across it, 2026-12-06)
+    o = P.done(0.0, smooth=False)
     log(f'{name}: {len(o.data.polygons)} faces')
     return o
 
@@ -959,6 +1026,12 @@ def prism(P, prof, y0, y1, mat):
     fs = [bm.faces.new(list(reversed(A))), bm.faces.new(B)]
     n = len(prof)
     for i in range(n): fs.append(bm.faces.new((A[i], A[(i + 1) % n], B[(i + 1) % n], B[i])))
+    # (right way out — 2026-12-06: the y1 end's face must point toward +y when y1 > y0; it pointed back in whenever it
+    #  did, every such prism inside out)
+    fs[1].normal_update()
+    if fs[1].normal.y * (y1 - y0) < 0:
+        bmesh.ops.reverse_faces(bm, faces=fs)
+        global FLIPPED; FLIPPED += 1
     for f in fs:
         f.material_index = P.mi(mat); f[P.pcl] = P.cur
         nn = f.normal if f.normal.length > 0 else Vector((0, 0, 1))
@@ -1066,7 +1139,22 @@ BUILD = {
     'pickup': lambda n: pickup(n), 'pickup_wreck': lambda n: pickup(n, True),
 }
 parts = [f(n) for n, f in BUILD.items() if not ONLY or n in ONLY]
+# THE OCCLUSION FINE ENOUGH (2026-12-06): it's baked into the corners — a board 2.6 m tall with corners only at its
+# ends went from light at the top to black at its foot, the whole wall smeared dark downward. Long edges (> 1.2 m)
+# cut every ~0.8 m first, so the dark stays near what shades it. (AOCUT=0: as before)
+if os.environ.get('AOCUT') != '0':
+    for o in parts:
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        by = {}
+        for e in bm.edges:
+            L = e.calc_length()
+            if L > 1.2: by.setdefault(min(8, int(L / 0.8)), []).append(e)
+        for n, es in sorted(by.items(), reverse=True):
+            es = [e for e in es if e.is_valid]
+            if es: bmesh.ops.subdivide_edges(bm, edges=es, cuts=n, use_grid_fill=True)
+        bm.to_mesh(o.data); bm.free()
 for o in parts: o.data.calc_loop_triangles()
+log(f'{FLIPPED} prisms turned right way out')
 log('triangles: ' + ', '.join(f'{o.name} {len(o.data.loop_triangles)}' for o in parts))
 
 # ===================================================================================================== AO + paint into the vertices

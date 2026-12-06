@@ -179,16 +179,27 @@ export class Builder {
     // PLANKS: across the bridge, ~0.26 m wide with a thin gap, each a little longer / shorter, skewed, its own tone
     // (each plank's skew kept within 3 cm at its ends of the one before's: skewed apart they ran into each other's ends —
     //  faces in one plane, docs/ZFIGHT.md)
+    // (a BROKEN bridge — the island's, isle.ts: a plank gone here and there — never two side by side: the deck's
+    //  whole to the wheels (Physics), the gaps the eye's —, one LOOSE and rolled on its stringers, some rotten dark)
+    const broken = br.kind === 'broken'
     const P = 0.29, n = Math.floor((L + 0.6) / P)
-    let was = 0
+    let was = 0, gone = false
     for (let i = 0; i < n; i++) {
       const t = -0.3 + (i + 0.5) * ((L + 0.6) / n)
       const lim = 0.03 / (half + 0.11)
       const skew = (was = was + Math.max(-lim, Math.min(lim, (this.rnd() - 0.5) * 0.05 - was)))
-      const ax = across.clone().applyAxisAngle(deckUp, skew), al = along.clone().applyAxisAngle(deckUp, skew)
+      let ax = across.clone().applyAxisAngle(deckUp, skew), al = along.clone().applyAxisAngle(deckUp, skew), up = deckUp
       const c = a.clone().addScaledVector(along, t).addScaledVector(across, (this.rnd() - 0.5) * 0.14)
       c.addScaledVector(deckUp, -0.055 + (this.rnd() - 0.5) * 0.025)
-      this.box(c, ax, deckUp, al, half + (this.rnd() - 0.5) * 0.22, 0.055, 0.125, this.wood())
+      let tone = this.wood()
+      if (broken) {
+        const r = this.rnd()
+        if (!gone && i > 8 && i < n - 8 && r < 0.07) { gone = true; continue }
+        gone = false
+        if (r > 0.9) { const roll = (this.rnd() - 0.5) * 0.07; ax = ax.clone().applyAxisAngle(al, roll); up = deckUp.clone().applyAxisAngle(al, roll); c.addScaledVector(deckUp, 0.025) }
+        if (r > 0.7 && r <= 0.9) tone = this.wood(0.55 + 0.2 * this.rnd())
+      }
+      this.box(c, ax, up, al, half + (this.rnd() - 0.5) * 0.22, 0.055, 0.125, tone)
     }
     // STRINGERS under the planks
     for (const o of [-half + 0.45, 0, half - 0.45]) {
@@ -197,22 +208,79 @@ export class Builder {
     }
     // POSTS every ~6 m (and at both ends), a cap beam across each pair; the RAIL logs on top, a CURB log each edge
     const k = Math.max(2, Math.round(L / 6) + 1)
+    // (broken: a post LEANING, one SNAPPED off at the deck — the rail's tops each side, where its rail can hang from)
+    const tops: (GFX.Vector3 | null)[][] = [[], []]
     for (let i = 0; i < k; i++) {
       const t = (i / (k - 1)) * L
       const c = a.clone().addScaledVector(along, t)
       for (const sd of [-1, 1]) {
         const p = c.clone().addScaledVector(across, sd * (half + 0.18))
         const ground = map.height(p.x, p.z)
-        this.log(new GFX.Vector3(p.x, Math.min(ground, c.y - 1) - 0.6, p.z), new GFX.Vector3(p.x, c.y + 0.95, p.z), 0.15, this.wood(0.8))
+        let top = new GFX.Vector3(p.x, c.y + 0.95, p.z)
+        if (broken && i > 0 && i < k - 1) {
+          const r = this.rnd()
+          if (r < 0.14) top = new GFX.Vector3(p.x, c.y + 0.12 + 0.2 * this.rnd(), p.z)
+          else if (r < 0.42) top.addScaledVector(across, sd * (0.1 + 0.22 * this.rnd())).addScaledVector(along, (this.rnd() - 0.5) * 0.3)
+        }
+        this.log(new GFX.Vector3(p.x, Math.min(ground, c.y - 1) - 0.6, p.z), top, 0.15, this.wood(0.8))
+        tops[sd > 0 ? 1 : 0].push(top.y > c.y + 0.6 ? top.clone().setY(top.y - 0.13) : null)
       }
       const cap = c.clone().addScaledVector(deckUp, -0.52)
       this.box(cap, across, deckUp, along, half + 0.35, 0.13, 0.16, this.wood(0.7))
     }
+    if (broken) { this.brokenRails(br, map, a, along, across, deckUp, half, tops); return }
     for (const sd of [-1, 1]) {
       const e0 = a.clone().addScaledVector(across, sd * (half + 0.18)), e1 = b.clone().addScaledVector(across, sd * (half + 0.18))
       this.log(e0.setY(e0.y + 0.82), e1.setY(e1.y + 0.82), 0.1, this.wood(0.9))
       const c0 = a.clone().addScaledVector(across, sd * (half - 0.14)).addScaledVector(along, -0.2), c1 = b.clone().addScaledVector(across, sd * (half - 0.14)).addScaledVector(along, 0.2)
       this.log(c0.setY(c0.y + 0.1), c1.setY(c1.y + 0.1), 0.12, this.wood(0.85))
+    }
+  }
+
+  /** THE BROKEN BRIDGE's rails and curbs (isle.ts): each rail a log post to post — most still there, some gone, some
+   *  SNAPPED and hanging into the water from the post that holds them; the curbs with gaps; and beside it the OLD
+   *  BRIDGE's stumps out of the lake, a few planks afloat. */
+  private brokenRails(br: Bridge, map: MapData, a: GFX.Vector3, along: GFX.Vector3, across: GFX.Vector3, deckUp: GFX.Vector3, half: number, tops: (GFX.Vector3 | null)[][]): void {
+    const L = Math.hypot(br.x1 - br.x0, br.z1 - br.z0, br.y1 - br.y0), level = map.meta.water.lake.level
+    for (const [si, sd] of [[0, -1], [1, 1]] as const) {
+      const T = tops[si]
+      for (let i = 0; i + 1 < T.length; i++) {
+        const p0 = T[i], p1 = T[i + 1], r = this.rnd()
+        if (p0 && p1 && r < 0.64) { this.log(p0, p1, 0.1, this.wood(0.85 + 0.15 * this.rnd())); continue }
+        if (r > 0.86 || !(p0 || p1)) continue
+        // hanging: from the post still standing, its far end down by the deck's side, toward the water
+        const from = (p0 ?? p1)!, to = (p0 ? p1 ?? from.clone().addScaledVector(along, 6) : p0 ?? from.clone().addScaledVector(along, -6)).clone()
+        to.lerp(from, 0.35).addScaledVector(across, sd * (0.35 + 0.3 * this.rnd()))
+        to.y = Math.max(level - 0.3, from.y - 1.6 - this.rnd() * 0.8)
+        this.log(from, to, 0.1, this.wood(0.75))
+      }
+      // the curb: 6 m pieces, a gap in one in five
+      const m = Math.max(1, Math.round(L / 6))
+      for (let i = 0; i < m; i++) {
+        if (this.rnd() < 0.2) continue
+        const c0 = a.clone().addScaledVector(along, (i / m) * L + 0.1).addScaledVector(across, sd * (half - 0.14)), c1 = a.clone().addScaledVector(along, ((i + 1) / m) * L - 0.1).addScaledVector(across, sd * (half - 0.14))
+        this.log(c0.addScaledVector(deckUp, 0.1), c1.addScaledVector(deckUp, 0.1), 0.12, this.wood(0.85))
+      }
+    }
+    // THE OLD BRIDGE beside it: its posts' stumps out of the water every ~6 m, 8 m off to the side, a gap now and then
+    const off = across.clone().multiplyScalar(-(half + 8))
+    for (let t = 9; t < L - 9; t += 6) {
+      if (this.rnd() < 0.3) continue
+      for (const w of [-1.6, 1.6]) {
+        if (this.rnd() < 0.25) continue
+        const p = a.clone().addScaledVector(along, t + (this.rnd() - 0.5) * 0.5).add(off).addScaledVector(across, w)
+        const g = map.height(p.x, p.z)
+        if (g > level - 0.3) continue
+        const top = new GFX.Vector3(p.x + (this.rnd() - 0.5) * 0.3, level + 0.15 + this.rnd() * 1.1, p.z + (this.rnd() - 0.5) * 0.3)
+        this.log(new GFX.Vector3(p.x, g - 0.5, p.z), top, 0.14, this.wood(0.5 + 0.15 * this.rnd()))
+      }
+    }
+    // a few planks afloat by the posts, turned every way
+    for (let i = 0; i < 7; i++) {
+      const p = a.clone().addScaledVector(along, 20 + this.rnd() * (L - 40)).addScaledVector(across, (this.rnd() < 0.5 ? -1 : 1) * (half + 1.2 + this.rnd() * 5))
+      if (map.height(p.x, p.z) > level - 0.2) continue
+      const yaw = this.rnd() * Math.PI, u = new GFX.Vector3(Math.cos(yaw), 0, Math.sin(yaw)), w = new GFX.Vector3(-Math.sin(yaw), 0, Math.cos(yaw))
+      this.box(p.setY(level + 0.015), u, new GFX.Vector3(0, 1, 0), w, 0.9 + this.rnd() * 0.9, 0.04, 0.12, this.wood(0.7))
     }
   }
 

@@ -105,6 +105,10 @@ pub struct Rules {
     /// courses span the whole country now — the outland's ten towers too; one 10 km off is no event).
     #[serde(default = "three")]
     pub nearest: usize,
+    /// A course whose start lies within `here` m of the room's players' middle is the one played — the nearest of them
+    /// (2026-12-04: the lake's island's hill, its king's start by the bays — a room there plays its own hill). 0: off.
+    #[serde(default)]
+    pub here: f32,
 }
 fn three() -> usize {
     3
@@ -623,7 +627,9 @@ impl Events {
                 (st[0] - x).hypot(st[1] - z)
             };
             pool.sort_by(|a, b| off(a).total_cmp(&off(b)));
-            pool.truncate(s.rules.nearest.max(1));
+            // (one right here: that one)
+            let keep = if off(&pool[0]) <= s.rules.here { 1 } else { s.rules.nearest.max(1) };
+            pool.truncate(keep);
             pool[self.rnd() as usize % pool.len()]
         } else {
             self.rnd() as usize % n
@@ -1626,6 +1632,21 @@ mod tests {
                 assert!((st[0] - room[0]).hypot(st[1] - room[1]) < 2500.0, "{kind:?}: a course near the room ({st:?})");
             }
         }
+    }
+
+    #[test]
+    fn a_course_right_here_is_the_one() {
+        // a room at the new game's bays (start.ts) called to KING OF THE HILL: the lake's island's hill every time —
+        // its start by the bridge, within rules.here of them
+        let s = specs();
+        assert!(s.rules.here > 0.0, "rules.here is on");
+        let hill = s.courses.king.iter().position(|k| k.name == "Island Lookout").expect("the island's lookout is a king course");
+        for seed in 0..8 {
+            let mut ev = Events::new(false, seed);
+            ev.call(0, Some(Kind::King), Some([-407.0, -1242.0])).unwrap();
+            assert_eq!(ev.now.as_ref().unwrap().course, hill, "seed {seed}: the room's own hill");
+        }
+        // (away from every start — one of the nearest few: a_turn_event_runs_near_the_room)
     }
 
     #[test]

@@ -109,19 +109,24 @@ export class Grass {
    *  In the SAME texture as the box's, beside it (an atlas: a sampler more broke the field's bake — every blade gone).
    *  data: the trees' own array (TREE_STRIDE a tree: x, y, z, height, …), the outland's from `first` to `count`.
    *  A GENERATOR: a slice of trees a step (World.outlandJob's budget). */
-  *setCanopyOut(data: Float32Array, stride: number, first: number, count: number, crown: number, play: number, half: number): Generator<void, void, void> {
-    const step = 8, n = Math.round((2 * play) / step) + 1, d = new Uint8Array(n * n)
+  *setCanopyOut(data: Float32Array, stride: number, first: number, count: number, crown: number, play: number, half: number, upload = true): Generator<void, void, void> {
+    // (a TILE's at a time now — World.outlandJob, nearest first: stamped onto the grid made so far; sent up when asked)
+    const step = 8, n = Math.round((2 * play) / step) + 1
+    const d = (this.canopyOutGrow && this.canopyOutGrow.length === n * n ? this.canopyOutGrow : (this.canopyOutGrow = new Uint8Array(n * n)))
     for (let i = first; i < count; i++) {
       const o = i * stride, x = data[o], z = data[o + 2]
       if (Math.abs(x) < half - 8 && Math.abs(z) < half - 8) continue // (the box's: its own grid)
       stampCrown(d, n, step, play, x, z, Math.max(1.5, crown * data[o + 3]))
       if ((i - first) % 4000 === 3999) yield
     }
+    if (!upload) return
     yield
     this.canopyOut = { d, n }
     ;(this.canopyOutGrid.value as GFX.Vector4).set(n, step, -play, 0)
     this.canopyUpload()
   }
+  /** (setCanopyOut's grid as it's stamped, tile by tile) */
+  private canopyOutGrow: Uint8Array | null = null
   private canopyBox: { d: Uint8Array; n: number } | null = null
   private canopyOut: { d: Uint8Array; n: number } | null = null
   /** (Flowers.ts) the trees' shade on the grass at (x, z), 0 … 1 — the field's `shaded`: the crowns' stamp (the box's

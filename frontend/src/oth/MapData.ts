@@ -5,6 +5,7 @@ import { gameParams } from '../settings'
 import { LOOK } from './Atmosphere'
 import { samplePaint } from './noiseTex'
 import { OBARE_T } from './Terrain'
+import { isleOf, onIsle } from './isle'
 
 const OBARE = gameParams().get('orock2') !== '0'
 /** THE WHOLE COUNTRY PLAYED — the valley and the outland round it (2026-11-30, the user: "in the valley it's okay, but
@@ -26,6 +27,10 @@ let loads = 0
  *   normals  RG8, linear + mipmaps (the ground's per-pixel normal: detail the vertex grid can't hold far away)
  *   mask     RGBA8, linear + mipmaps
  */
+/** NOTHING GROWS ON ROCK (2026-12-06 — the user: "never grow plants on that"): the mask's rock (the box's, or the
+ *  outland's — outlandMaskAt) over which no tree, bush, grove, flower or clutter stands: the ground is painted rock
+ *  from there (paint.ts: rv = rock ± its noise's 0.2, rock from 0.42). Was 0.4–0.6 for the trees and bushes. */
+export const ROCK_BARE = 0.22
 export interface Grid { n: number; step: number; origin: number; min: number; range: number }
 export interface Pond { cx: number; cz: number; rx: number; rz: number; rot: number; level: number }
 /** A LANDMARK (scripts/oth/scenery.mjs, Landmarks.ts): a place to find — its kind, name, pad centre / height, the way
@@ -55,7 +60,7 @@ export interface Landmark {
 }
 /** A bridge: deck ends (x0, z0) → (x1, z1), the deck's top there y0 → y1, width w; a ROPE bridge (the desert's gorge)
  *  hangs `sag` m below that line at its middle (a parabola). */
-export interface Bridge { x0: number; z0: number; x1: number; z1: number; y: number; y0: number; y1: number; w: number; kind?: 'rope'; sag?: number }
+export interface Bridge { x0: number; z0: number; x1: number; z1: number; y: number; y0: number; y1: number; w: number; kind?: 'rope' | 'broken'; sag?: number }
 /** The deck's top at t (0 … 1 along it). */
 export function deckY(b: Bridge, t: number): number {
   const s = Math.min(1, Math.max(0, t))
@@ -63,6 +68,9 @@ export function deckY(b: Bridge, t: number): number {
 }
 export interface MapMeta {
   id: string
+  /** (not in meta.json — mapPrep's, at load) THE MASK AS IT WAS where the load painted over it — under the lake's island
+   *  (isle.ts) and the start's mounds by the shore (start.ts): its cells before — the placers read these (MapData.placeMask) */
+  keptMask?: { i0: number; j0: number; w: number; h: number; d: Uint8Array }[]
   name: string
   /** The CROSSING's pass road (World / Crossing.ts): where the cloud is thickest, the way out of this world `heading`
    *  (0 = −z); its MIST thickens from height y0 to y1 within r m of it. */
@@ -607,7 +615,7 @@ export class MapData {
         else resolve(e.data.map as PreparedMap)
       }
       w.addEventListener('message', on)
-      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
+      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0', isle: gameParams().get('isle') !== '0', mounds: gameParams().get('mounds') !== '0', outcrops: gameParams().get('outcrops') !== '0', cache: gameParams().get('prepcache') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
     })
     return new MapData(p)
   }
@@ -664,6 +672,14 @@ export class MapData {
     for (const L of this.meta.outland?.lakes ?? []) if (nearLake(L, x, z) && lakeOff(L, x, z) < L.r && this.height(x, z) < L.level) return L.level
     return null
   }
+  /** ON THE LAKE'S ISLAND or its bank (isle.ts — 2026-12-04): the placers that kept off the lake keep off it, so no
+   *  tree, bush, stone, place or site anywhere else moves (they draw from one stream). False with ?isle=0. */
+  onIsle(x: number, z: number): boolean {
+    this._isle ??= gameParams().get('isle') !== '0' && !!isleOf(this.meta.id)
+    return this._isle && onIsle(this.meta.id, x, z)
+  }
+  private _isle: boolean | undefined
+
   /** In an outland lake at (x, z) on ground at y, or within `over` m of height above its water (the wet shore)? */
   lakeShore(x: number, z: number, y: number, over: number): boolean {
     for (const L of this.meta.outland?.lakes ?? []) if (y < L.level + over && nearLake(L, x, z) && lakeOff(L, x, z) < L.r) return true
@@ -757,6 +773,23 @@ export class MapData {
   private readonly _om: [number, number, number, number] = [0, 0, 0, 0]
 
   /** The box's mask at x, z (0..1 each: rock, dryness, wet, forest), nearest 4 m cell; zeros outside the box. */
+  /** THE MASK AS THE PLACERS READ IT (Rocks, Trees, Bushes, Places, Sites, Groves, Clutter): maskAt's, but over the
+   *  lake's island (isle.ts) the LAKE'S cells as they were — the placers draw from one stream and a branch taken on a
+   *  mask value before a draw (the outcrops' "none on the rock" skip) moved every stone, tree and bush after it on the
+   *  whole map (2026-12-04: 38 000 trees). Placed as the lake it was, nothing in the valley moves. (2026-12-05: the start's
+   *  mounds by the shore too — meta.keptMask, a patch each.) */
+  placeMask(x: number, z: number, out: [number, number, number, number]): [number, number, number, number] {
+    for (const L of this.meta.keptMask ?? []) {
+      const g = this.meta.mask, i = Math.round((x - g.origin) / g.step) - L.i0, j = Math.round((z - g.origin) / g.step) - L.j0
+      if (i >= 0 && j >= 0 && i < L.w && j < L.h) {
+        const k = (j * L.w + i) * 4
+        out[0] = L.d[k] / 255; out[1] = L.d[k + 1] / 255; out[2] = L.d[k + 2] / 255; out[3] = L.d[k + 3] / 255
+        return out
+      }
+    }
+    return this.maskAt(x, z, out)
+  }
+
   maskAt(x: number, z: number, out: [number, number, number, number]): [number, number, number, number] {
     const g = this.meta.mask
     const i = Math.round((x - g.origin) / g.step), j = Math.round((z - g.origin) / g.step)

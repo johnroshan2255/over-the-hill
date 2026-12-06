@@ -96,7 +96,8 @@
     "earned": [77, [["items", { "list": "str" }], ["played", "var"], ["wins", "var"]]],
     "pdmg": [78, [["sid", "var"], ["parts", "var"]]],
     "garage": [79, [["shop", "var"], ["sid", "var"]]],
-    "bay": [80, [["bay", "var"]]]
+    "bay": [80, [["bay", "var"]]],
+    "crate": [81, [["sid", "var"], ["day", "var"], ["name", "str"]]]
   },
   "intents": {
     "chat": [10, [["text", "str"]]],
@@ -132,6 +133,7 @@
     "call": [104, [["kind", "event_pick"]]],
     "wear": [105, [["title", "str"], ["gear", { "list": "str" }]]],
     "pdmg": [106, [["parts", "var"]]],
-    "garage": [107, [["shop", "var"], ["in", "bool"]]]
+    "garage": [107, [["shop", "var"], ["in", "bool"]]],
+    "crate": [108, [["day", "var"]]]
   }
 }

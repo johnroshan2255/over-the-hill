@@ -98,14 +98,25 @@ self.onmessage = (e: MessageEvent) => {
     treeGrid = m.grid
     return
   }
+  if (m.type === 'treebake') {
+    // (the forests' shade alone, for the sun the hills were baked for — TerrainShadow.setTrees)
+    const [x, y, z] = m.sun as number[]
+    const t = trees ? bakeTrees(x, y, z) : null
+    ;(self as unknown as Worker).postMessage({ tid: m.tid, trees: t }, t ? [t.buffer] : [])
+    return
+  }
   // sun: unit vector; march along its horizontal direction
   const [sx, sy, sz] = m.sun as number[]
   const hl = Math.hypot(sx, sz) || 1
   const tanE = Math.max(sy, 0.005) / hl
   const box = { n: m.boxN, step: m.boxStep, origin: inner.origin }
   const world = { n: far.n, step: far.step, origin: far.origin }
+  const t0 = performance.now()
   const a = bake(box, sx / hl, sz / hl, tanE, 3)
+  const t1 = performance.now()
   const b = bake(world, sx / hl, sz / hl, tanE, 12)
+  const t2 = performance.now()
   const t = trees ? bakeTrees(sx, sy, sz) : null
-  ;(self as unknown as Worker).postMessage({ id: m.id, box: a, world: b, trees: t }, t ? [a.buffer, b.buffer, t.buffer] : [a.buffer, b.buffer])
+  const ms = { box: Math.round(t1 - t0), world: Math.round(t2 - t1), trees: Math.round(performance.now() - t2), boxN: box.n, at: Math.round(performance.timeOrigin + t0), id: m.id }
+  ;(self as unknown as Worker).postMessage({ id: m.id, box: a, world: b, trees: t, ms }, t ? [a.buffer, b.buffer, t.buffer] : [a.buffer, b.buffer])
 }

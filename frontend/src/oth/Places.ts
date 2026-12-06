@@ -98,9 +98,9 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
    *  of rocks / trees (by clear m), off the landmarks' pads, and `spacing` m from the same kind. */
   const free = (x: number, z: number, o: { clear: number; maxSlope: number; offTrack: number; spacing: number; kind: PropKind | 'camp'; onRock?: boolean }) => {
     if (Math.abs(x) > half - 60 || Math.abs(z) > half - 60) return false
-    if (map.waterLevel(x, z) !== null || map.bridgeAt(x, z) !== null || map.mudAt(x, z) > 0.3) return false
+    if (map.waterLevel(x, z) !== null || map.bridgeAt(x, z) !== null || map.mudAt(x, z) > 0.3 || map.onIsle(x, z)) return false
     if (slope(x, z) > o.maxSlope) return false
-    map.maskAt(x, z, mk)
+    map.placeMask(x, z, mk)
     if (mk[0] > 0.35 && !o.onRock) return false
     // (trailDist reads only 8 m out: farther, the coarser trackDist, ≤ 48 m)
     if ((o.offTrack > 7.5 ? map.trackDist(x, z) : map.trailDist(x, z)) < o.offTrack) return false
@@ -234,7 +234,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
       run += Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1])
       if (run < 110) continue
       run = 0
-      map.maskAt(L[i][0], L[i][1], mk)
+      map.placeMask(L[i][0], L[i][1], mk)
       if (mk[3] < 0.3) continue
       const a = along(L, i)
       for (const side of rnd() < 0.5 ? [1, -1] : [-1, 1]) {
@@ -281,7 +281,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
       run += Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1])
       if (run < 520) continue
       run = 0
-      map.maskAt(L[i][0], L[i][1], mk)
+      map.placeMask(L[i][0], L[i][1], mk)
       if (mk[3] < 0.1 || rnd() > 0.6) continue
       const a = along(L, i)
       placeShed: for (const off of [hw + 4.5, hw + 7.5]) for (const side of [1, -1]) {
@@ -293,7 +293,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
   for (let t = 0, n = 0; t < 8000 && n < 6; t++) {
     const x = (rnd() * 2 - 1) * (half - 150), z = (rnd() * 2 - 1) * (half - 150)
     if (map.trackDist(x, z) < 12) continue
-    map.maskAt(x, z, mk)
+    map.placeMask(x, z, mk)
     if (mk[3] > 0.45) continue
     if (free(x, z, { clear: 2.0, maxSlope: 0.18, offTrack: hw + 6, spacing: 600, kind: 'ruin' }) && !allPads.some((l) => (l.x - x) ** 2 + (l.z - z) ** 2 < 100 * 100)) { add('ruin', x, z, rnd() * 6.283); n++ }
   }
@@ -327,7 +327,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
 
   // ---- wild FIREFLIES: at a grove's edge (a tree with open ground beside it), by the ponds and streams, in meadows
   const swarms: [number, number, number][] = []
-  const dryOpen = (x: number, z: number) => Math.abs(x) < half - 80 && Math.abs(z) < half - 80 && map.waterLevel(x, z) === null && map.trailDist(x, z) > hw + 3 &&
+  const dryOpen = (x: number, z: number) => Math.abs(x) < half - 80 && Math.abs(z) < half - 80 && map.waterLevel(x, z) === null && !map.onIsle(x, z) && map.trailDist(x, z) > hw + 3 &&
     !swarms.some(([sx, , sz]) => (sx - x) ** 2 + (sz - z) ** 2 < 140 * 140)
   const sw = (x: number, z: number) => { if (dryOpen(x, z)) swarms.push([x, map.height(x, z), z]) }
   for (let t = 0; t < 600 && swarms.length < 18; t++) {
@@ -340,7 +340,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
   for (const h of meta.hidden ?? []) if (h.kind === 'meadow') for (let k = 0; k < 3; k++) { const a = rnd() * 6.283, r = h.r * 0.4 * rnd(); sw(h.x + Math.cos(a) * r, h.z + Math.sin(a) * r) }
   for (let t = 0; t < 400 && swarms.length < 44; t++) {
     const x = (rnd() * 2 - 1) * (half - 150), z = (rnd() * 2 - 1) * (half - 150)
-    map.maskAt(x, z, mk)
+    map.placeMask(x, z, mk)
     if (mk[1] < 0.5 && mk[0] < 0.2 && slope(x, z) < 0.2) sw(x, z) // (the green meadows)
   }
   // ---- THE VERGES (2026-11-06, the user: "why does our world feel empty, especially the valley"): fallen trunks and
@@ -358,7 +358,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
         for (const side of [-1, 1]) {
           if (vr() > 0.45) continue
           const off = hw + 2.2 + Math.pow(vr(), 1.3) * 9, x = L[i][0] + Math.cos(a) * off * side, z = L[i][1] - Math.sin(a) * off * side
-          map.maskAt(x, z, mk)
+          map.placeMask(x, z, mk)
           const woody = mk[3] > 0.15 || treeHash.some(x, z, 14, (j) => (td[j * TREE_STRIDE] - x) ** 2 + (td[j * TREE_STRIDE + 2] - z) ** 2 < 196)
           const r = vr(), rot = vr() * 6.283
           if (r < (woody ? 0.38 : 0.1)) {

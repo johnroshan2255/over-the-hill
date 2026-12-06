@@ -3,7 +3,7 @@ import { lodEye } from './LodEye'
 import { parklandOf } from './Trees'
 import type { Horizon } from './Horizon'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
-import type { MapData } from './MapData'
+import { type MapData, ROCK_BARE } from './MapData'
 import type { Tier } from './quality'
 import { gameParams } from '../settings'
 import { cellSeed, type Rocks } from './Rocks'
@@ -93,17 +93,25 @@ export class Bushes {
    *  Trees.append: the data joined at once, the tiles a slice a step. */
   *append(more: Float32Array, slice = 8000): Generator<void, void, void> {
     if (!more.length) return
-    const d = new Float32Array(this.data.length + more.length)
-    d.set(this.data); d.set(more, this.data.length)
-    this.data = d
+    // (room to grow — Trees.append: the outland's a tile at a time, nearest first; the array grown by half when full)
+    this.used ??= this.data.length
+    if (this.used + more.length > this.data.length) {
+      const d = new Float32Array(Math.max(this.used + more.length, Math.ceil((this.data.length * 1.5) / STRIDE) * STRIDE))
+      d.set(this.data.subarray(0, this.used))
+      this.data = d
+    }
+    this.data.set(more, this.used)
+    this.used += more.length
     yield
-    const n = d.length / STRIDE
+    const n = this.used / STRIDE
     while (this.count < n) {
       this.tile(Math.min(n, this.count + slice))
       this.lastPos.set(1e9, 0, 0)
       yield
     }
   }
+  /** floats of `data` in use (past them: room to grow) */
+  private used: number | null = null
   private key(i: number, j: number): number { return (i + 512) * 1024 + (j + 512) }
 
   /** Terrain occlusion (main.ts sets it): tiles behind the hills are skipped. */
@@ -283,7 +291,7 @@ void main() {
 /** Where the bushes stand, into `out` (STRIDE numbers a bush): a row of the grid at a time — it YIELDS after each (a
  *  world built behind another spreads it over frames: World.build). */
 /** part: as placeTrees' — 'box' the valley's, 'out' the outland's (after the trees' 'out': the parkland's groves), 'all'. */
-export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'all' | 'box' | 'out' = 'all'): Generator<void, void, void> {
+export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'all' | 'box' | 'out' = 'all', rect?: [number, number, number, number], parkFrom = 0): Generator<void, void, void> {
   const G = 9, half = map.half - 50
   let s = 0x1b873593
   const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
@@ -294,8 +302,8 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
       // (the desert: each cell its own seed — a mask change elsewhere moves no bush here; DESERT_MATCH round 6. The
       //  valley keeps its one stream)
       const x = gx + rnd() * G, z = gz + rnd() * G
-      map.maskAt(x, z, mk)
-      if (mk[2] > 0.8 || mk[0] > 0.4) continue
+      map.placeMask(x, z, mk)
+      if (mk[2] > 0.8 || mk[0] > ROCK_BARE || map.onIsle(x, z)) continue // (the lake's island — isle.ts — as the lake it was)
       const edge = Math.max(0, 1 - Math.abs(mk[3] - 0.3) / 0.25) // the forest's edge
       const green = 1 - Math.min(1, mk[1] / 0.6)
       // (+ thick along the river banks, lining the tracks and round the spawn — the user: "bushes near the river, near
@@ -337,15 +345,15 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
           s = cellSeed(Math.round(cx), Math.round(cz), side > 0 ? 51 : 52)
           const off = hw + 1.8 + Math.pow(rnd(), 1.4) * 10, slide = (rnd() - 0.5) * 5
           const gx = cx - uz * off * side + ux * slide, gz = cz + ux * off * side + uz * slide
-          map.maskAt(gx, gz, mk)
+          map.placeMask(gx, gz, mk)
           const edge = Math.max(0, 1 - Math.abs(mk[3] - 0.3) / 0.25), green = 1 - Math.min(1, mk[1] / 0.6)
           if (rnd() > 0.2 + 0.32 * green + 0.3 * edge) continue
           for (let k = 0, n = 1 + Math.floor(rnd() * 3); k < n; k++) {
             const x = gx + (rnd() - 0.5) * 4.4, z = gz + (rnd() - 0.5) * 4.4
             // (over the ~1 m grass: the field's 0.7–2.1 m hid in it)
             const size = 1.0 + 1.5 * Math.pow(rnd(), 1.3), r = rnd(), kind = r < 0.06 ? 2 : r < 0.3 ? 1 : 0, rot = rnd() * Math.PI * 2, tint = rnd()
-            map.maskAt(x, z, mk)
-            if (mk[2] > 0.8 || mk[0] > 0.4 || map.trailDist(x, z) < hw + 1.2 || map.stillDepth(x, z) > -0.2) continue
+            map.placeMask(x, z, mk)
+            if (mk[2] > 0.8 || mk[0] > ROCK_BARE || map.trailDist(x, z) < hw + 1.2 || map.stillDepth(x, z) > -0.2) continue
             const gi = Math.round((x - g.origin) / g.step), gj = Math.round((z - g.origin) / g.step)
             if (gi < 0 || gj < 0 || gi >= g.n || gj >= g.n || fp[gj * g.n + gi] > 60) continue
             out.push(x, map.height(x, z) - 0.12 * size, z, size, rot, kind, tint)
@@ -373,7 +381,7 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
     }
     const stand = (x: number, z: number): number | null => {
       if (map.roadEdge(x, z) < 1.4 || rocks.onCrag(x, z, 0.8)) return null
-      if (OVEG && map.onOutlandRock(x, z, 0.6)) return null   // (the knolls' bare caps: mapPrep.outlandRock)
+      if (OVEG && map.onOutlandRock(x, z, ROCK_BARE)) return null   // (the knolls' bare caps: mapPrep.outlandRock)
       const y = map.height(x, z)
       if (y > 600 || map.lakeShore(x, z, y, 0.4)) return null
       if (sn && y > sn.line + 150 && Math.hypot(x - sn.x, z - sn.z) < sn.r * 0.7) return null
@@ -385,10 +393,17 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
       out.push(x, y - 0.12 * size, z, size, rnd() * Math.PI * 2, kind, rnd())
     }
     // (a yield every 128 cells, not only at a row's end — as Trees.ts placeTrees': the outland is placed a slice a frame)
+    // (TILES — World.outlandJob: `rect` [x0, z0, x1, z1] — the cells, the groves, the roads' stretches whose corner,
+    //  middle or start is in it; each its own seed: the same bushes whatever order the tiles come in)
+    const inR = (x: number, z: number) => !rect || (x >= rect[0] && x < rect[2] && z >= rect[1] && z < rect[3])
+    const nR = Math.ceil((2 * ho) / GO - 1e-9)
+    const j0 = rect ? Math.max(0, Math.ceil((rect[1] + ho) / GO - 1e-9)) : 0, j1 = rect ? Math.min(nR, Math.ceil((rect[3] + ho) / GO - 1e-9)) : nR
     let cells = 0
-    for (let gz = -ho; gz < ho; gz += GO, yield) for (let gx = -ho; gx < ho; gx += GO) {
-      if (++cells % 128 === 0) yield
+    for (let j = j0, gz = -ho + j0 * GO; j < j1; j++, gz = -ho + j * GO, yield) for (let gx = -ho; gx < ho; gx += GO) {
+      if (rect && gx >= rect[2]) break
       if (gx > -hb && gx < hb && gz > -hb && gz < hb) { gx = hb; continue }       // (the box: placed above)
+      if (rect && gx < rect[0]) continue
+      if (++cells % 128 === 0) yield
       const thick = Math.min(1, Math.max(0, (0.6 * vn(gx, gz, 260, 61) + 0.4 * vn(gx, gz, 70, 62) - 0.47) / 0.2))
       s = cellSeed(Math.round(gx), Math.round(gz), 63)
       if (rnd() > (OVEG ? 0.24 + 1.25 * thick : 0.012 + 0.34 * thick)) continue
@@ -398,7 +413,8 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
     }
     // (the PARKLAND's groves — Trees.ts parklandOf: a ring of bushes about their feet, a few out on the meadow)
     let groves = 0
-    for (const [cx, cz, R] of parklandOf(map)) {
+    // (a tile's: the groves ITS trees made — parkFrom on, World.outlandJob — wherever their middle stands)
+    for (const [cx, cz, R] of rect ? parklandOf(map).slice(parkFrom) : parklandOf(map)) {
       if (++groves % 64 === 0) yield
       s = cellSeed(Math.round(cx), Math.round(cz), 66)
       for (let q = 0, n = 3 + Math.floor(rnd() * 6); q < n; q++) {
@@ -409,6 +425,7 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
     const hw = map.roadHW
     for (const L of map.meta.outland?.trails?.lines ?? []) {
       for (let k = 0; k + 1 < L.length; k += 2) {
+        if (!inR(L[k][0], L[k][1])) continue
         const ux = L[k + 1][0] - L[k][0], uz = L[k + 1][1] - L[k][1], l = Math.hypot(ux, uz) || 1
         for (const side of [-1, 1]) {
           s = cellSeed(Math.round(L[k][0]), Math.round(L[k][1]), side > 0 ? 64 : 65)

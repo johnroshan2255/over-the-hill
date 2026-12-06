@@ -4,10 +4,11 @@ import type { Atmosphere } from './Atmosphere'
 import { Builder, SURF, woodMaterial } from './Bridges'
 import type { Grass } from './Grass'
 import { LENS_THIN } from './Grass'
-import type { MapData } from './MapData'
+import { type MapData, ROCK_BARE } from './MapData'
 import type { Tier } from './quality'
 import { samplePaint } from './noiseTex'
 import { START_SPOTS } from './start'
+import { isleOf } from './isle'
 import type { TerrainShadow } from './TerrainShadow'
 
 /**
@@ -201,6 +202,10 @@ export class Flowers {
     // (the start's camp: its clumps where start.ts puts them — off the bays and the road)
     const S = START_SPOTS[map.meta.id]
     S?.flowers?.forEach(([x, z, k], i) => { const c = this.clump(seeded(0x51a7 + i * 977), x, z, k, true); if (c) this.start.push(c) })
+    // (… and the lake's island — isle.ts: its clumps about the hut and the knolls, off its roads)
+    const I = isleOf(map.meta.id)
+    if (I && map.onIsle(I.x, I.z)) // (none with ?isle=0)
+      I.flowers.forEach(([u, v, k], i) => { const c = this.clump(seeded(0x15e1 + i * 977), I.x + u, I.z + v, k, true); if (c) this.start.push(c) })
   }
 
   private readonly mk: [number, number, number, number] = [0, 0, 0, 0]
@@ -217,7 +222,7 @@ export class Flowers {
     if (map.wayEdge(x, z) < 1.5 || !this.open(x, z)) return false
     map.maskAt(x, z, this.mk)
     if (this.mk[2] > 0.3) return false
-    if ((map.inBox(x, z) ? this.mk[0] : map.outlandMaskAt(x, z, this.mo)[0]) > 0.2) return false
+    if ((map.inBox(x, z) ? this.mk[0] : map.outlandMaskAt(x, z, this.mo)[0]) > ROCK_BARE) return false
     const y = map.height(x, z)
     if (map.lakeShore(x, z, y, 0.8)) return false
     if ((this.grass.shadeAt(x, z) ?? 0) > 0.4) return false   // (not under the trees: in the open)

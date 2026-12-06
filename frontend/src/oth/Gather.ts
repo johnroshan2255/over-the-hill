@@ -198,7 +198,9 @@ export class Gather {
     const known = this.ours.get(n)
     if (known !== undefined) return known
     let i = -1
-    if (n < w.trees.count) { const t = w.trees.treeAt(n); if (Math.hypot(t.x - x, t.z - z) < 1) i = n }
+    // (an outland tree by its tile's name — Trees.wireOf: −1 till its tile is placed here)
+    const k = w.trees.fromWire(n)
+    if (k >= 0 && k < w.trees.count) { const t = w.trees.treeAt(k); if (Math.hypot(t.x - x, t.z - z) < 1) i = k }
     if (i < 0) i = w.trees.nearestIndex(x, z, 1.5, 0)
     if (i >= 0) this.ours.set(n, i)
     return i
@@ -238,8 +240,9 @@ export class Gather {
   private treeBack(n: number): void {
     const w = this.here()
     if (!w) return
-    const i = this.ours.get(n) ?? n
+    const i = this.ours.get(n) ?? w.trees.fromWire(n)
     this.ours.delete(n)
+    if (i < 0 || i >= w.trees.count) return
     w.trees.restore(i)
     this.physics.trunksDirty()
     const s = this.stumps.get(i)
@@ -555,7 +558,7 @@ export class Gather {
         this.play('chop', 0.52, this.axe, () => {
           const n = (this.swings.get(t.i) ?? 0) + 1
           this.swings.set(t.i, n)
-          if (n >= SWINGS) { this.swings.delete(t.i); S.ask({ t: 'cut_tree', tree: t.i, x: t.x, z: t.z, h: t.h }).catch(fail) }
+          if (n >= SWINGS) { this.swings.delete(t.i); S.ask({ t: 'cut_tree', tree: this.here()!.trees.wireOf(t.i), x: t.x, z: t.z, h: t.h }).catch(fail) }
         })
         break
       }

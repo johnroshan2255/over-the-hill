@@ -620,6 +620,35 @@ top, no hand-modelling to lose. Low-poly, flat-shaded panels with bevelled edges
 
 ---
 
+## 14. Round 5 (2026-12-05 — the user: "inside plane its looks so bad, and plan wont go back if i clikc s on ground")
+
+- **The chase camera never in the cabin**: something beside the parked plane (a pump, a car) pulled the camera in front
+  of the pilot's face. Flying or a passenger in the Kestrel, the camera keeps at least 6.5 m (`ChaseCam.minRoom`), and it
+  eases in rather than jumping (a car crossing its line threw it 10 m in a frame). On foot, the parked plane's hull
+  blocks the camera too (main.ts `chase.obstruct`: its body's colliders, Static, out of the camera's groups).
+- **First person: his own face hidden** looking right or back (`Character.hideHead` collapses the head AND the neck
+  to the neck joint — the head alone left the neck-weighted face drawn).
+- **BACKING UP**: S held, stopped on the ground, with the power off — after 0.4 s the brakes let go and she backs up
+  to ~2.5 m/s over the ground (`Controls.reverse`, FlightSim: a push of up to 4 000 N, eased off by the ground speed
+  along her nose; the FULL aids' parking hold off meanwhile). A game's help, not a Cessna's.
+- `node scripts/harness/camplane.mjs [outDir]`: the camera round the plane (alone, by a car), first person looking
+  back, S held (7.5 m back in 3 s), on foot beside the fuselage (never through the hull, no jump over 1.5 m a frame).
+
+## 15. Round 6 (2026-12-06 — the user: "plane in fpp needs an inside body like other vehicles have")
+
+- **The lining faced out.** The liner, the door cards and the bulkhead are open shells, and `obj()`'s
+  `recalc_face_normals` turned every face OUTWARD; the game draws one side, so from the pilot's seat the whole lining was
+  culled (156 of 156 faces) — the grass through the walls, the tail through the back. `plane.py shell()` marks them (face
+  the cabin's long axis / its middle) and turns them after the recalc.
+- **A taller cabin, as the Cessna 180's** (1.22 m floor to roof — it was 1.10, the eye level with the side windows' top):
+  the roof and the wing on it 10 cm higher (`WING_Z` 2.12 → 2.22), the windows' top with it (2.00 → 2.10) — the eye two
+  thirds of the way up the side window; the tail as it was.
+- **Inside like the cars**: the liner on to the baggage bulkhead, frames round each window's glass, the windscreen's
+  header, two front seats and a split rear bench, sun visors folded to the roof, the roof's console.
+- **`scripts/harness/cabinholes.mjs`**: from each seat's eye (`eye_N`) a ray every STEP° round and 60° down to 60° up,
+  against what the game draws (one-sided) and the glass; a ray that leaves through no glass and hits nothing facing it is
+  a HOLE. `STEP=2.5 SEATS=all`: every seat of both Kestrels, 7 056 rays each, 0 holes.
+
 ## Sources
 
 - Cessna 180 — [Wikipedia](https://en.wikipedia.org/wiki/Cessna_180) · [AOPA: Cessna 180 Skywagon](https://www.aopa.org/news-and-media/all-news/2014/february/pilot/cessna-180-skywagon) · [AOPA fact sheet: Cessna 180](https://www.aopa.org/go-fly/aircraft-and-ownership/aircraft-fact-sheets/cessna-180) · [Plane & Pilot: 1976 180J](https://planeandpilotmag.com/cessna-1976-180j-skywagon/) · [Plane & Pilot: Cessna 180 Skywagon](https://planeandpilotmag.com/cessna-180-skywagon/) · [GlobalAir specs](https://www.globalair.com/aircraft-specifications/cessna/cessna-180-specifications/358) · [Aerocorner](https://aerocorner.com/aircraft/cessna-180-skywagon/)

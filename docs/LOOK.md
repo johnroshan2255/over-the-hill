@@ -293,8 +293,21 @@ like a lake side with good lighting … make the time noon … make sure the roc
   - **AN OUTPOST** (`Wardens.ts`, the Wardens' kit, `START_SPOTS.camp`): a timber watchtower its ladder to the road, a
     camp (tent, fire ring burning, seats, lantern), crates and barrels in two stacks, a fingerpost at the road's head —
     each with its collider, the trees and bushes kept off them, never thinned on a low tier (`always`).
-- **Noon**: a new game's hour is 12 (main.ts; CONTINUE keeps the journey's hour, `?hour=` over both), a new co-op
-  room's too (`backend/src/sky.rs Sky::new`). The first spell is clear (240 s), as before.
+  - **THE SHORE'S MOUNDS** (2026-12-05 — the user marked three stretches on a picture of the start: *"some small
+    terrain lifting"*; the first try stood them in the shallows and raised land out of the lake — the user: *"you put
+    those bumps on water, I said small bumps on the land"*): seven grassy knolls ON THE LAND behind the beach
+    (`START_SPOTS.mounds`, `mapPrep.startMounds`) — a row past the fingerpost (one 10 m across its foot, three small
+    ones, 2–2.8 m, on the strip between the shore track and the beach), one west of the camp, two east of the bridge;
+    2–4.8 m high. Each a dome ADDED to the ground there (it follows the land's slope), faded out where the ground stands
+    under 0.8 m over the lake: the waterline, the beach and the shallows exactly as they were (checked cell by cell
+    against `?mounds=0`). Placed by a search: the foot and 2 m round it on ground ≥ 0.5 m over the lake, off the sand,
+    ≥ 5.5 m from a road's line and clear of the narrow ways, the outpost, the bays, the bridge and the hill race's start.
+    The mask over each a DAMP MEADOW (wet ~0.68 — no blue-grey scree on its slopes, no rock). The placers read the mask
+    as it was (`MapData.placeMask`, `meta.keptMask`): nothing else moves. `?mounds=0` the A/B.
+- **Noon**: a new game's hour was 12 (main.ts; CONTINUE keeps the journey's hour, `?hour=` over both), a new co-op
+  room's too (`backend/src/sky.rs Sky::new`). **2026-12-05: 17:00, GOLDEN HOUR** (the user: *"make it the time where
+  we have god rays, like evening or near evening"*) — the sun ~16° up in the west, long warm light; the light shafts
+  (`Glow.ts`) show looking west (the start faces the lake, north); dusk ~3 real minutes on. The first spell is clear (240 s), as before.
 - **The rocks' scan** — Rock028 on the boulder models, with moss — was built this morning and TAKEN OUT the same day
   (the user: *"the new rock you created today is still in the game — remove that"*; they wanted the rock texture /
   shader we had, not a new one): `Rocks.ts` is as before, the boulders' flat grey.
@@ -340,3 +353,57 @@ add some, no need to add a lot"* … *"and its culling works like the normal gra
 - **The old flowers gone** (the user: *"the old flower … the colour on the terrain and the grass tips that change colour
   to a flower — remove that"*): no flower paint on the ground (above), and no FLOWER BLADES (`Grass.ts flower = 0`: a
   blade's top never painted a flower's colour) — the wildflowers are these clumps alone.
+
+## Rock that isn't flat, no plants on it, buildings that aren't paper (2026-12-06)
+
+The user, on two frames: a grey patch of rock seen from above — *"flat rock texture/shader, it must have a heightmap,
+must not be flat, also never grow plants on that"* — and a wall in the rain — *"the rock pillars and buildings, it's
+actually a paper showing nothing inside; make sure it looks real, properly rotated, so even if it's empty inside, from
+outside it will look real"*.
+
+- **The rock RAISED** (`mapPrep.ts rockOutcrops`, after `isleGround`, before the water's reconcile): where the mask says
+  rock (R ≥ 0.25, full by 0.7) the valley's ground is lifted into OUTCROPS — stepped slabs (0.45 m courses) up to
+  ~2.2 m, ridged noise at 9.5 m and 4.1 m over a swell at 23 m. Kept off: steep ground (it's a face already), the tracks
+  (their half-width + 2 … + 9 m), the shores (8 … 20 m from a river), the landmarks' pads (+ 6 m, eased over 14), the
+  repair shops (40 m), the bridges' ends (14 m), the start's road and pad (16 m), the island's box (+ 20 m). Written into
+  the inner grid (2 m) before the normals; the physics reads the same grid. The prep's cache key includes it.
+  `?outcrops=0`: the old ground (the A/B); `?prepcache=0`: the prep run again, the cache not read.
+- **The rock's BROAD relief** (`rockRelief.ts rockBroad`, Terrain.ts after the fine creases): the fine relief is
+  centimetres and gone past ~0.9 m a pixel — from a car's roof or the air a rock patch was one smooth sheet. Slabs and
+  fissures (ridged noise ~11 m and ~4.5 m over a ~27 m swell, ~0.8 m deep) bend the light the same way, held to ~6 m a
+  pixel; the fissures shaded deeper only where the fine creases are gone (near, a dark fissure read as a tyre mark). The
+  outland's painted rock gets it too. `?rbroad=0`: none. COSTS (uncapped 1080p, the laptop, ABBA × 5, prod build): the outcrops 0 … +0.23 ms (noise — more
+  ground pixels in view, no more draws), the broad relief +0.10 … +0.26 ms on a hillside of rock (`rockhill`), nothing
+  at the start or among the boulders; one sample and the GPU's 2 × 2 differences instead of three measured the same.
+  Phones (`tier.rockRelief` off) pay neither shader cost.
+- **NO PLANTS ON ROCK** (`MapData.ts ROCK_BARE = 0.22`): the paint shows rock from a mask of ~0.22 (`paint.ts`: 0.42 ±
+  0.2 of noise); the placers stopped at 0.3–0.6 — ferns, bushes and trees stood on bare grey. One threshold now, in every
+  placer: Trees, Bushes (and their outland checks), Groves, Flowers, Clutter. The woods' layout moved where it touched
+  rock; both co-op screens run the same code (the trees' wire names agree — `outnear.mjs`).
+- **THE REPAIR SHOPS' WALLS** (`Locations.ts shop`): every corrugated sheet's side vector pointed into the shop — all
+  its ribs were inside, and from the apron each wall was one flat slab of paint. Now outward by the wall's own middle,
+  ribs on both faces (staggered, as a corrugated sheet is), steel corner posts, a concrete plinth round the foot; the
+  lamps on arms back to the wall (they hung in the air).
+- **THE STONE RUINS** (`places.py stone_ruin` — Miller's and Stonewall): a wall section was ONE n-gon a face, its stepped
+  skyline non-convex — the exporter fanned it into long triangles, the occlusion bake smeared black to white across
+  them. Now a closed GRID (a column every 0.5 m, a row every course), and on both faces FIELDSTONE laid in courses
+  (rows 0.16–0.26 m, stones 0.24–0.62 m, 2.5–7 cm proud of a darker core, each its own grey, tipped a little) — the flat
+  look has no textures (`Pieces.ts FLAT_MAP`), so the stones are geometry, flat-shaded. 7.3k → 27k triangles near; the
+  far LOD (past 70 m) 2.1k. Their stones draw from their own dice: no other building moved.
+- **INSIDE OUT — the paper itself.** `assetkit.box` wound its faces outward for a LEFT-handed basis only (a wall's
+  a, n, Z); with the default x, y, z every face pointed in. The game draws one side, so from outside such a box shows
+  its far inner faces — an open box of paper: ~7 700 of the places' boxes (plinths, chimneys, frames, trims, steps,
+  gable stones, porches), and every `assetkit.tube` (wheels, barrels, lamps, pipes — each ring runs clockwise about its
+  own direction) — and the occlusion bake saw their insides and darkened them. In the game: 11 544 closed pieces,
+  9 170 m², inside out → 5 pieces, 11 m² (`sheets.mjs`; what's left is two-faced panels the volume test can't judge).
+  Fixed at the source (`assetkit.box` turns its faces when the basis is right-handed, `tube` always; `places.py prism`
+  too): places.glb, kit.glb (the co-op building kit — 1 362 pieces), trailer.glb rebuilt. Left: gather.glb's 7 small
+  pieces (3.2 m² — the tools' handles, the pipe; `gather_assets.py` fixed, its scans not on this machine to rebuild).
+- **CRISP EDGES, THE OCCLUSION NEAR WHAT SHADES IT** (places.py): a box's corners are shared, so smoothed every face was
+  shaded light to dark across it — boards and frames soft as paper; now smooth only under 40° (`set_sharp_from_angle`:
+  wheels and logs stay round). The occlusion is baked into the corners — a board 2.6 m tall went from light at its top
+  to black at its foot, whole walls smeared dark downward; edges over 1.2 m are cut every ~0.8 m before the bake
+  (`AOCUT=0`: as before). Near triangles 1.5–2× (the Hollow House 28k → 44k); the far LODs ~1–2k.
+- **Tools**: `scripts/harness/sheets.mjs` — every drawn mesh split into pieces; an OPEN piece ≤ 3 cm thick and ≥ 0.25 m²
+  is a SHEET (paper), and a CLOSED piece wound inward is INSIDE OUT — listed by area and the nearest place (`DETAIL=<place>`:
+  each piece's size, colour, volume). `scripts/harness/insideout.mjs <file.glb …>` — the same for a model, offline.

@@ -95,6 +95,7 @@ fn events() -> Vec<Value> {
         Ev::Garage { shop: 413, sid: 0 },
         Ev::Bay { bay: 0 },
         Ev::Bay { bay: 3 },
+        Ev::Crate { sid: 2, day: 20791, name: "Asha" },
         Ev::Notice { text: "The server restarts for an update in 5 minutes — you'll be back in on your own" },
         Ev::Vote { sid: 3, by: 2, votes: 2, need: 5 },
         Ev::Said { sid: 2, phrase: 7 },
@@ -160,6 +161,7 @@ fn intents() -> Vec<Value> {
         json!({ "t": "pdmg", "req": null, "parts": 161 }),
         json!({ "t": "garage", "req": 31, "shop": 410, "in": true }),
         json!({ "t": "garage", "req": null, "shop": 410, "in": false }),
+        json!({ "t": "crate", "req": 32, "day": 20791 }),
     ];
     v.into_iter().map(|j| json!({ "hex": hex(&wire::encode_intent(&j).unwrap_or_else(|e| panic!("{j}: {e}"))), "json": j })).collect()
 }
