@@ -14,6 +14,7 @@ import { STRIPS, stripFrame, onAirstrip, yardAt, YARD_R, glideSlope, type Strip 
 import { TREE_STRIDE, type Trees } from './Trees'
 import type { SeatSpot } from './Seats'
 import { CarRain, DROPS_GLSL, dropsDrawn } from './Drops'
+import { PlaneWreck } from './PlaneWreck'
 import { CG, FlightSim, FUEL_TANK, KT, type Aids, type CrashEvent, type FlightEnv, type GroundAt, type V3 } from '../gameplay/aircraft/FlightSim'
 
 /**
@@ -34,6 +35,8 @@ export interface PlaneHooks {
   burst?(kind: 'metal' | 'glass', x: number, y: number, z: number, vx: number, vy: number, vz: number, n: number): void
   puff?(x: number, y: number, z: number, r: number, n: number, col?: [number, number, number]): void
   explode?(x: number, y: number, z: number): void
+  /** a wreck burning at x y z (DamageFx.fire) */
+  fire?(x: number, y: number, z: number, r: number, flames: number, smoke: number, k: number): void
   sound?(kind: 'crash' | 'glass' | 'boom', k: number): void
   toast?(m: string, ms?: number): void
   /** the world's trees (the analytic trunks and crowns a wing meets) */
@@ -90,6 +93,8 @@ export class Plane {
   private wreckT = -1
   /** the wreck blew: the pilot thrown clear (main.ts reads it once) */
   thrown = false
+  /** THE WRECK (PlaneWreck.ts): the blast, the parts thrown and lying, the hull charred and smoking — till it's mended */
+  readonly wreck: PlaneWreck
   private home = STRIPS.find((s) => s.id === 460) ?? STRIPS[0]
   /** THE LIGHTS (L while flying): auto — the nav lights and the beacon with the engine, the landing light at night low
    *  down; on — all of them; off — none */
@@ -112,6 +117,7 @@ export class Plane {
 
   constructor(private readonly map: MapData, private readonly physics: OthPhysics, private readonly atmos: Atmosphere, private readonly shadow: TerrainShadow, private readonly tier: Tier, private readonly farGrid: GFX.Vector4, readonly hooks: PlaneHooks = {}) {
     const env: FlightEnv = { ground: (x, z) => this.ground(x, z), hit: (a, b) => this.hit(a, b), wind: { x: 0, y: 0, z: 0 } }
+    this.wreck = new PlaneWreck(map)
     this.sim = new FlightSim(env)
     this.sim.engine = false
     // (fuel burnt 8× faster than real: full tanks last ~35 min at cruise — a long flight across the country, not three
@@ -788,6 +794,7 @@ export class Plane {
   /** The pieces as the damage says: the bent and torn ones swapped in, what's gone hidden. */
   private showDamage(): void {
     const P = this.parts
+    if (!this.sim.wrecked) this.wreck.clear()   // (mended or towed: the wreck's pieces gone, its parts back)
     showParts((n, v) => { const o = P.get(n); if (o) o.visible = v }, this.damageBits)
   }
   /** WHAT'S BROKEN, as bits (PDMG — co-op's `pdmg`: the others' copy of our plane shows it). */
@@ -825,8 +832,19 @@ export class Plane {
     // the wreck burns, then goes up — the pilot thrown clear
     if (this.wreckT >= 0) {
       this.wreckT += dt
-      if (this.wreckT > 0.4 && !this.thrown) { this.thrown = true; this.hooks.explode?.(this.pos.x, this.pos.y + 0.5, this.pos.z); this.hooks.sound?.('boom', 1) }
+      if (this.wreckT > 0.4 && !this.thrown) {
+        this.thrown = true
+        // (GTA SA's: it goes up — the fireballs, its parts torn off and thrown, the hull charred — PlaneWreck.ts)
+        const af = this.parts.get('airframe'), v = this.sim.v
+        // (what's thrown is gone from the airframe the sim flies too: it lies on its belly, its wings' stubs)
+        const s = this.sim
+        s.gear[0] = s.gear[1] = s.gear[2] = 'gone'; s.surfaces[1].whole = 0; s.surfaces[3].whole = 0
+        if (af && this.root.parent) this.wreck.blow(this.parts, af, v.x, v.y, v.z, this.root.parent, (x, y, z) => this.hooks.explode?.(x, y, z))
+        else this.hooks.explode?.(this.pos.x, this.pos.y + 0.5, this.pos.z)
+        this.hooks.sound?.('boom', 1)
+      }
     }
+    this.wreck.update(dt, this.hooks.fire)
     this.chaseSim.heading = this.sim.heading
     this.chaseSim.speed = this.sim.speed
     this.lights(dt)
@@ -952,7 +970,7 @@ export class Plane {
       const lc = LAMP_COL[o.name], l = m.isMesh && lc ? this.lensMat(lc) : null
       if (l) lens.set(o.name, l.k)
       const n: GFX.Object3D = m.isMesh ? new GFX.Mesh(m.geometry, l ? l.mat : m.material) : new GFX.Group()
-      n.name = o.name; n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.scale.copy(o.scale)
+      n.name = o.name; n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.scale.copy(this.wreck.scaleOf(o))
       // (as it came from the model: the variants hidden, the blur off; the doors shut)
       n.visible = !(kind === 'variant' || o.name === 'prop_disc')
       if (o.name.startsWith('door_') && this.hinges.has(o.name)) { n.quaternion.copy(this.hinges.get(o.name)!.rest); doors.set(o.name, n) }

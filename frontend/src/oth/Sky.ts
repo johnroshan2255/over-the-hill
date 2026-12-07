@@ -77,6 +77,9 @@ export class Sky {
             float tw = 0.7 + 0.3 * sin(uTime * (2.0 + h * 5.0) + h * 40.0);
             c += vec3(0.9, 0.93, 1.0) * star * tw * starK * smoothstep(0.02, 0.25, d.y) * (0.6 + 2.0 * fract(h * 97.0)) * (1.0 - cl);
           }
+          // (the cloud layer round the plane — Cloud.ts, Atmosphere.ts deckAmount: over the sky too, or it would stop at
+          //  the hills' skyline)
+          if (uDeck.x > 0.0) { vec3 d3 = deckAmount(uCamPos + d * 20000.0, d * 20000.0, 20000.0); c = mix(c, deckOver(c, d3), d3.x); cl = max(cl, d3.x); }
           // (in the pass's cloud the sun, the clouds and the stars are gone: the sky is the cloud you're in — skyColor)
           if (uMist > 0.001) { float mk = mistK(); c = mix(c, skyColor(d), mk); cl = mix(cl, 1.0, mk); }
           // alpha 0 marks the SKY for the god rays (Post): everything else writes 1 — a cloud mostly (rays through gaps)

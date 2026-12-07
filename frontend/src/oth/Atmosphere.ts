@@ -1,4 +1,5 @@
 import * as GFX from './gfx'
+import { gameParams } from '../settings'
 
 /**
  * SUN, SKY AND AIR — one set of uniforms shared by every material of the world (same objects, so one write per frame
@@ -106,6 +107,10 @@ export class Atmosphere {
      *  of the haze, the sky gone to it; its colour the horizon's brightness as a grey-white (dark at night). */
     uMist: { value: 0 },
     uMistColor: { value: new GFX.Color() },
+    /** THE CLOUD DECK UNDER THE PLANE (Cloud.ts): its density (1/m — 0: none, the shaders skip it on this uniform), its
+     *  bottom and top (m), its drift's phase; uDeckColor: its sunlit tops */
+    uDeck: { value: new GFX.Vector4(0, 0, 0, 0) },
+    uDeckColor: { value: new GFX.Color() },
   }
   /** WEATHER (2026-10-27, OTH has it): spells of CLEAR, CLOUDY and RAIN a few real minutes each, easing into one another
    *  (the clouds over a minute, the rain over ~25 s once the sky is heavy); the land gets wet in the rain over ~40 s and
@@ -428,6 +433,9 @@ layout(location = 0) out highp vec4 pc_fragColor;
 `
 
 /** Uniform declarations + the shared functions. Include in vertex AND fragment shaders that need them. */
+/** the cloud layer's steps a ray (Cloud.ts — ?dkn=n: the A/B of its cost; 3 … 6 cost +0.31 … +0.47 ms in the air on the
+ *  phone profile) */
+const DK_N = Math.max(0, Math.min(8, Math.round(Number(gameParams().get('dkn') || 6))))
 export const ATMOS_GLSL = /* glsl */ `
 ${NO_BANKS ? "#define NO_BANKS" : ""}
 ${QS.get("farwhite") === "1" ? "#define FAR_WHITE" : ""}
@@ -463,6 +471,8 @@ uniform vec2 uWind;
 uniform float uGlow;
 uniform float uMist;
 uniform vec3 uMistColor;
+uniform vec4 uDeck;
+uniform vec3 uDeckColor;
 uniform vec4 uHaze;
 uniform vec3 uHazeLow; // the ground mist: density at its floor, height scale, its floor's height
 uniform vec3 uHazeSun;
@@ -636,6 +646,63 @@ float fogAmountL(vec3 wpos, out float low) {
   return f;
 }
 float fogAmount(vec3 wpos) { float low; return fogAmountL(wpos, low); }
+// THE CLOUD LAYER ROUND THE PLANE (2026-12-07 — the user: "when the plane or the camera reaches ~100–150 m, a fog
+// under it, as if we fly through cloud"; then "thicker, more cover, like real cloud — now I see lines on the ground:
+// make it near the plane, like a volumetric fog, but a cheap filter"). A layer of cloud between uDeck.y and uDeck.z
+// (Cloud.ts: ~100 m under the height you fly at to ~50 m over it, eased — climb fast and it's under you), its puffs
+// the paint noise (two fetches at two scales, lod 0 — its texels 12 m and 5 m, bigger than a pixel up here), each puff
+// as tall as it is thick (its floor flat, its top domed). MARCHED: DECK_N steps along the ray's stretch in the layer
+// (nearest first, closer together near you; the puffs' edges soft enough that the steps don't show — a random shift
+// of them was grain; the far ones read the noise too, so the layer's far tops are ragged, not a ruled line at eye
+// level), past DECK_FAR m a thin mean. So the puffs stand in the air round you, at their own distance, and hills
+// rise out of it — not a pattern on the ground. Skipped on a uniform when it's off (on the ground: always).
+const int DECK_N = ${DK_N};
+const float DECK_FAR = 4000.0;
+// the layer's shape by height h (0 its floor … 1 its top): flat floors, domed tops — thick cloud stands tall, thin
+// only low; at the height you fly a puff's top here and there; at the layer's top none at all (the tallest cut flat
+// there were a ruled line)
+float deckShape(float h) { float x = max(h - 0.25, 0.0) * 1.3333; return smoothstep(0.0, 0.3, h) * (1.0 - x * x); }
+// x: how much of the ray's light it takes (0 … 1), y: how high in the layer what it meets is (its light: the tops
+// sunlit), z: (unused)
+vec3 deckAmount(vec3 wpos, vec3 v, float L) {
+  float ya = uCamPos.y, lo = uDeck.y, hi = uDeck.z;
+  if (max(ya, wpos.y) < lo || min(ya, wpos.y) > hi) return vec3(0.0);
+  vec3 dir = v / max(L, 1e-3);
+  // the ray's stretch inside the layer
+  float t0 = 0.0, t1 = L;
+  if (abs(dir.y) > 1e-5) { float ta = (lo - ya) / dir.y, tb = (hi - ya) / dir.y; t0 = max(t0, min(ta, tb)); t1 = min(t1, max(ta, tb)); }
+  if (t1 <= t0) return vec3(0.0);
+  // the steps: at FIXED distances from where the ray enters (on a cube — with 6: 9, 83, 324, 842, 1750, 3160 m, each
+  // standing for its stretch), the last cut where the ray ends — so a hill behind the cloud doesn't move them (spread
+  // over the ray's own length, the far ridges showed through as ghost bands). All that's the ray's worked out once.
+  float ih = 1.0 / (hi - lo), h0 = (ya - lo) * ih, dh = dir.y * ih;
+  vec2 q0 = (uCamPos.xz + uWind * uTime * 3.0) * (1.0 / 3200.0), dq = dir.xz * (1.0 / 3200.0);
+  mat2 R = mat2(0.8, -0.6, 0.6, 0.8) * 2.56;   // (the second set: turned, 1 250 m)
+  vec2 r0 = R * q0 + 0.37, dr = R * dq;
+  float tau = 0.0, lit = 0.0, wsum = 0.0, ta = t0;
+  for (int i = 0; i < DECK_N; i++) {
+    float c = float(i + 1) / float(DECK_N);
+    float tb = min(t0 + DECK_FAR * c * c * c, t1);
+    if (tb <= ta) break;
+    float t = 0.5 * (ta + tb), w = tb - ta;
+    ta = tb;
+    float n = textureLod(uNoise, q0 + dq * t, 0.0).r * 0.65 + textureLod(uNoise, r0 + dr * t, 0.0).g * 0.35;
+    float h = clamp(h0 + dh * t, 0.0, 1.0);
+    // (far off its edges softer: a step there stands for hundreds of metres — sharp, a puff was a cut-out)
+    float s = t * 0.00012;
+    float e = clamp((n - 0.86 + 0.4 * deckShape(h) + s) / (0.12 + 2.0 * s), 0.0, 1.0) * w;
+    // (its light: the height of what's seen first — what's behind it weighed by what gets through)
+    float k = e * max(1.0 - uDeck.x * tau, 0.0);
+    lit += k * h; wsum += k;
+    tau += e;
+  }
+  // (beyond: the cover's mean at the height the ray is at by then — none at its top: no sharp edge where the far rays
+  //  leave it)
+  float rest = min(t1 - t0 - DECK_FAR, 2500.0);
+  if (rest > 0.0) tau += smoothstep(-0.15, 0.15, 0.4 * deckShape(clamp(h0 + dh * (t0 + DECK_FAR + 0.5 * rest), 0.0, 1.0)) - 0.36) * rest;
+  return vec3(1.0 - exp(-uDeck.x * tau), wsum > 1e-4 ? lit / wsum : 0.7, 0.0);
+}
+vec3 deckOver(vec3 fc, vec3 d3) { return mix(mix(fc, uDeckColor * 0.74, 0.55), uDeckColor, smoothstep(0.15, 0.95, d3.y)); }
 vec3 applyAtmos(vec3 col, vec3 wpos) {
   vec3 v = wpos - uCamPos;
   float L = length(v), low;
@@ -656,6 +723,15 @@ vec3 applyAtmos(vec3 col, vec3 wpos) {
   fc *= 1.0 - 0.24 * farK;
   f = min(f, 1.0 - 0.08 * farK);
 #endif
+  // (the deck: its own light — the sunlit tops — over the haze's, by its share of what's hidden)
+  // (its colour: the sunlit tops where it's thick, the air's own grey-blue where thin — and lumps of light and shade)
+  if (uDeck.x > 0.0) {
+    vec3 d3 = deckAmount(wpos, v, L);
+    float dk = d3.x;
+    vec3 dc = deckOver(fc, d3);
+    fc = mix(fc, dc, dk / max(dk + f * (1.0 - dk), 1e-4));
+    f = 1.0 - (1.0 - f) * (1.0 - dk);
+  }
   return mix(col, fc, f);
 }
 

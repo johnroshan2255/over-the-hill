@@ -1009,6 +1009,19 @@ export class DamageFx {
     this.burst('trim', x, y + 0.4, z, 0, 5, 0, 3, 6, tint)
   }
 
+  /** A BURNING SPOT (a plane's wreck — PlaneWreck): `flames` tongues of fire within r m of (x, y, z) and `smoke` black
+   *  puffs over it; k 0 … 1 how hard it burns (the flames smaller and the smoke greyer as it burns out). */
+  fire(x: number, y: number, z: number, r: number, flames: number, smoke: number, k: number): void {
+    for (let i = 0; i < flames; i++) {
+      const a = this.rnd() * 6.283, d = Math.sqrt(this.rnd()) * r
+      this.flame(x + Math.cos(a) * d, y - 0.1, z + Math.sin(a) * d, (this.rnd() - 0.5) * 0.6, 1.6 + this.rnd() * 2, (this.rnd() - 0.5) * 0.6, 0.5 + this.rnd() * 0.6, (0.8 + this.rnd() * 0.9) * (0.45 + 0.55 * k))
+    }
+    for (let i = 0; i < smoke; i++) {
+      const sh = 0.04 + this.rnd() * 0.05 + (1 - k) * 0.22
+      this.dust.smoke(x + (this.rnd() - 0.5) * r, y + 0.4, z + (this.rnd() - 0.5) * r, (this.rnd() - 0.5) * 0.8, 2.4 + this.rnd() * 2, (this.rnd() - 0.5) * 0.8, 3 + this.rnd() * 2.5 * (0.4 + 0.6 * k), 0.8, 4 + this.rnd() * 3, sh, sh, sh, 0.66)
+    }
+  }
+
   /**
    * ONE CAR, each frame: what has just happened to it made seen (its events: the dust of a dent, the pieces, a pane's
    * shards, a wheel away), and what its engine gives off now — steam, smoke, flames. `root`: the car in the world;

@@ -661,3 +661,18 @@ top, no hand-modelling to lose. Low-poly, flat-shaded panels with bevelled edges
 - Cockpit layout — [172RG POH (controls)](https://edwilliams.org/172RG_POH/7-8.html) · [Pilot Mall: the 172 cockpit](https://pilotmall.com/blogs/news/breaking-down-everything-in-the-cessna-172-cockpit)
 - Flight models — [MSFS: basic aerodynamics](https://docs.flightsimulator.com/html/mergedProjects/How_To_Make_An_Aircraft/Contents/Files/Flight_Model/Basic_Aerodynamics.htm?agt=index) · [gamedev.net: dynamic flight model](https://ehe.gamedev.net/forums/topic/58187-dynamic-flight-model-document) · [gamedev.net: simple aircraft physics](https://gamedev.net/forums/topic/522221-simple-aircraft-physics-question/522221/)
 - San Andreas's planes — [GTA Wiki: Dodo](https://www.grandtheftwiki.com/Dodo) · [PC Gamer: the Dodo](https://www.pcgamer.com/piloting-the-dodo-the-ship-that-was-never-meant-to-fly-in-grand-theft-auto-3) · [Pinkvilla: Obbe Vermeij on San Andreas](https://www.pinkvilla.com/trending/world/grand-theft-auto-former-rockstar-games-developer-obbe-vermeij-decodes-san-andreas-features-20-years-later-1292264)
+
+## The wreck (2026-12-07 — "when I crash the plane it sinks into the ground; it must blast and its parts must be there, like GTA San Andreas")
+- **It sank** because FlightSim stopped the body's ground contact once wrecked (`struck` then `return`). Now the contact is
+  kept, with a harder slide (0.9), and the hull lies on the ground.
+- **The blast** (`PlaneWreck.ts`, 0.4 s after the crash): three fireballs, at the cabin and at each wing's tank (DamageFx's
+  car blast). The PARTS are torn off as copies of the model's own nodes and thrown round the wreck, mostly within
+  5–25 m. Each tumbles, bounces, slides, and settles flat on its broadest face. The parts: the outer wings (aileron and
+  tip lamp with them), the flaps, the tailplane, the rudder, the prop, the doors, each wheel on its leg, the struts and
+  the tailwheel. The torn stubs show on the hull.
+- **The hull** is charred: its own copies of the geometry, with the vertex colour sooted. A remote player's copy keeps
+  the clean ones. It BURNS for 22 s (flames at the cabin and the wings' roots under a black column — `DamageFx.fire`),
+  then smoulders out by 70 s.
+- R (mended or towed) clears it all. Nothing runs a frame without a wreck; with one, ≤ 15 small meshes.
+- Check: `node scripts/harness/planewreck.mjs OUT=dir` (on the dev server) — the hull's height over the ground, the
+  pieces at rest and none under the ground, shots, then R.
