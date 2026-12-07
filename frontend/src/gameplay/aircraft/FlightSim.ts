@@ -676,12 +676,13 @@ export class FlightSim {
       const wr = rot(this.t3, q, crossTo(this.t2, this.w, pt.r))
       const vx = this.v.x + wr.x, vy = this.v.y + wr.y, vz = this.v.z + wr.z
       const vn = vx * g.nx + vy * g.ny + vz * g.nz
-      this.struck(pt.part, -vn, set(this.t4, x, y, z))
-      if (this.wrecked) return
+      // (a wreck still lies on the ground — 2026-12-07, the user: "when I crash the plane it sinks into the ground": the
+      //  step returned here once wrecked, and nothing held it up again — it slides to a stop on its belly, grinding)
+      if (!this.wrecked) this.struck(pt.part, -vn, set(this.t4, x, y, z))
       this.touching = true
       const N = Math.max(0, 250e3 * Math.min(0.6, pen * g.ny) - 9e3 * vn)
       const vtx = vx - vn * g.nx, vty = vy - vn * g.ny, vtz = vz - vn * g.nz, vt = Math.hypot(vtx, vty, vtz)
-      const fr = vt > 1e-3 ? (Math.min(1, vt / 0.5) * 0.6 * N) / vt : 0
+      const fr = vt > 1e-3 ? (Math.min(1, vt / 0.5) * (this.wrecked ? 0.9 : 0.6) * N) / vt : 0
       const Fx = g.nx * N - vtx * fr, Fy = g.ny * N - vty * fr, Fz = g.nz * N - vtz * fr
       F.x += Fx; F.y += Fy; F.z += Fz
       const fb = unrot(this.t2, q, set(this.t3, Fx, Fy, Fz))

@@ -393,6 +393,7 @@ async function boot() {
     burst: (k, x, y, z, vx, vy, vz, n) => damageFx?.burst(k, x, y, z, vx, vy, vz, n, 1.4),
     puff: (x, y, z, r, n, col) => dust.puff(x, y, z, r, n, col),
     explode: (x, y, z) => damageFx?.explode(x, y, z, null),
+    fire: (x, y, z, r, n, m, k) => damageFx?.fire(x, y, z, r, n, m, k),
     sound: (k, v) => audio.impact(k, v),
     toast: (m, ms) => toast(m, ms),
     trees: () => world.trees,
