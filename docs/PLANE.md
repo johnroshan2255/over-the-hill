@@ -666,13 +666,26 @@ top, no hand-modelling to lose. Low-poly, flat-shaded panels with bevelled edges
 - **It sank** because FlightSim stopped the body's ground contact once wrecked (`struck` then `return`). Now the contact is
   kept, with a harder slide (0.9), and the hull lies on the ground.
 - **The blast** (`PlaneWreck.ts`, 0.4 s after the crash): three fireballs, at the cabin and at each wing's tank (DamageFx's
-  car blast). The PARTS are torn off as copies of the model's own nodes and thrown round the wreck, mostly within
-  5–25 m. Each tumbles, bounces, slides, and settles flat on its broadest face. The parts: the outer wings (aileron and
+  car blast). The PARTS are torn off as copies of the model's own nodes and thrown round the wreck, within ~5–25 m
+  (the plane's own way at most 3 m/s of their throw — a 50 m/s dive threw them ~40 m before). Each tumbles, bounces, slides, and settles flat on its broadest face. The parts: the outer wings (aileron and
   tip lamp with them), the flaps, the tailplane, the rudder, the prop, the doors, each wheel on its leg, the struts and
-  the tailwheel. The torn stubs show on the hull.
-- **The hull** is charred: its own copies of the geometry, with the vertex colour sooted. A remote player's copy keeps
-  the clean ones. It BURNS for 22 s (flames at the cabin and the wings' roots under a black column — `DamageFx.fire`),
+  the tailwheel. The torn stubs show on the hull. It goes up as it was BEFORE the crash's own step (`Plane.whole`): the
+  legs and the wings that impact tore are thrown too, not lost.
+- **The hull** is charred: its own copies of the geometry, with the vertex colour sooted to 0.03–0.09 (linear light —
+  ×0.1–0.2, as first built, showed as a mid grey over the white paint, not burnt; the model's colour is RGBA, its
+  alpha left alone). It BURNS for 22 s (flames at the cabin and the wings' roots under a black column — `DamageFx.fire`),
   then smoulders out by 70 s.
 - R (mended or towed) clears it all. Nothing runs a frame without a wreck; with one, ≤ 15 small meshes.
 - Check: `node scripts/harness/planewreck.mjs OUT=dir` (on the dev server) — the hull's height over the ground, the
   pieces at rest and none under the ground, shots, then R.
+- **In co-op** (2026-12-07, later): another player's copy (`Plane.copy`) has a wreck of its own. When their `pdmg` gains
+  the wreck bit, it is drawn as it was (their `pdmg` before it), then goes up 0.4 s on, as on their screen: the
+  fireballs, the boom, the same parts thrown (seeded by where it lies, on an 8 m grid — they land within a few metres
+  of where the pilot's do, not on the same spot), the hull charred, the fire. One who comes later, or first draws it
+  wrecked, sees the wreck lying there: the pieces laid at rest at once (`PlaneWreck.settle`), no fireballs, no fire.
+  Mended (the bit gone), it is cleared. The pieces lie in the copy's `debris`, shown and hidden with it, and freed when
+  the copy is let go (`PlaneCopy.gone`). A copy's geometry is the model's clean one, even while ours is charred
+  (`PlaneWreck.geometryOf`). Check: `node scripts/harness/coopwreck.mjs <outdir>` (the dev server and the server): A
+  dives into Stillwater Field; B sees it go up ~0.4 s on, with as many pieces, none under the ground, the hull charred;
+  C, joining after, sees it lying there; A mends it, and the pieces are gone on both screens.
+- Not done: the hull can still come to rest on its back or nosed in, tail high (the sim's own tumble).

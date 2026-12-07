@@ -59,24 +59,31 @@ export class PlaneWreck {
   private rnd(): number { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647 }
 
   /** IT GOES UP: `parts` the model's named nodes, `airframe` their parent; (vx, vy, vz) the plane's velocity; `scene`
-   *  where the pieces lie; `blast` the fireballs (x, y, z). */
-  blow(parts: Map<string, GFX.Object3D>, airframe: GFX.Object3D, vx: number, vy: number, vz: number, scene: GFX.Object3D, blast: (x: number, y: number, z: number) => void): void {
+   *  where the pieces lie; `blast` the fireballs (x, y, z) — null (a co-op copy first seen wrecked, long down): no
+   *  fireballs, nothing burning, the pieces laid at once where they'd come to rest (settle). */
+  blow(parts: Map<string, GFX.Object3D>, airframe: GFX.Object3D, vx: number, vy: number, vz: number, scene: GFX.Object3D, blast: ((x: number, y: number, z: number) => void) | null): void {
     if (this.blown) return
     this.blown = true
-    this.seed = (Math.floor(Math.abs(airframe.matrixWorld.elements[12] * 7 + airframe.matrixWorld.elements[14] * 13)) % 2147483646) + 1
     airframe.updateWorldMatrix(true, true)
+    // (seeded by where it lies, on an 8 m grid: the pilot's screen and the others' copies throw the pieces alike)
+    const E = airframe.matrixWorld.elements
+    this.seed = (Math.abs(Math.round(E[12] / 8) * 7919 + Math.round(E[14] / 8) * 104729) % 2147483646) + 1
     const A = airframe.matrixWorld, Ai = new GFX.Matrix4().copy(A).invert()
     const mid = this.at.setFromMatrixPosition(A)
     // the fireballs: the cabin, then each wing's tank
-    blast(mid.x, mid.y + 0.4, mid.z)
-    for (const s of [-1, 1]) { const p = this.v1.set(s * 2.6, 0.9, 0).applyMatrix4(A); blast(p.x, p.y, p.z) }
+    if (blast) {
+      blast(mid.x, mid.y + 0.4, mid.z)
+      for (const s of [-1, 1]) { const p = this.v1.set(s * 2.6, 0.9, 0).applyMatrix4(A); blast(p.x, p.y, p.z) }
+    }
     // the hull charred first (the pieces mirror its sooted geometry)
     airframe.traverse((o) => {
       const m = o as GFX.Mesh
       if (!m.isMesh || !m.geometry?.attributes?.glow || !m.geometry.attributes.color) return
-      const g = m.geometry.clone(), c = g.attributes.color.array as Float32Array
-      for (let i = 0; i < c.length; i += 3) {
-        const k = 0.1 + 0.12 * (((i * 2654435761) >>> 0) / 4294967296)   // (patchy soot)
+      // (the colour RGBA or RGB — the model's own is RGBA: its alpha left alone. Linear light: ×0.1 showed as a mid grey
+      //  over the white paint, not burnt — 0.03 … 0.09 is soot)
+      const g = m.geometry.clone(), ca = g.attributes.color, c = ca.array as Float32Array, st = ca.itemSize
+      for (let i = 0; i + 2 < c.length; i += st) {
+        const k = 0.03 + 0.06 * ((((i / st) * 2654435761) >>> 0) / 4294967296)   // (patchy soot)
         c[i] *= k; c[i + 1] *= k * 0.95; c[i + 2] *= k * 0.9
       }
       g.attributes.color.needsUpdate = true
@@ -117,8 +124,10 @@ export class PlaneWreck {
       out.y = 0
       if (out.lengthSq() < 0.01) out.set(this.rnd() - 0.5, 0, this.rnd() - 0.5)
       // (GTA's way: round the wreck, ~5 … 25 m, not over the field)
-      out.normalize().multiplyScalar(3 + this.rnd() * 5)
-      const v = new GFX.Vector3(vx * 0.12 + out.x, Math.max(0, vy * 0.1) + 4 + this.rnd() * 6, vz * 0.12 + out.z)
+      // (the plane's own way at most 3 m/s of it — a dive at 50 m/s threw them ~40 m before)
+      out.normalize().multiplyScalar(2 + this.rnd() * 4)
+      const hv = Math.hypot(vx, vz), kv = Math.min(0.12, 3 / Math.max(hv, 1e-6))
+      const v = new GFX.Vector3(vx * kv + out.x, Math.min(2, Math.max(0, vy * 0.1)) + 4 + this.rnd() * 5, vz * kv + out.z)
       const w = new GFX.Vector3((this.rnd() - 0.5) * 12, (this.rnd() - 0.5) * 8, (this.rnd() - 0.5) * 12)
       const thin = half.x <= half.y && half.x <= half.z ? 0 : half.y <= half.z ? 1 : 2
       this.pieces.push({ obj, p: p.clone(), v, q: q.clone(), w, half, thin, rest: false })
@@ -126,6 +135,13 @@ export class PlaneWreck {
     for (const n of STUBS) { const o = parts.get(n); if (o && !o.visible) { o.visible = true; this.shown.push(o) } }
     this.smokeT = SMOKE_T
     this.frame = airframe
+    if (!blast) this.settle()
+  }
+
+  /** The pieces where they'd have come to rest, at once (a co-op copy first seen wrecked: long down — not burning). */
+  settle(): void {
+    this.smokeT = 0
+    for (let i = 0; i < 1800 && this.pieces.some((d) => !d.rest); i++) this.update(1 / 60)
   }
 
   /** Each frame: the pieces fall, bounce, slide and lie; the hull burns (`fire`: DamageFx.fire). */
@@ -193,6 +209,10 @@ export class PlaneWreck {
     this.smokeT = 0
     this.frame = null
   }
+
+  /** A mesh's geometry as the model has it — a charred hull's clean one (Plane.copy shares ours: never the sooted copy,
+   *  disposed on clear). */
+  geometryOf(m: GFX.Mesh): GFX.BufferGeometry { return this.clean.get(m) ?? m.geometry }
 
   /** A node's scale as the model has it (a hidden piece's is 0 here — Plane.copy builds the others' planes from ours). */
   scaleOf(o: GFX.Object3D): GFX.Vector3 { return this.hidden.get(o) ?? o.scale }

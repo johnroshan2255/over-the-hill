@@ -93,6 +93,9 @@ export class Plane {
   private wreckT = -1
   /** the wreck blew: the pilot thrown clear (main.ts reads it once) */
   thrown = false
+  /** what was broken BEFORE THE CRASH (PDMG bits — the step before it): the wreck goes up as that, so the legs and the
+   *  wings its own impact tore are thrown too — as the others' copies do (their `pdmg` before the wreck's) */
+  private whole = 0
   /** THE WRECK (PlaneWreck.ts): the blast, the parts thrown and lying, the hull charred and smoking — till it's mended */
   readonly wreck: PlaneWreck
   private home = STRIPS.find((s) => s.id === 460) ?? STRIPS[0]
@@ -606,6 +609,8 @@ export class Plane {
     this.weather(dt)
     this.yardWork(dt)
     this.prevP.copy(this.curP); this.prevQ.copy(this.curQ)
+    // (what was broken before this step — the crash's own step tears the legs and the wings: the blast throws them)
+    if (!s.wrecked) this.whole = this.damageBits
     // (the physics' colliders round it while it's low — the rocks, the buildings, the trunks)
     if (this.flying && s.p.y - this.map.height(s.p.x, s.p.z) < 80) this.physics.follow(s.p.x, s.p.z)
     s.step(dt)
@@ -839,8 +844,12 @@ export class Plane {
         // (what's thrown is gone from the airframe the sim flies too: it lies on its belly, its wings' stubs)
         const s = this.sim
         s.gear[0] = s.gear[1] = s.gear[2] = 'gone'; s.surfaces[1].whole = 0; s.surfaces[3].whole = 0
-        if (af && this.root.parent) this.wreck.blow(this.parts, af, v.x, v.y, v.z, this.root.parent, (x, y, z) => this.hooks.explode?.(x, y, z))
-        else this.hooks.explode?.(this.pos.x, this.pos.y + 0.5, this.pos.z)
+        if (af && this.root.parent) {
+          const P = this.parts
+          showParts((n, vis) => { const o = P.get(n); if (o) o.visible = vis }, this.whole | PDMG.wreck)
+          this.wreck.blow(P, af, v.x, v.y, v.z, this.root.parent, (x, y, z) => this.hooks.explode?.(x, y, z))
+        } else this.hooks.explode?.(this.pos.x, this.pos.y + 0.5, this.pos.z)
+        this.showDamage()
         this.hooks.sound?.('boom', 1)
       }
     }
@@ -969,7 +978,7 @@ export class Plane {
       // (the lamps: lenses of its own — lit as THEIR plane's are, not ours)
       const lc = LAMP_COL[o.name], l = m.isMesh && lc ? this.lensMat(lc) : null
       if (l) lens.set(o.name, l.k)
-      const n: GFX.Object3D = m.isMesh ? new GFX.Mesh(m.geometry, l ? l.mat : m.material) : new GFX.Group()
+      const n: GFX.Object3D = m.isMesh ? new GFX.Mesh(this.wreck.geometryOf(m), l ? l.mat : m.material) : new GFX.Group()
       n.name = o.name; n.position.copy(o.position); n.quaternion.copy(o.quaternion); n.scale.copy(this.wreck.scaleOf(o))
       // (as it came from the model: the variants hidden, the blur off; the doors shut)
       n.visible = !(kind === 'variant' || o.name === 'prop_disc')
@@ -991,12 +1000,44 @@ export class Plane {
     }
     let bits = -1, fly = false, ang = 0, lt = Math.random()
     const vis = (n: string, v: boolean) => { const o = named.get(n); if (o) o.visible = v }
-    const show = () => { showParts(vis, bits, fly) }
+    // THEIR WRECK (PlaneWreck.ts, as ours): their `pdmg` gains the wreck — 0.4 s on (as on their screen) it goes up here
+    // too: the fireballs, the parts thrown (seeded by where it lies — near enough as theirs), the hull charred, burning.
+    // Till then it's drawn as it was before (`pre`: what the blast tears off — the legs, the outer wings — still on).
+    // First seen wrecked (we came later, or came near): the wreck lying there, the pieces at rest, no fire.
+    const wreck = new PlaneWreck(this.map), debris = new GFX.Group()
+    let boomT = -1, pre = 0
+    const wv = { x: 0, y: 0, z: 0 }
+    const show = () => { showParts(vis, boomT >= 0 ? pre | PDMG.wreck : bits, fly) }
+    const blow = (quiet: boolean) => {
+      const af = named.get('airframe')
+      show()   // (as it was before: what's thrown still on, to be copied)
+      boomT = -1
+      if (af) wreck.blow(named, af, wv.x, wv.y, wv.z, debris, quiet ? null : (x, y, z) => this.hooks.explode?.(x, y, z))
+      // (heard as another's car going up is: DamageFx.onEvent's boom)
+      if (!quiet) this.hooks.sound?.('boom', 1)
+      show()
+    }
     const prop = named.get('prop'), spinner = named.get('spinner'), hp = this.hinges.get('prop'), hs = this.hinges.get('spinner')
     return {
-      root: g, setDoor,
-      damage: (b: number) => { if (b !== bits) { bits = b; show() } },
+      root: g, setDoor, debris,
+      damage: (b: number, v?: { vx: number; vy: number; vz: number }) => {
+        if (b === bits) return
+        const was = bits
+        bits = b
+        if (b & PDMG.wreck && !wreck.blown && boomT < 0) {
+          if (v) { wv.x = v.vx; wv.y = v.vy; wv.z = v.vz }
+          // (seen go down: what it had lost before the crash; first seen wrecked: all on, laid out at once)
+          if (was >= 0 && !(was & PDMG.wreck)) { pre = was; boomT = 0; show() }
+          else { pre = b & ~THROWN; boomT = 0; blow(true) }
+          return
+        }
+        if (!(b & PDMG.wreck)) { boomT = -1; wreck.clear() }   // (mended or towed)
+        show()
+      },
+      gone: () => { boomT = -1; wreck.clear(); debris.removeFromParent() },
       flying: (on: boolean, dt: number) => {
+        if (boomT >= 0 && (boomT += dt) > 0.4) blow(false)
+        wreck.update(dt, this.hooks.fire)
         if (on !== fly) { fly = on; show() }
         // (THEIR LIGHTS: flown, the nav lights and the beacon on — the engine's running; parked, dark)
         lt += dt
@@ -1091,11 +1132,25 @@ function makeHalo(at: Map<string, GFX.Vector3>): Halo | null {
   return { mesh, set: (nav, tail, beacon, landing, left, right) => { uK.set(nav, tail, beacon, landing); uSide.set(left ? 1 : 0, right ? 1 : 0) } }
 }
 /** ANOTHER PLAYER'S PLANE as drawn here (Plane.copy). */
-export interface PlaneCopy { root: GFX.Group; setDoor: (k: number, v: number) => void; damage: (bits: number) => void; flying: (on: boolean, dt: number) => void }
+export interface PlaneCopy {
+  root: GFX.Group
+  /** their wreck's thrown pieces (PlaneWreck) — beside the root in the scene, shown with it */
+  debris: GFX.Group
+  setDoor: (k: number, v: number) => void
+  /** their `pdmg`; `v` how it was moving (their wreck's pieces thrown its way) */
+  damage: (bits: number, v?: { vx: number; vy: number; vz: number }) => void
+  /** each frame it's drawn: flown or parked (their wreck goes up and burns in it) */
+  flying: (on: boolean, dt: number) => void
+  /** let go: their wreck's pieces gone, its geometry freed */
+  gone: () => void
+}
 /** WHAT'S BROKEN ON A PLANE, as bits (co-op's `pdmg` — the server keeps at most 12: proto.rs PDMG_BITS): bits 0–1 the
  *  left leg bent / gone, 2–3 the right's, then the tailwheel, each wing's outer panel, the prop, the elevator, the wreck,
  *  in the water. */
 export const PDMG = { tail: 1 << 4, wingL: 1 << 5, wingR: 1 << 6, prop: 1 << 7, elevator: 1 << 8, wreck: 1 << 9, water: 1 << 10 } as const
+/** what the wreck's blast tears off (Plane.update: the legs gone, the tailwheel, the outer wings) — a copy keeps them on
+ *  till its blast */
+const THROWN = (2 << 0) | (2 << 2) | PDMG.tail | PDMG.wingL | PDMG.wingR
 /** The pieces as `bits` say (ours and the copies): the bent and torn ones swapped in, what's gone hidden; `blur` — the
  *  prop drawn as its disc (a copy, flown; ours draws its prop in animate). */
 function showParts(vis: (n: string, v: boolean) => void, bits: number, blur?: boolean): void {

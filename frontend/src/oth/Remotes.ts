@@ -417,7 +417,8 @@ export class Remotes {
   release(sid: number): void {
     const i = this.planesGone.findIndex((g) => g.sid === sid)
     if (i < 0) return
-    this.planesGone[i].copy?.root.removeFromParent()
+    const c = this.planesGone[i].copy
+    c?.root.removeFromParent(); c?.gone()
     this.planesGone.splice(i, 1)
   }
   /** (each frame) the pilotless planes coast on — let go when one of theirs flies a plane of their own, or in time. */
@@ -425,7 +426,7 @@ export class Remotes {
     const now = performance.now()
     for (const g of [...this.planesGone]) {
       const taken = [...g.seats.keys()].some((sid) => this.avatars.get(sid)?.kind === Kind.Plane)
-      if (now - g.at > GONE_MS + 4000 || (g.copy && (taken || now - g.at > GONE_MS))) { if (g.copy) { g.copy.root.removeFromParent(); g.copy = null } }
+      if (now - g.at > GONE_MS + 4000 || (g.copy && (taken || now - g.at > GONE_MS))) { if (g.copy) { g.copy.root.removeFromParent(); g.copy.gone(); g.copy = null } }
       if (now - g.at > GONE_MS + 4000) { this.planesGone.splice(this.planesGone.indexOf(g), 1); continue }
       if (!g.copy) continue
       g.p.addScaledVector(g.v, dt)
@@ -446,7 +447,7 @@ export class Remotes {
       if (copy) a.plane = null
       while (this.planesGone.length > 4) this.release(this.planesGone[0].sid)
     }
-    a.plane?.root.removeFromParent()
+    a.plane?.root.removeFromParent(); a.plane?.gone()
     a.solidPlane = this.unsolid(a.solidPlane)
     a.solidCar = this.unsolid(a.solidCar)
     a.solidMe = this.unsolid(a.solidMe)
@@ -628,12 +629,12 @@ export class Remotes {
       let onOurs = false
       if (!flown && pk?.live(t)) { pk.at(t, this.pp); const o = remotePlane.ours?.(); onOurs = !!o && Math.hypot(this.pp.p[0] - o.x, this.pp.p[2] - o.z) < 9 }
       if ((flown || pk?.live(t)) && !onOurs) {
-        if (!a.plane && remotePlane.make) { a.plane = remotePlane.make(); if (a.plane) this.scene.add(a.plane.root) }
+        if (!a.plane && remotePlane.make) { a.plane = remotePlane.make(); if (a.plane) this.scene.add(a.plane.root, a.plane.debris) }
         if (a.plane) {
           const R = a.plane.root, v = a.planeV, ps = this.pp
           if (!flown) pk!.at(t, ps)
           const p = flown ? s.p : ps.p, q = flown ? s.q : ps.q
-          R.visible = true; R.position.set(p[0], p[1], p[2]); R.quaternion.set(q[0], q[1], q[2], q[3]); R.updateMatrixWorld(true)
+          R.visible = a.plane.debris.visible = true; R.position.set(p[0], p[1], p[2]); R.quaternion.set(q[0], q[1], q[2], q[3]); R.updateMatrixWorld(true)
           if (flown && dt > 1e-4 && Number.isFinite(v.px)) {
             const jx = p[0] - v.px, jy = p[1] - v.py, jz = p[2] - v.pz, d = Math.hypot(jx, jy, jz), k = d < 40 ? 1 / dt : 0
             v.v += (d * k - v.v) * 0.3; v.vx += (jx * k - v.vx) * 0.3; v.vy += (jy * k - v.vy) * 0.3; v.vz += (jz * k - v.vz) * 0.3
@@ -641,7 +642,7 @@ export class Remotes {
           v.px = p[0]; v.py = p[1]; v.pz = p[2]
           if (!flown) v.px = NaN
           a.plane.flying(flown, dt)
-          a.plane.damage(r.pdmg)
+          a.plane.damage(r.pdmg, v)
           // (solid near us: our car, our walker, our own plane meet it — a mid-air collision is a blow on ours)
           const hulls = remotePlane.hulls
           if (hulls.length && this.ourDist(p[0], p[2]) < (a.solidPlane ? SOLID_FAR : SOLID_NEAR)) {
@@ -649,7 +650,7 @@ export class Remotes {
             a.solidPlane = this.solid(a.solidPlane, 'plane', () => hulls.map((h) => PR.ColliderDesc.convexHull(h)).filter((d): d is RAPIER.ColliderDesc => !!d).map((d) => d.setCollisionGroups(group(Groups.Static, 0xffff)).setFriction(0.6)), p, q)
           } else a.solidPlane = this.unsolid(a.solidPlane)
         }
-      } else if (a.plane) { a.plane.root.visible = false; a.planeV.px = NaN; a.planeV.v = 0; a.solidPlane = this.unsolid(a.solidPlane) }
+      } else if (a.plane) { a.plane.root.visible = a.plane.debris.visible = false; a.planeV.px = NaN; a.planeV.v = 0; a.solidPlane = this.unsolid(a.solidPlane) }
       // the car: driven (the player entity), or parked (their second entity)
       if (kind === Kind.Jeep || kind === Kind.E30) {
         // (in THEIR paint — what their garage has, else the car's own: the same on every screen, 2026-11-28)
