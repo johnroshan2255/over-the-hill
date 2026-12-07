@@ -35,6 +35,11 @@ const VIEWS = [
   { name: 'cloud-in-fork-ahead', at: 'fork', h: 72, sun: 'side', pitch: -0.08 },
   { name: 'cloud-top-fork-ahead', at: 'fork', h: 115, sun: 'side', pitch: -0.08 },
   { name: 'cloud-mid-fork-ahead', at: 'fork', h: 95, sun: 'side', pitch: -0.08 },
+  // (the cloud layer round the plane — Cloud.ts: ~70 m under you to ~40 m over)
+  { name: 'layer150-fork-ahead', at: 'fork', h: 150, sun: 'side', pitch: -0.1 },
+  { name: 'layer150-fork-up', at: 'fork', h: 150, sun: 'behind', pitch: 0.12 },
+  { name: 'layer250-heron-down', at: 'heron', h: 250, sun: 'side', pitch: -0.5 },
+  { name: 'layer400-lookout-ahead', at: 'lookout', h: 400, sun: 'side', pitch: -0.18 },
   { name: 'plane400-lookout-behind', at: 'lookout', h: 400, sun: 'behind', pitch: -0.6 },
   { name: 'plane400-heron-ahead', at: 'heron', h: 400, sun: 'ahead', pitch: -0.55 },
   { name: 'plane1000-eagle-side', at: 'eagle', h: 1000, sun: 'side', pitch: -0.7 },
@@ -66,6 +71,8 @@ for (const arm of ['off', 'on']) {
       // (yaw 0 looks north, −z: a look along (dx, dz) is atan2(−dx, −dz))
       const look = v.sun === 'behind' ? [-sx, -sz] : v.sun === 'ahead' ? [sx, sz] : [-sz, sx]
       o.view(spot[0], spot[1], v.h, Math.atan2(-look[0], -look[1]), v.pitch)
+      // (the cloud layer at the new height at once — Cloud.ts eases it over 12 s)
+      if (o.cloud) o.cloud.ref = NaN
     }, v, SPOTS[v.at], HOUR)
     await new Promise((r) => setTimeout(r, v.h > 100 ? 5000 : 3000))
     shots[arm][v.name] = await page.screenshot({ encoding: 'base64' })
