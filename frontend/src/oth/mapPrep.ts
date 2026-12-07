@@ -542,6 +542,155 @@ function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array,
   if (O) (O.trails ??= { hw, lines: [] }).lines.push(pts)
 }
 
+/** (landDryness's, outlandDryness's) an n × n grid blurred: three box passes of r cells either side (≈ a gaussian, σ ≈ r) */
+function blurGrid(src: Float32Array, n: number, r: number): Float32Array {
+  const N = n * n, a = src.slice(), b = new Float32Array(N), w = 2 * r + 1, iw = 1 / w, L = new Float32Array(n + w)
+  // (a line at a time into L, its ends held out r cells each side: the running sum with no clamp in its loop)
+  for (let pass = 0; pass < 3; pass++) {
+    for (let j = 0; j < n; j++) {   // rows: a → b
+      const o = j * n
+      for (let k = 0; k < n; k++) L[k + r] = a[o + k]
+      for (let k = 0; k < r; k++) L[k] = a[o]
+      for (let k = r + n; k < n + w; k++) L[k] = a[o + n - 1]
+      let s = 0
+      for (let k = 0; k < w; k++) s += L[k]
+      for (let k = 0; k < n; k++) { b[o + k] = s * iw; s += L[k + w] - L[k] }
+    }
+    for (let i = 0; i < n; i++) {   // columns: b → a
+      for (let k = 0; k < n; k++) L[k + r] = b[k * n + i]
+      for (let k = 0; k < r; k++) L[k] = b[i]
+      for (let k = r + n; k < n + w; k++) L[k] = b[(n - 1) * n + i]
+      let s = 0
+      for (let k = 0; k < w; k++) s += L[k]
+      for (let k = 0; k < n; k++) { a[k * n + i] = s * iw; s += L[k + w] - L[k] }
+    }
+  }
+  return a
+}
+/** (the same) a smooth value noise, 0 … 1, a lattice cell a unit */
+function valueNoise(x: number, z: number, s: number): number {
+  const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz)
+  const h00 = latticeHash(i, j, s), h01 = latticeHash(i, j + 1, s)
+  const a = h00 + (latticeHash(i + 1, j, s) - h00) * u, b = h01 + (latticeHash(i + 1, j + 1, s) - h01) * u
+  return a + (b - a) * v
+}
+function latticeHash(a: number, b: number, s: number): number {
+  let h = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(s, 1442695041)
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+/** (the same) the value under which a share q of vals lies — a 4096-bin histogram, not a sort (a million values) */
+function quantileOf(vals: Float32Array, len: number, q: number): number {
+  if (!len) return 0
+  let lo = Infinity, hi = -Infinity
+  for (let k = 0; k < len; k++) { const v = vals[k]; if (v < lo) lo = v; if (v > hi) hi = v }
+  if (!(hi > lo)) return lo
+  const B = 4096, hist = new Uint32Array(B), sc = (B - 1) / (hi - lo)
+  for (let k = 0; k < len; k++) hist[((vals[k] - lo) * sc) | 0]++
+  const want = q * len
+  let acc = 0
+  for (let b = 0; b < B; b++) { acc += hist[b]; if (acc >= want) return lo + (b + 0.5) / sc }
+  return hi
+}
+
+/**
+ * THE OUTLAND'S GOLD AND GREEN BY THE LAND (2026-12-07, with landDryness): out past the box the dryness was the paint's
+ * 389 m noise cut at its top 30 % (Terrain.ts outlandMask) — from the plane, camouflage over the hills. Made here from the
+ * land as the box's: the sunny faces, the rises (60 m and 200 m round), the steeper slopes gold, the hollows green, a
+ * 650 / 180 / 60 m wander; cut at 30 % gold over the open ground (not steep, not bare rock, outside the box). Kept SOFT
+ * in the world grid's normals' A (its spare channel — the terrain's materials have no texture slot left): 0.5 the cut,
+ * ±0.03 of the score the texel's 0.44 … 0.56, so its edge is smooth read bilinear on the 8 m grid — Terrain.ts
+ * outlandMask (OTH_LANDDRY) reads it from the fetch the bare patches already make; MapData.outlandMaskAt the same.
+ * Nothing a frame.
+ */
+export function outlandDryness(meta: MapMeta, farH: Float32Array, orock: Uint8Array): Uint8Array {
+  // (worked on every other cell — a 16 m grid: the fields are tens of metres; the 8 m texels filled between)
+  const g = meta.far, n = g.n, m = (n + 1) >> 1, M = m * m, st = 2 * g.step, half = meta.inner.origin + (meta.inner.n - 1) * meta.inner.step
+  const cl = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
+  const H = new Float32Array(M)
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) H[j * m + i] = farH[Math.min(n - 1, 2 * j) * n + Math.min(n - 1, 2 * i)]
+  const Hb = blurGrid(H, m, 4), Hc = blurGrid(H, m, 12)   // (σ ≈ 64 m, 200 m)
+  const S = new Float32Array(M), field = new Float32Array(M), d = 2 * st
+  let len = 0
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+    const q = j * m + i
+    const gx = (H[j * m + Math.min(m - 1, i + 1)] - H[j * m + Math.max(0, i - 1)]) / d
+    const gz = (H[Math.min(m - 1, j + 1) * m + i] - H[Math.max(0, j - 1) * m + i]) / d
+    const sl = Math.hypot(gx, gz)
+    const south = cl(-gz / Math.max(sl, 1e-3), -1, 1) * cl((sl - 0.03) / 0.15, 0, 1)
+    const rise = cl((H[q] - Hb[q]) / 8, -1, 1), rise2 = cl((H[q] - Hc[q]) / 25, -1, 1)
+    const x = g.origin + i * st, z = g.origin + j * st
+    const wander = 0.9 * (valueNoise(x / 650, z / 650, 41) - 0.5) + 0.5 * ((valueNoise(x / 180, z / 180, 7) + 0.5 * valueNoise(x / 60, z / 60, 8)) / 1.5 - 0.5)
+    S[q] = 0.45 * south + 0.3 * rise + 0.2 * rise2 + 0.15 * (cl((sl - 0.06) / 0.25, 0, 1) - 0.3) + wander
+    // (the share counted over the open ground outside the box: not steep, not bare rock)
+    if ((Math.abs(x) >= half || Math.abs(z) >= half) && 1 - 1 / Math.sqrt(1 + sl * sl) <= 0.1 && orock[Math.min(n - 1, 2 * j) * n + Math.min(n - 1, 2 * i)] <= 100) field[len++] = S[q]
+  }
+  const T = quantileOf(field, len, 0.7)
+  const out = new Uint8Array(n * n)
+  for (let j = 0; j < n; j++) {
+    const j0 = j >> 1, j1 = Math.min(m - 1, j0 + 1), v = (j & 1) * 0.5
+    for (let i = 0; i < n; i++) {
+      const i0 = i >> 1, i1 = Math.min(m - 1, i0 + 1), u = (i & 1) * 0.5
+      const a = S[j0 * m + i0] + (S[j0 * m + i1] - S[j0 * m + i0]) * u, b = S[j1 * m + i0] + (S[j1 * m + i1] - S[j1 * m + i0]) * u
+      out[j * n + i] = Math.round(cl(0.5 + (a + (b - a) * v - T) * 2, 0, 1) * 255)
+    }
+  }
+  return out
+}
+
+/**
+ * THE GOLD AND THE GREEN BY THE LAND (2026-12-07 — the user, after the far field: "now fix the paint's big pattern from
+ * the air"): terrain.py's dryness is a 650 m noise with the land's say small (south faces ±0.15) and a soft edge — from
+ * the plane its gold read as camouflage blobs laid over the hills, not as the hills. Here, once at load, it is made
+ * again from the land — the SUNNY faces (south: +z), the RISES (over the ground 60 m round) and the steeper slopes go
+ * gold; the hollows and the wet ground stay green; the old field a vote (a 24 m blur of it: the valley floor, the lush
+ * basins keep their lean) and a 180 m / 60 m wander so it never reads ruled — cut at the old field's own share
+ * (DRY_GOLD's 70 % green / 30 % gold over the open ground), its edge ~10 m. Nothing a frame: the mask's G as before.
+ * THE PLACERS READ THE OLD ONE (meta.placeDry → MapData.placeMask): a branch on dryness before a draw would move every
+ * tree and bush after it. Before the start's and the island's grounds (they paint their own). ?landdry=0 the A/B.
+ */
+export function landDryness(meta: MapMeta, innerH: Float32Array, mask: Uint8Array): void {
+  const M = meta.mask, n = M.n, N = n * n, blur = (src: Float32Array, r: number) => blurGrid(src, n, r)
+  const old = new Uint8Array(N)
+  for (let q = 0; q < N; q++) old[q] = mask[q * 4 + 1]
+  meta.placeDry = old
+  // the heights on the mask's cells
+  const H = new Float32Array(N)
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] = sampleGrid(innerH, meta.inner, M.origin + i * M.step, M.origin + j * M.step)
+  const G = new Float32Array(N)
+  for (let q = 0; q < N; q++) G[q] = old[q] / 255
+  const Gb = blur(G, 6), Hb = blur(H, 15)   // (σ ≈ 24 m, ≈ 60 m)
+  const cl = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
+  const S = new Float32Array(N), d = 2 * M.step
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const q = j * n + i
+    const gx = (H[j * n + Math.min(n - 1, i + 1)] - H[j * n + Math.max(0, i - 1)]) / d
+    const gz = (H[Math.min(n - 1, j + 1) * n + i] - H[Math.max(0, j - 1) * n + i]) / d
+    const sl = Math.hypot(gx, gz)
+    const south = cl(-gz / Math.max(sl, 1e-3), -1, 1) * cl((sl - 0.03) / 0.15, 0, 1)
+    const rise = cl((H[q] - Hb[q]) / 8, -1, 1)
+    const wet = cl((mask[q * 4 + 2] / 255 - 0.1) / 0.6, 0, 1)
+    const x = M.origin + i * M.step, z = M.origin + j * M.step
+    const wander = (valueNoise(x / 180, z / 180, 7) + 0.5 * valueNoise(x / 60, z / 60, 8)) / 1.5 - 0.5
+    S[q] = 0.5 * (Gb[q] - 0.5) + 0.45 * south + 0.35 * rise + 0.15 * (cl((sl - 0.06) / 0.25, 0, 1) - 0.3) - 0.6 * wet + 0.42 * wander
+  }
+  const Sb = blur(S, 3)   // (σ ≈ 12 m: no specks)
+  // cut at the old field's share of gold over the open ground (no water, no rock)
+  const field = new Float32Array(Math.ceil(N / 3))
+  let len = 0, gold = 0
+  for (let q = 0; q < N; q += 3) {
+    if (mask[q * 4 + 2] >= 243 || mask[q * 4] >= 128) continue
+    field[len++] = Sb[q]
+    if (old[q] >= 128) gold++
+  }
+  if (!len) return
+  const T = quantileOf(field, len, 1 - gold / len)
+  for (let q = 0; q < N; q++) {
+    const t = cl((Sb[q] - T) / 0.06 * 0.5 + 0.5, 0, 1)
+    mask[q * 4 + 1] = Math.round(t * t * (3 - 2 * t) * 255)
+  }
+}
+
 /**
  * THE START'S MOUNDS (start.ts — 2026-12-05, the user's marks on the new game's view: "some small terrain lifting"; then
  * — "you put those bumps on water, I said small bumps on the LAND"): small grassy knolls on the dry ground behind the
@@ -1244,9 +1393,9 @@ export function outlandRock(meta: MapMeta, farH: Float32Array): Uint8Array {
   return out
 }
 /** RG normals (normalsOf) + B the outland's rock → RGBA8. */
-function withRock(nrg: Uint8Array, rock: Uint8Array): Uint8Array {
+function withRock(nrg: Uint8Array, rock: Uint8Array, dry?: Uint8Array): Uint8Array {
   const n = rock.length, out = new Uint8Array(n * 4)
-  for (let k = 0; k < n; k++) { out[k * 4] = nrg[k * 2]; out[k * 4 + 1] = nrg[k * 2 + 1]; out[k * 4 + 2] = rock[k]; out[k * 4 + 3] = 255 }
+  for (let k = 0; k < n; k++) { out[k * 4] = nrg[k * 2]; out[k * 4 + 1] = nrg[k * 2 + 1]; out[k * 4 + 2] = rock[k]; out[k * 4 + 3] = dry ? dry[k] : 255 }   // (A: the outland's dryness — outlandDryness)
   return out
 }
 /** How far over its surroundings (m — outlandRock's rings) the ground stands before its top is bare rock. */
@@ -1608,7 +1757,7 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
   const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
   if (useKept) warmKept()
   const metaText = await (await fetch(`${base}/meta.json`)).text()
@@ -1685,6 +1834,8 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   // the road field (which paints them: they join the outland's roads) — the valley's world only
   if (o.joins !== false && meta.id === 'valley') joinDeadEnds(meta, innerRaw, innerH, farRaw, farH)
   lap('joins')
+  if (o.landdry !== false) landDryness(meta, innerH, mask)   // (the gold and the green by the land — before the start's and the island's own; ?landdry=0 the A/B)
+  lap('landdry')
   // (where a new game starts — start.ts: its road to the main track and its bays' pad laid and graded)
   startGround(meta, innerRaw, innerH, mask, o.mounds !== false)   // (?mounds=0: the start's shore without its mounds — the A/B)
   // (the island in the lake — isle.ts: its ground, roads, mask and broken bridge; after the start's road, before the water's beds)
@@ -1700,7 +1851,9 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   lap('beds')
   const orock = o.orock === false ? new Uint8Array(meta.far.n * meta.far.n) : outlandRock(meta, farH)
   lap('orock')
-  const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock)
+  const odry = o.landdry === false ? undefined : outlandDryness(meta, farH, orock)
+  lap('odry')
+  const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock, odry)
   lap('normals')
   onProgress?.(0.8)
   const road = roadField(meta)
@@ -1716,15 +1869,15 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   if (o.walls !== false) wallsToRock(meta, mask)
   lap('walls')
   const trail = new Uint8Array(t), mud = new Uint8Array(u)
-  if (useKept) { await keep(base, { key, meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, courts, vales }); lap('keep') }
+  if (useKept) { await keep(base, { key, meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry, courts, vales }); lap('keep') }
   return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, fields, water, waterBody, pyramid, courts, vales, ms }
 }
 
 /** A KEPT preparation (prepCache.ts) made whole: the normals, the road field, the water and the pyramid made again
  *  from it, as prepareMap makes them. */
 function fromKept(k: KeptPrep, leaf: number, ms: Record<string, number>, lap: (s: string) => void, onProgress?: (f: number) => void): PreparedMap {
-  const { meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock } = k
-  const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock)
+  const { meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry } = k
+  const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock, odry)
   lap('normals')
   onProgress?.(0.8)
   const road = roadField(meta)

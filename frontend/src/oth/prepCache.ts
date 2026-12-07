@@ -27,6 +27,8 @@ export interface KeptPrep {
   mud: Uint8Array
   fields: { n: number; track: Float32Array; river: Float32Array }
   orock: Uint8Array
+  /** (mapPrep.outlandDryness — the world grid's normals' A; none: ?landdry=0) */
+  odry?: Uint8Array
   courts: unknown[]
   vales: unknown[]
 }

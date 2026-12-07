@@ -5,10 +5,10 @@
  */
 import { prepareMap, transferables } from './mapPrep'
 
-self.onmessage = async (e: MessageEvent<{ id: number; base: string; leaf: number; whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; cache?: boolean }>) => {
-  const { id, base, leaf, whole, courts, vales, banks, sculpt, knolls, rough, orock, cliffs, peaks, soften, walls, paths, beds, joins, isle, mounds, outcrops, cache } = e.data
+self.onmessage = async (e: MessageEvent<{ id: number; base: string; leaf: number; whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; cache?: boolean }>) => {
+  const { id, base, leaf, whole, courts, vales, banks, sculpt, knolls, rough, orock, cliffs, peaks, soften, walls, paths, beds, joins, isle, mounds, outcrops, landdry, cache } = e.data
   try {
-    const p = await prepareMap(base, leaf, (f) => self.postMessage({ id, progress: f }), { whole, courts, vales, banks, sculpt, knolls, rough, orock, cliffs, peaks, soften, walls, paths, beds, joins, isle, mounds, outcrops, cache })
+    const p = await prepareMap(base, leaf, (f) => self.postMessage({ id, progress: f }), { whole, courts, vales, banks, sculpt, knolls, rough, orock, cliffs, peaks, soften, walls, paths, beds, joins, isle, mounds, outcrops, landdry, cache })
     self.postMessage({ id, map: p }, transferables(p))
   } catch (err) {
     self.postMessage({ id, error: String(err) })

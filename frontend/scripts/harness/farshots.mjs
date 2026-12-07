@@ -41,7 +41,7 @@ page.on('console', (m) => { const t = m.text(); if (/error|warn|GL_|WebGL|wgsl|s
 
 const shots = { off: {}, on: {} }
 for (const arm of ['off', 'on']) {
-  const url = `http://localhost:${PORT}/?tier=${TIER}&hour=${HOUR}&drive=0&dpr=fixed&time=0${arm === 'off' ? '&farcan=0' : ''}${process.env[arm === 'off' ? 'QOFF' : 'QON'] ? `&${process.env[arm === 'off' ? 'QOFF' : 'QON']}` : ''}${process.env.Q ? `&${process.env.Q}` : ''}`
+  const url = `http://localhost:${PORT}/?tier=${TIER}&hour=${HOUR}&drive=0&dpr=fixed&time=0${arm === 'off' && process.env.OFFBASE !== '0' ? '&farcan=0' : ''}${process.env[arm === 'off' ? 'QOFF' : 'QON'] ? `&${process.env[arm === 'off' ? 'QOFF' : 'QON']}` : ''}${process.env.Q ? `&${process.env.Q}` : ''}`
   await page.goto(url, { waitUntil: 'load' })
   await page.waitForFunction(() => window.__oth && window.__oth.ready, { timeout: 120_000, polling: 200 })
   await page.waitForFunction(() => window.__oth.outlandPlaced !== false, { timeout: 300_000, polling: 200 })
@@ -72,14 +72,21 @@ for (const v of VIEWS) {
     const px = (i) => { x.drawImage(i, 0, 0); return x.getImageData(0, 0, c.width, c.height).data }
     const A = px(im[0]), B = px(im[1])
     let s = 0, sl = 0, n = 0
+    // (the meadows' green : gold share — a pixel GOLD when red leads green and it's saturated, GREEN when green leads)
+    const share = (P) => { let gold = 0, green = 0
+      for (let k = 0; k < P.length; k += 4) { const r = P[k], g = P[k + 1], b = P[k + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b)
+        if (mx - mn < 18) continue
+        if (r > g * 1.04 && r > b + 30) gold++; else if (g > r * 1.03 && g > b) green++ }
+      return gold / Math.max(1, gold + green) }
+    const goldA = share(A), goldB = share(B)
     for (let k = 0; k < A.length; k += 4) {
       const la = 0.2126 * A[k] + 0.7152 * A[k + 1] + 0.0722 * A[k + 2], lb = 0.2126 * B[k] + 0.7152 * B[k + 1] + 0.0722 * B[k + 2]
       s += Math.abs(la - lb); sl += lb - la; n++
     }
-    return { meanAbs: s / n, meanSigned: sl / n }
+    return { meanAbs: s / n, meanSigned: sl / n, goldA, goldB }
   })
   await page.screenshot({ path: path.join(outDir, `${v.name}.png`) })
   await page.setViewport({ width: W, height: H })
-  console.log(`${v.name.padEnd(26)} |Δ| ${d.meanAbs.toFixed(2)}  Δ ${d.meanSigned >= 0 ? '+' : ''}${d.meanSigned.toFixed(2)} (of 255)`)
+  console.log(`${v.name.padEnd(26)} |Δ| ${d.meanAbs.toFixed(2)}  Δ ${d.meanSigned >= 0 ? '+' : ''}${d.meanSigned.toFixed(2)} (of 255)  gold share ${(d.goldA * 100).toFixed(0)} % → ${(d.goldB * 100).toFixed(0)} %`)
 }
 await browser.close()
