@@ -1,21 +1,12 @@
-# The rest of the work (2026-12-07, end of the day — branch `farground`, pushed; NOT merged into `companion`)
+# The rest of the work (2026-12-07, end of the day — `farground` merged into `companion` (f6e17d5), pushed)
 
 START HERE for what was done on 2026-12-07 in the `farground` worktree and what's left after it.
 
 ## Where things are
-- **`companion`** has the far field as grass and the gold and the green by the land (merged, ea7ce79), pushed.
-- **`farground`** (worktree `../overhill-farground`, its dev server :5210, its production preview :5301 on the Wi-Fi)
-  has three commits on top of `companion`. They are pushed as their own branch and are **not merged yet**:
-  1. the cloud deck, its first version (1b9cede);
-  2. the plane's wreck (416da8d);
-  3. the cloud layer round the plane, and these docs.
-- **Why not merged:** the other session (overhill-88) has uncommitted work in the main checkout — the EDGE (`Edge.ts`,
-  `edge.css`, `docs/EDGE.md`, `edgecheck.mjs`) plus changes to `Plane.ts`, `main.ts`, `FlyCam.ts`, `Physics.ts`,
-  `Audio.ts`, `abq.mjs` and `sheets.mjs`. `farground` touches `Plane.ts`, `main.ts` and `abq.mjs` too. Its word was:
-  merge the cloud work after its edge commit. So: once the edge is committed, `git merge farground` into `companion`,
-  settle `Plane.ts` / `main.ts` / `abq.mjs` (both sides add lines; keep both), then `npx tsc --noEmit`,
-  `npm run test:flight`, `planewreck.mjs`, `farshots.mjs`, and push. Never stash, reset or commit the other session's
-  files.
+- **`companion`** has it all: the far field, the gold and the green by the land, the cloud layer, the plane's wreck
+  (merged from `farground`, f6e17d5) and the other session's map edge (be5e007). Pushed.
+- The `farground` worktree (`../overhill-farground`, dev server :5210, production preview :5301 on the Wi-Fi) is done;
+  it can be removed (`git worktree remove ../overhill-farground`) once the phone check no longer needs :5301.
 
 ## Done today
 - **The far field as grass**, then **the gold and the green by the land** (`docs/NEXT_farground.md`): baked, nothing a
@@ -46,7 +37,7 @@ START HERE for what was done on 2026-12-07 in the `farground` worktree and what'
 4. **The wreck, small things.** In co-op another player's copy of the plane is not charred and its parts are not thrown
    (`Plane.copy` shares the clean geometry; the wire has `pdmg`, but not the wreck's blast). The hull can come to rest
    nosed over, tail high. The parts sometimes fly up to ~40 m.
-5. **Merge `farground` into `companion`** (above), then the old lists: `docs/NEXT_left.md` (the phone, the user's
+5. Then the old lists: `docs/NEXT_left.md` (the phone, the user's
    decisions, the box, CrazyGames), `docs/NEXT_farground.md` § Next (the shrub dots' shadows).
 
 ## The tools
