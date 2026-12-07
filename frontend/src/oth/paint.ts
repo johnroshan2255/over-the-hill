@@ -221,6 +221,23 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
       // (the TUSSOCKS — dark clumps ~1.5 m round — gone, 2026-11-07, the user: "these dark circles in the whole terrain, I
       //  don't want that"; the patches kept, their mean as it was with them: 0.88 + 0.24 · ½ = 1)
       col *= mix(1.0, 0.88 + 0.24 * patchV, lawnK);
+#ifdef OTH_FARCAN
+      // THE CANOPY'S GRAIN (2026-12-07, docs/NEXT_farground.md — from a hill the meadows past the blades were felt: a
+      // field there still shows its clumps and tufts, lighter and darker a metre or a few across). Only where the
+      // paint stands for blades not drawn — foot > 0: the blades' own field is baked at foot 0 and the near paint
+      // under them is the cotton's, so the carpet is unchanged — and only while a clump is bigger than a texel (the
+      // 3.7 m clumps to ~2 m, the 0.85 m tufts to ~0.5 m; past that the mips have averaged them: no shimmer, the mean
+      // as it was). Two of the reads the paint has already made: baked in the ground cache, nothing a frame.
+      float cg = (p.grain.g - 0.5) * 0.5 * (1.0 - smoothstep(1.5, 4.0, foot)) + (p.micro.r - 0.5) * 0.4 * (1.0 - smoothstep(0.3, 0.9, foot));
+      float farK = smoothstep(0.02, 0.12, foot) * lawnK;
+      col *= 1.0 + cg * farK;
+      // THE BLADES' OWN COLOUR: past the blades the GREEN meadows stood ~10 % lighter and greyer-blue than the blades
+      // on them (fargrasscal.mjs — the same view with the grass drawn and hidden, blades ÷ ground at the grass's edge
+      // 0.88 0.91 0.79 on green, ~1 on the golden fields: where the land "lost its grass"). Measured, not derived — the
+      // blades' warm tips, their shade among each other. Green by the colour's own tilt (sage ~2.2 G : R, olive ~1.5,
+      // gold ~0.7). Baked with the rest (FAR_TINT, Terrain.ts farFieldDefines)
+      col *= mix(vec3(1.0), FAR_TINT, smoothstep(0.85, 1.3, col.g / max(col.r, 1e-3)) * farK);
+#endif
     }
 #endif
     // SHRUB DOTS: small dark-green bushes scattered over the open slopes (thicker on the green, sparse on gold)
