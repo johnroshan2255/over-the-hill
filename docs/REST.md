@@ -1,5 +1,5 @@
 # The rest of the work (2026-12-07, end of the day — `farground` merged into `companion` (f6e17d5); later, on the
-# Windows laptop: the wreck in co-op (03aa50e — committed, not pushed))
+# Windows laptop: the wreck in co-op (03aa50e), pushed)
 
 START HERE for what was done on 2026-12-07 in the `farground` worktree and what's left after it.
 
