@@ -12,6 +12,11 @@ import * as GFX from '../oth/gfx'
  * indices one corner); one partly under it is split in four, and again, down to pieces of ~0.2 cm², and only the
  * pieces under it whole go (their corners new vertices, every attribute blended). Run both ways: the body behind the cabin,
  * the cabin behind the body's trim. Returns the triangles dropped and the pieces added.
+ * A `back` WITHOUT AN INDEX STAYS WITHOUT ONE, every vertex where it was (2026-12-07): a triangle cut away is made a point
+ * in its own place, the pieces kept of one added after the last. Indexed, the car's body was made a plain list again in
+ * the index's order when the car was built (Vehicle.ts mergeParts) — and every vertex the lamps had (Lamps.ts: the
+ * lenses' own vertices, by number) was another: the lenses' light was put on other faces of the body (white slivers by
+ * the wheels and the lamps) and every car's lamps were dark from 2026-12-03 to 2026-12-07.
  */
 export function dropHidden(back: GFX.BufferGeometry, front: GFX.BufferGeometry, eps = 0.008, flush = true): { dropped: number; added: number } {
   const fp = front.attributes.position.array as ArrayLike<number>, fi = front.index?.array as ArrayLike<number> | undefined
@@ -52,6 +57,8 @@ export function dropHidden(back: GFX.BufferGeometry, front: GFX.BufferGeometry, 
   }
   const bp = back.attributes.position.array as ArrayLike<number>
   const nV = back.attributes.position.count
+  const soup = !back.index
+  const gone: number[] = [], pieces: number[] = [] // (soup: the triangles cut, and the pieces kept of them — corners)
   const bi: ArrayLike<number> = back.index ? back.index.array : Uint32Array.from({ length: nV }, (_, i) => i)
   const nB = bi.length / 3
   const keep: number[] = [] // (the index, rebuilt)
@@ -98,9 +105,11 @@ export function dropHidden(back: GFX.BufferGeometry, front: GFX.BufferGeometry, 
     const cov = coverage(whole, cand)
     if (cov === 0) { keep.push(a, b, c); continue }
     touched = true
+    gone.push(t)
     if (cov === SAMPLES.length) { dropped++; continue }
     // partly under it: split, keep what isn't under it whole
     dropped++
+    const k0 = keep.length
     const verts = new Map<string, number>()
     const vert = (w: number[]): number => {
       if (w[0] > 0.9999) return a
@@ -127,6 +136,7 @@ export function dropHidden(back: GFX.BufferGeometry, front: GFX.BufferGeometry, 
       split([w[0], m01, m20], depth + 1, cs); split([m01, w[1], m12], depth + 1, cs); split([m20, m12, w[2]], depth + 1, cs); split([m01, m12, m20], depth + 1, cs)
     }
     split(whole, 0, cand.slice())
+    for (let i = k0; i < keep.length; i++) pieces.push(keep[i])
   }
   if (!touched) return { dropped: 0, added: 0 }
   // the new vertices: every attribute blended from the three corners
@@ -147,8 +157,15 @@ export function dropHidden(back: GFX.BufferGeometry, front: GFX.BufferGeometry, 
       }
       if (name === 'normal' && isFloat && len > 0) { const f = 1 / Math.sqrt(len); for (let q = 0; q < s; q++) out[(nV + k) * s + q] *= f }
     }
-    back.setAttribute(name, new GFX.BufferAttribute(out, s, at.normalized))
+    if (soup) {
+      // (every vertex where it was; a triangle cut a point at its first corner; the pieces after the last)
+      const fin = new src.constructor((nV + pieces.length) * s) as GFX.TypedArray
+      ;(fin as unknown as { set(a: ArrayLike<number>): void }).set((out as unknown as { subarray(a: number, b: number): ArrayLike<number> }).subarray(0, nV * s))
+      for (const t of gone) for (let k = 1; k < 3; k++) for (let q = 0; q < s; q++) fin[(t * 3 + k) * s + q] = out[t * 3 * s + q]
+      for (let i = 0; i < pieces.length; i++) for (let q = 0; q < s; q++) fin[(nV + i) * s + q] = out[pieces[i] * s + q]
+      back.setAttribute(name, new GFX.BufferAttribute(fin, s, at.normalized))
+    } else back.setAttribute(name, new GFX.BufferAttribute(out, s, at.normalized))
   }
-  back.setIndex(new GFX.BufferAttribute(total > 65535 ? Uint32Array.from(keep) : Uint16Array.from(keep), 1))
+  if (!soup) back.setIndex(new GFX.BufferAttribute(total > 65535 ? Uint32Array.from(keep) : Uint16Array.from(keep), 1))
   return { dropped, added }
 }

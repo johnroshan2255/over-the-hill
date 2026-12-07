@@ -1018,10 +1018,26 @@ browsers at once, and the PC then at **39.1 of its 40.7 GB of commit** (Chrome 1
 booting — its boot animation running for hours, its compositor ~200 CPU-minutes, drawn on the same GPU as the game:
 the likeliest cause of the drops the user saw. Nothing in the game changed for this round.
 
-**Left:** the outland's roads not all driven alone (the 21 worst of the tour beside others were). Later on 2026-12-07 a
-tour of all 69 alone was started and stopped at the user's word after two: road 0 (1.14 km, p50 4.7, p99 7.4, the worst
-15 ms) and road 1 (1.30 km, p50 4.5, p99 7.5, the worst 21 ms) — no drop. The rest (roads 2 on, ~2 h on the PC) is driven
-with, from `frontend/`, the emulator closed and no other harness browser running:
-`PLAIN=1 QS="hour=23.8&car=steppe&companion=friend" SET=roads node scripts/harness/drivetour.mjs roads.json`
-(`WAYS=` the ones still to do; any drop's place then driven again alone with `AGAIN=roads.json`). A real window
-(`HEADFUL=1`) not measured; the shadow's worker never rests while the clock runs (by night it bakes the MOON's shadows — Atmosphere puts the moon in uSunDir, so they are drawn): a core a phone could use, not changed.
+**The outland's roads, every one alone** (later on 2026-12-07): roads 0 and 1 on the PC (1.14 km, p50 4.7, p99 7.4, the
+worst 15 ms; 1.30 km, p50 4.5, p99 7.5, the worst 21 ms — no drop), roads 2–68 ON THE MAC (an M4 mini, 16 GB; 54 of them —
+the rest under 40 m, skipped), the player's settings as above:
+- **uncapped on a Mac, the harness measures Metal, not the game**: a ~57 ms frame every ~300 ms, parked as much as driving
+  (`getCurrentTexture` / `submit` waiting — out of drawables at ~500 fps headless); with Chrome's vsync kept, parked two
+  minutes: 7 200 frames of 16.7 ms, none ≥ 25. So on a Mac: `VSYNC=1` (new) — a drop is then a missed refresh (33, 50 ms…).
+- **160.5 km, 501 363 frames: 0.0131 % ≥ 25 ms in the first browser** (roads 2–57: 55 of 418 499; the worst 200 ms —
+  road 8 at (3382, −1564), the car crawling at 8 km/h; the rest 33–100 ms, the main thread IDLE through most of each: a
+  refresh missed outside the game's work). The page died on road 58 after ~2 h of driving (no crash report; the Mac at
+  3.9 GB of swap); in the new browser that followed, 21 stalls of **2.5–2.65 s each**, about one a kilometre on roads 59–68,
+  the main thread idle through all of them (`(idle)` 2.7–2.8 s of each).
+- **Driven again round every drop of 45 ms or more** (`AGAIN=`, 37 stretches, a fresh browser): **36 with no frame ≥ 25 ms**
+  — every one of the 2.5 s stalls among them, and road 8's 200 ms; road 7 dropped once (100 ms, 50 m from its first,
+  the main thread idle). Road 58, driven alone after: 3.5 km, none. **No outland road drops by itself either.**
+- the 2.5 s stalls are the browser's, not a place's: one browser only, after ~2 h; parked four minutes in a fresh one,
+  none. Not chased further: a long-lived page and the Mac's memory are the leads.
+- road 57 can't be driven by the harness's driver at 5.3–5.5 km and 7.8–8.9 km along (round (5767, 5295) — stuck 38 times
+  in one pass, 226 in another — climbs the 1150 kg steppe stops on with its throttle); `drivetour.mjs` now keeps WHERE each
+  reset was (`per[].stuckAt`: x, z, stuck / rolled / off, the metre along).
+- found on the way (the dev server's console: "steppe: no head lamp"): **every car's lamps dark since 2026-12-03** —
+  the cabin's cut (`underCabin.ts`) indexed the body; fixed (docs/ZFIGHT.md, 2026-12-07).
+
+A real window (`HEADFUL=1`) not measured; the shadow's worker never rests while the clock runs (by night it bakes the MOON's shadows — Atmosphere puts the moon in uSunDir, so they are drawn): a core a phone could use, not changed.

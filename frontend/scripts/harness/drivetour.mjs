@@ -10,6 +10,8 @@
 //        SPEED (22) LONG (25) DEV (pc | phone) CPU (1) PORT (5200) QS PLAIN (1: the player's own settings — sound, tips…)
 //        WAYS (0,5,9) AGAIN (drops.json: drive only a stretch round each drop of that run — FROM 250 m before to 120 m after)
 //        COMPCAR (1: the companion in his own car, following) HEADFUL (1: a real window) REVERSE (1: the last way first) COOP (n: a room of n — the server on :5280)
+//        VSYNC (1: Chrome's vsync and frame limit kept — on a Mac uncapped, Metal runs out of drawables every ~300 ms: a
+//        ~57 ms frame parked or driving, getCurrentTexture / submit waiting, not the game's; with vsync none — 2026-12-07)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -24,7 +26,7 @@ const BASE = `http://localhost:${process.env.PORT || 5200}`
 const COOP = Number(process.env.COOP || 0)
 async function open(acct, world) {
   const args = [`--use-angle=${ANGLE}`, '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--window-size=${W},${H}`, '--ignore-gpu-blocklist']
-  if (!PHONE) args.push('--disable-gpu-vsync', '--disable-frame-rate-limit')
+  if (!PHONE && !process.env.VSYNC) args.push('--disable-gpu-vsync', '--disable-frame-rate-limit')
   const b = await puppeteer.launch({ executablePath: CHROME, headless: process.env.HEADFUL ? false : 'new', protocolTimeout: 3600000, args })
   const p = await b.newPage()
   if (PHONE) await p.setUserAgent('Mozilla/5.0 (Linux; Android 13; SM-A346E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36')
@@ -103,7 +105,7 @@ async function drive(P, job, k) {
     r = await p.evaluate(async (pts, SPEED, LEAD, COMPCAR) => {
       const o = window.__oth, car = o.car
       let idx = LEAD, resetAt = -1e9, bestIdx = 0, bestT = 0, rolled = 0
-      const ts = [], where = [], resets = []
+      const ts = [], where = [], resets = [], stuckAt = []
       // THE DRIVER: look ahead along the way, the wheel against the heading's error (the autopilot's −2.2), slowing for
       // what's ahead's bend
       car.pilot = (dt, sim) => {
@@ -142,6 +144,7 @@ async function drive(P, job, k) {
           const off = Math.hypot(pts[idx][0] - c.x, pts[idx][1] - c.z)
           // stuck (no progress for 4 s), rolled (half a second), or off the way (25 m): put back on the line, further on
           if (now - resetAt > 2000 && (now - bestT > 4000 || rolled > 30 || off > 25)) {
+            stuckAt.push([Math.round(c.x), Math.round(c.z), now - bestT > 4000 ? 'stuck' : rolled > 30 ? 'rolled' : 'off', Math.max(idx, bestIdx) * 2])
             const j = Math.min(pts.length - 2, Math.max(idx, bestIdx) + 15), q2 = pts[Math.min(pts.length - 1, j + 3)]
             car.placeAt(pts[j][0], pts[j][1], Math.atan2(-(q2[0] - pts[j][0]), -(q2[1] - pts[j][1])))
             idx = bestIdx = j; bestT = resetAt = now; resets.push(now)
@@ -152,7 +155,7 @@ async function drive(P, job, k) {
       })
       car.pilot = null
       const sim = car.sim; if (sim) { sim.controls.throttle = 0; sim.controls.brake = true; sim.controls.steer = 0 }
-      return { ts, where, resets, done: idx >= pts.length - 4 }
+      return { ts, where, resets, stuckAt, done: idx >= pts.length - 4 }
     }, job.pts, SPEED, lead, !!process.env.COMPCAR)
     ;({ profile } = await cdp.send('Profiler.stop'))
     if (process.env.TRACE) { await p.tracing.stop(); fs.writeFileSync(`${process.env.TRACE}_${job.id.replace(' ', '')}_${k}.frames.json`, JSON.stringify({ tp, ts: r.ts, where: r.where })) }
@@ -189,7 +192,7 @@ async function drive(P, job, k) {
     drops.push({ self, who: who.trim(), way: job.id, i: (job.from ? Math.max(0, job.from.i - 125) : 0) + d[2][3], ms: Math.round(d[1] - d[0]), x: d[2][0], z: d[2][1], kmh: d[2][2], t: T, top, again: job.from ? `${job.from.ms} ms at (${job.from.x}, ${job.from.z})` : undefined })
   }
   total.frames += ts.length; total.drops += mine.length; total.km += km; total.resets += r.resets.length
-  per.push({ who: who.trim(), id: job.id, km, frames: ts.length, p50: dts[dts.length >> 1], p99: dts[Math.floor(dts.length * 0.99)], worst: dts.at(-1), drops: mine.length, resets: r.resets.length, done: r.done })
+  per.push({ who: who.trim(), id: job.id, km, frames: ts.length, p50: dts[dts.length >> 1], p99: dts[Math.floor(dts.length * 0.99)], worst: dts.at(-1), drops: mine.length, resets: r.resets.length, stuckAt: r.stuckAt, done: r.done })
   const comp = await p.evaluate(() => window.__oth.companion?.mode ?? null).catch(() => null)
   console.log(`${job.id.padEnd(9)}${who} ${km.toFixed(2)} km${r.done ? '' : ' (cut short)'}  p50 ${dts[dts.length >> 1]?.toFixed(1)} p99 ${dts[Math.floor(dts.length * 0.99)]?.toFixed(1)} worst ${dts.at(-1)?.toFixed(0)} ms · ${mine.length} drops · ${r.resets.length} resets${job.from ? ` — again round ${job.from.ms} ms at (${job.from.x}, ${job.from.z})` : ''}  ${comp ? ` · the companion: ${comp}` : ''}  (${((Date.now() - t0) / 60000).toFixed(1)} min)`)
   for (const d of drops.filter((q) => q.who === who.trim() && q.way === job.id && q.t === T)) console.log(`     ${String(d.ms).padStart(4)} ms at (${d.x}, ${d.z}) ${d.kmh} km/h, ${d.i * 2} m along — ${d.top.join(' · ')}

@@ -20,6 +20,10 @@ const scan = async (car, q) => {
     const seen = new Set()
     window.__oth.car.root.traverse((o) => {
       if (!o.isMesh || !o.geometry?.attributes?.position || seen.has(o.geometry)) return
+      // (what writes no depth can't fight over it: the lamps' lit faces and halos on their lenses, the beams' cones —
+      //  additive, drawn over by design. Counted, they were 6 m² of "flush" on a car from 2026-12-07: missing before,
+      //  as every car's lamps were — underCabin.ts)
+      if (o.material && o.material.depthWrite === false) return
       seen.add(o.geometry)
       const g = o.geometry, A = g.attributes.position.array
       if (!A || !A.length) return

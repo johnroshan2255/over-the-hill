@@ -1111,6 +1111,13 @@ export class Vehicle {
     }
     const chk = L.check(this.shell.body.attributes.position.array, this.shell.glass.attributes.position?.array ?? null)
     if (chk.off !== 0) fails.push(`a lit vertex ${chk.off} m off its lens's`)
+    // (… and on the MODEL's own lens, as loaded: the shell the car draws is a copy of it, the doors after the body — the
+    //  same vertex the same number in both. 2026-12-03 – 12-07 the cabin's cut reordered the shell's: the lit faces were
+    //  moved onto other faces of it the first frame and checked only against that shell, they passed — whole cars dark)
+    if (!this.damage?.sim.rev) {
+      const own = L.check(m.body.attributes.position.array, m.glass.attributes.position?.array ?? null)
+      if (own.off > 1e-5) fails.push(`a lit vertex ${own.off} m off the model's own lens (the shell's vertices in another order?)`)
+    }
     // (the beams' starts and the pool: at the lamps, in the world — single-precision uniforms: under 0.01 mm)
     const u = atmos.uniforms, w = new GFX.Vector3(), q = this.root.quaternion, P = this.root.position
     const world = (k: number) => w.copy(L.at[k]!).applyQuaternion(q).add(P)

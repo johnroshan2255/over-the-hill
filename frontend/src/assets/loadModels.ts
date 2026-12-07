@@ -566,10 +566,18 @@ function lensKind(name: string, mat: string): 'head' | 'brake' | 'tail' | null {
 function lensesOf(geo: GFX.BufferGeometry, ranges: [start: number, count: number][], dir: -1 | 1, ofGlass: boolean): [Lens[], Lens[]] {
   const out: [Lens[], Lens[]] = [[], []]
   const pos = geo.getAttribute('position') as GFX.BufferAttribute | undefined, nor = geo.getAttribute('normal') as GFX.BufferAttribute | undefined
-  if (!pos || geo.index) return out
+  if (!pos) return out
   const P = pos.array as Float32Array
-  const tris: number[] = []
-  for (const [s0, n] of ranges) for (let i = 0; i + 2 < n; i += 3) tris.push(s0 + i)
+  // (each face its three corners. An INDEXED geometry — none since 2026-12-07: the cabin's cut, underCabin.dropHidden,
+  //  had indexed the body and every car's lamps were found none from 2026-12-03 — a lens's faces are the index's whose
+  //  three corners are all in its run)
+  const tris: [number, number, number][] = []
+  const I = geo.index?.array as ArrayLike<number> | undefined
+  if (I) {
+    const mine = new Uint8Array(pos.count)
+    for (const [s0, n] of ranges) mine.fill(1, s0, Math.min(pos.count, s0 + n))
+    for (let i = 0; i + 2 < I.length; i += 3) if (mine[I[i]] && mine[I[i + 1]] && mine[I[i + 2]]) tris.push([I[i], I[i + 1], I[i + 2]])
+  } else for (const [s0, n] of ranges) for (let i = 0; i + 2 < n; i += 3) tris.push([s0 + i, s0 + i + 1, s0 + i + 2])
   if (!tris.length) return out
   // the pieces: vertices at one place (to 0.1 mm) are one
   const at = new Map<string, number>(), parent: number[] = []
@@ -580,8 +588,8 @@ function lensesOf(geo: GFX.BufferGeometry, ranges: [start: number, count: number
     if (r === undefined) { r = parent.length; parent.push(r); at.set(k, r) }
     return r
   }
-  const triNode = tris.map((t) => { const a = node(t), b = node(t + 1), c = node(t + 2); parent[find(b)] = find(a); parent[find(c)] = find(a); return a })
-  const pieces = new Map<number, number[]>()
+  const triNode = tris.map(([p, q, r]) => { const a = node(p), b = node(q), c = node(r); parent[find(b)] = find(a); parent[find(c)] = find(a); return a })
+  const pieces = new Map<number, [number, number, number][]>()
   tris.forEach((t, i) => { const r = find(triNode[i]); pieces.set(r, [...(pieces.get(r) ?? []), t]) })
   const a = new GFX.Vector3(), b = new GFX.Vector3(), c = new GFX.Vector3(), n = new GFX.Vector3(), e1 = new GFX.Vector3(), e2 = new GFX.Vector3()
   const found: (Lens & { area: number })[] = []
@@ -589,9 +597,9 @@ function lensesOf(geo: GFX.BufferGeometry, ranges: [start: number, count: number
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], clo = [1e9, 1e9], chi = [-1e9, -1e9]
     const verts = new Uint32Array(list.length * 3)
     let cap = 0, vi = 0
-    for (const t of list) {
-      verts[vi++] = t; verts[vi++] = t + 1; verts[vi++] = t + 2
-      a.fromBufferAttribute(pos, t); b.fromBufferAttribute(pos, t + 1); c.fromBufferAttribute(pos, t + 2)
+    for (const [t0, t1, t2] of list) {
+      verts[vi++] = t0; verts[vi++] = t1; verts[vi++] = t2
+      a.fromBufferAttribute(pos, t0); b.fromBufferAttribute(pos, t1); c.fromBufferAttribute(pos, t2)
       for (const v of [a, b, c]) { lo[0] = Math.min(lo[0], v.x); lo[1] = Math.min(lo[1], v.y); lo[2] = Math.min(lo[2], v.z); hi[0] = Math.max(hi[0], v.x); hi[1] = Math.max(hi[1], v.y); hi[2] = Math.max(hi[2], v.z) }
       n.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a))
       const area = n.length() / 2
@@ -600,8 +608,8 @@ function lensesOf(geo: GFX.BufferGeometry, ranges: [start: number, count: number
       //  pane of glass is drawn from both sides and may be wound either way, the light is drawn from the front only)
       let nz = n.z / (area * 2)
       if (nor) {
-        e1.set(nor.getX(t) + nor.getX(t + 1) + nor.getX(t + 2), nor.getY(t) + nor.getY(t + 1) + nor.getY(t + 2), nor.getZ(t) + nor.getZ(t + 1) + nor.getZ(t + 2))
-        if (e1.dot(n) < 0) { nz = -nz; verts[vi - 2] = t + 2; verts[vi - 1] = t + 1 }
+        e1.set(nor.getX(t0) + nor.getX(t1) + nor.getX(t2), nor.getY(t0) + nor.getY(t1) + nor.getY(t2), nor.getZ(t0) + nor.getZ(t1) + nor.getZ(t2))
+        if (e1.dot(n) < 0) { nz = -nz; verts[vi - 2] = t2; verts[vi - 1] = t1 }
       }
       if (nz * dir < 0.7) continue
       cap += area

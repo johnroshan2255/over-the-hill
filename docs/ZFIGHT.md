@@ -96,6 +96,25 @@ turned out to be there.
   - Triangles, draws and files are unchanged.
 - **Checked by looking** with the pass on and off (shots): the logging truck, the Fork Lookout's tower from below, the fort's shed, a camp, the Drowned Truck, and the Boar, Eighty-Eight and Offroader driven and then seen up close. Nothing cracked or moved. The thin light lines between the fort shed's boards are the model's own, and look the same off.
 
+## The cut's cost: every car's lamps (2026-12-07)
+
+**Every car's head and tail lamps were dark from 2026-12-03 to 2026-12-07.** The cut under the cabin (`underCabin.ts
+dropHidden`) handed the body back INDEXED. The lamps' search (`loadModels.ts lensesOf`) took no indexed geometry: every
+car's lenses were "none" (the dev server's console: "steppe: no head lamp — no lens named …"). Found that way too, the
+body was then made a plain list again for the draw (`Vehicle.ts mergeParts` — the doors have no index) in the INDEX's
+order. The lamps hold their lenses' vertices by number (Lamps.ts), so on the damage's first sync (`follow`) the lenses'
+light was put on other faces of the body: white slivers by the wheels and the tail lamps, the lenses black.
+- **Fixed where it began:** a body with no index KEEPS none — a triangle cut away is made a point in its own place, the
+  pieces kept of one added after the last; every vertex keeps its number, on the model and in the drawn shell alike.
+  `lensesOf` reads an indexed geometry too since (none comes to it now).
+- **The check that missed it:** `lampCheck` compared the lit faces with the drawn shell — moved with them, they passed.
+  It also compares them with the MODEL's own lens now (an undamaged car): the old cut fails it, 3.42 m off.
+- **Checked:** `lampshot.mjs` all 21 cars ok, the steppe and the bronc lit at night (no slivers); `zfightcars.mjs` the
+  documented numbers to the cm² (boar, gelande, eightyeight, offroader, squarebody, wagon63; the steppe 298 → 0) — it
+  skips what writes no depth since: the lamps' lit faces and halos and the beams' cones (additive, drawn over their
+  lenses by design) were 6 m² of "flush" once the lamps came back. Cost: 105 vertices more on the steppe and the bronc,
+  801 on the off-roader (the cut triangles kept as points) — 0.2–0.8 % of a body.
+
 ## Bites
 
 - **Blender 5.2's glTF exporter loses vertex colours** on a mesh with several materials. With `export_vertex_color='ACTIVE'`, only the first material keeps its colours; every other one is written as 1.0. The houses came out white.
