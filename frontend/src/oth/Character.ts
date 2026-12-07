@@ -1559,7 +1559,7 @@ export class Character {
     const a = sp.array as Float32Array, base = this.shadowBase
     for (let i = 0; i < sp.count; i++) {
       const x = this.drawn.x + base[i * 3] * 0.9, z = this.drawn.z + base[i * 3 + 2] * 0.9
-      a[i * 3] = x; a[i * 3 + 1] = this.map.height(x, z) + 0.03; a[i * 3 + 2] = z
+      a[i * 3] = x; a[i * 3 + 1] = this.map.drawnHeight(x, z) + 0.03; a[i * 3 + 2] = z
     }
     sp.needsUpdate = true
     this.shadow.visible = this.root.visible && this.pos.y - this.map.height(this.pos.x, this.pos.z) < 2

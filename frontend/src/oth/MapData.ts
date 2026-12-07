@@ -639,6 +639,20 @@ export class MapData {
     return this.inBox(x, z) ? this.inner.sample(x, z) : this.far.sample(x, z)
   }
 
+  /** THE GROUND AS IT'S DRAWN (2026-12-07 — the user: "that thing near the car", a dark crescent cut into a mound
+   *  beside a wheel): Terrain.ts's patches are 2 m cells of flat triangles, split along alternating diagonals
+   *  ((i + j) odd: the anti-diagonal), their corners height() — inside a cell the bilinear height() lies up to tens of
+   *  cm off them where the ground curves hard (a mound's edge, a cut), and a sheet laid on height() went under the
+   *  drawn ground there. For what's laid ON the ground (the contact shadows, the strips' marks): this, the triangles'
+   *  own height — exact at the finest level, where they're close enough to be seen. Four height() reads. */
+  drawnHeight(x: number, z: number): number {
+    const fh = this.farHalf, fx = (x + fh) * 0.5, fz = (z + fh) * 0.5
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, x0 = i * 2 - fh, z0 = j * 2 - fh
+    const h00 = this.height(x0, z0), h10 = this.height(x0 + 2, z0), h01 = this.height(x0, z0 + 2), h11 = this.height(x0 + 2, z0 + 2)
+    if ((i + j) & 1) return tx + tz <= 1 ? h00 + (h10 - h00) * tx + (h01 - h00) * tz : h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz)
+    return tx >= tz ? h00 + (h10 - h00) * tx + (h11 - h10) * tz : h00 + (h01 - h00) * tz + (h11 - h01) * tx
+  }
+
   /** Coarse distance fields (4 m cells over the box, m, capped — mapPrep.ts): to the nearest TRACK centre line
    *  (≤ 48 m) and to the RIVER / lake shore (≤ 80 m) — the woods, bushes and boulders line the tracks and the banks. */
   private readonly trackFar: Float32Array

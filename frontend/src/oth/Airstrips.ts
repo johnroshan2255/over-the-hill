@@ -184,7 +184,7 @@ export class Airstrips {
       const box = new GFX.Box3()
       for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
         const u = -L / 2 + i * du, v = -W / 2 + j * dv, [x, z] = f.at(u, v), k = i * nv + j
-        pos[k * 3] = x; pos[k * 3 + 1] = map.height(x, z) + 0.03; pos[k * 3 + 2] = z
+        pos[k * 3] = x; pos[k * 3 + 1] = map.drawnHeight(x, z) + 0.03; pos[k * 3 + 2] = z
         uv[k * 2] = u; uv[k * 2 + 1] = v
         box.expandByPoint(new GFX.Vector3(x, pos[k * 3 + 1], z))
       }

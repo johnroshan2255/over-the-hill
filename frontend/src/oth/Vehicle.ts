@@ -979,7 +979,7 @@ export class Vehicle {
     for (let i = 0; i < sp.count; i++) {
       const lx = base[i * 3] * this.shadowSize.x, lz = base[i * 3 + 2] * this.shadowSize.z
       const x = this.pos.x + lx * cs + lz * sn, z = this.pos.z - lx * sn + lz * cs
-      a[i * 3] = x; a[i * 3 + 1] = this.map.height(x, z) + 0.04; a[i * 3 + 2] = z
+      a[i * 3] = x; a[i * 3 + 1] = this.map.drawnHeight(x, z) + 0.04; a[i * 3 + 2] = z
     }
     sp.needsUpdate = true
     this.shadow.visible = this.pos.y - this.map.height(this.pos.x, this.pos.z) < 3 // (none in the air)
@@ -2141,7 +2141,7 @@ export class RemoteCar {
     for (let i = 0; i < sp.count; i++) {
       const lx = base[i * 3] * this.shadowSize.x, lz = base[i * 3 + 2] * this.shadowSize.z
       const x = p[0] + lx * cs + lz * sn, z = p[2] - lx * sn + lz * cs
-      a[i * 3] = x; a[i * 3 + 1] = this.map.height(x, z) + 0.04; a[i * 3 + 2] = z
+      a[i * 3] = x; a[i * 3 + 1] = this.map.drawnHeight(x, z) + 0.04; a[i * 3 + 2] = z
     }
     sp.needsUpdate = true
   }

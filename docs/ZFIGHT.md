@@ -154,3 +154,11 @@ square centimetre, inside their own grips. What's real is the list below, all sm
 - The trapper's cabin's logs (tubes): 18 pairs.
 - Far pieces moved whole after the collapse by 2–10 cm (about a pixel at 70 m); the eave's last strip of deck deleted with the sheet that mostly covered it.
 - The car's slivers along the cabin's edges, under a dent.
+
+## What lies ON the ground (2026-12-07 — "that thing near the car")
+- A dark crescent beside a wheel on the start's mounds: the car's contact shadow cut by the ground. The sheets laid on the ground (the
+  cars', bikes' and walkers' contact shadows, the strips' marks) took `MapData.height` — bilinear in each 2 m cell — while the
+  ground is DRAWN as two flat triangles a cell (`Terrain.ts`, diagonals alternating): where it curves hard the two part by up
+  to 0.3–0.4 m (the mounds, a track's cut), and a sheet 4 cm up went under. Now they take `MapData.drawnHeight` — the
+  triangles' own height (four `height()` reads; 225 vertices a car). Checked by a red sheet 1 cm over the worst spot: on
+  `height()` the ground cut crescents through it, on `drawnHeight()` none.

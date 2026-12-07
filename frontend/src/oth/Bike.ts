@@ -593,7 +593,7 @@ function buildBikeView(G: MtbGeometry, O: ViewOpts) {
       for (let i = 0; i < sp.count; i++) {
         const lx = base[i * 3] * 0.9, lz = base[i * 3 + 2] * 2.1
         const x = this.pos.x + lx * cs + lz * sn, z = this.pos.z - lx * sn + lz * cs
-        a[i * 3] = x; a[i * 3 + 1] = this.map.height(x, z) + 0.03; a[i * 3 + 2] = z
+        a[i * 3] = x; a[i * 3 + 1] = this.map.drawnHeight(x, z) + 0.03; a[i * 3 + 2] = z
       }
       sp.needsUpdate = true
       this.shadow.visible = this.root.visible && this.pos.y - this.map.height(this.pos.x, this.pos.z) < 2.5
@@ -772,7 +772,7 @@ function buildBikeView(G: MtbGeometry, O: ViewOpts) {
       for (let i = 0; i < sp.count; i++) {
         const lx = base[i * 3] * 0.9, lz = base[i * 3 + 2] * 2.1
         const px = x + lx * cs + lz * sn, pz = z - lx * sn + lz * cs
-        a[i * 3] = px; a[i * 3 + 1] = this.map.height(px, pz) + 0.03; a[i * 3 + 2] = pz
+        a[i * 3] = px; a[i * 3 + 1] = this.map.drawnHeight(px, pz) + 0.03; a[i * 3 + 2] = pz
       }
       sp.needsUpdate = true
       this.shadow.visible = y - this.map.height(x, z) < 2
