@@ -51,7 +51,7 @@ export class Chart {
     const cell = (2 * half) / S
     const H = new Float32Array(S * S)
     for (let j = 0; j < S; j++) {
-      for (let i = 0; i < S; i++) H[j * S + i] = map.height(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell)
+      for (let i = 0; i < S; i++) H[j * S + i] = map.coarseHeight(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell)
       yield   // (every row: on a PC the far chart's row is 1 536 heights)
     }
     for (let j = 0; j < S; j++) {
@@ -99,7 +99,7 @@ export class Chart {
     const S = canvas.width, g = canvas.getContext('2d')!, img = g.createImageData(S, S), half = map.play, cell = (2 * half) / S
     const H = new Float32Array(S * S)
     for (let j = 0; j < S; j++) {
-      for (let i = 0; i < S; i++) H[j * S + i] = map.height(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell)
+      for (let i = 0; i < S; i++) H[j * S + i] = map.coarseHeight(-half + (i + 0.5) * cell, -half + (j + 0.5) * cell)
       yield   // (every row: on a PC the far chart's row is 1 536 heights)
     }
     for (let j = 0; j < S; j++) {

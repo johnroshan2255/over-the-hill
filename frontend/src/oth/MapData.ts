@@ -5,6 +5,7 @@ import { gameParams } from '../settings'
 import { LOOK } from './Atmosphere'
 import { samplePaint } from './noiseTex'
 import { OBARE_T } from './Terrain'
+import { OCROP_LO, OCROP_ON, ocropH, ocropW } from './ocrop'
 import { isleOf, onIsle } from './isle'
 
 const OBARE = gameParams().get('orock2') !== '0'
@@ -636,7 +637,110 @@ export class MapData {
 
   /** Ground height (m) — the box's 2 m grid inside it, the world's 16 m grid outside (they agree at the rim). */
   height(x: number, z: number): number {
-    return this.inBox(x, z) ? this.inner.sample(x, z) : this.far.sample(x, z)
+    if (this.inBox(x, z)) return this.inner.sample(x, z)
+    const h = this.far.sample(x, z)
+    if (!OCROP_ON) return h
+    // (the outland's rock raised into outcrops — ocrop.ts, as the drawn ground's terrainHeight: read as the drawn
+    //  ground holds it — its value at the 2 m lattice's corners, where the terrain's vertices and the physics'
+    //  heightfields take it, bilinear between: as the valley's outcrops, baked into its 2 m grid, are read)
+    const fh = this.farHalf, fx = (x + fh) * 0.5, fz = (z + fh) * 0.5, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j
+    // (the 2 m cell lies in one 8 m texel cell of the rock, B — both lattices on farHalf: its four texels read once;
+    //  none over OCROP_LO, no outcrop at any corner)
+    const f = this.far, n = f.n, ti = Math.min(n - 2, i >> 2), tj = Math.min(n - 2, j >> 2), a = (tj * n + ti) * 4 + 2, N = f.nb
+    if (f.ch !== 4) return h
+    const t00 = N[a], t10 = N[a + 4], t01 = N[a + n * 4], t11 = N[a + n * 4 + 4], lo = OCROP_LO * 255
+    if (t00 <= lo && t10 <= lo && t01 <= lo && t11 <= lo) return h
+    const c = this.ocChunk(i >> 5, j >> 5, true)
+    if (c === null) return h
+    if (c === undefined) {
+      // (a lone read — the placers' wide scans: the four corners worked out, no chunk made for them)
+      const sx = (i & 3) * 0.25, sz = (j & 3) * 0.25, x0 = i * 2 - fh, z0 = j * 2 - fh
+      const k = (p: number, q: number, cx: number, cz: number) => {
+        const b = ((t00 * (1 - p) + t10 * p) * (1 - q) + (t01 * (1 - p) + t11 * p) * q) / 255
+        return b > OCROP_LO ? ocropH(cx, cz, ocropW(b)) : 0
+      }
+      return h + (k(sx, sz, x0, z0) * (1 - u) + k(sx + 0.25, sz, x0 + 2, z0) * u) * (1 - v) + (k(sx, sz + 0.25, x0, z0 + 2) * (1 - u) + k(sx + 0.25, sz + 0.25, x0 + 2, z0 + 2) * u) * v
+    }
+    const o = (j & 31) * 33 + (i & 31)
+    return h + (c[o] * (1 - u) + c[o + 1] * u) * (1 - v) + (c[o + 33] * (1 - u) + c[o + 34] * u) * v
+  }
+  /** The ground WITHOUT the outland's outcrops (ocrop.ts): for what reads the land at large — the chart, the mask's
+   *  altitude — and no finer than its 8 m grid: their 2 m of rock would only cost it the cache (MapData.ocChunk). */
+  coarseHeight(x: number, z: number): number { return this.inBox(x, z) ? this.inner.sample(x, z) : this.far.sample(x, z) }
+  /** The outcrops' rise at the 2 m lattice's point (i, j) — (i · 2 − farHalf, j · 2 − farHalf). */
+  ocropAt(i: number, j: number): number {
+    if (!OCROP_ON) return 0
+    const c = this.ocChunk(i >> 5, j >> 5)
+    return c === null ? 0 : c[(j & 31) * 33 + (i & 31)]
+  }
+  /** THE OUTCROPS CACHED (2026-12-08): their rise on the 2 m lattice a 64 m chunk at a time (33 × 33 — its last row
+   *  and column the next's first, so a cell's four corners are one chunk's), null where no rock is near — made when
+   *  asked for again and again (~0.1 ms), the oldest dropped past 768 (3.3 MB). height() then 0.25 µs, not 2.4, out there. */
+  private ocChunk(ci: number, cj: number, lazy: true): Float32Array | null | undefined
+  private ocChunk(ci: number, cj: number): Float32Array | null
+  private ocChunk(ci: number, cj: number, lazy = false): Float32Array | null | undefined {
+    const key = ci * 8192 + cj, had = this.ocChunks.get(key)
+    if (had !== undefined) return had
+    // (LAZY — height(): made the 48th time it's asked — a chunk is 1 089 points, a lone read 4; the placers' wide scans' reads made 210 000 chunks of a load, 10 s)
+    if (lazy) {
+      const m = this.ocMiss, n = (m.get(key) ?? 0) + 1
+      if (n < 48) { if (m.size > 65536) m.clear(); m.set(key, n); return undefined }
+      m.delete(key)
+    }
+    const fh = this.farHalf, x0 = ci * 64 - fh, z0 = cj * 64 - fh, f = this.far
+    // (any rock: the 8 m texels over it — the chunks lie on them, so the bilinear rock's highest is at one)
+    let any = false
+    for (let z = z0; z <= z0 + 64 && !any; z += 8) for (let x = x0; x <= x0 + 64; x += 8) if (f.blue(x, z) > OCROP_LO) { any = true; break }
+    let c: Float32Array | null = null
+    if (any) {
+      c = new Float32Array(33 * 33)
+      // (by its 8 m texel cells — 4 × 4 points each, the last row and column the next cell's first: B bilinear in each)
+      const n = f.n, N = f.nb, lo = OCROP_LO * 255, ti0 = ci * 8, tj0 = cj * 8
+      for (let jj = 0; jj < 33; jj++) {
+        const tj = Math.min(n - 2, tj0 + Math.min(7, jj >> 2)), q = (jj - (tj - tj0) * 4) * 0.25, z = z0 + jj * 2
+        for (let ii = 0; ii < 33; ii++) {
+          const ti = Math.min(n - 2, ti0 + Math.min(7, ii >> 2)), p = (ii - (ti - ti0) * 4) * 0.25, a = (tj * n + ti) * 4 + 2
+          const t00 = N[a], t10 = N[a + 4], t01 = N[a + n * 4], t11 = N[a + n * 4 + 4]
+          if (t00 <= lo && t10 <= lo && t01 <= lo && t11 <= lo) continue
+          const b = ((t00 * (1 - p) + t10 * p) * (1 - q) + (t01 * (1 - p) + t11 * p) * q) / 255
+          if (b > OCROP_LO) c[jj * 33 + ii] = ocropH(x0 + ii * 2, z, ocropW(b))
+        }
+      }
+    }
+    if (this.ocChunks.size >= 768) this.ocChunks.delete(this.ocChunks.keys().next().value as number)
+    this.ocChunks.set(key, c)
+    return c
+  }
+  private readonly ocChunks = new Map<number, Float32Array | null>()
+  /** NO OUTCROPS WITHIN r of (x, z) — a place planned after the map's preparation (Wardens.ts: a town): the rock (B)
+   *  let down under the paint's bare rock there (as by a way — mapPrep.outcropRock), eased back over 14 m; the chunks
+   *  over it forgotten, the texture sent again. Before anything stands there: the plan's own pieces read height() after. */
+  keepOutcrops(x: number, z: number, r: number): void {
+    const f = this.far
+    if (!OCROP_ON || f.ch !== 4) return
+    const n = f.n, N = f.nb, WAY = 51, R = r + 14, sm = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
+    const i0 = Math.max(0, Math.floor((x - R - f.origin) / f.step)), i1 = Math.min(n - 1, Math.ceil((x + R - f.origin) / f.step))
+    const j0 = Math.max(0, Math.floor((z - R - f.origin) / f.step)), j1 = Math.min(n - 1, Math.ceil((z + R - f.origin) / f.step))
+    let changed = false
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const a = (j * n + i) * 4 + 2, b = N[a]
+      if (b <= WAY) continue
+      const d = Math.hypot(f.origin + i * f.step - x, f.origin + j * f.step - z)
+      if (d >= R) continue
+      N[a] = Math.round(WAY + (b - WAY) * sm(r, R, d)); changed = true
+    }
+    if (!changed) return
+    const fh = this.farHalf
+    for (let cj = Math.floor((z - R - 8 + fh) / 64); cj <= Math.floor((z + R + 8 + fh) / 64); cj++) for (let ci = Math.floor((x - R - 8 + fh) / 64); ci <= Math.floor((x + R + 8 + fh) / 64); ci++) { this.ocChunks.delete(ci * 8192 + cj); this.ocMiss.delete(ci * 8192 + cj) }
+    f.normalTex.needsUpdate = true
+  }
+  private readonly ocMiss = new Map<number, number>()
+  /** Whether the outland's outcrops rise anywhere in x0 … x0 + size, z0 … z0 + size (the rock read on its 8 m grid) —
+   *  the physics' tiles there take 2 m cells. */
+  outcropsIn(x0: number, z0: number, size: number): boolean {
+    if (!OCROP_ON) return false
+    for (let z = z0 - 8; z <= z0 + size + 8; z += 8) for (let x = x0 - 8; x <= x0 + size + 8; x += 8) if (!this.inBox(x, z) && this.far.blue(x, z) > OCROP_LO) return true
+    return false
   }
 
   /** THE GROUND AS IT'S DRAWN (2026-12-07 — the user: "that thing near the car", a dark crescent cut into a mound
@@ -645,10 +749,15 @@ export class MapData {
    *  cm off them where the ground curves hard (a mound's edge, a cut), and a sheet laid on height() went under the
    *  drawn ground there. For what's laid ON the ground (the contact shadows, the strips' marks): this, the triangles'
    *  own height — exact at the finest level, where they're close enough to be seen. Four height() reads. */
+  /** height() at the 2 m lattice's point (i, j) — (x, z) — read straight: the box's grid, or the world's and the outcrops'
+   *  cached rise (2026-12-08: the cars' contact shadows ask ~300 corners a frame — four full height() reads each). */
+  private latticeHeight(i: number, j: number, x: number, z: number): number {
+    return this.inBox(x, z) ? this.inner.sample(x, z) : this.far.sample(x, z) + this.ocropAt(i, j)
+  }
   drawnHeight(x: number, z: number): number {
     const fh = this.farHalf, fx = (x + fh) * 0.5, fz = (z + fh) * 0.5
     const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, x0 = i * 2 - fh, z0 = j * 2 - fh
-    const h00 = this.height(x0, z0), h10 = this.height(x0 + 2, z0), h01 = this.height(x0, z0 + 2), h11 = this.height(x0 + 2, z0 + 2)
+    const h00 = this.latticeHeight(i, j, x0, z0), h10 = this.latticeHeight(i + 1, j, x0 + 2, z0), h01 = this.latticeHeight(i, j + 1, x0, z0 + 2), h11 = this.latticeHeight(i + 1, j + 1, x0 + 2, z0 + 2)
     if ((i + j) & 1) return tx + tz <= 1 ? h00 + (h10 - h00) * tx + (h01 - h00) * tz : h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz)
     return tx >= tz ? h00 + (h10 - h00) * tx + (h11 - h10) * tz : h00 + (h01 - h00) * tz + (h11 - h01) * tx
   }
@@ -765,7 +874,7 @@ export class MapData {
    *  samplePaint) and the world grid's normals. The boulder field's stony bed is left out (Rocks.ts has its own). */
   outlandMaskAt(x: number, z: number, out: [number, number, number, number]): [number, number, number, number] {
     const big = samplePaint(x / 389 + 0.37, z / 389 + 0.59, this._pb), mid = samplePaint(x / 71, z / 71, this._pm)
-    const steep = this.far.steep(x, z), h = this.height(x, z), sm = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
+    const steep = this.far.steep(x, z), h = this.coarseHeight(x, z), sm = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
     let rock = Math.min(1, sm(0.1, 0.24, steep + (big[2] - 0.5) * 0.12) + sm(700, 1100, h) * sm(0.04, 0.14, steep))
     let forest = sm(0.52, 0.62, big[0] + mid[1] * 0.25) * (1 - sm(560, 820, h + (mid[0] - 0.5) * 160))
     if (OBARE) {

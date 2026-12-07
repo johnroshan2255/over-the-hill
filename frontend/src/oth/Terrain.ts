@@ -5,6 +5,7 @@ import type { MapData } from './MapData'
 import { ROAD_REACH, ROAD_STEP } from './mapPrep'
 import { PATH_HW, PATH_REACH } from './paths'
 import { PAINT_GLSL } from './paint'
+import { NFAR_DECL, OCROP_GLSL, OCROP_HI, OCROP_LO, OCROP_MAX, ocropDefines } from './ocrop'
 import { ROCK_RELIEF_GLSL } from './rockRelief'
 import type { Tier } from './quality'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
@@ -149,7 +150,7 @@ export class Terrain {
       uShore0: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore1: { value: new GFX.Vector4(0, 0, 0, 0) },
       uShore2: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore3: { value: new GFX.Vector4(0, 0, 0, 0) },
     }
-    const defines: Record<string, string> = { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(gameParams().get('painttri') === '0' ? { OTH_PAINT_FLAT: '' } : {}), ...(gameParams().get('wallN') === '0' ? { OTH_WALLN_OFF: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...shapeDefines(), ...rimDefines(), ...farFieldDefines() }
+    const defines: Record<string, string> = { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(gameParams().get('painttri') === '0' ? { OTH_PAINT_FLAT: '' } : {}), ...(gameParams().get('wallN') === '0' ? { OTH_WALLN_OFF: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...shapeDefines(), ...rimDefines(), ...farFieldDefines(), ...ocropDefines() }
     if (tier.groundCache > 0 && gameParams().get('gcache') !== '0') {
       this.cache = new GroundCache(renderer, tier.groundCache, 2 * map.farHalf, this.uniforms, defines, HEIGHT_GLSL, SURF_GLSL)
       Object.assign(this.uniforms, this.cache.uniforms)
@@ -287,14 +288,14 @@ export class Terrain {
     if (x0 >= -this.origin || z0 >= -this.origin) return // past the world's edge
     const c = 2 ** (this.levels - level), k = j * c + i
     this.box.min.set(x0, this.minH[level][k] - 1, z0)
-    this.box.max.set(x0 + size, this.maxH[level][k] + 1, z0 + size)
+    this.box.max.set(x0 + size, this.maxH[level][k] + 1 + OCROP_MAX, z0 + size)   // (+ the outland's outcrops — ocrop.ts)
     if (!this.frustum.intersectsBox(this.box)) return
     const dx = Math.max(x0 - this.cx, 0, this.cx - x0 - size), dz = Math.max(z0 - this.cz, 0, this.cz - z0 - size)
     const dh = Math.sqrt(dx * dx + dz * dz)
     // BEHIND THE HILLS: a node whose highest point stays under the horizon (Horizon.ts) is skipped with all it holds —
     // judged with its top raised 3 m + 1.5 % of its distance (the horizon is rebuilt every 4 m the camera moves: a
     // ridge's far side must never open as a hole between two rebuilds)
-    if (this.horizon && dh > 60 && this.horizon.hidden(x0, z0, x0 + size, z0 + size, this.maxH[level][k] + 3 + dh * 0.015)) { this.occluded++; return }
+    if (this.horizon && dh > 60 && this.horizon.hidden(x0, z0, x0 + size, z0 + size, this.maxH[level][k] + 3 + OCROP_MAX + dh * 0.015)) { this.occluded++; return }
     if (level > 0) {
       const d = Math.sqrt(dh * dh + this.agl2)
       if (d < this.near * 2 ** (level - 1)) {
@@ -359,8 +360,18 @@ bool inBox(vec2 xz) {
   float e = uBoxHalf - uInGrid.y;
   return abs(xz.x) < e && abs(xz.y) < e;
 }
+#ifdef OTH_OCROP
+${NFAR_DECL}
+${OCROP_GLSL}
+#endif
 float terrainHeight(vec2 xz) {
-  return inBox(xz) ? gridHeight(uHIn, uInGrid, uInScale, xz) : gridHeight(uHFar, uFarGrid, uFarScale, xz);
+  if (inBox(xz)) return gridHeight(uHIn, uInGrid, uInScale, xz);
+#ifdef OTH_OCROP
+  // (the outland's rock raised into outcrops — ocrop.ts, as MapData.height)
+  return gridHeight(uHFar, uFarGrid, uFarScale, xz) + ocropH(xz);
+#else
+  return gridHeight(uHFar, uFarGrid, uFarScale, xz);
+#endif
 }
 // THE GROUND'S SMALL SHAPES (2026-11-06, the user: "in the grass fields it all looks a plane, but there are bumps and
 // dips and shallow hollows we can't tell"): how far xz lies above (+) or below (−) the ground round it (m) — rings at
@@ -629,7 +640,7 @@ float earlySnow(vec2 xz, float h, float steep, float nBig, float nMid, float nFi
 
 export const SURF_GLSL = /* glsl */ `
 uniform sampler2D uNIn;
-uniform sampler2D uNFar;
+${NFAR_DECL}
 uniform sampler2D uMask;
 uniform sampler2D uTrail;
 uniform vec4 uMaskGrid;
@@ -649,12 +660,29 @@ bool inTheBox(vec2 xz) { float e = uBoxHalf - uInGrid.y; return abs(xz.x) < e &&
 // is lit column by column — its slope jumps at every texel, a vertical band of light each 8 m down a cliff. Past ~50°
 // it is read from the next mips too (the columns' normals averaged across their neighbours), blended in with the
 // steepness — the flatter ground as it was. ?wallN=0: off (the A/B)
+#ifdef OTH_OCROP
+${OCROP_GLSL}
+#endif
 vec3 farNormal(vec2 xz) {
   vec2 uv = gridUv(uFarGrid, xz);
-  vec3 n = unpackN(texture(uNFar, uv, 0.0).rg);
+  vec4 t0 = texture(uNFar, uv, 0.0);
+  vec3 n = unpackN(t0.rg);
 #ifndef OTH_WALLN_OFF
   float k = smoothstep(0.3, 0.5, 1.0 - n.y);
   if (k > 0.0) n = normalize(mix(n, unpackN(texture(uNFar, uv, 1.6).rg), k));
+#endif
+#ifdef OTH_OCROP
+  // (THE OUTCROPS' SLOPE — ocrop.ts: their shape is in the drawn heights, not in the 8 m grid's normals; added here,
+  //  its steps a metre apart — where the rock is (B) within reach of them only; the weights read filtered, one fetch
+  //  each, not the vertices' four texels: the same within a hair at a pixel)
+  if (t0.b > ${(OCROP_LO - 0.13).toFixed(3)}) {
+    vec2 ex = xz + vec2(1.0, 0.0), ez = xz + vec2(0.0, 1.0);
+    float h0 = ocropHw(xz, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, t0.b));
+    float hx = ocropHw(ex, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, texture(uNFar, gridUv(uFarGrid, ex), 0.0).b));
+    float hz = ocropHw(ez, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, texture(uNFar, gridUv(uFarGrid, ez), 0.0).b));
+    float ny = max(n.y, 0.2);
+    n = normalize(vec3(n.x / ny - (hx - h0), 1.0, n.z / ny - (hz - h0)));
+  }
 #endif
   return n;
 }

@@ -368,6 +368,10 @@ outside it will look real"*.
   repair shops (40 m), the bridges' ends (14 m), the start's road and pad (16 m), the island's box (+ 20 m). Written into
   the inner grid (2 m) before the normals; the physics reads the same grid. The prep's cache key includes it.
   `?outcrops=0`: the old ground (the A/B); `?prepcache=0`: the prep run again, the cache not read.
+- **… AND THE OUTLAND'S** (2026-12-08 — the user: "the same method in all the game"): the same shape, the same noise,
+  out there as a function — its grid is 8 m — added wherever the ground is read (`src/oth/ocrop.ts`: `MapData.height`,
+  `terrainHeight`, the normal), weighted by the rock in the world grid's B (the knolls' caps, the slope's rock 25–40°);
+  none by a road, a narrow way or a place, the Wardens' plan as it was. `?ocrop=0` the A/B. docs/REST.md (2026-12-08).
 - **The rock's look KEPT AS IT WAS** (the same day, the user: "what i asked … was a flat ground with rock texture, so i
   want it to be not flat … not to change how it looks"): a broad slab-and-fissure relief added to the rock's shader
   (`rockBroad`) was taken out again — the height is the GROUND's (the outcrops above), the shader the one from before.

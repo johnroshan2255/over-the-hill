@@ -49,6 +49,8 @@ export class OthPhysics {
    *  world's grid, FAR_TILE m each, streamed round the car as the box's are. Until now there were none: out there a
    *  car had no wheel on anything — it fell through the drawn ground and was set back on it, over and over. */
   private readonly farTiles = new Map<number, RAPIER.RigidBody>()
+  /** Far tiles being filled a few rows a frame (the outcrops' 2 m cells: 16 641 heights — ~12 ms on a phone at once). */
+  private farPending: { k: number; x0: number; z0: number; cells: number; hf: Float32Array; row: number }[] = []
   private lastFar = Number.NaN
   /** The rocks near the car: one collider each — a STACK one per slab (its slabs' own hulls). */
   private readonly rocks = new Map<number, RAPIER.Collider[]>()
@@ -102,7 +104,7 @@ export class OthPhysics {
     const W = this.pw.world
     for (const b of this.tiles.values()) W.removeRigidBody(b)
     for (const b of this.farTiles.values()) W.removeRigidBody(b)
-    this.farTiles.clear(); this.lastFar = Number.NaN
+    this.farTiles.clear(); this.lastFar = Number.NaN; this.farPending = []
     for (const c of [...[...this.rocks.values()].flat(), ...this.trunks.values(), ...this.propCols.values()]) W.removeCollider(c, false)
     for (const b of this.statics) W.removeRigidBody(b)
     this.tiles.clear(); this.rocks.clear(); this.trunks.clear(); this.propCols.clear()
@@ -258,10 +260,12 @@ export class OthPhysics {
           if (x0 >= -hb && x0 + FAR_TILE <= hb && z0 >= -hb && z0 + FAR_TILE <= hb) continue   // (the box's own ground)
           const k = i * 1024 + j
           want.add(k)
-          if (!this.farTiles.has(k)) this.farTiles.set(k, this.buildFarTile(x0, z0))
+          if (!this.farTiles.has(k) && !this.farPending.some((q) => q.k === k)) this.farPending.push(this.farStart(k, x0, z0))
         }
         for (const [k, b2] of this.farTiles) if (!want.has(k)) { this.pw.world.removeRigidBody(b2); this.farTiles.delete(k) }
+        this.farPending = this.farPending.filter((q) => want.has(q.k))
       }
+      this.farWork(x, z, t0)
     }
     // the rocks, props and trunks: what's near looked up in the grid when the car is in another 40 m cell
     // (and every 10 m the car goes: a cell's change alone let a car within one cell go ~50 m with what's at the reach's
@@ -499,13 +503,40 @@ export class OthPhysics {
    *  draws and asks it (MapData.height: the world's 8 m grid read bilinear), sampled every 4 m: a heightfield's two
    *  triangles a cell then lie within a few centimetres of that surface (at the grid's own 8 m a twisted cell stood
    *  half a metre off it). */
-  private buildFarTile(x0: number, z0: number): RAPIER.RigidBody {
-    const V = FAR_CELLS + 1, st = FAR_TILE / FAR_CELLS, map = this.map
+  // (2 m cells where the outland's outcrops rise — ocrop.ts: shapes a few metres across, the drawn ground's own cells)
+  private farStart(k: number, x0: number, z0: number) {
+    const cells = this.map.outcropsIn(x0, z0, FAR_TILE) ? FAR_TILE / 2 : FAR_CELLS
+    return { k, x0, z0, cells, hf: new Float32Array((cells + 1) * (cells + 1)), row: 0 }
+  }
+  /** The pending far tiles filled within the budget — a tile the car is on or within 48 m of at once, whatever it costs
+   *  (a respawn, a jump across the map): the ring's next row is a whole tile ahead of the car when it's asked for. */
+  private farWork(x: number, z: number, t0: number): void {
+    while (this.farPending.length) {
+      // (the nearest first)
+      let bi = 0, bd = Infinity
+      for (let i = 0; i < this.farPending.length; i++) {
+        const q = this.farPending[i], dx = Math.max(q.x0 - x, 0, x - q.x0 - FAR_TILE), dz = Math.max(q.z0 - z, 0, z - q.z0 - FAR_TILE), d = Math.hypot(dx, dz)
+        if (d < bd) { bd = d; bi = i }
+      }
+      const q = this.farPending[bi], urgent = bd < 48, V = q.cells + 1, st = FAR_TILE / q.cells, map = this.map
+      // (on the 2 m lattice: the far grid's height and the outcrops' cached rise there, no bilinear between)
+      const fh = map.farHalf, li = (q.x0 + fh) / 2, lj = (q.z0 + fh) / 2, s2 = st / 2
+      while (q.row < V) {
+        if (!urgent && performance.now() - t0 > BUDGET_MS) return
+        const iz = q.row++
+        for (let ix = 0; ix < V; ix++) {
+          const px = q.x0 + ix * st, pz = q.z0 + iz * st
+          q.hf[ix * V + iz] = map.inBox(px, pz) ? map.height(px, pz) : map.far.sample(px, pz) + map.ocropAt(li + ix * s2, lj + iz * s2)
+        }
+      }
+      this.farPending.splice(bi, 1)
+      this.farTiles.set(q.k, this.buildFarTile(q.x0, q.z0, q.cells, q.hf))
+    }
+  }
+  private buildFarTile(x0: number, z0: number, cells: number, hf: Float32Array): RAPIER.RigidBody {
     const body = this.pw.world.createRigidBody(this.R.RigidBodyDesc.fixed().setTranslation(x0 + FAR_TILE / 2, 0, z0 + FAR_TILE / 2))
-    const hf = new Float32Array(V * V)
-    for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) hf[ix * V + iz] = map.height(x0 + ix * st, z0 + iz * st)
     this.pw.world.createCollider(
-      this.R.ColliderDesc.heightfield(FAR_CELLS, FAR_CELLS, hf, { x: FAR_TILE, y: 1, z: FAR_TILE })
+      this.R.ColliderDesc.heightfield(cells, cells, hf, { x: FAR_TILE, y: 1, z: FAR_TILE })
         .setCollisionGroups(group(Groups.Terrain, 0xffff & ~Groups.VehicleMesh))
         .setFriction(0.9),
       body,

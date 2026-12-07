@@ -13,6 +13,7 @@ import { isleBox, isleBridge, isleHeight, isleMask, isleOf, isleRoads } from './
 import { VALLEY_REGIONS } from './Regions'
 import { SHOPS } from './shopDefs'
 import AIRSTRIPS from './airstrips.json'
+import { OCROP_LO } from './ocrop'
 import { keep, kept, keyOf, warmKept, type KeptPrep } from './prepCache'
 
 /** Everything MapData and Terrain need, the arrays transferable. */
@@ -1392,6 +1393,65 @@ export function outlandRock(meta: MapMeta, farH: Float32Array): Uint8Array {
   }
   return out
 }
+/** THE OUTLAND'S OUTCROPS' ROCK (ocrop.ts — 2026-12-08): B (the knolls' caps) joined by the rock the paint lays by the
+ *  slope (Terrain.ts: steep 0.1 … 0.24 — 25° … 40°; none on the cliffs past ~45°, which keep their strata) — there the
+ *  ground is painted rock already, nothing shows but the outcrops; then where they mustn't rise — the roads, the places
+ *  and the landmarks, the strips, the sunk courts and the vales, the lakes — B held at OCROP_LO, eased in over 14 m;
+ *  by the roads and the narrow ways lower, to 0.2 — under the paint's bare rock (2026-12-08: the user's frame, a
+ *  track across a flat grey sheet): the way runs through the ground's own, the outcrops rise past it. The valley's rockOutcrops keeps the same. */
+export function outcropRock(meta: MapMeta, farH: Float32Array, rock: Uint8Array, vales: { x: number; z: number; r: number }[], courts: { x: number; z: number }[]): void {
+  const g = meta.far, n = g.n, st = g.step, lo = Math.round(OCROP_LO * 255)
+  // (by a way: under the outland paint's lowest bare rock — OBARE_T 0.45 less its noise's 0.225)
+  const WAY = 51
+  const pts: [number, number, number][] = []
+  const half = -meta.inner.origin
+  for (const L of meta.landmarks ?? []) if (Math.max(Math.abs(L.x), Math.abs(L.z)) > half - 400) pts.push([L.x, L.z, (L.r || 10) + 8])
+  for (const p of meta.outland?.places ?? []) pts.push([p.x, p.z, (p.r || 20) + 8])
+  pts.push(...stripKeep(8))
+  for (const v of vales) pts.push([v.x, v.z, v.r + 30])
+  for (const c of courts) pts.push([c.x, c.z, 40])
+  for (const L of meta.outland?.lakes ?? []) { const x1 = L.x1 ?? L.x, z1 = L.z1 ?? L.z; for (let t = 0; t <= 1.0001; t += 0.125) pts.push([L.x + (x1 - L.x) * t, L.z + (z1 - L.z) * t, L.r + 20]) }
+  // (the narrow ways apart: by them the rock is let down further — WAY, under the paint's bare rock)
+  const ways: [number, number, number][] = []
+  // (every 4 m along them: their points lie up to tens of metres apart; 13 m — the 8 m grid read bilinear reaches ~11 m
+  //  past a texel held)
+  for (const line of meta.paths?.lines ?? []) for (let i = 0; i < line.length; i++) {
+    const [x, z] = line[i]
+    ways.push([x, z, 13])
+    if (i + 1 < line.length) { const [x1, z1] = line[i + 1], l = hyp(x1 - x, z1 - z); for (let t = 4; t < l; t += 4) ways.push([x + ((x1 - x) * t) / l, z + ((z1 - z) * t) / l, 13]) }
+  }
+  const cell = new Map<number, [number, number, number][]>(), wcell = new Map<number, [number, number, number][]>()
+  for (const [list, cm] of [[pts, cell], [ways, wcell]] as const) for (const p of list) {
+    const m = Math.ceil((p[2] + 14) / 64)
+    for (let j = -m; j <= m; j++) for (let i = -m; i <= m; i++) { const q = (Math.floor(p[0] / 64) + i) * 8192 + Math.floor(p[1] / 64) + j; const l = cm.get(q); if (l) l.push(p); else cm.set(q, [p]) }
+  }
+  const H = (i: number, j: number) => farH[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))]
+  const O = meta.outland, playO = Math.max(half, -g.origin - 2048)
+  if (!O || meta.id !== 'valley' || playO <= half + 100) return
+  const rd = roadDistances(meta, g, 16)
+  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+    const q = j * n + i, x = g.origin + i * st, z = g.origin + j * st, m = Math.max(Math.abs(x), Math.abs(z))
+    if (m < half - 300 || m > playO - 60) continue
+    // (the slope's rock: 1 − N.y as the paint reads it; past ~45° a cliff)
+    const sl = hyp(H(i + 1, j) - H(i - 1, j), H(i, j + 1) - H(i, j - 1)) / (2 * st), steep = 1 - 1 / Math.sqrt(1 + sl * sl)
+    const sr = sm(0.1, 0.24, steep) * (1 - sm(0.26, 0.36, steep)) * sm(half - 300, half - 80, m)
+    let b = Math.max(rock[q], Math.round(sr * 255))
+    if (b <= WAY) { rock[q] = b; continue }
+    const ck = Math.floor(x / 64) * 8192 + Math.floor(z / 64)
+    // (the places: held at OCROP_LO — their ground flat, its paint as it was)
+    if (b > lo) {
+      let k = 1
+      for (const [px, pz, pr] of cell.get(ck) ?? []) { k *= sm(pr, pr + 14, hyp(x - px, z - pz)); if (k <= 0) break }
+      if (k < 1) b = lo + (b - lo) * Math.max(0, k)
+    }
+    // (the roads and the narrow ways: let down to WAY — no flat bare rock beside a way, the outcrops rising past it)
+    let kw = 1
+    const d = rd.get(q)
+    if (d !== undefined) kw *= sm(9, 16, d)
+    for (const [px, pz, pr] of wcell.get(ck) ?? []) { kw *= sm(pr, pr + 14, hyp(x - px, z - pz)); if (kw <= 0) break }
+    rock[q] = Math.round(kw < 1 ? WAY + (b - WAY) * Math.max(0, kw) : b)
+  }
+}
 /** RG normals (normalsOf) + B the outland's rock → RGBA8. */
 function withRock(nrg: Uint8Array, rock: Uint8Array, dry?: Uint8Array): Uint8Array {
   const n = rock.length, out = new Uint8Array(n * 4)
@@ -1853,6 +1913,8 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   lap('orock')
   const odry = o.landdry === false ? undefined : outlandDryness(meta, farH, orock)
   lap('odry')
+  outcropRock(meta, farH, orock, vales, courts)   // (the outland's outcrops: the slope's rock in, kept off the places — ocrop.ts; after the dryness, which reads the rock as it was)
+  lap('okeep')
   const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock, odry)
   lap('normals')
   onProgress?.(0.8)

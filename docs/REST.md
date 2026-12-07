@@ -1,5 +1,5 @@
 # The rest of the work (2026-12-07, end of the day — `farground` merged into `companion` (f6e17d5); later, on the
-# Windows laptop: the wreck in co-op (03aa50e), pushed)
+# Windows laptop: the wreck in co-op (03aa50e), pushed; 2026-12-08: the outland's outcrops)
 
 START HERE for what was done on 2026-12-07 in the `farground` worktree and what's left after it.
 
@@ -60,8 +60,54 @@ START HERE for what was done on 2026-12-07 in the `farground` worktree and what'
   - Costs, every tier: the grade's lift a clamp and a multiply-add, the near cut a compare — nothing to measure; the
     cliffs lose their streaks' one or two noise reads and the outland's tone block, the clutter its ferns' draws.
 
+- **Later still (2026-12-08 — the user's frames: a flat grey sheet in the grass, a track across it, beside the valley's
+  raised rock: "never make rock flat … the valley's rock and the terrain's shape where the rock is are too good; I want
+  the same method in all the game"): THE OUTLAND'S OUTCROPS** (`src/oth/ocrop.ts`, `?ocrop=0` the A/B):
+  - The valley's rock rises into outcrops, baked into its 2 m grid as the map loads (`mapPrep.rockOutcrops`). The
+    outland's grid is 8 m, too coarse for shapes 4–10 m across, and a 2 m grid of it would be ~134 MB. So out there
+    the same shape is a FUNCTION, added wherever the ground is read:
+    - JS: `MapData.height` (everything standing on the ground; the physics' heightfields, at 2 m cells where outcrops
+      rise);
+    - GLSL: `terrainHeight` (the drawn ground and the grass), under `OTH_OCROP`;
+    - the normal: its slope is added in `Terrain.ts farNormal`.
+  - Its weight is the rock in the world grid's normals' B, since no texture slot is left. That is the knolls' bare caps
+    plus — new, `mapPrep.outcropRock` — the rock the paint lays by the slope (25–40°; the cliffs past that keep their
+    strata), from 0.3 up, whole by 0.75.
+  - Kept off the places, the landmarks, the strips, the courts, the vales and the lakes (B held at 0.3: flat, its paint
+    as before).
+  - Let down further (0.2: under the paint's bare rock) by the roads and the narrow ways: no flat grey sheet beside a
+    way. `scripts/harness/waybare.mjs`: none by any kind of way.
+  - THE WARDENS' PLAN IS AS IT WAS: it plans on the ground without the outcrops (`MapData.coarseHeight`), then they're
+    kept off everything it laid — the towns and their lanes, every site's ground, all 88 288 outland pieces
+    (`MapData.keepOutcrops`, the texture sent again).
+    - Checked: the 542 sites the same as at 149edd8, every id, name and place. The saves keep the beacons found and
+      the vaults opened by id.
+    - Checked: every piece on the very ground it was planned on.
+    - Before this, the outcrops reshuffled the plan: 8 more sites, hundreds moved.
+  - The three grounds agree as well as the valley's own do (`scripts/harness/outcropground.mjs`: physics vs drawn
+    ≤ 0.40 m, the valley's 0.52; `height()` vs drawn ≤ 0.22 m, the valley's 0.29). Driven over:
+    `scripts/harness/outcropdrive.mjs`. Shot: `scripts/harness/flatgrey.mjs` (`SPOTS=`, `Q=&ocrop=0`) and
+    `rockshots.mjs`.
+  - COSTS (`abq.mjs` — the new view `ocrop`, and `orocks`, `oair`, `spawn`):
+    - a frame: nothing on ULTRA (±0.05 ms), LOW or WebGL2 within the noise. The fragment reads the slope's weights
+      filtered, one fetch each; reading them exactly first cost +0.17 ms on LOW.
+    - `height()` out there: 0.35 µs, from 0.25. A 64 m chunk of the lattice is cached once it has been read 48 times
+      (`MapData.ocChunk`); a lone read is worked out at its four corners, and B is read once a call.
+    - First it was 2.4 µs, and a load made 210 000 chunks: 10 s more.
+    - The chart, the mask's altitude and the horizon's rays read `coarseHeight`.
+    - Driving (`drivetour.mjs`, an eighth of the outland's roads, CPU ×4, against `QS=ocrop=0`): first p50 +1–1.5 ms and
+      7 % fewer frames — 1 269 `height()` calls a frame. The cars' contact shadows ask `drawnHeight` ~300 corners a
+      frame, 4 full reads each (since 06636a5); the corners lie on the lattice, so they are read straight now
+      (`MapData.latticeHeight`). With the horizon's rays, 159 calls a frame.
+    - A 2 m physics tile (16 641 heights, ~25 ms at once on a phone's CPU) is filled 0.3 ms a frame
+      (`Physics.farWork`); it is built at once only within 48 m of the car.
+    - The load: to ready within its noise (+~1 s at worst); the outland's woods ~2 s later.
+  - LEFT: the SERVER's outland ground (`backend/src/map.rs`, far.bin) has no outcrops. It reads it to judge a climb (a
+    car held to the ground + its slack) and to lay felled wood on the ground — at most ~2 m off on a rock knoll. Port
+    `ocropH` to Rust (the same hash, the same B from the prep) if a climb's peak or a felling ever sits on one.
+
 ## Left, in order
-1. **The user's eye on the clouds and the wreck** — on the phone: `https://<the Mac's LAN address>:5301/?at=plane`
+1. **The user's eye on the outland's outcrops** (beside the valley's — `?ocrop=0` the A/B), **the clouds and the wreck** — on the phone: `https://<the Mac's LAN address>:5301/?at=plane`
    (the preview on 5301 serves `../overhill-farground/frontend/dist/`, built from 12ecae5; after a change run
    `npx vite build` there again).
 2. **The clouds' cost — the user's decision.** In the air the layer costs +0.41–0.47 ms on the phone profile (Mac),

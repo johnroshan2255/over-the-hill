@@ -8,6 +8,7 @@ import type { Tier } from './quality'
 import { HEIGHT_GLSL, ROAD_GLSL, SHAPE_GLSL, rimDefines, shapeDefines, type Terrain } from './Terrain'
 import { SHADOW_GLSL } from './TerrainShadow'
 import { PAVE_FRAME_GLSL } from './paveTex'
+import { NFAR_DECL, ocropDefines } from './ocrop'
 import { gameParams } from '../settings'
 
 /**
@@ -204,7 +205,7 @@ export class Grass {
       uPave: t.uPave, uPave0: t.uPave0, uPave1: t.uPave1, uPave2: t.uPave2, uPave3: t.uPave3,
     }
     const paved = (terrain.mesh.material as GFX.ShaderMaterial).defines?.OTH_PAVE !== undefined
-    this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...(paved ? { OTH_PAVE: '' } : {}), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}), ...gcut() })
+    this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...ocropDefines(), ...(paved ? { OTH_PAVE: '' } : {}), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}), ...gcut() })
     Object.assign(uniforms, this.field.uniforms)
     // (?grass=glade: the cotton the tufts grow out of — the near ring's reach)
     if (GLADE && !/cotton/.test(new URLSearchParams(location.search).get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
@@ -247,7 +248,7 @@ export class Grass {
       const mat = new GFX.ShaderMaterial({
         glslVersion: GFX.GLSL3,
         uniforms: { ...uniforms, uBuild: { value: density }, uRin: { value: bounds[r] }, uRout: { value: bounds[r + 1] }, uFan: { value: blades[r] } },
-        defines: { ...shapeDefines(), ...rimDefines(), ...(CARFLAT_OFF ? { NO_CARFLAT: '' } : {}), ...gcut(), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}) }, // (no specular: on blades of roughness 0.85 it never showed)
+        defines: { ...shapeDefines(), ...rimDefines(), ...ocropDefines(), ...(CARFLAT_OFF ? { NO_CARFLAT: '' } : {}), ...gcut(), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}) }, // (no specular: on blades of roughness 0.85 it never showed)
         vertexShader: VERT,
         fragmentShader: FRAG,
         side: GFX.DoubleSide,
@@ -443,7 +444,7 @@ ${SHADOW_GLSL}
 ${SHAPE_GLSL}
 uniform sampler2D uMask;
 uniform sampler2D uNIn;
-uniform sampler2D uNFar;
+${NFAR_DECL}
 uniform sampler2D uRocks;
 uniform sampler2D uTrail;
 uniform float uTrailHW;
@@ -770,7 +771,7 @@ class Cotton {
     const mat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: { ...uniforms, uCotton: { value: u }, uLumpy: { value: lumpy } },
-      defines: { ...rimDefines(), ...(new URLSearchParams(location.search).get('cottondbg') ? { COTTON_DEBUG: '' } : {}) },
+      defines: { ...rimDefines(), ...ocropDefines(), ...(new URLSearchParams(location.search).get('cottondbg') ? { COTTON_DEBUG: '' } : {}) },
       vertexShader: COTTON_VERT,
       fragmentShader: COTTON_FRAG,
     })
@@ -791,7 +792,7 @@ ${ATMOS_GLSL}
 ${HEIGHT_GLSL}
 ${SHADOW_GLSL}
 uniform sampler2D uNIn;
-uniform sampler2D uNFar;
+${NFAR_DECL}
 uniform vec4 uCarBox;
 uniform vec2 uCarHalf;
 uniform vec4 uCotton; // the snapped origin (x, z), the lumps' reach, the sheet's (the grass's)
@@ -955,7 +956,7 @@ ${SHADOW_GLSL}
 uniform sampler2D uMask;
 uniform sampler2D uOwn;
 uniform sampler2D uNIn;
-uniform sampler2D uNFar;
+${NFAR_DECL}
 uniform sampler2D uRocks;
 uniform sampler2D uTrail;
 uniform float uTrailHW;

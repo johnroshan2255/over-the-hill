@@ -949,7 +949,11 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
   }
   /** The region (0–3) that holds (x, z) — inside 80 % of its radius — or −1. */
   const region = (x: number, z: number): number => { for (let k = 0; k < 4; k++) { const [rx, rz, rr] = plan.regions[k]; if (rr > 0 && (x - rx) ** 2 + (z - rz) ** 2 < (rr * 0.8) ** 2) return k } return -1 }
-  const H = (x: number, z: number) => map.height(x, z)
+  // (the ground WITHOUT the outland's outcrops — ocrop.ts, 2026-12-08: the plan as it was before them, every site's id
+  //  and place — the saves keep the beacons found and the vaults opened by id —; then they're kept off what it laid
+  //  — the end of planWardens: MapData.keepOutcrops —, so its pieces stand on the very ground they were planned on)
+  const H = (x: number, z: number) => map.coarseHeight(x, z)
+  const flat: [number, number, number][] = []
   const slopeAt = (x: number, z: number, d = 5) => Math.hypot(H(x + d, z) - H(x - d, z), H(x, z + d) - H(x, z - d)) / (2 * d)
   /** THE DRESSING'S own seed per site (2026-11-13): the plan's rnd untouched — every site's shape and name as before. */
   const dressRnd = (x: number, z: number, k: number) => { let s = cellSeed(Math.round(x), Math.round(z), 300 + k); return () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296) }
@@ -1419,6 +1423,9 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
     const rp = roadPt(c.x, c.z, 260)!
     if (Math.hypot(rp[0] - c.x, rp[1] - c.z) < 34 || !ground(c.x, c.z, 30, 9)) continue
     const big = c.rnd() < 0.4, R = big ? 78 + c.rnd() * 26 : 46 + c.rnd() * 22
+    // (no outcrops in a town — ocrop.ts: its streets, lanes and houses on the ground as it lies, not on rock raised 2 m
+    //  between them, the rock let down under the paint's bare too: no flat grey sheet round its alleys — at the end)
+    flat.push([c.x, c.z, R + 30])
     // (its street points at the road it stands by; a cross street in the bigger ones)
     const a = Math.atan2(rp[0] - c.x, rp[1] - c.z), L = at(c.x, c.z, a)
     let built = 0
@@ -1483,7 +1490,10 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
         if (ok) lanes.push(smoothLine([[gx, gz], rp], 0, 4))
       }
       // (a lane that climbs a step — off the town's gentle middle onto its rim — over 45 % in 4 m: not laid)
-      map.addPaths(lanes.filter((Ln) => Ln.every((q, k) => !k || Math.abs(H(q[0], q[1]) - H(Ln[k - 1][0], Ln[k - 1][1])) < 0.45 * Math.hypot(q[0] - Ln[k - 1][0], q[1] - Ln[k - 1][1]))), 'alley', nm)
+      const laid = lanes.filter((Ln) => Ln.every((q, k) => !k || Math.abs(H(q[0], q[1]) - H(Ln[k - 1][0], Ln[k - 1][1])) < 0.45 * Math.hypot(q[0] - Ln[k - 1][0], q[1] - Ln[k - 1][1])))
+      // (… and no outcrops by them out to the road — as by a way: mapPrep.outcropRock — at the end)
+      for (const Ln of laid) for (const [x, z] of Ln) flat.push([x, z, 13])
+      map.addPaths(laid, 'alley', nm)
     }
     writing(...L(3.5, 3.5), nm)
     // (the look: the town's fallen stone, its burned roofs — round the square, along the wall)
@@ -2024,6 +2034,11 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
   }
   // (… and the start's bays: no tree, bush, stone or stump under a car parked there)
   for (const b of START_SPOTS[map.meta.id]?.bays ?? []) plan.keep.push([b.x, b.z, 3.5])
+  // NO OUTCROPS UNDER WHAT THE PLAN LAID (ocrop.ts): its towns and their lanes, its places' ground, every piece — the
+  // rock let down there (MapData.keepOutcrops): the ground the plan read (coarseHeight) is the ground they stand on
+  for (const [x, z, r] of flat) map.keepOutcrops(x, z, r)
+  for (const [x, z, r] of plan.keep) if (!map.inBox(x, z)) map.keepOutcrops(x, z, r + 4)
+  for (const p of plan.pieces) if (!map.inBox(p.x, p.z)) map.keepOutcrops(p.x, p.z, Math.hypot(p.sx, p.sz) * 0.5 + 3)
   return plan
 }
 

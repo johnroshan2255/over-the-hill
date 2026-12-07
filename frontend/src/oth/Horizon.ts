@@ -91,7 +91,8 @@ export class Horizon {
       const o = a * n
       for (let k = 0; k < n; k++) {
         const d = D[k]
-        const s = (map.height(x + ux * d, z + uz * d) - eye) / d
+        // (the land at large: the outland's outcrops — 2 m, ocrop.ts — are nothing to a horizon, and cost each read)
+        const s = (map.coarseHeight(x + ux * d, z + uz * d) - eye) / d
         if (s > m) m = s
         M[o + k] = m
       }
