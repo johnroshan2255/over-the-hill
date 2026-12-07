@@ -29,8 +29,8 @@ START HERE for what was done on 2026-12-07 in the `farground` worktree and what'
 
 ## Left, in order
 1. **The user's eye on the clouds and the wreck** — on the phone: `https://<the Mac's LAN address>:5301/?at=plane`
-   after `npx vite build` in `../overhill-farground/frontend` (the preview on 5301 serves `dist/`; rebuild it first,
-   it still has the morning's build).
+   (the preview on 5301 serves `../overhill-farground/frontend/dist/`, built from 12ecae5; after a change run
+   `npx vite build` there again).
 2. **The clouds' cost — the user's decision.** In the air the layer costs +0.41–0.47 ms on the phone profile (Mac),
    more on a real phone. That is against "no new cost", which the user asked for alongside the look. Options:
    - keep 6 steps everywhere;
