@@ -280,6 +280,20 @@ export class OthAudio {
     }
   }
 
+  /** THE EDGE'S TING (Edge.ts — docs/EDGE.md): one soft bell — a high note and its bell's overtone, a quick strike and
+   *  a ~0.7 s ring; nothing loaded. Straight out, as the chime: heard in the plane's cockpit too. */
+  edgeTing(): void {
+    const ctx = this.ctx
+    if (!ctx || this.muted) return
+    const t = ctx.currentTime
+    for (const [f, k, len] of [[1568, 0.11, 0.75], [1568 * 2.76, 0.035, 0.35], [784, 0.04, 0.5]] as const) {
+      const o = ctx.createOscillator(), g = ctx.createGain()
+      o.type = 'sine'; o.frequency.value = f
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(k, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + len)
+      o.connect(g).connect(this.out); o.start(t); o.stop(t + len + 0.02)
+    }
+  }
+
   /** A UI TICK (the survey panel's line done — SurveyNote): a short, soft two-note click. */
   tick(): void {
     const ctx = this.ctx

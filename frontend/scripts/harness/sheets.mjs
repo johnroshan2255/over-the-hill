@@ -23,7 +23,7 @@ const res0 = await p.evaluate((AREA, THICK) => {
   for (const [k, v] of Object.entries(W)) { const g = v?.group ?? v?.mesh; if (g?.isObject3D) owners.set(g, k) }
   for (const [k, v] of Object.entries(o)) { try { const g = v?.group; if (g?.isObject3D && !owners.has(g)) owners.set(g, k) } catch {} }
   const ownerOf = (x) => { for (let q = x; q; q = q.parent) if (owners.has(q)) return owners.get(q); return '?' }
-  const SKIP = /^(terrain|grass|trees|bushes|water|sky|clouds|birds|rain|dust|mist|flowers|clutter|far|horizon|car|hero|companion|remotes|tracks|glow|falls|winch|arsenal)$/i
+  const SKIP = /^(terrain|grass|trees|bushes|water|sky|clouds|birds|rain|dust|mist|flowers|clutter|far|horizon|car|hero|companion|remotes|tracks|glow|falls|winch|arsenal|edge)$/i
   const sc = o.scene; sc.updateMatrixWorld(true)
   const out = [], seen = new Set(), inout = []
   sc.traverse((m) => {

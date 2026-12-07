@@ -9,6 +9,7 @@ import type { Tier } from './quality'
 import type { TerrainShadow } from './TerrainShadow'
 import type { OthPhysics } from './Physics'
 import { group, Groups } from '../physics/PhysicsWorld'
+import { EDGE_ON, edgeLine } from './Edge'
 import { STRIPS, stripFrame, onAirstrip, yardAt, YARD_R, glideSlope, type Strip } from './Airstrips'
 import { TREE_STRIDE, type Trees } from './Trees'
 import type { SeatSpot } from './Seats'
@@ -285,7 +286,10 @@ export class Plane {
     const r = (this.ray ??= new R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }))
     r.origin.x = a.x; r.origin.y = a.y; r.origin.z = a.z
     r.dir.x = dx / L; r.dir.y = dy / L; r.dir.z = dz / L
-    const h = this.physics.pw.world.castRayAndGetNormal(r, L, true, undefined, group(0xffff, Groups.Static | Groups.StaticMesh | Groups.Place), undefined, this.body ?? undefined)
+    // (in the air, the playable land's walls left out — docs/EDGE.md: flown low into one, it struck like a cliff; it's
+    //  turned back before the line instead. On the ground they stand, as for a car)
+    const walls = EDGE_ON && !this.sim.grounded ? this.physics.edgeWalls : null
+    const h = this.physics.pw.world.castRayAndGetNormal(r, L, true, undefined, group(0xffff, Groups.Static | Groups.StaticMesh | Groups.Place), undefined, this.body ?? undefined, walls ? (c) => c.parent() !== walls : undefined)
     if (!h) return null
     this.hitN.x = h.normal.x; this.hitN.y = h.normal.y; this.hitN.z = h.normal.z
     this.hitOut.t = h.timeOfImpact / L
@@ -659,6 +663,56 @@ export class Plane {
     c.reverse = this.backT > 0.4 ? Math.min(1, (this.backT - 0.4) * 2) : 0
     c.brake = k.has('Space') || t.brake || this.padBrake || (down && c.throttle <= 0 && this.sim.grounded && c.reverse <= 0) ? 1 : 0
     this.pilot?.(this.sim, dt)
+    this.turnBack()
+  }
+  /** Turning itself back from the map's edge (main.ts: the banner says so — Edge.ts). */
+  turning = false
+  /**
+   * THE EDGE (2026-12-07 — docs/EDGE.md; the user: "plane auto turn back"): airborne, over 25 m up, heading OUTWARD
+   * (the velocity's cosine with the outward normal over 0.15) within its turn's room of the line — v² / (g·tan 40°) +
+   * 150 m — the ROLL and the PITCH are taken (after the keys, the pad, the touch stick and a harness's hands): a 40°
+   * bank (20° under 60 m up) toward the inward heading, the flight path held level (a little up under 80 m). The power
+   * and the rudder stay the player's. Let go within 25° of inward, or low.
+   */
+  private turnBack(): void {
+    const s = this.sim
+    if (!EDGE_ON || !this.flying || s.grounded) { this.turning = false; return }
+    const B = edgeLine(this.map), x = s.p.x, z = s.p.z, v = s.v
+    const agl = s.p.y - this.map.height(x, z)
+    if (agl < 25) { this.turning = false; return }
+    const sp = Math.hypot(v.x, v.z), room = (sp * sp) / (9.81 * Math.tan(40 * DEG)) + 150
+    // (inward: from each side within its room — a corner's two together)
+    let ix = B - Math.abs(x) < room ? -Math.sign(x) : 0, iz = B - Math.abs(z) < room ? -Math.sign(z) : 0
+    if (!ix && !iz) { this.turning = false; return }
+    const il = Math.hypot(ix, iz); ix /= il; iz /= il
+    const outward = -(v.x * ix + v.z * iz) / Math.max(1, sp)
+    if (!this.turning && outward < 0.15) return
+    // (the heading facing inward — the cars' way: forward (−sin h, −cos h); a right bank turns the heading DOWN)
+    const want = Math.atan2(-ix, -iz), err = Math.atan2(Math.sin(want - s.heading), Math.cos(want - s.heading))
+    if (this.turning && Math.abs(err) < 25 * DEG) { this.turning = false; return }
+    this.turning = true
+    // THE GROUND ROUND THE TURN: ahead along the way it's going and swung toward the inward heading (1–6 s out) — a
+    // hill there, it climbs first and turns gentler (flown low at the line, the level turn met a hillside: edgecheck)
+    let need = -1e9
+    const hx = v.x / Math.max(1, sp), hz = v.z / Math.max(1, sp)
+    for (const sw of [0, 0.5, 1]) {
+      // (swung toward inward: the velocity's direction blended with the inward one)
+      let dx = hx * (1 - sw) + ix * sw, dz = hz * (1 - sw) + iz * sw
+      const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl
+      for (const t of [1.5, 3, 4.5, 6]) need = Math.max(need, this.map.height(x + dx * sp * t, z + dz * sp * t) + 45 - s.p.y)
+    }
+    const maxBank = (agl < 60 || need > 0 ? 20 : 40) * DEG
+    const bankWant = Math.max(-maxBank, Math.min(maxBank, -err * 1.5))
+    const c = s.ctl
+    c.roll = Math.max(-1, Math.min(1, (bankWant - s.bank) * 2.5))
+    const v3 = Math.max(1, Math.hypot(v.x, v.y, v.z)), gamma = Math.asin(Math.max(-1, Math.min(1, v.y / v3)))
+    let pitch = Math.max(-0.4, Math.min(0.4, -gamma * 2))
+    if (s.aids !== 'full') pitch += Math.abs(Math.sin(s.bank)) * 0.5
+    if (agl < 80) pitch = Math.max(pitch, 0.25)
+    if (need > 0) pitch = Math.max(pitch, Math.min(0.8, 0.3 + need / 60))
+    c.pitch = Math.max(-1, Math.min(1, pitch))
+    // (the stick where it's been put: let go, it eases back from there)
+    this.stick.roll = c.roll; this.stick.pitch = c.pitch
   }
   private padThr = 0
   private padBrake = false

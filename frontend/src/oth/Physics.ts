@@ -61,6 +61,9 @@ export class OthPhysics {
   private readonly rockBody: RAPIER.RigidBody
   /** The world's fixed pieces (the box's walls, the bridges, the landmarks): removed whole for another world. */
   private statics: RAPIER.RigidBody[] = []
+  /** The playable land's four walls (one body): the plane in the air leaves them out (Plane.hit — docs/EDGE.md: it's
+   *  turned back before them instead of striking an invisible cliff). */
+  edgeWalls: RAPIER.RigidBody | null = null
   private lastTile = Number.NaN
   private lastRockCell = Number.NaN
   /** where the last restream was asked from */
@@ -119,6 +122,7 @@ export class OthPhysics {
     // the PLAYABLE LAND's edge (MapData.play — the valley: 12 km, the world less a 2 km rim): tall walls 40 m inside it
     const h = map.play - 40, walls = this.pw.world.createRigidBody(R.RigidBodyDesc.fixed())
     this.statics.push(walls)
+    this.edgeWalls = walls
     for (const [x, z, hx, hz] of [[h, 0, 2, h], [-h, 0, 2, h], [0, h, h, 2], [0, -h, h, 2]] as const) {
       this.pw.world.createCollider(R.ColliderDesc.cuboid(hx, 1200, hz).setTranslation(x, 900, z).setCollisionGroups(group(Groups.Static, 0xffff)), walls)
     }

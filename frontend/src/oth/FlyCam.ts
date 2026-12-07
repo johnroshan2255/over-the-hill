@@ -19,6 +19,8 @@ export class FlyCam {
   private touches = 0
   /** In use (main.ts: not while driving) — the mouse look only turns it then. */
   enabled = true
+  /** Held this far from the middle each way (m) — the map's edge (main.ts: Edge.B; docs/EDGE.md). */
+  bound = Infinity
 
   constructor(readonly camera: GFX.PerspectiveCamera, private readonly map: MapData, dom: HTMLElement) {
     window.addEventListener('keydown', (e) => this.keys.add(e.code))
@@ -66,6 +68,8 @@ export class FlyCam {
     p.x += mx * v * (fwd ? cp : 1)
     p.z += mz * v * (fwd ? cp : 1)
     p.y += my * v + fwd * sp * v
+    p.x = Math.max(-this.bound, Math.min(this.bound, p.x))
+    p.z = Math.max(-this.bound, Math.min(this.bound, p.z))
     const floor = this.map.height(p.x, p.z) + 1.7
     if (p.y < floor) p.y = floor
     this.apply()

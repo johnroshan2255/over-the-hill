@@ -43,6 +43,7 @@ import { ChaseCam } from './ChaseCam'
 import { Chart } from './Chart'
 import { PassMist } from './PassMist'
 import { FlyCam } from './FlyCam'
+import { Edge, EDGE_ON, type EdgeMode } from './Edge'
 import { MapData } from './MapData'
 import { MapView } from './MapView'
 import { Guide, Obstacles, RoadGraph } from './Nav'
@@ -2848,6 +2849,11 @@ async function boot() {
   }
   // SOUND: the engine, the tyres, the music and the valley's ambience (starts on the first key / tap — Audio.ts)
   const audio = new OthAudio(map, car, atmos)
+  // THE MAP'S EDGE (Edge.ts — docs/EDGE.md): the red at the screen's edges, the banner, the chime, the barrier seen;
+  // the free camera held inside it (the plane turns itself back — Plane.turnBack)
+  const edge = new Edge(map, () => audio.edgeTing())
+  scene.add(edge.group)
+  if (EDGE_ON) fly.bound = edge.B
   audio.hold = behindTitle // (no sound under the title — PLAY releases it)
   audio.setAnnouncer((q.get('voice') as 'male' | 'female' | 'off' | null) ?? 'male')
   audio.moto = moto
@@ -3433,7 +3439,7 @@ async function boot() {
       damageFx.update(dt)
       // (the gas pressed in a car whose engine is gone: told why nothing happens — once every 8 s)
       // (the valley's edge — Vehicle.edge eases the car to a stop before it)
-      if ((edgeHint -= dt) <= 0 && ((car.edgeNear && !onFoot && !riding && !flying) || (riding && two.edgeNear))) { edgeHint = 7; toast(world.map.play > world.map.half + 100 ? 'The edge of the map — turn back' : 'The edge of the valley — turn back', 3000) }
+      if (!EDGE_ON && (edgeHint -= dt) <= 0 && ((car.edgeNear && !onFoot && !riding && !flying) || (riding && two.edgeNear))) { edgeHint = 7; toast(world.map.play > world.map.half + 100 ? 'The edge of the map — turn back' : 'The edge of the valley — turn back', 3000) }
       if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && !flying && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — menu › Tow to a repair shop' : 'The engine is dead — menu › Use a repair kit, or tow to a repair shop', 4200) }
       // (badly hurt — the engine smoking, a wheel jammed, gone or two flat: told once what mends it)
       {
@@ -3486,6 +3492,11 @@ async function boot() {
       else if (fpp) { if (doorCam > 0) doorCam = 0; placeFpp(dt) }
       else { if (doorCam > 0) doorCam = 0; chase.foot = onFoot && !seatedNow(); chase.minRoom = flying || (seatedNow() && passengerHost()?.id === 'kestrel') ? 6.5 : 0; chase.update(dt) }
     } else fly.update(dt)
+    {
+      // (the edge: what you're in and where — nothing under the title or in a garage)
+      const mode: EdgeMode = behindTitle || garage ? 'off' : !driving ? 'free' : flying ? 'plane' : riding ? 'bike' : onFoot ? 'foot' : 'car'
+      edge.update(dt, mode, mode === 'free' ? camera.position : ride.pos, mode === 'plane' && plane.turning)
+    }
     arsenal.afterCamera()
     // (the mouse turns the camera in use only; a menu, the map or the wheel takes the cursor back — mouseLook.ts)
     chase.enabled = driving && !fpp; fly.enabled = !driving
@@ -4036,6 +4047,8 @@ async function boot() {
   // the shot harness
   ;(window as unknown as { __oth: unknown }).__oth = {
     get ready() { return shadowReady },
+    /** (edgecheck.mjs) the map's edge — its line, what it shows now (Edge.state); the free camera */
+    edge, fly,
     /** (behindtest.mjs) the hour, and the sound — off / suspended / running */
     get hour() { return atmos.hour },
     set hour(h: number) { atmos.hour = h },
