@@ -149,7 +149,7 @@ export class Terrain {
       uShore0: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore1: { value: new GFX.Vector4(0, 0, 0, 0) },
       uShore2: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore3: { value: new GFX.Vector4(0, 0, 0, 0) },
     }
-    const defines: Record<string, string> = { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(gameParams().get('painttri') === '0' ? { OTH_PAINT_FLAT: '' } : {}), ...(gameParams().get('wallN') === '0' ? { OTH_WALLN_OFF: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...shapeDefines(), ...rimDefines() }
+    const defines: Record<string, string> = { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(gameParams().get('painttri') === '0' ? { OTH_PAINT_FLAT: '' } : {}), ...(gameParams().get('wallN') === '0' ? { OTH_WALLN_OFF: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...shapeDefines(), ...rimDefines(), ...farFieldDefines() }
     if (tier.groundCache > 0 && gameParams().get('gcache') !== '0') {
       this.cache = new GroundCache(renderer, tier.groundCache, 2 * map.farHalf, this.uniforms, defines, HEIGHT_GLSL, SURF_GLSL)
       Object.assign(this.uniforms, this.cache.uniforms)
@@ -317,6 +317,15 @@ function tcut(): Record<string, string> {
   const o: Record<string, string> = {}
   for (const k of (gameParams().get('tcut') ?? '').split(',')) if (k) o[`TC_${k.toUpperCase()}`] = ''
   return o
+}
+
+/** THE FAR FIELD AS GRASS (2026-12-07, docs/NEXT_farground.md): the canopy's grain and the blades' own colour baked
+ *  into the ground's paint (paint.ts, OTH_FARCAN — the ground cache's bake: nothing a frame). ?farcan=0 without it
+ *  (the A/B); ?fartint=0 the grain alone. */
+function farFieldDefines(): Record<string, string> {
+  const q = gameParams()
+  if (q.get('farcan') === '0') return {}
+  return { OTH_FARCAN: '', FAR_TINT: q.get('fartint') === '0' ? 'vec3(1.0)' : 'vec3(0.88, 0.91, 0.79)' }
 }
 
 /** Height lookup shared by the terrain and the grass vertex shaders (needs uHIn/uHFar, uInGrid/uFarGrid, scales). */

@@ -411,7 +411,9 @@ export const LOOK = QS.get('look') === '0' ? 0 : 1
 export const LOOK_REACH = LOOK && QS.get('lreach') !== '1' ? 0.75 : 1
 /** The haze's drifting banks (hazeAmount): `?fogbanks=0` an even veil (?banks=0 is the roads' banks — mapPrep) — the A/B. */
 const NO_BANKS = QS.get('fogbanks') === '0'
-const HAZE_K = Number(QS.get('hz') ?? 1)
+// (0.6 since 2026-12-07, docs/NEXT_farground.md — the user, from a hill and the plane: the land past ~500 m washed
+//  to white even at noon, the meadows milky; `?hz=1` the haze as it was. No cost either way: abq.mjs hill / air400)
+const HAZE_K = Number(QS.get('hz') ?? 0.6)
 /** The height fog: density at the floor (1/m), the thin air's share above it, its height scale (m). */
 const HAZE_SIGMA = Number(QS.get('hzs') ?? 0.0015), HAZE_BASE = Number(QS.get('hzb') ?? 0.28), HAZE_H = Number(QS.get('hzh') ?? 130)
 /** The ground mist (uHazeLow): its density at the floor at its thickest (1/m: half gone ~85 m into it), its height scale (m). `?gm=` scales it (0: none — the A/B). */
