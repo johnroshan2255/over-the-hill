@@ -125,7 +125,7 @@ function boundValue(b: Bound): unknown {
 }
 
 /** The renderer's per-render state the converted shaders read (tone mapping on / off, sRGB out or linear). */
-export const outputState = { toneMap: 1, srgb: 1, exposure: 1, grade: 0, warm: 1 }
+export const outputState = { toneMap: 1, srgb: 1, exposure: 1, grade: 0, warm: 1, dim: 0 }
 const scopeIds = new Map<string, pc.ScopeId>()
 let globalBinds: { b: Bound; id: pc.ScopeId }[] = [], globalsBound = 0
 export function pushGlobals(): void {
@@ -146,6 +146,7 @@ export function pushGlobals(): void {
   id('toneMappingExposure').setValue(outputState.exposure)
   id('uOthGrade').setValue(outputState.toneMap ? outputState.grade : 0)
   id('uOthWarm').setValue(outputState.warm)
+  id('uOthDim').setValue(outputState.dim)
 }
 
 // ------------------------------------------------------------------------------------------------- the conversion
@@ -156,6 +157,7 @@ uniform float uOthSRGB;
 uniform float toneMappingExposure;
 uniform float uOthGrade;
 uniform float uOthWarm;
+uniform float uOthDim;
 vec3 othToneMap0(vec3 color);
 // THE GRADE (2026-11-13, the look — the user's painted frames: warm gold light, rich brown-olive darks, no cool greys):
 // on the tone-mapped colour, in a square-root (near perceptual) space — the greens pulled to olive, a little more
@@ -180,6 +182,12 @@ vec3 othGrade(vec3 c) {
   g *= 1.0 + vec3(0.049, -0.035, -0.049) * (sh * w);
   // (the darks LIFTED a little toward a warm brown — the frames' shade is rich, never black)
   g += vec3(0.034, 0.024, 0.016) * (sh * sh * w);
+  // (THE NIGHT'S DARKS READ — 2026-12-07, the user, of a dirt road at dusk and by night: "the sides of the road, the
+  //  grass, get dark": a meadow's green at ~0.004 linear came out 10–13 / 255, black, beside the track's 28–31 — the S
+  //  above presses the darks down and the warm lift fades with the sun. uOthDim (0 by day … 1 with the sun low and
+  //  through the night): the deepest darks lifted toward the moon's cool grey, the more the darker — a dark green
+  //  stays a dark green; what the lamps and the moon light, and the sky, as they were)
+  { float dk = clamp(1.0 - l * 5.0, 0.0, 1.0); g += vec3(0.05, 0.058, 0.066) * (dk * dk * uOthDim); }
   // (the highlights gold by taking green and blue DOWN — never red up: pushed past 1 it clipped, a low sun's sky a flat
   //  peach over a tenth of the frame)
   g *= 1.0 + vec3(0.0, -0.022, -0.082) * (hi * w);

@@ -758,12 +758,10 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
     // warm buff to pale grey, by the paint's 2D noises (a few hundred metres and ~70 m across). NO BEDS BY HEIGHT
     // (2026-11-11, night — the user, of the striped peaks: "fix all repeated line like this"): the strata painted every
     // 46 / 15 / 5 m with a dark ledge line under each read as stripes over every peak and through the snow — gone.
-    float face = g.rock * smoothstep(0.22, 0.42, steep) * (1.0 - g.trail) * rim;
-    if (face > 0.01) {
-      float tone = clamp(p.big.g * 0.6 + p.mid.b * 0.4, 0.0, 1.0);
-      vec3 bed = mix(vec3(0.33, 0.35, 0.38), mix(vec3(0.47, 0.41, 0.33), vec3(0.5, 0.49, 0.46), smoothstep(0.5, 0.75, p.mid.g)), smoothstep(0.3, 0.7, tone));
-      col = mix(col, bed * (0.92 + 0.16 * p.mid.r), face * 0.6 * (1.0 - g.snow));
-    }
+    // (REMOVED 2026-12-07 — the user, of the outland's cliffs by Stillwater Field: "never make rock texture white like
+    //  this, always our grey colour, and no stretching — like the valley's rock": the tones were 0.33 … 0.5, three to
+    //  four times the valley's slab (0.13), buff and white in the sun, their patches read from above and pulled down the
+    //  walls. The outland's rock is the valley's slab grey, its relief and all.)
     // a LAKE's shore and bed: wet gravel from half a metre over the water down
     float lw = lakeDepth(xz, h);
     if (lw > -0.55) {
@@ -795,14 +793,9 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
     //  horizontal stripes up every steep face; the face's tone is the paint's, the streaks and the ledges' moss stay)
     vec3 band = vec3(1.0);
     float wx = smoothstep(0.3, 0.7, abs(Ns.x) / (abs(Ns.x) + abs(Ns.z) + 1e-4));
+    // (the dark STREAKS down the faces — a noise read 29 m across and 230 m down, stretched eight times on purpose —
+    //  REMOVED 2026-12-07 by the rule: nothing stretched (the user, of the cliffs' vertical streaks). The ledges' moss stays.)
     float streak = 0.0;
-    if (nearK > 0.01) {
-#ifdef OTH_SPEC
-      streak = smoothstep(0.5, 0.82, mix(texture(uNoise, vec2(xz.x / 29.0, h / 230.0 + 0.6)).g, texture(uNoise, vec2(xz.y / 25.1 + 0.2, h / 210.0)).g, wx)) * nearK;
-#else
-      streak = smoothstep(0.5, 0.82, texture(uNoise, vec2((wx > 0.5 ? xz.y : xz.x) / 29.0, h / 230.0 + 0.6)).g) * nearK; // (LOW: one read)
-#endif
-    }
     col *= mix(vec3(1.0), band * (1.0 - 0.16 * streak), cliffK);
     col = mix(col, mix(GREEN, GREEN_DEEP, p.fine.g) * 1.1, cliffK * smoothstep(0.8, 0.95, nfY) * 0.75);
   }

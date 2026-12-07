@@ -89,6 +89,9 @@ const HAND_POSES: Record<HandPose, number[][]> = {
 /** The palm's normal (model space, the bind pose): the fingers curl toward it; the thumb toward the little finger's side
  *  and up into the palm. */
 const PALM_N = [0, -1, 0], THUMB_N = [0, 0.4, 1]
+/** (first person) what of him is nearer the eye than this (m) is cut away — his shoulders and upper arms; his hands on
+ *  the wheel or the yoke (~0.4 m out) stay */
+const NEAR_CUT = 0.2
 const VERT = /* glsl */ `
 in vec4 aJoints;
 in vec4 aWeights;
@@ -99,6 +102,7 @@ out vec3 vN;
 out vec2 vUv;
 out vec3 vCol;
 out float vPaint;
+out float vCamD;
 uniform vec4 uTintBox;
 vec3 bonePos(int j, vec3 p) { int k = j * 3; return vec3(dot(uBones[k].xyz, p) + uBones[k].w, dot(uBones[k + 1].xyz, p) + uBones[k + 1].w, dot(uBones[k + 2].xyz, p) + uBones[k + 2].w); }
 vec3 boneDir(int j, vec3 n) { int k = j * 3; return vec3(dot(uBones[k].xyz, n), dot(uBones[k + 1].xyz, n), dot(uBones[k + 2].xyz, n)); }
@@ -108,6 +112,7 @@ void main() {
   vec3 bn = boneDir(j.x, normal) * aWeights.x + boneDir(j.y, normal) * aWeights.y + boneDir(j.z, normal) * aWeights.z + boneDir(j.w, normal) * aWeights.w;
   vec4 w = modelMatrix * vec4(b, 1.0);
   vWorld = w.xyz;
+  vCamD = -(viewMatrix * w).z;
   vLocal = b;
   vN = normalize(mat3(modelMatrix) * bn);
   vUv = uv;
@@ -399,8 +404,13 @@ export class Character {
   /** ON A BIKE (2026-11-05: the skinned character rides — the segment rider cracked at the hips and the wrists): the
    *  bike's root and its rider targets (Bike.riderT, bike space), and its thrown rider's body in a crash. */
   private ride: { root: GFX.Object3D; t: { hip: number[]; lean: number; grips: number[][]; ankles: number[][] }; bail: () => { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number } | null } | null = null
-  /** First person: the head shrunk away (the camera is in it). */
-  hideHead = false
+  /** First person: the head shrunk away (the camera is in it) — and whatever of him is within NEAR_CUT of the eye cut
+   *  away. 2026-12-07, the user's video (the Kestrel, first person, looking back): his shoulder and upper arm, a few
+   *  centimetres from the camera, were sliced by the near plane into big brown slabs that flashed over the rear seats
+   *  as he breathed — read as the seats "z-fighting". */
+  get hideHead(): boolean { return this.headHidden }
+  set hideHead(on: boolean) { this.headHidden = on; const u = this.uniforms?.uNearCut; if (u) u.value = on ? NEAR_CUT : 0 }
+  private headHidden = false
   /** Foot IK: its weight (0 … 1), the pelvis drop (m), eased. */
   private ikW = 0
   private pelvis = 0
@@ -427,7 +437,7 @@ export class Character {
     this.uniforms = {
       ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uNormalMap: { value: null }, uPaintMask: { value: null },
       uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 }, uCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.8, 0.6, 0.42) }, uCarBase: { value: 0 },
-      'uBones[0]': { value: this.bonesU }, uTintBox: { value: new GFX.Vector4(0, 0, 0, 0) },
+      'uBones[0]': { value: this.bonesU }, uTintBox: { value: new GFX.Vector4(0, 0, 0, 0) }, uNearCut: { value: 0 },
     }
     const sg = new GFX.PlaneGeometry(1, 1, 4, 4).rotateX(-Math.PI / 2)
     this.shadow = new GFX.Mesh(sg, new GFX.ShaderMaterial({
@@ -590,7 +600,7 @@ export class Character {
     this.uniforms.uMap.value = tex[0]
     this.uniforms.uNormalMap.value = tex[1]
     // (USE_NORMALMAP_OTH: his muscles and the cloth's weave lit)
-    const mat = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: this.uniforms, defines: { OTH_SPEC: '', MIST_K: '0.45', NO_GRAIN: '', USE_MAP_OTH: '', USE_NORMALMAP_OTH: '' }, vertexShader: VERT, fragmentShader: VEHICLE_FRAG_SRC() })
+    const mat = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: this.uniforms, defines: { OTH_SPEC: '', MIST_K: '0.45', NO_GRAIN: '', USE_MAP_OTH: '', USE_NORMALMAP_OTH: '', OTH_NEARCUT: '' }, vertexShader: VERT, fragmentShader: VEHICLE_FRAG_SRC() })
     this.mesh = new GFX.Mesh(geo, mat)
     this.mesh.frustumCulled = false
     this.root.add(this.mesh)

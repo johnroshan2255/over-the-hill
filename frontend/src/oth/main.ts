@@ -479,7 +479,8 @@ async function boot() {
   const qYaw = new GFX.Quaternion(), qPitch = new GFX.Quaternion(), UP = new GFX.Vector3(0, 1, 0), RIGHT = new GFX.Vector3(1, 0, 0), eye = new GFX.Vector3()
   const eyeOff = new GFX.Vector3(), eyeAvg = new GFX.Vector3()
   let eyeAvgOn = false
-  const FPP_TILT = num('fpptilt', 0.24), FPP_FOV = num('fppfov', 62)
+  const FPP_TILT = num('fpptilt', 0.24), FPP_FOV = num('fppfov', 62), FPP_NEAR = num('fppnear', 0.15)
+  let nearHeld: number | null = null   // (a harness's near plane — zstep.mjs)
   const fppOff = new GFX.Vector3(0, 1.66, -0.05)
   const placeFpp = (dt: number) => {
     if (!onFoot) eyeAvgOn = false
@@ -3580,7 +3581,12 @@ async function boot() {
     car.inside = inFpp && !onFoot && !riding && !flying
     if (car.inside !== fppClass) { fppClass = car.inside; document.body.classList.toggle('oth-fpp', fppClass) } // (the camp prompt off the dials)
     { const dc = camera.position.distanceTo(car.pos); car.near = car.inside || dc < 14; car.close = car.inside || dc < 6 }
-    const nearWant = inFpp ? 0.05 : 0.3
+    // (SEATED — a car's, the plane's, a passenger's — the near plane at 15 cm, not 5: 2026-12-07, the user, from the
+    //  Kestrel's cockpit: the hangar and the warden's ruins beside it "vibrating" — coplanar.ts holds a place's laps
+    //  4 mm apart, and with the near plane at 5 cm the depth buffer's step at 60 m IS 4 mm (z² / (near · 2²⁴)); at 15 cm
+    //  it's 1.4. Nothing of a cabin is nearer the eye than that inside the view (the hero's own shoulders cut at 20 cm —
+    //  Character.NEAR_CUT). On foot, armed, 5 cm: the gun at the cheek. ?fppnear= the A/B)
+    const nearWant = nearHeld ?? (!inFpp ? 0.3 : (!onFoot || seatedNow()) && !riding ? FPP_NEAR : 0.05)
     // (on a bike in first person, a wider lens — 70° — as games give it: the bars and the hands in the bottom of the view)
     const fovWant = cineFov ?? arsenal.scopeFov ?? (inFpp && riding ? 70 : inFpp && (!onFoot || seatedNow()) ? FPP_FOV : inFpp && arsenal.current ? FPP_ARMED_FOV : 55)
     if (camera.near !== nearWant || camera.fov !== fovWant) { camera.near = nearWant; camera.fov = fovWant; camera.updateProjectionMatrix() }
@@ -3617,6 +3623,7 @@ async function boot() {
     // (the look's grade — gfx/material.ts othGrade: the valley's; the desert keeps its own calibrated colours)
     GFX.outputState.grade = LOOK * GRADE_K
     GFX.outputState.warm = 1 - atmos.uniforms.uNight.value
+    GFX.outputState.dim = 1 - GFX.MathUtils.smoothstep(atmos.sunY, -0.02, 0.16)   // (the night's darks lifted — gfx/material.ts othGrade)
     if (!garage?.light) rain.update()
     mapView.update(dt)
     // (not while a scene holds the camera — the reveal: hidden then, and its fog redrawn for nothing as the region opened)
@@ -4126,6 +4133,9 @@ async function boot() {
     get hour() { return atmos.hour },
     set hour(h: number) { atmos.hour = h },
     get sound() { return audio.state },
+    /** (zstep.mjs) the camera's near plane held (null: the game's) */
+    get nearHeld() { return nearHeld },
+    set nearHeld(v: number | null) { nearHeld = v },
     tier: tier.name,
     /** (quality.ts) drawn the weak GPU's way — and the resolution share the adaptive resolution is at */
     weakGpu: !!tier.weakGpu,

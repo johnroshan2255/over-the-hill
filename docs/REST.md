@@ -27,6 +27,38 @@ START HERE for what was done on 2026-12-07 in the `farground` worktree and what'
   settles and parks. The whole country, not the valley alone (clearAt's `inBox` was the valley's).
   `scripts/harness/callcar.mjs` (all pass: open ground, beside the plane on Stillwater Field, by Hidden Falls).
   X no longer shifts a parked manual car's gear.
+- **Later again (2026-12-07/08 — the user, angry: "the z-fighting is still there inside the plane and the nearby
+  building … all the issues in the video are still there"; then five frames):**
+  - **The cabin's "fighting"** was the pilot's own shoulder and upper arm — the camera sits in him, the near plane sliced
+    them into big brown slabs that flashed over the rear seats as he breathed. In first person whatever of him is within
+    20 cm of the eye is cut away (`Character.ts NEAR_CUT`, `OTH_NEARCUT` in the shared fragment shader); his hands on the
+    yoke or the wheel stay.
+  - **The buildings seen from a seat**: coplanar.ts holds a place's laps 4 mm apart, and with the first-person near
+    plane at 5 cm the depth buffer's step at 60 m IS 4 mm. Seated (car, plane, passenger) the near plane is 15 cm now
+    (`main.ts FPP_NEAR`, `?fppnear=` the A/B; on foot, armed, 5 cm still). `scripts/harness/zstep.mjs` — the camera
+    stepped 2 mm along its view, what flips is a depth tie: from 10 m out of the parked plane, at near 0.05 the hangar's
+    slid-aside door and its front wall flipped over their whole face (the opening dark in one frame, the door over it
+    in the next) — at 0.15 steady; over the hangar 4.2 % of pixels flipping → 3.1 % (the chase camera's 0.3: 2.9 %;
+    what's left is board edges and the grass's wind).
+  - **The hangar's wall** sparkled: 2.4 cm gaps between its boards (a quarter-pixel at 60 m) over a darker core, and
+    each board ±15 % in tone. Butted now, as board-and-batten is, ±5 %, the core the boards' tone (`Kit.ts boardWalls`,
+    every board-and-batten building). `scripts/harness/hangarshimmer.mjs`: only the battens' own edges move now.
+  - **The rock never white, never stretched** (`paint.ts`, `Terrain.ts`): the far ranges' warm ROCK (mixed in from 700 m
+    up) and the outland's cliff tones (0.33–0.5 — buff and white in the sun, 3–4× the slab) gone: all rock the valley's
+    slab grey; the cliffs' dark streaks (a noise read 8× stretched down the face) gone. `scripts/harness/rockshots.mjs`
+    (the faces round Stillwater Field beside the valley's).
+  - **The ground's colour from above**: Stillwater's mown strip was 3× the meadow round it in linear light at every
+    hour — a pale rectangle with a ragged edge. Its greens, its dry patches and its verge are the meadow's now, the
+    mower's bands ±5 % (`Airstrips.ts` LOOK_MEADOW). `scripts/harness/groundtone.mjs` (from 40 and 120 m, and by a road,
+    at noon, dusk and night).
+  - **The grass by the road at dusk and night**: a meadow's green at ~0.004 linear came out 10–13/255 — black — beside
+    the track's 28–31: the grade's S presses the darks down and its warm lift fades with the sun. With the sun low and
+    through the night the deepest darks are lifted toward the moon's grey, the more the darker (`material.ts othGrade`,
+    `uOthDim` — `main.ts`): the verge 19–20/255, the track 32–34, the sky as it was, noon untouched.
+  - **The FERNS removed** (the leafy plant with gold leaves, `Clutter.ts`) — the stumps, logs and branches stay, nothing
+    else moves.
+  - Costs, every tier: the grade's lift a clamp and a multiply-add, the near cut a compare — nothing to measure; the
+    cliffs lose their streaks' one or two noise reads and the outland's tone block, the clutter its ferns' draws.
 
 ## Left, in order
 1. **The user's eye on the clouds and the wreck** — on the phone: `https://<the Mac's LAN address>:5301/?at=plane`

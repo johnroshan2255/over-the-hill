@@ -299,7 +299,9 @@ export class Clutter {
       //  that with the same shape": no loose stones or boulders in the clutter any more — one instanced shape, pale in
       //  the grass, it read as a stamp. The woods' stumps, logs, ferns and branches stay; the tries are as they were, so
       //  nothing else moves.)
-      if (k === 'stones' || k === 'boulder') continue
+      //  (2026-12-07, the user, circling one in the grass: "remove this leaf bush, not the other bushes but this type": the
+      //  FERNS go too — the same way, the tries as they were)
+      if (k === 'stones' || k === 'boulder' || k === 'fern') continue
       // (tilted with the slope a little; sunk a touch)
       const tx = (map.height(x, z + 1) - map.height(x, z - 1)) * 0.4, tz = -(map.height(x + 1, z) - map.height(x - 1, z)) * 0.4
       this.q4.setFromEuler(this.e4.set(Math.atan(tx), rot, Math.atan(tz), 'XYZ'))

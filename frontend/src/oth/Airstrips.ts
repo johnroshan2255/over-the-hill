@@ -248,9 +248,13 @@ void main() {
   // the meadow's gold — short blades stand on it (Grass.setStrips)
   // (the bands soft — the light on the cut blades leaning two ways, not two paints: a pitch's stripes read as sport)
   float band = smoothstep(0.42, 0.58, abs(fract((v + 12.0) / 8.0) - 0.5) * 2.0);
-  vec3 g0 = vec3(0.085, 0.13, 0.045), g1 = vec3(0.105, 0.155, 0.052);
-  albedo = mix(g0, g1, band) * (0.86 + 0.24 * mid.g + 0.1 * (fine.r - 0.5));
-  albedo = mix(albedo, vec3(0.2, 0.18, 0.08), smoothstep(0.62, 0.8, big.b) * 0.35); // (a drier patch)
+  // (THE MEADOW'S OWN TONE — 2026-12-07, the user, from above at evening: "fix the ground colour, why does it have a
+  //  different colour": the strip was 3× the meadow round it in linear light at every hour (groundtone.mjs — noon
+  //  0.21 / 0.25 / 0.08 against 0.064 / 0.082 / 0.031), a pale rectangle with a ragged edge. Its greens now the
+  //  meadow's, the bands ±5 %: mown, not painted)
+  vec3 g0 = vec3(0.04, 0.071, 0.025), g1 = vec3(0.044, 0.079, 0.028);
+  albedo = mix(g0, g1, band) * (0.88 + 0.2 * mid.g + 0.08 * (fine.r - 0.5));
+  albedo = mix(albedo, vec3(0.084, 0.088, 0.036), smoothstep(0.62, 0.8, big.b) * 0.35); // (a drier patch)
   alphaK = 0.92;
 #elif defined(LOOK_GRAVEL)
   // GRAVEL: grey stone chips, a few darker and lighter, the wheels' line down its middle a little cleaner and darker
@@ -281,7 +285,11 @@ void main() {
   rough = 0.96;
 #endif
   // (worn toward its edge: the colour dulled toward a grey-brown earth, as a verge is — then the ground's own)
+#ifdef LOOK_MEADOW
+  vec3 verge = vec3(0.049, 0.066, 0.026) * (0.85 + 0.3 * mid.b); // (the meadow's: no worn rim between mown and uncut)
+#else
   vec3 verge = vec3(0.17, 0.15, 0.11) * (0.85 + 0.3 * mid.b);
+#endif
   albedo = mix(albedo, mix(albedo, verge, 0.6), smoothstep(0.0, 0.9, e));
   vec3 N = vec3(0.0, 1.0, 0.0);
   vec3 V = normalize(uCamPos - vWorld);

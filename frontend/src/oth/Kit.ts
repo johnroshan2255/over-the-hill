@@ -137,13 +137,18 @@ export function boardWalls(b: Builder, w: number, d: number, y0: number, h: numb
   for (const [x0, z0, x1, z1] of walls) {
     const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, nx = -uz, nz = ux // (out: the walls run clockwise seen from above)
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
-    box(b, cx - nx * 0.06, y0 + h / 2, cz - nz * 0.06, Math.abs(ux) * L / 2 + Math.abs(nx) * 0.06, h / 2, Math.abs(uz) * L / 2 + Math.abs(nz) * 0.06, shade(col, 0.8)) // (the wall's core)
+    box(b, cx - nx * 0.06, y0 + h / 2, cz - nz * 0.06, Math.abs(ux) * L / 2 + Math.abs(nx) * 0.06, h / 2, Math.abs(uz) * L / 2 + Math.abs(nz) * 0.06, shade(col, vertical ? 0.95 : 0.8)) // (the wall's core)
     if (vertical) {
       const n = Math.round(L / 0.3)
       for (let i = 0; i < n; i++) {
-        const t = -L / 2 + (i + 0.5) * (L / n), x = cx + ux * t, z = cz + uz * t, k = 0.85 + 0.3 * b.rnd()
-        b.box(V(x + nx * 0.01, y0 + h / 2, z + nz * 0.01), V(ux, 0, uz), Y, V(nx, 0, nz), L / n / 2 - 0.012, h / 2, 0.02, shade(col, k))
-        if (i % 2) b.box(V(x + nx * 0.04, y0 + h / 2, z + nz * 0.04), V(ux, 0, uz), Y, V(nx, 0, nz), 0.035, h / 2, 0.02, shade(col, k * 0.85))
+        const t = -L / 2 + (i + 0.5) * (L / n), x = cx + ux * t, z = cz + uz * t, k = 0.95 + 0.1 * b.rnd()
+        // (2026-12-07 — the user: the airstrip hangar's wall "vibrating": 2.4 cm gaps between the boards, a quarter of a
+        //  pixel at 60 m, the darker core through them — they sparkled as the view moved. The boards BUTTED now (as board-and-
+        //  batten is: the battens cover the joints), the core the boards' tone;
+        //  each board ±5 % (±15 % — stripes a board wide, 5 px at 30 m, crawling as the view moved; hangarshimmer.mjs),
+        //  the battens a step darker only: their relief draws them)
+        b.box(V(x + nx * 0.01, y0 + h / 2, z + nz * 0.01), V(ux, 0, uz), Y, V(nx, 0, nz), L / n / 2, h / 2, 0.02, shade(col, k))
+        if (i % 2) b.box(V(x + nx * 0.04, y0 + h / 2, z + nz * 0.04), V(ux, 0, uz), Y, V(nx, 0, nz), 0.035, h / 2, 0.02, shade(col, k * 0.94))
       }
     } else {
       const n = Math.round(h / 0.21)

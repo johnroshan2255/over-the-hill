@@ -1486,6 +1486,11 @@ in vec3 vN;
 in vec2 vUv;
 in vec3 vCol;
 in float vPaint;
+#ifdef OTH_NEARCUT
+// (the character seen from his own eyes — Character.ts: what of him is nearer the eye than uNearCut is cut away)
+in float vCamD;
+uniform float uNearCut;
+#endif
 #ifndef NO_GRAIN
 // the grain's height (0 … ~1) at p (the vehicle's space, m): GRAINS — a small dome round each of the cellular noise's
 // points (the texture's A: the distance to the nearest, in cells; 16 cells a tile) — at TWO SIZES by the distance, both
@@ -1501,6 +1506,9 @@ float vehGrain1(vec2 uv, float wi, float o, float t1, float t2) {
 float vehGrainH(vec3 p, vec3 w, float t1, float t2) { return vehGrain1(p.yz, w.x, 0.0, t1, t2) + vehGrain1(p.xz, w.y, 0.41, t1, t2) + vehGrain1(p.xy, w.z, 0.83, t1, t2); }
 #endif
 void main() {
+#ifdef OTH_NEARCUT
+  if (vCamD < uNearCut) discard;
+#endif
   vec3 N = normalize(vN);
   if (!gl_FrontFacing) N = -N;
 #ifdef DROPS

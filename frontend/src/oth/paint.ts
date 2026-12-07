@@ -261,7 +261,10 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   slab = mix(slab, slab * vec3(0.92, 1.0, 0.86), smoothstep(0.62, 0.8, p.mid.b) * 0.5 * paintK);
   // darker hollows a few metres across, faint cracks between the slabs
   slab *= mix(1.0, (1.0 - 0.1 * smoothstep(0.66, 0.8, p.grain.a) * near) * (0.88 + 0.2 * p.fine.a), paintK);
-  rock = mix(slab, rock, smoothstep(700.0, 950.0, h)); // (the box's rock: slab grey; the far ranges warm)
+  // (ALL ROCK THE VALLEY'S GREY — 2026-12-07, the user, of the pale cliffs by Stillwater Field and the great cliff: "never
+  //  make rock texture white like this, always our grey": the far ranges' warm ROCK, mixed in from 700 m up, read as
+  //  buff-white in the sun — the slab grey everywhere now; the high steep faces still a deeper stone, below)
+  rock = slab;
 #ifdef OTH_LOOK
   // (round 5 — the user's frames: the far peaks are ROCK: the high ranges' steep faces a deeper stone. No beds painted
   //  across them — 2026-11-13, the user: no "m" or zigzag patterns on the rock. The valley's grey slabs are as they are.)
