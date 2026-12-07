@@ -1018,5 +1018,10 @@ browsers at once, and the PC then at **39.1 of its 40.7 GB of commit** (Chrome 1
 booting — its boot animation running for hours, its compositor ~200 CPU-minutes, drawn on the same GPU as the game:
 the likeliest cause of the drops the user saw. Nothing in the game changed for this round.
 
-**Left:** the outland's roads not all driven alone (the 21 worst of the tour beside others were); a real window
+**Left:** the outland's roads not all driven alone (the 21 worst of the tour beside others were). Later on 2026-12-07 a
+tour of all 69 alone was started and stopped at the user's word after two: road 0 (1.14 km, p50 4.7, p99 7.4, the worst
+15 ms) and road 1 (1.30 km, p50 4.5, p99 7.5, the worst 21 ms) — no drop. The rest (roads 2 on, ~2 h on the PC) is driven
+with, from `frontend/`, the emulator closed and no other harness browser running:
+`PLAIN=1 QS="hour=23.8&car=steppe&companion=friend" SET=roads node scripts/harness/drivetour.mjs roads.json`
+(`WAYS=` the ones still to do; any drop's place then driven again alone with `AGAIN=roads.json`). A real window
 (`HEADFUL=1`) not measured; the shadow's worker never rests while the clock runs (by night it bakes the MOON's shadows — Atmosphere puts the moon in uSunDir, so they are drawn): a core a phone could use, not changed.
