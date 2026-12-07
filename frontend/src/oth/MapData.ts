@@ -8,6 +8,8 @@ import { OBARE_T } from './Terrain'
 import { isleOf, onIsle } from './isle'
 
 const OBARE = gameParams().get('orock2') !== '0'
+/** the gold and the green by the land (mapPrep.landDryness / outlandDryness — ?landdry=0: the noise's, as it was) */
+const LANDDRY = gameParams().get('landdry') !== '0'
 /** THE WHOLE COUNTRY PLAYED — the valley and the outland round it (2026-11-30, the user: "in the valley it's okay, but
  *  the other places … make it like the valley"; the map was the valley alone from 2026-11-28, mapPrep.shrinkToValley).
  *  ?outland=0: the valley alone. */
@@ -71,6 +73,9 @@ export interface MapMeta {
   /** (not in meta.json — mapPrep's, at load) THE MASK AS IT WAS where the load painted over it — under the lake's island
    *  (isle.ts) and the start's mounds by the shore (start.ts): its cells before — the placers read these (MapData.placeMask) */
   keptMask?: { i0: number; j0: number; w: number; h: number; d: Uint8Array }[]
+  /** (not in meta.json — mapPrep's, at load) THE MASK'S DRYNESS AS terrain.py MADE IT (a byte a cell): the load makes
+   *  the gold and the green again by the land (mapPrep.landDryness) — the placers read this one (MapData.placeMask) */
+  placeDry?: Uint8Array
   name: string
   /** The CROSSING's pass road (World / Crossing.ts): where the cloud is thickest, the way out of this world `heading`
    *  (0 = −z); its MIST thickens from height y0 to y1 within r m of it. */
@@ -172,11 +177,14 @@ class HeightGrid {
     const nx = r(0), nz = r(1)
     return 1 - Math.sqrt(Math.max(1 - nx * nx - nz * nz, 0))
   }
+  /** The A channel at (x, z), bilinear, 0..1 (the world grid's: the outland's dryness — mapPrep.outlandDryness). */
+  alpha(x: number, z: number): number { return this.chan(x, z, 3) }
   /** The B channel at (x, z), bilinear, 0..1 (the world grid's: the outland's rock — mapPrep.outlandRock). */
-  blue(x: number, z: number): number {
+  blue(x: number, z: number): number { return this.chan(x, z, 2) }
+  private chan(x: number, z: number, ch: number): number {
     if (this.ch !== 4) return 0
     const n = this.n, fx = Math.min(n - 1.001, Math.max(0, (x - this.origin) / this.step)), fz = Math.min(n - 1.001, Math.max(0, (z - this.origin) / this.step))
-    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = (j * n + i) * 4 + 2, b = a + n * 4, N = this.nb
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = (j * n + i) * 4 + ch, b = a + n * 4, N = this.nb
     return ((N[a] * (1 - u) + N[a + 4] * u) * (1 - v) + (N[b] * (1 - u) + N[b + 4] * u) * v) / 255
   }
   /** The heights (m). The BOX's grid holds them (the cave and the claims write heights finer than 16 bits into it);
@@ -615,7 +623,7 @@ export class MapData {
         else resolve(e.data.map as PreparedMap)
       }
       w.addEventListener('message', on)
-      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0', isle: gameParams().get('isle') !== '0', mounds: gameParams().get('mounds') !== '0', outcrops: gameParams().get('outcrops') !== '0', cache: gameParams().get('prepcache') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
+      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0', isle: gameParams().get('isle') !== '0', mounds: gameParams().get('mounds') !== '0', outcrops: gameParams().get('outcrops') !== '0', landdry: gameParams().get('landdry') !== '0', cache: gameParams().get('prepcache') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
     })
     return new MapData(p)
   }
@@ -753,7 +761,8 @@ export class MapData {
       const bare = sm(OBARE_T, OBARE_T + 0.12, this.bareRaw)
       rock = Math.max(rock, bare); forest *= 1 - bare
     }
-    out[0] = rock; out[1] = sm(0.525, 0.645, big[1]); out[2] = 0; out[3] = forest
+    // (the dryness by the land — mapPrep.outlandDryness, the world grid's normals' A; ?landdry=0 the noise's)
+    out[0] = rock; out[1] = LANDDRY ? sm(0.44, 0.56, this.far.alpha(x, z)) : sm(0.525, 0.645, big[1]); out[2] = 0; out[3] = forest
     return out
   }
   /** (the last outlandMaskAt's bare-patch field before its threshold — OBARE_T: a patch's edge; Rocks.ts stands
@@ -784,10 +793,18 @@ export class MapData {
       if (i >= 0 && j >= 0 && i < L.w && j < L.h) {
         const k = (j * L.w + i) * 4
         out[0] = L.d[k] / 255; out[1] = L.d[k + 1] / 255; out[2] = L.d[k + 2] / 255; out[3] = L.d[k + 3] / 255
-        return out
+        return this.oldDry(x, z, out)
       }
     }
-    return this.maskAt(x, z, out)
+    return this.oldDry(x, z, this.maskAt(x, z, out))
+  }
+  /** (placeMask's) the dryness as terrain.py made it — mapPrep.landDryness made the mask's again by the land */
+  private oldDry(x: number, z: number, out: [number, number, number, number]): [number, number, number, number] {
+    const D = this.meta.placeDry
+    if (!D) return out
+    const g = this.meta.mask, i = Math.round((x - g.origin) / g.step), j = Math.round((z - g.origin) / g.step)
+    if (i >= 0 && j >= 0 && i < g.n && j < g.n) out[1] = D[j * g.n + i] / 255
+    return out
   }
 
   maskAt(x: number, z: number, out: [number, number, number, number]): [number, number, number, number] {

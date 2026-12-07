@@ -379,7 +379,7 @@ float groundRelief(vec2 xz) {
  *  local normal gets minus what the hill's normal ~30 m across gets) — the hills keep their soft light, the bumps on
  *  them come back. `?shape=0` off; `?shapeao=` (per m of hollow), `?shapesun=` the strengths. */
 /** ?rim=0: the box's rim handed over to the outland at a line, as before 2026-11-11 (the A/B — ROAD_GLSL boxRim). */
-export function rimDefines(): Record<string, string> { return { ...(gameParams().get('rim') === '0' ? { OTH_NO_RIM: '' } : {}), ...(gameParams().get('orock2') === '0' ? { OTH_NO_OBARE: '' } : { OBARE_T: OBARE_T.toFixed(3) }) } }
+export function rimDefines(): Record<string, string> { return { ...(gameParams().get('landdry') === '0' ? {} : { OTH_LANDDRY: '' }), ...(gameParams().get('rim') === '0' ? { OTH_NO_RIM: '' } : {}), ...(gameParams().get('orock2') === '0' ? { OTH_NO_OBARE: '' } : { OBARE_T: OBARE_T.toFixed(3) }) } }
 /** The outland's bare-rock patches' threshold (outlandBare — the GPU's and MapData.outlandMaskAt's): measured to give
  *  the open country the valley's share of bare rock. */
 export const OBARE_T = 0.45
@@ -481,27 +481,36 @@ float boxRimN(vec2 xz) { return smoothstep(uBoxHalf - 100.0, uBoxHalf - 6.0, max
 #ifndef OBARE_T
 #define OBARE_T 0.7
 #endif
-float outlandBare(vec2 xz, float steep, vec4 mid) {
+// (nf: the world grid's normals' texel at xz — outlandMask's one fetch: B the rock map, A the dryness)
+float outlandBare(vec4 nf, vec4 mid) {
 #ifdef OTH_NO_OBARE
   return 0.0;
 #else
   // (mapPrep.outlandRock: the knolls' caps and shoulders, on the world grid — its edge broken by the paint noise)
   // (in the world grid's normals' B — mapPrep.withRock: the terrain's materials have no texture slot left)
-  float c = texture(uNFar, ((xz - uFarGrid.z) / uFarGrid.y + 0.5) / uFarGrid.x).b;
-  return smoothstep(OBARE_T, OBARE_T + 0.12, c + (mid.g - 0.5) * 0.3 + (mid.b - 0.5) * 0.15);
+  return smoothstep(OBARE_T, OBARE_T + 0.12, nf.b + (mid.g - 0.5) * 0.3 + (mid.b - 0.5) * 0.15);
 #endif
 }
 vec4 outlandMask(vec2 xz, float steep, float h, vec4 big, vec4 mid) {
   float rock = smoothstep(0.1, 0.24, steep + (big.b - 0.5) * 0.12) + smoothstep(700.0, 1100.0, h) * smoothstep(0.04, 0.14, steep);
   float forest = smoothstep(0.52, 0.62, big.r + mid.g * 0.25) * (1.0 - smoothstep(560.0, 820.0, h + (mid.r - 0.5) * 160.0));
   // (a bare cap clears the forest's floor — the trees keep off it, Trees.ts: the valley's rock has no wood on it)
-  float bare = outlandBare(xz, steep, mid);
+  vec4 nf = texture(uNFar, ((xz - uFarGrid.z) / uFarGrid.y + 0.5) / uFarGrid.x);
+  float bare = outlandBare(nf, mid);
   rock = max(rock, bare);
   forest *= 1.0 - bare;
   // (dryness — 2026-11-17, the user: "70 % of the world green, only 30 % golden": the field green OR golden, not one
   //  straw-olive carpet — golden on the broad noise's top 30 %, a short blend at its edge; the box's mask.bin the same,
   //  terrain.py DRY_GOLD. Measured over the play area's fields: 70 % green, 30 % golden)
+  // (2026-12-07 — "the paint's big pattern from the air": that noise read as camouflage over the hills. OTH_LANDDRY:
+  //  the gold and the green BY THE LAND — sunny faces, rises and slopes gold, hollows green — baked at load into the
+  //  world grid's normals' A, soft about 0.5 (mapPrep.outlandDryness; the box's mask the same, landDryness); still 30 %
+  //  gold. The same fetch as the bare patches'; ?landdry=0 the noise as it was)
+#ifdef OTH_LANDDRY
+  return vec4(clamp(rock, 0.0, 1.0), smoothstep(0.44, 0.56, nf.a), 0.0, forest);
+#else
   return vec4(clamp(rock, 0.0, 1.0), smoothstep(0.525, 0.645, big.g), 0.0, forest);
+#endif
 }
 // THE OUTLAND'S LAKES (meta.outland.lakes — x, z, reach, level each; nine — the falls' tarn the ninth, mapPrep.tarnsOf; no uniform arrays in the gfx layer):
 // the water's depth over ground at height h (metres; negative: that far above it, −9 away from every lake)

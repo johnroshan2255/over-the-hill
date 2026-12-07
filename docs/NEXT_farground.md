@@ -47,8 +47,42 @@ wanted, the hot spot alone is ~10 ALU on the far grassy pixels.
 - `hz=0.6` shows more of the land from the plane: the big grey / gold blobs of the paint (the mask's pattern) and, from
   1 000 m at 17:00, the mesa's tall walls — what the haze used to hide.
 
+## The paint's big pattern from the air (2026-12-07, later — "now fix the paint's big pattern from the air")
+**What was wrong.** The gold and the green were noise, not land. The box's dryness (terrain.py) is a 650 m fbm, cut at
+DRY_GOLD, where the land has only a small say (south faces ±0.15). The outland's dryness was the paint's 389 m noise
+cut at its top 30 % (Terrain.ts outlandMask). From 400 m up both read as camouflage blobs laid over the hills.
+
+**What was done: the gold and the green BY THE LAND, baked at load, nothing a frame.**
+- **The box: `mapPrep.landDryness`**, the mask's G made again per 4 m cell. Gold goes to the sunny faces (+z south),
+  the rises (over the ground 60 m round) and the steeper slopes; green stays in the hollows and on wet ground. The old
+  field votes (blurred 24 m), so the valley floor and the lush basins keep their lean, and a 180 / 60 m wander keeps it
+  from reading ruled. The score is blurred 12 m (no specks) and cut at the old field's own share of gold over the open
+  ground (still 70 / 30). It runs before the start's and the island's grounds, which paint their own.
+- **The placers read the OLD dryness.** `meta.placeDry` holds it and `MapData.placeMask` returns it: a branch on
+  dryness before a draw would move every tree and bush after it. Nothing placed moves. The grass blades, the flowers'
+  height and the dust read the new one, like the ground.
+- **The outland: `mapPrep.outlandDryness`**, on a 16 m grid with the same terms: rises at 60 m and 200 m, a
+  650 / 180 / 60 m wander, the cut at 30 % gold over the open ground outside the box. It is kept SOFT (0.5 = the cut) in
+  the world grid's normals' **A**, a spare channel that was always 255, so the edge is smooth when read bilinear.
+  `Terrain.ts outlandMask` (`OTH_LANDDRY`, from `rimDefines`) reads it from the same fetch the bare patches already
+  made (`outlandBare` now takes that texel). The CPU copy `MapData.outlandMaskAt` reads it as `far.alpha`. It is kept
+  between visits (`prepCache` `odry`).
+- `?landdry=0`: the noise as it was (the A/B, both grids).
+- Seen from above: green valley floors and drainage lines, gold on the hills' sunny skirts and the knolls' tops; from
+  150 m the gold sits on the rocky hill's sunny side and not on a random blob. The grey rock patches are kept, at the
+  user's word. `farshots.mjs` (`OFFBASE=0 QOFF=landdry=0`).
+
+**Costs.**
+- A frame: `abq.mjs` (`hill`, `air400`, `omeadow`, and `oair` — 400 m over the outland: `["valley", false, -1190, 3330, 400, 0, -0.55]`, to be added to its V), 6 reps, interleaved, the
+  arms run twice:
+  - ULTRA: +0.014 / −0.09 / +0.02 / −0.01 ms, against ±0.07 between two identical arms;
+  - LOW: +0.000 / −0.011 ms;
+  - the phone profile (`mobile=1`): +0.023 / +0.006 / +0.011 ms, and swapped +0.005 / −0.006 ms.
+
+  None of that is measurable. The shader reads the same texel it read before, and does a smoothstep on A instead of
+  on the noise's G.
+- The load, first visit only (the result is kept after that): landdry 105 ms + odry 90 ms on the Mac (from 718 ms at
+  first: histogram quantiles, no per-call closures, the outland on its 16 m grid).
+
 ## Next (not built)
-- **The paint's big pattern from the air** (400 m +): the rock and dry patches read as camouflage blobs with soft edges —
-  the 10 m – 1 km variation that follows the land (greener in gullies and wet hollows, paler on dry ridges) would read as
-  terrain. Baked, so free a frame; it changes the colours: the user's eye first.
 - **The shrub dots' shadows** (a dark crescent away from the sun) — bushes from the air. Baked.
