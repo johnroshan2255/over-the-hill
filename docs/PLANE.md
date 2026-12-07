@@ -689,3 +689,15 @@ top, no hand-modelling to lose. Low-poly, flat-shaded panels with bevelled edges
   dives into Stillwater Field; B sees it go up ~0.4 s on, with as many pieces, none under the ground, the hull charred;
   C, joining after, sees it lying there; A mends it, and the pieces are gone on both screens.
 - Not done: the hull can still come to rest on its back or nosed in, tail high (the sim's own tumble).
+
+## Back home, and the prop at idle (2026-12-07, later — the user's video: "see these jiggling, fix that"; "once the plane crashes, after 5 min it must respawn to its original place")
+- **The jiggle was the prop.** At idle (700 rpm) the blades were drawn at their true turn: 70° a frame at 60 fps, a
+  strobe — the blade jumping across the windscreen and seeming to jerk back and forth, outside and in. The plane itself
+  stood still (measured: its pose 0.1 mm frame to frame). Now the blades are DRAWN no faster than `PROP_SHOWN` (2.5 turns a
+  second, ≤ 15° a frame), the faint disc round them once the engine turns (> 300 rpm); past 1100 rpm the disc alone, as
+  before. The HUD's climb no longer flicks "+0" / "−0" standing still (rounded to 10 ft/min first).
+- **A wreck goes home.** `RESPAWN_S` (300 s) after the crash the plane stands whole in its bay on its home strip
+  (`park(bay)` — co-op's bay too), the pieces gone, a toast says so; R before then tows it in as ever (mending paid).
+  The crash's toast says both. Co-op: its `pdmg` loses the wreck bit — the others' copies clear.
+- `scripts/harness/planeback.mjs` (all pass): the prop's drawn speed at idle; the crash, the pieces, still there at a
+  minute, home and whole at 5 (the clock wound on).

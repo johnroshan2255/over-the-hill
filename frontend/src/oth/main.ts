@@ -2409,6 +2409,73 @@ async function boot() {
       for (const [ux, uz] of [[Math.cos(h), -Math.sin(h)], [-Math.sin(h), -Math.cos(h)]]) best = Math.max(best, Math.abs(dx * ux + dz * uz) - proj(a, ux, uz) - proj(b, ux, uz))
     return best
   }
+  // ---------------------------------------------------------------------------------------------- CALL VEHICLE
+  // 2026-12-07 — the user: "if I am 500 m away from my car I need a button that shows CALL VEHICLE; it spawns next to
+  // me, where there's free space, colliding with or overlapping nothing". On foot, CALL_AT m or more from your car: the
+  // button (X); pressed, the car stands beside you — on rings out from you (5 → 30 m), the first spot that's dry land,
+  // no steeper than a third, no tree within its width, near your own height, its box meeting nothing static
+  // (Physics.boxFree: a wall, a place, a rock, a prop) and 1 m clear of every car, plane, bike and player we draw.
+  const CALL_AT = 500
+  const callBtn = document.createElement('button')
+  callBtn.className = 'oth-callcar'
+  callBtn.innerHTML = '<kbd>X</kbd><b>Call vehicle</b><span></span>'
+  const callDist = callBtn.querySelector('span') as HTMLElement
+  document.body.appendChild(callBtn)
+  const callable = (): boolean => onFoot && !cut && !garage && !pause && !passenger && !!car.sim && !!car.model && !mapView.isOpen
+    && Math.hypot(car.pos.x - hero.pos.x, car.pos.z - hero.pos.z) >= CALL_AT
+  let callShown = false, callKm = ''
+  /** (the HUD's slow tick) the button shown while it can be used, the car's distance on it */
+  const callHud = () => {
+    const on = callable()
+    if (on !== callShown) { callShown = on; callBtn.classList.toggle('on', on) }
+    if (!on) return
+    const km = (Math.hypot(car.pos.x - hero.pos.x, car.pos.z - hero.pos.z) / 1000).toFixed(1) + ' km'
+    if (km !== callKm) { callKm = km; callDist.textContent = km }
+  }
+  /** Where the car can stand beside you, facing your way — null if nowhere within 30 m */
+  const callSpot = (): { x: number; z: number; heading: number } | null => {
+    const half = car.half, m = car.model!.half, h = hero.heading, hx = hero.pos.x, hz = hero.pos.z, y0 = map.height(hx, hz)
+    const others: Foot[] = [{ x: hx, z: hz, r: 0.6 }, ...(coop && !coop.session.closed ? coop.remotes.occupied() : [])]
+    const cc = companion?.car
+    if (cc?.root.visible && cc.model) others.push({ x: cc.root.position.x, z: cc.root.position.z, r: Math.hypot(cc.half.x, cc.half.z) })
+    if (companion) others.push({ x: companion.hero.pos.x, z: companion.hero.pos.z, r: 0.6 })
+    if (plane.root.visible) others.push({ x: plane.root.position.x, z: plane.root.position.z, r: 7 })
+    if (moto.root.visible) others.push({ x: moto.root.position.x, z: moto.root.position.z, r: 1.3 })
+    if (trailer?.model.root.visible && !trailer.hitched) others.push({ x: trailer.model.root.position.x, z: trailer.model.root.position.z, r: 3.5 })
+    const r = Math.hypot(half.x, half.z)
+    for (const d of [5, 6.5, 8, 10, 12.5, 15, 18, 22, 26, 30]) {
+      const n = Math.max(10, Math.round(d * 1.4))
+      for (let k = 0; k < n; k++) {
+        // (the right first — the way you'd step aside —, then round both ways)
+        const j = k === 0 ? 0 : (k & 1 ? 1 : -1) * Math.ceil(k / 2), a = -h + (j / n) * Math.PI * 2
+        const x = hx + Math.cos(a) * d, z = hz + Math.sin(a) * d
+        // (clearAt's own tests, but for the whole country — its inBox is the valley's grid alone: out in the outland
+        //  every spot failed it)
+        if (Math.abs(x) > map.play - 60 || Math.abs(z) > map.play - 60 || map.waterAt(x, z) !== null) continue
+        const y = map.height(x, z)
+        if (Math.abs(y - y0) > 3 || Math.abs(map.height(x + r, z) - y) > 0.3 * r || Math.abs(map.height(x, z + r) - y) > 0.3 * r) continue
+        if (world.trees.nearestIndex(x, z, r + 0.3, 0) >= 0) continue
+        if (!others.every((o) => footGap({ x, z, r, h, hx: half.x, hz: half.z }, o) >= 1)) continue
+        if (!physics.boxFree(x, z, h, m.x + 0.3, m.z + 0.3, m.y * 2)) continue
+        return { x, z, heading: h }
+      }
+    }
+    return null
+  }
+  const callVehicle = () => {
+    if (!callable()) return
+    if (car.damage?.wrecked) { toast('Your car is a burnt-out shell — menu › Tow to a repair shop', 3800); return }
+    const at = callSpot()
+    if (!at) { toast('No room for the car here — try a clearer spot', 3000); return }
+    // (out of where it stood — held or settling —, set down beside you, then parked again: it settles on its wheels)
+    if (car.parked) car.unpark(at); else car.placeAt(at.x, at.z, at.heading)
+    car.park()
+    callShown = false; callBtn.classList.remove('on')
+    toast('Your car is here', 2200)
+    audio.chime()
+  }
+  callBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); callVehicle() })
+  window.addEventListener('keydown', (e) => { if (e.code === 'KeyX' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && callShown && !document.body.classList.contains('oth-build')) callVehicle() })
   const clearSpot = (s: Shop): { x: number; z: number; heading: number } => {
     const base = shops.leaveSpot(s), half = car.half
     const others: Foot[] = [...(coop && !coop.session.closed ? coop.remotes.occupied() : [])]
@@ -3140,6 +3207,7 @@ async function boot() {
       ...(radar ? [{ id: 'radar', label: 'Minimap', icon: ICONS.radar, key: 'N', run: toggleRadar, on: () => radarOn }] : []),
 
       { id: 'winch', label: () => winch.label(), icon: ICONS.winch, key: 'E', run: () => winch.button(), show: () => driving && !riding && !cut },
+      { id: 'callcar', label: 'Call vehicle', short: 'Call car', icon: ICONS.car, key: 'X', run: () => callVehicle(), show: () => callShown },
       { id: 'autopilot', label: () => (autopilot.on ? 'Autopilot off' : 'Autopilot'), icon: ICONS.pilot, key: 'O', run: toggleAutopilot, on: () => autopilot.on, show: () => driving && !riding && !onFoot },
       { id: 'reset', label: 'Reset', icon: ICONS.reset, key: 'R', run: () => { if (flying) plane.reset(); else if (riding) two.reset(); else car.reset() }, show: () => driving && !onFoot },
       // (car damage — Damage.ts: shown once there is something to mend)
@@ -3418,7 +3486,7 @@ async function boot() {
     if ((saveT += dt) > 20) { saveT = 0; save() }
     // the HUD's slow parts (4× a second): the signpost, the camp prompt
     if ((hudTick += dt) > 0.25) {
-      hudTick = 0; signHud(); apHud()
+      hudTick = 0; signHud(); apHud(); callHud()
       const act = actionNow() // (was: const c = canCamp() ? campHere() : null — the camp's prompt, below)
       // (on foot by a vehicle: "F Get in" — GTA's; else the camp's)
       // (the camp's prompt and its CAMP button no longer come up whenever the car stops — commented out at the user's
@@ -4094,6 +4162,8 @@ async function boot() {
     get flying() { return flying },
     /** (a cut-scene plays: getting in or out by a door's clip) */
     get cut() { return !!cut },
+    /** (callcar.mjs) CALL VEHICLE: where the car would stand now (null: nowhere), and the call */
+    callSpot: () => callSpot(), callVehicle: () => callVehicle(),
     // (a harness: in at once from wherever he is — `clip`: walked to the door and up the step, as F does)
     boardPlane: (clip = false) => { if (!flying) { if (!onFoot) getOut(); boardPlane(!clip) } },
     leavePlane: () => leavePlane(),

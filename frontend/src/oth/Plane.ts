@@ -791,7 +791,7 @@ export class Plane {
         H.burst?.('glass', P.x, P.y + 0.6, P.z, v.x * 0.4, 3, v.z * 0.4, 20)
         H.sound?.('crash', 1)
         this.wreckT = 0
-        if (this.flying) H.toast?.('CRASHED — R: towed to a strip and mended', 5000)
+        if (this.flying) H.toast?.('CRASHED — R: towed to a strip and mended · or back home, whole, in 5 min', 5000)
         break
       }
     }
@@ -854,6 +854,13 @@ export class Plane {
       }
     }
     this.wreck.update(dt, this.hooks.fire)
+    // BACK HOME (2026-12-07 — the user: "once the plane crashes, after 5 min it must respawn to its original place"):
+    // a wreck lies RESPAWN_S, then the plane stands whole in its bay on its home strip again — free (R before then:
+    // towed in, for what mending costs); the wreck's pieces go with it (placeOn → showDamage → wreck.clear)
+    if (this.wreckT > RESPAWN_S && !this.flying) {
+      this.park(this.bay)
+      this.hooks.toast?.(`Your plane is back on ${this.home.name}, whole`, 4500)
+    }
     this.chaseSim.heading = this.sim.heading
     this.chaseSim.speed = this.sim.speed
     this.lights(dt)
@@ -897,12 +904,16 @@ export class Plane {
     this.turn('flap_L', s.flapDeg * DEG); this.turn('flap_R', s.flapDeg * DEG)
     this.turn('stab', s.ctl.trim * 3 * DEG)
     this.turn('tailfork', d.steer)
-    // the prop: the blades to ~600 rpm, the blur past it
-    this.propAngle = (this.propAngle + (s.rpm / 60) * 2 * Math.PI * dt) % (Math.PI * 2)
+    // the prop: the blades to ~1100 rpm, the blur past it. 2026-12-07 (the user's video — "see these jiggling, fix that"):
+    // at idle (700 rpm) the blades were drawn at their true turn, 70° a frame at 60 fps: a strobe, the blade jumping
+    // across the screen and seeming to jerk back and forth. Now they're drawn no faster than PROP_SHOWN (a turn a
+    // frame of ≤ 15°, smooth), the faint disc round them once the engine turns — the eye reads it as spinning fast
+    const shown = Math.min(s.rpm / 60, PROP_SHOWN)
+    this.propAngle = (this.propAngle + shown * 2 * Math.PI * dt) % (Math.PI * 2)
     const blur = s.rpm > 1100 && !s.propBent
     const prop = this.parts.get('prop'), discM = this.parts.get('prop_disc')
     if (prop) prop.visible = !blur && !s.propBent
-    if (discM) discM.visible = blur
+    if (discM) discM.visible = !s.propBent && s.rpm > 300
     this.turn('prop', this.propAngle); this.turn('prop_bent', this.propAngle * 0.02); this.turn('spinner', this.propAngle)
     // the wheels roll (−: forward about +x)
     for (let i = 0; i < 3; i++) this.wheelAngle[i] -= s.wheelSpin[i] * dt
@@ -1069,6 +1080,10 @@ const FUEL_TIME = 8
  *  outer panel, the prop, the elevator; a wreck or a drowned one — a new airframe. The tow (R) on top. */
 const PRICE = { bent: 60, leg: 160, wing: 220, prop: 260, elevator: 140, airframe: 900 }
 const TOW = 80
+/** a wreck lies this long (s), then the plane is back in its bay on its home strip, whole (Plane.update) */
+export const RESPAWN_S = 300
+/** the fastest the blades are DRAWN turning (rev/s) — faster strobes (Plane.animate) */
+const PROP_SHOWN = 2.5
 /** the lamps' lenses: their colours */
 const LAMP_COL: Record<string, [number, number, number]> = { lamp_nav_L: [1, 0.06, 0.04], lamp_nav_R: [0.1, 1, 0.3], lamp_tail: [1, 1, 0.95], lamp_beacon: [1, 0.08, 0.05], lamp_landing: [1, 0.95, 0.85] }
 /** the beacon on the fin: its turning flash, once a second */
@@ -1273,7 +1288,9 @@ body.touch .oth-plane-hud .ph-ils{margin:0;border:0;padding:0}
     const kt = s.airspeed / KT, agl = s.p.y - 1.35 - map.height(s.p.x, s.p.z)
     this.rows.spd.textContent = `${kt.toFixed(0)} kt`
     this.rows.alt.textContent = `${Math.max(0, agl).toFixed(0)} m · ${(s.p.y * 3.281).toFixed(0)} ft`
-    this.rows.vs.textContent = `${s.v.y >= 0 ? '+' : ''}${(s.v.y * 196.85).toFixed(0)} ft/min`
+    // (rounded to 10 ft/min first: standing still it flicked "+0" / "-0" with the gear's settling)
+    { const vs = Math.round((s.v.y * 196.85) / 10) * 10
+      this.rows.vs.textContent = `${vs > 0 ? '+' : vs < 0 ? '−' : ''}${Math.abs(vs)} ft/min` }
     this.rows.thr.textContent = s.engine ? `${Math.round(s.ctl.throttle * 100)}% · ${Math.round(s.rpm / 10) * 10} rpm` : 'ENGINE OFF'
     this.rows.flp.textContent = `${Math.round(s.flapDeg)}°${Math.round([0, 10, 20, 40][Math.round(s.ctl.flaps)]) !== Math.round(s.flapDeg) ? ' →' : ''}`
     this.rows.hdg.textContent = `${String(Math.round(((-s.heading * 180) / Math.PI + 360) % 360)).padStart(3, '0')}°`

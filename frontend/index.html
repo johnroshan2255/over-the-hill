@@ -423,6 +423,17 @@
       /* the camp prompt (keyboard) and button (touch) */
       .oth-prompt { position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%); padding: 5px 12px 4px; background: rgba(8, 8, 10, .62); color: #f4efe6; font: 700 15px 'Barlow Condensed', system-ui; letter-spacing: .12em; text-transform: uppercase; pointer-events: none; z-index: 4; display: none; }
       .oth-prompt.on { display: block; }
+      /* CALL VEHICLE (main.ts — on foot, 500 m or more from your car): the GTA panel, its key, the car's distance */
+      .oth-callcar { display: none; position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); z-index: 5; align-items: stretch; padding: 0; border: 0; border-left: 4px solid #f2a93b; background: rgba(8, 8, 10, .78); color: #f4efe6; font: 700 16px 'Barlow Condensed', system-ui; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; touch-action: none; }
+      .oth-callcar.on { display: flex; }
+      .oth-callcar:hover { background: rgba(20, 18, 14, .9); }
+      .oth-callcar kbd { display: flex; align-items: center; margin: 6px 0 6px 10px; padding: 1px 7px 0; background: #f4efe6; color: #0b0b0d; font: 700 14px 'Barlow Condensed', system-ui; }
+      .oth-callcar b { display: flex; align-items: center; padding: 7px 12px 6px 10px; font-weight: 700; }
+      .oth-callcar span { display: flex; align-items: center; padding: 0 12px; background: rgba(242, 169, 59, .16); color: #f2a93b; font-size: 14px; }
+      body.touch .oth-callcar kbd { display: none; }
+      body.touch .oth-callcar { bottom: calc(150px + env(safe-area-inset-bottom)); }
+      @media (orientation: portrait) { body.touch .oth-callcar { bottom: calc(236px + env(safe-area-inset-bottom)); } }
+      body.oth-map-open .oth-callcar, body.oth-free .oth-callcar { visibility: hidden; }
       .oth-prompt.tap { pointer-events: auto; cursor: pointer; border-left: 3px solid #e0a040; }
       /* (in the car's first person the dials are where it sits — 2026-11-16, NEXT_garage §3.2: under the compass, past the toast) */
       body.oth-fpp .oth-prompt { bottom: auto; top: 104px; }

@@ -19,6 +19,15 @@ START HERE for what was done on 2026-12-07 in the `farground` worktree and what'
 - **The cloud layer round the plane** (`docs/CLOUD.md`): thicker, more cover, puffs at the plane's own height —
   marched (6 steps, the paint noise), the sky too. The grass is not drawn above 150 m.
 
+- **Later (the user's video and asks):** the plane's "jiggle" was its prop strobing at idle — drawn at ≤ 2.5 turns a
+  second now, the disc round it; a crashed plane is back whole in its bay after 5 min (`docs/PLANE.md` § Back home —
+  `planeback.mjs`). **CALL VEHICLE**: on foot 500 m or more from your car a button (X, or the wheel's Call vehicle;
+  tapped on a phone) brings it beside you — rings out from you to 30 m, the first spot on dry land, not steep, no tree,
+  its box meeting nothing static (`Physics.boxFree`) and 1 m clear of every car, plane, bike and player drawn; it
+  settles and parks. The whole country, not the valley alone (clearAt's `inBox` was the valley's).
+  `scripts/harness/callcar.mjs` (all pass: open ground, beside the plane on Stillwater Field, by Hidden Falls).
+  X no longer shifts a parked manual car's gear.
+
 ## Left, in order
 1. **The user's eye on the clouds and the wreck** — on the phone: `https://<the Mac's LAN address>:5301/?at=plane`
    (the preview on 5301 serves `../overhill-farground/frontend/dist/`, built from 12ecae5; after a change run

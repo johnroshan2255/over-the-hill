@@ -103,7 +103,7 @@ export class Vehicle {
       if (n >= 0 && VEHICLES[n]) void this.setCar(VEHICLES[n].id)
       // the MANUAL gearbox: X up, Z down
       const D = this.sim?.drivetrain
-      if (D?.manual && !e.repeat) { if (e.code === 'KeyX') D.shiftUp(); else if (e.code === 'KeyZ') D.shiftDown() }
+      if (D?.manual && !e.repeat && !this.parked) { if (e.code === 'KeyX') D.shiftUp(); else if (e.code === 'KeyZ') D.shiftDown() }
     })
     window.addEventListener('keyup', (e) => this.keys.delete(e.code))
     window.addEventListener('blur', () => this.keys.clear())

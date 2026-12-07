@@ -468,6 +468,14 @@ export class OthPhysics {
   }
   private downRay: RAPIER.Ray | null = null
 
+  /** One car's box (half width hx, half length hz, height hy) at (x, z) facing heading, stood on what's there: does it
+   *  meet nothing static (a wall, a place's box, a rock, a trunk, a prop)? (clearSpot's test; the call for the car) */
+  boxFree(x: number, z: number, heading: number, hx: number, hz: number, hy: number): boolean {
+    const R = this.R, shape = new R.Cuboid(hx * 0.9, hy * 0.5, hz * 0.9), q = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }
+    const p = { x, y: this.surface(x, z, this.map.height(x, z)) + 0.35 + hy * 0.5, z }
+    return !this.pw.world.intersectionWithShape(p, q, shape, R.QueryFilterFlags.EXCLUDE_DYNAMIC, group(Groups.VehicleMesh, Groups.Static))
+  }
+
   /** A SPOT TO SET A CAR DOWN at or nearest (x, z), facing heading (its half width hx, length hz, height hy): where its
    *  box stands in nothing its exact body meets — a wall, a place's box, a rock, a trunk, a prop (the query a
    *  VehicleMesh's: the ground, the decks and the static meshes leave it out) — and on dry land; rings out to 60 m,
@@ -475,12 +483,7 @@ export class OthPhysics {
    *  trunk's box (23.9 m a side) — the body's mesh in it made ~98 000 contacts, 115 ms a step for five seconds; any
    *  set-down inside a static box did the same (a race's grid, co-op's start, the car brought to the bike, a save). */
   clearSpot(x: number, z: number, heading: number, hx: number, hz: number, hy: number): { x: number; z: number } {
-    const R = this.R, shape = new R.Cuboid(hx * 0.9, hy * 0.5, hz * 0.9), q = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }
-    const groups = group(Groups.VehicleMesh, Groups.Static), p = { x: 0, y: 0, z: 0 }
-    const free = (px: number, pz: number) => {
-      p.x = px; p.z = pz; p.y = this.surface(px, pz, this.map.height(px, pz)) + 0.35 + hy * 0.5
-      return !this.pw.world.intersectionWithShape(p, q, shape, R.QueryFilterFlags.EXCLUDE_DYNAMIC, groups)
-    }
+    const free = (px: number, pz: number) => this.boxFree(px, pz, heading, hx, hz, hy)
     if (free(x, z)) return { x, z }
     for (let d = 3; d <= 60; d += 3) {
       const n = Math.max(8, Math.round(d * 1.6))
