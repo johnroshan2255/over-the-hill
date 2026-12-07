@@ -42,6 +42,7 @@ import { DAMAGE_ON, DamageFx } from './Damage'
 import { ChaseCam } from './ChaseCam'
 import { Chart } from './Chart'
 import { PassMist } from './PassMist'
+import { Cloud } from './Cloud'
 import { FlyCam } from './FlyCam'
 import { MapData } from './MapData'
 import { MapView } from './MapView'
@@ -2861,6 +2862,8 @@ async function boot() {
 
   // THE CLOUD ON THE PASS (PassMist.ts): thickening up the Great Cliff's ledge road, thickest at its top
   const passMist = new PassMist({ world: () => world, atmos })
+  // THE CLOUD DECK UNDER THE PLANE (Cloud.ts): high over the land, a deck of cloud under you; the grass not drawn up there
+  const cloud = new Cloud({ map: () => world.map, atmos, grass: () => world.grass })
 
   let baseDpr = Math.min(devicePixelRatio, num('maxdpr', tier.dpr)) * num('scale', 100) / 100 // (?maxdpr=: the pixel-ratio cap, cost tests)
   let dprScale = 1, dprT = performance.now() + 4000, dprFrames = 0, dprSlow = 0, dprGood = 0, dprWait = 8, sinceUp = 99
@@ -3307,6 +3310,7 @@ async function boot() {
     if (rideAsk === 'moto' && !MOTO_ON) rideAsk = null
     if (rideAsk && car.sim && driving && (rideAsk === 'foot' || motoReady) && (rideWait += dt) > 0.8) { if (rideAsk === 'foot') getOut(); else toggleRide(moto); rideAsk = null }
     passMist.update(dt, camera.position)
+    cloud.update(dt, camera.position)
     {
       // (on foot, W walks away from the camera)
       const cd = camera.getWorldDirection(new GFX.Vector3())
@@ -4196,6 +4200,7 @@ async function boot() {
     /** The sound's state (Audio.ts debug). */
     audio: () => audio.debug(),
     passMist,
+    cloud,
     guide,
     autopilot,
     get mapView() { return mapView },

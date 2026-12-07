@@ -1,6 +1,7 @@
 // THE FAR FIELD AS GRASS — its A/B from a hill and from the plane (docs/NEXT_farground.md).
 //   node scripts/harness/farshots.mjs <outdir>     env: PORT (5200), TIER (ultra), HOUR (16.6), Q (more query, both),
-//   QOFF / QON (one arm's only — e.g. QON=hz=0.6), ONLY=name,…, W / H (960 × 540 each)
+//   QOFF / QON (one arm's only — e.g. QON=hz=0.6), HIDEOFF / HIDEON (parts not drawn in that arm — e.g. HIDEON=grass),
+//   ONLY=name,…, W / H (960 × 540 each)
 // Each view is shot twice — ?farcan=0 then the far field — the camera aimed off the sun (behind you / ahead / across),
 // and the pair put side by side (left: without, right: with) as <outdir>/<name>.png. Prints the mean change per view.
 import puppeteer from 'puppeteer-core'
@@ -24,7 +25,16 @@ const VIEWS = [
   { name: 'hill-fork-ahead', at: 'fork', h: 40, sun: 'ahead', pitch: -0.22 },
   { name: 'hill-eagle-side', at: 'eagle', h: 40, sun: 'side', pitch: -0.2 },
   { name: 'hill-heron-behind', at: 'heron', h: 40, sun: 'behind', pitch: -0.2 },
+  { name: 'plane100-fork-side', at: 'fork', h: 100, sun: 'side', pitch: -0.5 },
+  { name: 'up50-fork-down', at: 'fork', h: 50, sun: 'side', pitch: -1.0 },
+  { name: 'up70-fork-down', at: 'fork', h: 70, sun: 'side', pitch: -1.0 },
+  { name: 'up90-fork-down', at: 'fork', h: 90, sun: 'side', pitch: -1.0 },
   { name: 'plane150-fork-behind', at: 'fork', h: 150, sun: 'behind', pitch: -0.45 },
+  { name: 'plane150-fork-down', at: 'fork', h: 150, sun: 'side', pitch: -1.2 },
+  // (down into the cloud deck from over it — Cloud.ts: it stays once formed; at ~70 m over the land you're in it)
+  { name: 'cloud-in-fork-ahead', at: 'fork', h: 72, sun: 'side', pitch: -0.08 },
+  { name: 'cloud-top-fork-ahead', at: 'fork', h: 115, sun: 'side', pitch: -0.08 },
+  { name: 'cloud-mid-fork-ahead', at: 'fork', h: 95, sun: 'side', pitch: -0.08 },
   { name: 'plane400-lookout-behind', at: 'lookout', h: 400, sun: 'behind', pitch: -0.6 },
   { name: 'plane400-heron-ahead', at: 'heron', h: 400, sun: 'ahead', pitch: -0.55 },
   { name: 'plane1000-eagle-side', at: 'eagle', h: 1000, sun: 'side', pitch: -0.7 },
@@ -45,6 +55,9 @@ for (const arm of ['off', 'on']) {
   await page.goto(url, { waitUntil: 'load' })
   await page.waitForFunction(() => window.__oth && window.__oth.ready, { timeout: 120_000, polling: 200 })
   await page.waitForFunction(() => window.__oth.outlandPlaced !== false, { timeout: 300_000, polling: 200 })
+  // (HIDEON=grass+…: those parts not drawn in the second arm — what the picture loses without them)
+  const hide = arm === 'on' ? process.env.HIDEON : arm === 'off' ? process.env.HIDEOFF : ''
+  if (hide) await page.evaluate((h) => { const parts = window.__oth.parts(); for (const k of h.split('+')) if (parts[k]) parts[k].visible = false }, hide)
   for (const v of VIEWS) {
     await page.evaluate((v, spot, hour) => {
       const o = window.__oth

@@ -266,6 +266,18 @@ export class Grass {
   readonly glade: boolean = false
   /** (?grass=glade) the lumpy undercoat round the camera */
   private readonly cotton: Cotton | null = null
+  /** ALOFT (Cloud.ts — 2026-12-07, "the plane high: don't draw what's on the ground"): the camera this far over the
+   *  ground (> 150 m) sees no blade — each under a pixel; farshots.mjs from 150 m: the picture the same with and without
+   *  them (|Δ| 0.02 of 255; 0.23 looking straight down), and 0.09–0.14 ms a frame less on the phone profile. The rings'
+   *  and the cotton's own meshes not drawn — not the group's visibility, which World.focus keeps for the garage. */
+  set aloft(on: boolean) {
+    if (on === this._aloft) return
+    this._aloft = on
+    for (const r of this.rings) r.mesh.visible = !on
+    if (this.cotton) this.cotton.mesh.visible = !on
+  }
+  get aloft(): boolean { return this._aloft }
+  private _aloft = false
   /** (the world goes: its field's target with it) */
   dispose(): void { this.field.dispose() }
 

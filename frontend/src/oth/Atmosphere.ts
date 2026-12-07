@@ -106,6 +106,10 @@ export class Atmosphere {
      *  of the haze, the sky gone to it; its colour the horizon's brightness as a grey-white (dark at night). */
     uMist: { value: 0 },
     uMistColor: { value: new GFX.Color() },
+    /** THE CLOUD DECK UNDER THE PLANE (Cloud.ts): its density (1/m — 0: none, the shaders skip it on this uniform), its
+     *  bottom and top (m), its drift's phase; uDeckColor: its sunlit tops */
+    uDeck: { value: new GFX.Vector4(0, 0, 0, 0) },
+    uDeckColor: { value: new GFX.Color() },
   }
   /** WEATHER (2026-10-27, OTH has it): spells of CLEAR, CLOUDY and RAIN a few real minutes each, easing into one another
    *  (the clouds over a minute, the rain over ~25 s once the sky is heavy); the land gets wet in the rain over ~40 s and
@@ -463,6 +467,8 @@ uniform vec2 uWind;
 uniform float uGlow;
 uniform float uMist;
 uniform vec3 uMistColor;
+uniform vec4 uDeck;
+uniform vec3 uDeckColor;
 uniform vec4 uHaze;
 uniform vec3 uHazeLow; // the ground mist: density at its floor, height scale, its floor's height
 uniform vec3 uHazeSun;
@@ -636,6 +642,48 @@ float fogAmountL(vec3 wpos, out float low) {
   return f;
 }
 float fogAmount(vec3 wpos) { float low; return fogAmountL(wpos, low); }
+// THE CLOUD DECK UNDER THE PLANE (2026-12-07 — the user: "when the plane or the camera reaches ~100–150 m, a fog under it,
+// as if we fly through cloud"): a slab of cloud between uDeck.y and uDeck.z (Cloud.ts: 40 … 105 m over the land below,
+// on once you climb past ~110 m), drifting in thick and thin patches ~300–900 m across. Analytic as the ground mist: the
+// part of the ray inside the slab × its density × the patch's cover where the ray meets the slab's middle (the patches
+// lie on the deck, they don't streak down the screen). Hills rise out of it; flown into, it's all round you. Sines, no
+// fetch; skipped on a uniform when it's off (on the ground: always).
+// (the cover: broad drifts ~300–900 m, their edges torn by a finer set ~60–150 m — wisps, not blobs)
+float deckCover(vec2 p, out float lump) {
+  p += vec2(sin(p.y * 0.0023 + 1.1), sin(p.x * 0.0027 + 0.3)) * 120.0;   // (warped: no rows of like drifts far off)
+  float f = sin(p.x * 0.041 + p.y * 0.017 + 0.7) * sin(p.y * 0.037 - p.x * 0.021 + 2.2) + 0.5 * sin((p.x + 1.7 * p.y) * 0.029 + 4.1);
+  lump = 0.5 + 0.33 * f;
+  float c = sin(p.x * 0.0071 + p.y * 0.0029 + uDeck.w) * sin(p.y * 0.0066 - p.x * 0.0031 + 1.3) + 0.6 * sin((p.x - p.y) * 0.0043 + 2.1)
+          + 0.35 * sin(p.x * 0.017 + p.y * 0.011 + 0.4) * sin(p.y * 0.019 - p.x * 0.008) + 0.22 * f;
+  return smoothstep(0.05, 0.75, c);
+}
+// x: how much of the ray's light it takes (0 … 1), y: the cover there, z: its lumps' light
+// (its density through its depth: 0 at its faces, whole from 30 % of the way up to 62 % — soft faces: seen edge-on
+//  from its own height a flat top was a ruled white line. deckRise: its integral from below up to y, m — the
+//  smoothstep's own integral, t³ − t⁴/2, on each ramp)
+float deckRise(float y, float lo, float hi) {
+  float w = hi - lo, a = 0.3 * w, b = 0.38 * w, u = clamp((y - lo) / a, 0.0, 1.0), c = clamp((y - hi + b) / b, 0.0, 1.0);
+  return a * (u * u * u - 0.5 * u * u * u * u) + clamp(y - lo - a, 0.0, w - a - b) + b * (c - c * c * c + 0.5 * c * c * c * c);
+}
+// x: how much of the ray's light it takes (0 … 1), y: the cover there, z: its lumps' light
+vec3 deckAmount(vec3 wpos, vec3 v, float L) {
+  float ya = uCamPos.y, dy = wpos.y - ya, ady = abs(dy);
+  if (max(ya, wpos.y) < uDeck.y || min(ya, wpos.y) > uDeck.z) return vec3(0.0);
+  // the cover where the ray meets the deck's middle (the patches lie on the deck, they don't streak down the screen)
+  float t = ady > 0.01 ? clamp((0.5 * (uDeck.y + uDeck.z) - ya) / dy, 0.0, 1.0) : 1.0;
+  float lump, cv = deckCover(uCamPos.xz + v.xz * t + uWind * uTime * 3.0, lump);
+  // (far off its drifts merge into one even sea — read 2–4 km out, a row of pixels apart they jumped a drift: steps)
+  float far = smoothstep(1800.0, 4000.0, L * t);
+  cv = mix(cv, 0.4, far); lump = mix(lump, 0.5, far);
+  // LUMPY: thick cloud stands taller than thin (its top down to 40 m lower, its floor up 8 m where it thins) — from just
+  // over it the eye-level edge is ragged, not ruled
+  float hi = uDeck.z - 40.0 * (1.0 - cv), lo = uDeck.y + 8.0 * (1.0 - cv);
+  float len = ady > 0.05 ? L * abs(deckRise(wpos.y, lo, hi) - deckRise(ya, lo, hi)) / ady
+                         : L * clamp((ya - lo) / (0.3 * (hi - lo)), 0.0, 1.0) * clamp((hi - ya) / (0.38 * (hi - lo)), 0.0, 1.0);
+  // (a grazing ray's stretch in it capped: far off the deck keeps its gaps — one patch, not all of them in a line —
+  //  and far off thinner still: a hazy band at the horizon, not a solid bar)
+  return vec3(1.0 - exp(-uDeck.x * min(len, mix(260.0, 70.0, far)) * cv), cv, lump);
+}
 vec3 applyAtmos(vec3 col, vec3 wpos) {
   vec3 v = wpos - uCamPos;
   float L = length(v), low;
@@ -656,6 +704,15 @@ vec3 applyAtmos(vec3 col, vec3 wpos) {
   fc *= 1.0 - 0.24 * farK;
   f = min(f, 1.0 - 0.08 * farK);
 #endif
+  // (the deck: its own light — the sunlit tops — over the haze's, by its share of what's hidden)
+  // (its colour: the sunlit tops where it's thick, the air's own grey-blue where thin — and lumps of light and shade)
+  if (uDeck.x > 0.0) {
+    vec3 d3 = deckAmount(wpos, v, L);
+    float dk = d3.x;
+    vec3 dc = mix(fc, uDeckColor, 0.45 + 0.55 * d3.y) * (0.8 + 0.3 * d3.z);
+    fc = mix(fc, dc, dk / max(dk + f * (1.0 - dk), 1e-4));
+    f = 1.0 - (1.0 - f) * (1.0 - dk);
+  }
   return mix(col, fc, f);
 }
 
