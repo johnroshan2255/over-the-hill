@@ -687,9 +687,19 @@ vec3 farNormal(vec2 xz) {
     vec2 e0 = xz - vec2(2.0), ex = e0 + vec2(4.0, 0.0), ez = e0 + vec2(0.0, 4.0);
     const float SPAN = 4.0;
 #endif
-    float h0 = ocropHw(e0, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, t0.b));   // (its weight xz's: the 8 m grid's B the same within a hair 2 m off — no fetch more)
-    float hx = ocropHw(ex, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, texture(uNFar, gridUv(uFarGrid, ex), 0.0).b));
-    float hz = ocropHw(ez, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, texture(uNFar, gridUv(uFarGrid, ez), 0.0).b));
+    // (e0's weight xz's: the 8 m grid's B the same within a hair 2 m off — no fetch more)
+    float w0 = smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, t0.b);
+    float wx = smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, texture(uNFar, gridUv(uFarGrid, ex), 0.0).b);
+    float wz = smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, texture(uNFar, gridUv(uFarGrid, ez), 0.0).b);
+#ifdef OTH_OCROP_3X
+    // (?ocn3=0: the three points one by one, each cell's corners hashed for each — the A/B of ocropH3)
+    float h0 = ocropHw(e0, w0), hx = ocropHw(ex, wx), hz = ocropHw(ez, wz);
+#else
+    // (the three at once, their noise cells' corners shared — ocrop.ts ocropH3: the same numbers, about half the
+    //  hashing; nothing where none of the three is rock)
+    vec3 h3 = w0 + wx + wz > 0.0 ? ocropH3(e0, ex, ez, vec3(w0, wx, wz)) : vec3(0.0);
+    float h0 = h3.x, hx = h3.y, hz = h3.z;
+#endif
     float ny = max(n.y, 0.2);
     n = normalize(vec3(n.x / ny - (hx - h0) / SPAN, 1.0, n.z / ny - (hz - h0) / SPAN));
   }

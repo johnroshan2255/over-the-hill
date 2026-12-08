@@ -135,6 +135,17 @@ export interface MapMeta {
     snow?: { x: number; z: number; r: number; line: number }
     places?: OutPlace[]
     trails?: { hw: number; lines: [number, number][][] }
+    /** The HIDDEN VALES pinned (x, z, the mouth's x, z, the floor — scripts/oth/handbake.mjs; mapPrep.carveVales): cut there,
+     *  not searched for. */
+    valesAt?: [number, number, number, number, number][]
+    /** The load's KNOLLS by the Wardens (scripts/oth/handbake.mjs; mapPrep.sculptKnolls): the cells (gx, gz) that take
+     *  the old load's decision, and its knolls there (x, z, R, H, ca, sa, el, sk, seed). */
+    knollCells?: [number, number][]
+    /** Where the Wardens' recorded plan stands (scripts/oth/handbake.mjs): x, z, r — no secret passage cut there (paths.ts) */
+    wardensAt?: [number, number, number][]
+    /** The secret passages cut where they were (scripts/oth/handbake.mjs; paths.ts): each one's line */
+    secretsAt?: [number, number][][]
+    knollsAt?: [number, number, number, number, number, number, number, number, number][]
     /** Its LAKES (each a bowl dug by wilds.py: the water at `level` within r of x, z — Wonders.ts draws it, `lakeAt`). */
     /** (x1, z1: a LONG lake — the canyon's — the water within r of the line from x, z to there, not of a point) */
     lakes?: OutLake[]

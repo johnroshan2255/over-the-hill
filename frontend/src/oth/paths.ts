@@ -119,7 +119,7 @@ const lineLen = (L: [number, number][]) => { let s = 0; for (let i = 0; i + 1 < 
  * box's paths across (a gentle bench: a car doesn't lean off one), and paints the passages' walls rock in the box's mask
  * (`mask`, mask.bin's RGBA: R rock). The valley only (the desert keeps its tracks).
  */
-export function planPaths(meta: MapMeta, innerRaw: Uint16Array, farRaw: Uint16Array, mask: Uint8Array | null, keepOff: { x: number; z: number; r: number }[]): Paths {
+export function planPaths(meta: MapMeta, innerRaw: Uint16Array, farRaw: Uint16Array, mask: Uint8Array | null, keepOff: { x: number; z: number; r: number }[], noCut: [number, number, number][] = []): Paths {
   const out: Paths = { hw: PATH_HW, lines: [], kind: [], to: [] }
   const O = meta.outland
   if (meta.id !== 'valley' || !O) return out
@@ -450,6 +450,15 @@ export function planPaths(meta: MapMeta, innerRaw: Uint16Array, farRaw: Uint16Ar
     }
     // a SECRET PASSAGE where a ridge stands between: a curve (a bend a sixth of its length out to one side — from its
     // mouth you can't see through), the cut 10–42 m deep at most, no water, no other road or way near it; 1.5 km apart
+    // (the passages pinned — meta.outland.secretsAt, scripts/oth/handbake.mjs: the ones the load cut before the hand-bake,
+    //  the Wardens' plan laid beside them — cut where they were, each end's floor the ground there now)
+    for (const L of O.secretsAt ?? []) {
+      const [ax, az] = L[0], [bx, bz] = L[L.length - 1], ha = H(ax, az), hb = H(bx, bz)
+      cut(L, ha, hb, farRaw, fg, 5, false)
+      cut(L, ha, hb, innerRaw, ig, 3.5, true)
+      out.lines.push(L); out.kind.push('secret'); out.to.push('a secret passage')
+      ends.push([ax, az], [bx, bz]); nSecret++
+    }
     for (const c of secrets) {
       if (nSecret >= 5) break
       const ax = nx[c.a], az = nz[c.a], bx = nx[c.b], bz = nz[c.b]
@@ -463,6 +472,8 @@ export function planPaths(meta: MapMeta, innerRaw: Uint16Array, farRaw: Uint16Ar
       for (let k = 0; k <= 48 && ok; k++) {
         const t = k / 48, u = 1 - t, x = u * u * ax + 2 * u * t * qx + t * t * bx, z = u * u * az + 2 * u * t * qz + t * t * bz, cc = cellOf(x, z)
         if (cc < 0 || (F[cc] & (BLOCK | FORD)) || H(x, z) < ha + (hb - ha) * t - 6) ok = false
+        // (never through what the Wardens' recorded plan stands on — meta.outland.wardensAt: its 5 m floor and its walls)
+        if (ok && noCut.some(([wx, wz, wr]) => (wx - x) ** 2 + (wz - z) ** 2 < (wr + 30) ** 2)) ok = false
         // (no other road under the cut or along its walls — only the two it joins, at its ends)
         const along = Math.min(t, 1 - t) * c.d
         if (along > 60 && (roadPts.nearest(x, z, 48) || pathPts.nearest(x, z, 30))) ok = false

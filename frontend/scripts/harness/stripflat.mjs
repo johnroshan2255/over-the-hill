@@ -7,7 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 const STRIPS = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/oth/airstrips.json'), 'utf8')).strips
 const PORT = process.env.PORT || 5200
-const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 900000, args: ['--use-angle=metal', '--mute-audio'] })
+const b = await puppeteer.launch({ executablePath: process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 900000, args: [process.platform === 'win32' ? '--use-angle=d3d11' : '--use-angle=metal', '--mute-audio'] })
 const p = await b.newPage()
 await p.goto(`http://localhost:${PORT}/?play=1&tier=low&sound=0&tour=0&tips=0&save=0`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready, { timeout: 300000, polling: 500 })

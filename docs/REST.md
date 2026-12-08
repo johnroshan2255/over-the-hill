@@ -1,4 +1,80 @@
-# The rest of the work (2026-12-08, evening — branch `outland-handbaked`; the day before it below)
+# The rest of the work (2026-12-09, small hours — branch `outland-handbaked`; the evening's below)
+
+START HERE. On top of 8ccd533 (the outland hand-baked), committed and pushed at the user's word: the Wardens' country kept as it was, the
+outcrops' normal cheaper, and everything else checked on the new ground. The user, last: **"make sure our map unlock
+and ladder climb, garage, all the other things still work properly — we only change terrain."**
+
+## What's in it
+- **The Wardens' country kept** — the user chose to keep the old sites. The new ground had moved them: 507 sites, not
+  542, and 402 ids gone, which the saves point at. Now the plan is recorded and loaded as it was, and the ground under
+  it is held. The whole account is in `docs/HANDBAKE.md` § The Wardens' country kept.
+  - `public/oth/valley/wardens.pk` (+1.81 MB in the download), `wardenRec.ts`, `wardensrec.mjs`.
+  - `handbake.mjs` holds the ground and pins what the load finds there: the vales, the knolls, the old secret
+    passage, and no new passage through the Wardens' country.
+  - Re-baked and packed.
+  - What the roads' grading still moves, the pieces move with.
+  - The roads graded to 17 % (19 % before). The old knolls a road climbs over are made gentle where that lets a town
+    down whole: 154 made gentle, 308 left out, 1 252 kept (`KNOLL_TOL` 4 m, `KNOLL_DIFF` 10 cm across 2 m).
+    Road over 22 %: 2.1 km → 32 m.
+  - `wardenground.mjs`: 542 of 542 sites the same, no piece floating or buried; 93 touching pairs over 25 cm apart
+    (ruined walls on graded verges).
+- **The outcrops' normal cheaper** (`ocrop.ts ocropH3`, `Terrain.ts farNormal`). The three heights share their noise's
+  cell corners: about −0.05 ms on a screen of rock, the same picture (`pixdiff.mjs` at its floor). `?ocn3=0`: the
+  three as before.
+- **Tools**:
+  - `gpuab2.mjs`: an A/B on the GPU's own clock (WebGPU timestamps), steady while the machine is busy; `RAND=` random
+    outland spots.
+  - `wardenground.mjs`; `pixdiff.mjs`: views as `x:z:up:yaw:pitch`, a side's own switches.
+  - `stripflat.mjs` runs on Windows; `mapfog.mjs` counts the garages (shown from the start since 12-03).
+
+## Checked on the new ground (:5210; ff1e910 on :5211 where a comparison was needed)
+| what | harness | result |
+|---|---|---|
+| the outland's ten towers: walk, climb, deck, unlock, pay | `climbout.mjs` | all pass (the last run: Granite Watch, the first, failed while the machine was busy, then passed alone. Earlier: Lonesome and Three Valleys failed once in the long run, then passed alone. The survey note opening late eats the walk's keys. Three Valleys fails the same way on ff1e910) |
+| the valley's first tower, the map under fog, a garage repair, the tow, buying a car | `explore.mjs` | all pass |
+| the garage: repair, Stage 3, armour, paint, the room, out again | `garagetest.mjs` | all pass ("9 s: 130 → 2 km/h": the tuned car leaves the strip and rolls, the same on ff1e910) |
+| the map's fog over fifteen regions, the minimap | `mapfog.mjs` | all pass (the check now counts the 4 garages) |
+| the vaults, writings, beacons | (in the page) | 10, 501 and 58, the same; every vault opens and its door falls |
+| the airstrips | `stripflat.mjs` | all four flat to 2 cm |
+| the roads' ends | `roadcheck.mjs` | dead ends 28 (33 on ff1e910), 8 joined; the narrow ways 114 (118) |
+| every outland road driven both ways | `trackdrive.mjs SET=outland` | 166 of 166 to their ends, no errors; 19 notes (the commit's 16): the lookouts' decks and props at road ends, the wall on 44/56 — and the bot stalling, then going on, on roads 35 and 61's 19–21 % climbs over the towns' old knolls (32–36 % on ff1e910) |
+| the bare ways, the outcrops by the ground | `waybare.mjs`, `outcropground.mjs` | all pass |
+| the water | `watercheck.mjs` | 9 stream ends, the valley's own |
+| the mires | `mirecheck.mjs` | all pass |
+| the island: the bridge, the crate, the hill, its roads | `isletest.mjs` | all pass (the worst frame 35 ms) |
+| the plane's landings, every way into the four strips | `planeland.mjs` | all pass, **after a fix**: the hand-bake had steepened Blackwater's way in 6.7° → 8.2°, and the guide's path flew into the trees. The bake now holds the strips' ways in as they were; every glide slope matches ff1e910's. (Skyfall Rim − failed once in three runs.) |
+| calling the car (open ground, by the plane, a ruin) | `callcar.mjs` | all pass (`PORT` now read) |
+| the weapons' pick-ups | `pickups.mjs` | not run: weapons are off (`features.ts`), `__oth.pickups` is null — the harness predates it |
+| the unit tests, the server | `npm test`, `cargo test` | pass; `events.mjs --check` up to date |
+
+## OPEN
+- **Roads 35 and 61**: the bot stalls for a moment on a 19–21 % climb by a town, then goes on. The knolls under
+  those climbs carry the towns: lowering them would pull the towns' walls apart. A player with some speed takes them.
+- **The frame cost — level or cheaper now** (`gpuab2.mjs`, the GPU's own clock, phone profile `mobile=1`, 5 rounds,
+  new − ff1e910's ground, ms). Since the commit the outcrops' normal is cheaper and the ground by the Wardens is held:
+
+  | ocrop | oroad | canyon | omeadow | oair | spawn | osnow |
+  |---|---|---|---|---|---|---|
+  | −0.052 | −0.003 | −0.013 | +0.007 | +0.008 | +0.001 | +0.002 |
+
+  | orocks | obog | wtree | gorge | tarn | town | mire |
+  |---|---|---|---|---|---|---|
+  | +0.017 | −0.014 | −0.013 | −0.180 | −0.024 | −0.004 | +0.009 |
+
+  - The commit's dearer views were the mire +0.18, omeadow +0.14, orocks +0.12 and town +0.10. They are now within
+    0.02 ms, about 2 %.
+  - 60 random outland spots (`RAND=60 SEED=7`): mean −0.021 ms, median −0.010. 28 spots are cheaper by over 0.02
+    and 11 dearer, worst +0.21 and best −0.25: different land in view.
+  - Again on the final ground (the gentler knolls, 17 %), with the user's game open on the same GPU, so noisier:
+    every view within +0.027 ms (omeadow) or cheaper; ocrop −0.23, gorge −0.36.
+  - **Left**: orocks +0.017, oair +0.008 and the mire +0.009 are a hair over level. The drive's CPU A/B
+    (`drivetour.mjs`, `CPU=4`) not run yet.
+- **NEXT (the user, 2026-12-09)**: the dirt as dirt, a relief of its own like the rock's; and the rain on the ground
+  not one flat sheet.
+
+# Before it: the commit 8ccd533 (2026-12-08, evening — branch `outland-handbaked`; the day before it below)
+
+(Its OPEN — the frame cost — is answered above.)
 
 START HERE. The outland HAND-BAKED like the valley (`docs/HANDBAKE.md` — the whole account). This top section is what
 was done, what was checked and **what's open: the frame cost isn't settled**.

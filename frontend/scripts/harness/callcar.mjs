@@ -10,7 +10,7 @@ const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chro
 const p = await b.newPage()
 p.on('pageerror', (e) => console.log('pageerror', e.message))
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-await p.goto('http://localhost:5200/?hour=12&weather=clear&sound=0&tour=0&tips=0&save=0&tier=high&solorace=0', { waitUntil: 'load' })
+await p.goto(`http://localhost:${process.env.PORT || 5200}/?hour=12&weather=clear&sound=0&tour=0&tips=0&save=0&tier=high&solorace=0`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready && window.__oth.plane?.ready, { timeout: 600000, polling: 500 })
 await wait(3000)
 await p.evaluate(() => window.__oth.foot())

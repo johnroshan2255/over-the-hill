@@ -84,6 +84,37 @@ float ocropHw(vec2 xz, float w) {
   return h * w;
 }
 float ocropH(vec2 xz) { return ocropHw(xz, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, ocB(xz))); }
+// THE SAME AT THREE POINTS AT ONCE (2026-12-08 — the ground's normal, Terrain.ts farNormal: xz, a step along x, a step
+// along z, the step under a noise cell): ocropHw three times hashed each cell's four corners three times, 36 hashes a
+// pixel of rock — 0.22 ms of a full screen of it on the phone profile. The three points share their corners: the step
+// along x stays in the row (the same z), along z in the column, at most one cell over — so a layer's corners are
+// hashed once, and the next column's or row's two only when a point lies in it. The same numbers, bit for bit: each
+// point's own floor and fraction, the same corners, the same sums in the same order.
+float ocLerp4(float a, float b, float c, float d, vec2 u) { return (a * (1.0 - u.x) + b * u.x) * (1.0 - u.y) + (c * (1.0 - u.x) + d * u.x) * u.y; }
+float ocHf(ivec2 p) { return float(ocHash(p)) / 4294967296.0; }
+vec3 ocVn3(vec2 p0, vec2 px, vec2 pz) {
+  vec2 f0 = floor(p0), f = p0 - f0, u = f * f * (3.0 - 2.0 * f);
+  ivec2 i = ivec2(f0);
+  float a = ocHf(i), b = ocHf(i + ivec2(1, 0)), c = ocHf(i + ivec2(0, 1)), d = ocHf(i + ivec2(1, 1));
+  float v0 = ocLerp4(a, b, c, d, u);
+  // (px: p0's row — its z the same, so its fraction along z too)
+  float gx = floor(px.x), fx = px.x - gx, ux = fx * fx * (3.0 - 2.0 * fx);
+  float vx = gx == f0.x ? ocLerp4(a, b, c, d, vec2(ux, u.y)) : ocLerp4(b, ocHf(i + ivec2(2, 0)), d, ocHf(i + ivec2(2, 1)), vec2(ux, u.y));
+  // (pz: p0's column)
+  float gz = floor(pz.y), fz = pz.y - gz, uz = fz * fz * (3.0 - 2.0 * fz);
+  float vz = gz == f0.y ? ocLerp4(a, b, c, d, vec2(u.x, uz)) : ocLerp4(c, d, ocHf(i + ivec2(0, 2)), ocHf(i + ivec2(1, 2)), vec2(u.x, uz));
+  return vec3(v0, vx, vz);
+}
+// (e0, ex = e0 + (step, 0), ez = e0 + (0, step) — step ≤ 4 m, under the finest layer's 4.1 m cell; w their weights)
+vec3 ocropH3(vec2 e0, vec2 ex, vec2 ez, vec3 w) {
+  vec3 swell = 0.55 + 0.45 * ocVn3(vec2(e0.x / 23.0 + 1.7, e0.y / 23.0 - 4.1), vec2(ex.x / 23.0 + 1.7, ex.y / 23.0 - 4.1), vec2(ez.x / 23.0 + 1.7, ez.y / 23.0 - 4.1));
+  vec3 r1 = 1.0 - abs(2.0 * ocVn3(vec2(e0.x / 9.5 + 3.3, e0.y / 9.5 - 3.3), vec2(ex.x / 9.5 + 3.3, ex.y / 9.5 - 3.3), vec2(ez.x / 9.5 + 3.3, ez.y / 9.5 - 3.3)) - 1.0);
+  vec3 r2 = 1.0 - abs(2.0 * ocVn3(vec2(e0.x / 4.1 + 7.9, e0.y / 4.1 - 7.9), vec2(ex.x / 4.1 + 7.9, ex.y / 4.1 - 7.9), vec2(ez.x / 4.1 + 7.9, ez.y / 4.1 - 7.9)) - 1.0);
+  vec3 slab = 0.62 * r1 + 0.38 * r2;
+  vec3 h = 2.2 * swell * (0.35 + 0.65 * slab);
+  h = h * 0.5 + floor(h / 0.45) * 0.45 * 0.5;
+  return h * w;
+}
 #endif
 `
 
@@ -95,4 +126,4 @@ uniform sampler2D uNFar;
 #endif`
 /** ?ocrop=0: the outland's rock flat as before (the A/B). */
 export const OCROP_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('ocrop') !== '0'
-export function ocropDefines(): Record<string, string> { return OCROP_ON ? { OTH_OCROP: '', ...(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ocropn') === '1' ? { OTH_OCROP_N1: '' } : {}) } : {} }
+export function ocropDefines(): Record<string, string> { return OCROP_ON ? { OTH_OCROP: '', ...(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ocropn') === '1' ? { OTH_OCROP_N1: '' } : {}), ...(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ocn3') === '0' ? { OTH_OCROP_3X: '' } : {}) } : {} }

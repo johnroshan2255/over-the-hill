@@ -43,6 +43,12 @@ no water, no way), hillshades of 2 km windows at 8 m, and shots side by side (`h
    - The outland's boulders back (`Rocks.ts OMODELS`). They cost +0.47 ms on a phone's CPU (oroad, `CPU=4`).
    - Both are as they were: no boulder models out there (`?orockmodels=1` only), and the shape light the box's alone.
      What's left is the SHAPE (the bake, a file) and the outcrops' 4 m normals (the same three reads).
+4. **THE OUTCROPS' NORMAL MADE CHEAPER** (later that evening, for the cost). The normal's three heights were three value
+   noises, each hashing its own four cell corners. They are now one call (`ocrop.ts ocropH3`): the three points share
+   the corners of the cells they fall in, and the next cell's are hashed only when one falls there. That saves
+   ~0.05 ms on a screen of rock and gives the same picture (`pixdiff.mjs` at its floor). `?ocn3=0`: the three calls as
+   before. The outcrop normal was the dearest work on a rock pixel (0.22 ms on a full screen of it,
+   `gpuab2.mjs PARTS`).
 
 ## The numbers (handbaked.mjs, `PORT=5210`)
 | | valley | outland before | outland after |
@@ -56,6 +62,61 @@ no water, no way), hillshades of 2 km windows at 8 m, and shots side by side (`h
 
 The bake itself, 2 km windows at 8 m (`hs.py` in the session's scratch): the outland's ranges carry the valley's grain
 — gullies down every face, hummocks and knolls on the floors — where they were smooth sheets.
+
+## The Wardens' country kept (later that evening — the user: "keep the old sites")
+The Wardens' plan (`Wardens.ts planWardens`) is made at load from the ground: the roads, the shores, the mires, the
+crags, the narrow ways, the vales. On the new ground it laid **507 sites, not 542, and 402 of the old ids were gone**.
+A save keeps the beacons found, the stones read and the vaults opened by those ids. The user chose to keep the old
+sites: the same ids, names and places, every save still good.
+
+- **THE PLAN RECORDED** — `public/oth/valley/wardens.pk` (1.81 MB, in the download), the form `src/oth/wardenRec.ts`.
+  It holds what ff1e910's game planned on the ground before the hand-bake: 542 sites, 88 298 pieces, 36 357
+  colliders, 501 writings, 10 vaults, 58 beacons, 91 alleys and the towns' flat ground. Version 2 also holds the ground
+  each piece, collider, site, fire and keystone stood on. `World.ts` fetches it beside the grids. `planWardens` lays it
+  as it is, then drops what stands in a narrow way and keeps the outcrops off the towns, as the live plan did. The plan
+  is still made live with `?wplan=live`, or with any switch that changes what it lays (`PLAN_SWITCHES`).
+  Made by `scripts/oth/wardensrec.mjs` from a worktree of ff1e910 (two hook lines, in its header). **Never record it
+  from a newer ground**: that is the very reshuffle it exists to prevent.
+- **THE GROUND UNDER IT HELD** — `handbake.mjs` keeps the old ground under every site, piece, collider, flat pad,
+  keep and alley, 12 m round each and eased out over 30 m, and under the two hidden vales the plan dresses: 8.5 km²
+  in all. `WHOLD=0`: the bake as before.
+- **… AND THE STRIPS' WAYS IN** (in the same hold, 52 m either side of each approach line, 2.1 km out from both ends).
+  Each strip's glide slope is read from the ground under its approach (`Airstrips.glideSlope`). The hand-bake had
+  raised a rise 300 m short of Blackwater Strip: its way in went from 6.7° to 8.2°, and the guide's path put the plane
+  into the trees there (`planeland.mjs`). Now every way in has its old slope, and all the landings pass.
+  The hold is 10.0 km² in all.
+- **WHAT THE LOAD FINDS FROM THE GROUND, PINNED THERE** (written into `meta.outland` by the bake):
+  - `valesAt` — the two hidden vales where the old load found them (`mapPrep.carveVales`). Searched again, the new
+    ground gave two others.
+  - `knollCells` / `knollsAt` — the load's knolls (`sculptKnolls`). In the 10 391 cells whose knoll can reach the held
+    ground, the old load's own 4 133 knolls, as they were (`scripts/oth/handbake_knolls.json`, recorded from ff1e910's
+    game). Today's road rule (R ≥ 80 m, H ≤ 0.05 R, none where a road climbs over 12 %) is applied to them only where
+    it lets a town down whole. Of the 1 714 by a road, 154 are made gentle and 308 left out. The other 1 252 are kept
+    as they were: they would move the ground under a piece of the plan by over 4 m (`KNOLL_TOL`), or by over 10 cm
+    more at one end of 2 m than the other (`KNOLL_DIFF`, which pulls walls and roofs apart). With the old knolls kept
+    whole, 2 km of road had 22–27 % pitches on them; the bot stalled on roads 35 and 61, by towns.
+    - Tried: a 0.5 m limit with nothing else: no better. 4 m alone gave clean roads (26 m over 22 %), but it pulled
+      313 pairs of touching pieces over 25 cm apart, up to 1.14 m.
+  - `secretsAt` — the secret passage the old load cut, cut where it was (`handbake_secrets.json`). The old plan's hall
+    stands at its mouth.
+  - `wardensAt` — 3 076 circles: no NEW secret passage's gorge cut through the Wardens' country (`paths.ts`). One was,
+    straight through a ruined town's lanes.
+- **WHERE THE LOAD STILL MOVES THE GROUND** — the roads' grading (`gradeOutlandRoads`) cuts and fills along the roads,
+  now to 17 % (it was 19 %). The 8 m grid's bilinear ground added 3–5 % over the 2 m profile, so 19 % left 22–24 %
+  bumps on the old knolls; 17 % leaves 32 m of road over 22 % (`roadgrade.mjs`), down from 2 km. Eight passes, or
+  an 8 m cap instead of 4 m: no better.
+  What stands there moves with the ground: each piece by the change under itself (`coarseHeight` now, against its
+  recorded ground). A creeper, a banner or a roof's slates moves by the walling it hangs on: the piece whose footprint
+  is nearest, within a metre, kerbs left out.
+- **Checked** (`scripts/harness/wardenground.mjs`, :5210 against ff1e910 on :5211):
+  - The sites: 542 and 542, every id, name and place the same.
+  - The ground under the pieces: the same, except along the graded verges and the knolls made gentle. 8 498 pieces
+    stand there (2 358 by over a metre) and moved with their ground; none is left floating or buried (1 mm).
+  - Touching pieces moved apart by over 25 cm: 93 of 88 298 (38 at 19 % with the knolls kept whole). These are the ruined dry-stone walls on steep graded
+    verges; by eye they look as before (shots of both grounds at (−1449, 3078) and (−3134, −5280)).
+  - The vaults, writings and beacons: 10, 501 and 58, the same keystones to the millimetre, and every vault opens.
+- **What changed**: the narrow ways are still planned on the ground at load. On the new ground there are 19 paths (22
+  before) and 3 shortcuts (4 before), with the one secret passage kept. `roadcheck.mjs`: 114 narrow ways against 118.
 
 ## The roads (the user: "connected and drivable")
 - **Connected** — `roadcheck.mjs` before and after: no new dead end. Outland roads: 1 end both times (road 82's, on a
@@ -80,7 +141,7 @@ The bake itself, 2 km windows at 8 m (`hs.py` in the session's scratch): the out
       but it looked for roads only within 1.15 ×, so a knoll's full flank could stand on a road just past that. It
       looks within 1.4 R + 8 m now. A knoll that meets a road is half as tall as before (0.05 R, ≤ 7.5 % flanks).
     - **The ground itself** made the rest: a 9 m bed on the 8 m grid, the later bakes, the box's ground.
-      `mapPrep.gradeOutlandRoads` (at load, after every cut) holds each road's profile to 19 %. The profile is the
+      `mapPrep.gradeOutlandRoads` (at load, after every cut) holds each road's profile to 17 % (19 % until 2026-12-09). The profile is the
       middle of the road's two Lipschitz envelopes (cut from below, fill from above, averaged), so cut and fill
       balance, and it changes by 4 m at most. The ground under the road is shifted by that change, so its cross-fall
       is kept: in full over the bed and the samples a wheel reads, eased out beyond over 2.5 × the change (8 m at
@@ -119,11 +180,15 @@ The bake itself, 2 km windows at 8 m (`hs.py` in the session's scratch): the out
 - `events.mjs` re-run (the courses read the ground), `cargo test` passes.
 
 ## Cost
-Only the shape changes per frame (the bake, a file). The outcrops' 4 m normals make the same reads. The road work runs
-at load. The boulders and the outland's shape light cost frame time and were turned off again. The new ground against
-the old, every tier and the phone's: `docs/REST.md` § OPEN — about level overall, but a few fixed views draw more
-ground or grass on the new shape (the mire +0.18 ms, omeadow +0.14 ms on the phone profile). **Not settled: the user
-wants nothing higher.**
+Only the shape changes per frame (the bake, a file). The outcrops' 4 m normals make the same reads, now cheaper
+(§ What was done, 4). The road work and the Wardens' recorded plan run at load. The boulders and the outland's shape
+light cost frame time and were turned off again.
+
+The new ground against ff1e910's, on the GPU's own clock (`gpuab2.mjs`, phone profile): 14 fixed views from −0.18
+to +0.017 ms, and 60 random outland spots −0.021 ms on average. Every view is level or cheaper to within 0.02 ms. The
+table is in `docs/REST.md`.
+
+The download grows by the recorded plan, `wardens.pk`: 1.81 MB.
 
 ## The tools
 - `scripts/oth/handbake.mjs` — the bake. `node scripts/oth/handbake.mjs [WRITE=0] [DROPS=] [CAP=14] [CAP_STEEP=40]`;
@@ -131,4 +196,10 @@ wants nothing higher.**
 - `scripts/harness/handbaked.mjs` — the outland against the valley, in numbers.
 - `scripts/harness/handshots.mjs` — the same views of both, from the ground and from 140 m (`VIEWS=` your own).
 - `scripts/harness/abq.mjs` — a variant `@5211&…` loads from another port: the last commit's ground beside this one's
-  (`git worktree add <dir> <commit>`, its `node_modules` linked, `npx vite --port 5211`).
+  (`git worktree add <dir> <commit>`, its own `npm install` — never a junction: `git worktree remove --force` follows it
+  and deletes the real install —, `npx vite --port 5211`).
+- `scripts/harness/gpuab2.mjs` — an A/B on the GPU's own clock (WebGPU timestamp queries): steady when the machine is
+  busy, where the wall clock isn't. Views by name or `x:z:up:yaw:pitch`, `RAND=` random outland spots, `PARTS` (each
+  part hidden in turn), `PASSES=1`, `EXTRA_OLD` (the second side's own switches).
+- `scripts/harness/wardenground.mjs` — the Wardens' country on its own ground (§ The Wardens' country kept).
+- `scripts/oth/wardensrec.mjs` — the recorded plan, made from ff1e910 (its header).

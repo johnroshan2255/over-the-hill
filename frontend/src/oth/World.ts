@@ -14,6 +14,7 @@ import { Horizon } from './Horizon'
 import { Landmarks, pavePatch } from './Landmarks'
 import { Wonders } from './Wonders'
 import { planWardens, Wardens } from './Wardens'
+import { loadWardens } from './wardenRec'
 import { type Landmark, MapData } from './MapData'
 import { gameParams } from '../settings'
 import { placeThings } from './Places'
@@ -121,6 +122,8 @@ export class World {
     // (the progress: the map's files and preparing, then each step as it ends — one bar that only goes forward; a map
     //  loaded already, the steps are the whole of it. BUILD_STEPS: the steps a world takes, about)
     const mapShare = loaded ? 0 : 0.5, done = new Set<string>()
+    // (the Wardens' plan as recorded — wardenRec.ts: fetched beside the map's grids, read when the plan's step comes)
+    const wardensRec = id === 'valley' ? loadWardens(WORLDS[id].path) : Promise.resolve(null)
     const map = loaded ?? (await MapData.load(WORLDS[id].path, env.tier.terrainLeaf, (f) => onProgress?.(f * mapShare)))
     timings.load = performance.now() - t0
     const stepDone = (label: string) => { done.add(label); onProgress?.(mapShare + (1 - mapShare) * Math.min(0.98, done.size / BUILD_STEPS)) }
@@ -195,7 +198,8 @@ export class World {
     // (… and THE AIRSTRIPS' ground — Airstrips.ts, docs/AIRSTRIPS.md: the strip, its sides, its run-outs and the way in)
     if (id === 'valley') (plan.keep as [number, number, number][]).push(...airstripKeep(map))
     // THE WARDENS' COUNTRY (Wardens.ts): its ruins planned now, so the trees, bushes and stones keep off them
-    const wplan = await step('wardens plan', () => planWardens(map, rocks))
+    const wrec = await wardensRec
+    const wplan = await step('wardens plan', () => planWardens(map, rocks, wrec))
     const wk = new Map<number, [number, number, number][]>()
     for (const k of wplan.keep) { const h = Math.floor(k[0] / 64) * 4096 + Math.floor(k[1] / 64); const l = wk.get(h); if (l) l.push(k); else wk.set(h, [k]) }
     const wardenOpen = (x: number, z: number) => {

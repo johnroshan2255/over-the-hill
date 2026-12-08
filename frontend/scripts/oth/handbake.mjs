@@ -11,7 +11,9 @@
 // the valley's weights: fine on the steep and high ground, its broad shaping only on the gentle), then the valley's
 // hummocks and knolls (its own numbers, its density). THE HUGE HILLS KEPT: the change is the erosion's own (a few metres;
 // clamped at CAP), never a hill moved or flattened. Kept AS THEY ARE: the roads and their banks, the bridges, the
-// places, the towers, the lakes, the airstrips, the box and its rim, the land's edge and its walls. Nothing steeper than
+// places, the towers, the lakes, the airstrips, the box and its rim, the land's edge and its walls — and THE WARDENS'
+// COUNTRY as the saves know it (public/oth/valley/wardens.pk — src/oth/wardenRec.ts: the plan recorded on the ground before
+// this bake): its towns and lanes, every site, keep and piece on the ground it was planned on. Nothing steeper than
 // MAX_DEG made where it wasn't (NOTHING STRETCHED — the gorges' walls).
 //
 //   node scripts/oth/handbake.mjs [WRITE=0] [DROPS=4000000] [CAP=14] [CAP_STEEP=40]
@@ -22,6 +24,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import zlib from 'node:zlib'
+import { decodeWardens } from '../../src/oth/wardenRec.ts'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ARGS = Object.fromEntries(process.argv.slice(2).filter((a) => a.includes('=')).map((a) => a.split('=')))
@@ -113,6 +117,153 @@ function free(x, z) {
 }
 const FREE = new Float32Array(NF * NF), RD = new Float32Array(NF * NF).fill(1e9)
 for (let j = LO; j <= HI; j++) for (let i = LO; i <= HI; i++) { const x = xOf(i), z = xOf(j); FREE[j * NF + i] = free(x, z); RD[j * NF + i] = roadDist(x, z) }
+// THE WARDENS' COUNTRY (wardens.pk — 2026-12-08, the user: keep the old sites): the plan was made on this file's ground
+// before the bake; every piece's height is that ground's. Held whole to WH m past each piece's, keep's, town's and
+// lane's footprint — the drawn ground there is read bilinear from the 8 m grid, nodes up to 11 m off shape it — then
+// eased back over WE m. Rasterised straight into a hold (88 000 pieces: too many to test cell by cell). WHOLD=0: not
+// held (as the first bake, 8ccd533).
+const WH = 12, WE = 30
+// THE HIDDEN VALES (mapPrep.carveVales) as they were found on that ground — the plan dresses these two: pinned in
+// meta.outland.valesAt (x, z, the mouth's x, z, the floor), and the ground they're cut into held whole (the hollow's
+// cut reads ±200 m; the ravine's, 60 m round its line), so the load cuts them as before
+const VALES_AT = [[3856, -3952, 3975.999491025411, -3744.1536092359497, 221.1667539231202], [4944, 5712, 4943.9991184307755, 5951.999999998381, 181.19911544340738]]
+const WREC = decodeWardens(new Uint8Array(zlib.gunzipSync(fs.readFileSync(path.join(OUT, 'wardens.pk')))))
+if (ARGS.WHOLD === '0') { delete meta.outland.valesAt; delete meta.outland.knollCells; delete meta.outland.knollsAt; delete meta.outland.wardensAt; delete meta.outland.secretsAt }
+else {
+  const HOLD = new Float32Array(NF * NF).fill(1)
+  const hold = (x, z, r) => {
+    const R = r + WH + WE, i0 = Math.max(LO, Math.floor((x - R + FAR_HALF) / CF)), i1 = Math.min(HI, Math.ceil((x + R + FAR_HALF) / CF))
+    const j0 = Math.max(LO, Math.floor((z - R + FAR_HALF) / CF)), j1 = Math.min(HI, Math.ceil((z + R + FAR_HALF) / CF))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j * NF + i, f = smoothstep(r + WH, r + WH + WE, Math.hypot(xOf(i) - x, xOf(j) - z))
+      if (f < HOLD[k]) HOLD[k] = f
+    }
+  }
+  const P = WREC.plan, out = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > HALF - 60
+  let n = 0
+  for (const [x, z, r] of WREC.flat) if (out(x, z)) { hold(x, z, r); n++ }
+  for (const [x, z, r] of P.keep) if (out(x, z)) { hold(x, z, r + 4); n++ }
+  for (const s of P.sites) if (out(s.x, s.z)) { hold(s.x, s.z, s.r ?? 10); n++ }
+  for (const q of P.pieces) if (out(q.x, q.z)) { hold(q.x, q.z, Math.hypot(q.sx, q.sz) * 0.5); n++ }
+  for (const c of P.cols) if (out(c.x, c.z)) { hold(c.x, c.z, Math.hypot(c.hx, c.hz)); n++ }
+  for (const [L] of WREC.alleys) for (const [x, z] of L) if (out(x, z)) hold(x, z, 4)
+  for (const [x, z, ex, ez] of VALES_AT) {
+    hold(x, z, 200 - WH)
+    for (let t = 0; t <= 1.0001; t += 1 / 24) hold(x + (ex - x) * t, z + (ez - z) * t, 80 - WH)
+  }
+  // (… and THE STRIPS' WAYS IN — each strip's glide slope is read from the ground under its approach, 2 km out
+  //  (Airstrips.glideSlope): the hand-bake raised a rise 300 m short of Blackwater Strip, its way in went 6.7° → 8.2°
+  //  and the landing guide's path put the plane into the trees there (planeland.mjs). The ground under both ends' ways
+  //  in held as it was, 52 m either side of the line, eased out over 30 m more)
+  for (const st of strips) {
+    const r = (st.heading * Math.PI) / 180, ux = Math.sin(r), uz = Math.cos(r)
+    for (const sg of [1, -1]) for (let d = 0; d <= 2100; d += 20) { const u = sg * (st.length / 2 + d); hold(st.x + ux * u, st.z + uz * u, 40) }
+  }
+  meta.outland.valesAt = VALES_AT
+  // (and NO SECRET PASSAGE CUT THROUGH IT — paths.ts planPaths: the load cuts its gorges where the ground says, and the
+  //  new ground says other places — one through a ruined town's lanes. Each site a circle round its own pieces, each
+  //  flat pad its own: meta.outland.wardensAt, x z r, m)
+  {
+    const S = P.sites, R = S.map((s) => s.r ?? 10)
+    for (const q of P.pieces) {
+      let b = -1, bd = 300
+      for (let i = 0; i < S.length; i++) { const d = Math.hypot(q.x - S[i].x, q.z - S[i].z); if (d < bd) { bd = d; b = i } }
+      if (b >= 0) R[b] = Math.max(R[b], bd + Math.hypot(q.sx, q.sz) * 0.5)
+    }
+    meta.outland.wardensAt = [...S.map((s, i) => [Math.round(s.x), Math.round(s.z), Math.ceil(R[i])]), ...WREC.flat.map(([x, z, r]) => [Math.round(x), Math.round(z), Math.ceil(r)])]
+    log(`no secret passage through the Wardens' country: ${meta.outland.wardensAt.length} circles`)
+    // (… but the one the load cut before — its mouth by a ruined hall's pieces, laid beside it — cut where it was:
+    //  handbake_secrets.json, its line as ff1e910's load drew it)
+    meta.outland.secretsAt = JSON.parse(fs.readFileSync(path.join(HERE, 'handbake_secrets.json'), 'utf8'))
+  }
+  // THE LOAD'S KNOLLS by the Wardens (mapPrep.sculptKnolls — 2026-12-08): the load raises a knoll in most 88 m cells, the
+  // candidate (its place, size and shape) from the cell's seed alone, whether it's made from the ground and the roads —
+  // both changed. The plan's pieces stand on the knolls as they were: every cell whose candidate can reach the held
+  // ground takes the old load's decision (handbake_knolls.json — the knolls ff1e910's load made, recorded from it: in a
+  // worktree of ff1e910, mapPrep.sculptKnolls, before `if (!count) return 0`:
+  // `;(meta as any).knollsAll = all.map((k) => ({ ...k }))`, then that game's `__oth.map.meta.knollsAll` at ?prepcache=0,
+  // as JSON. handbake_secrets.json likewise: the lines of its `__oth.map.meta.paths` whose kind is 'secret').
+  {
+    const KG = 88, play = Math.max(HALF, FAR_HALF - 2048), vn2 = (x, z) => {
+      const xi = Math.floor(x), zi = Math.floor(z), fx = x - xi, fz = z - zi, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz)
+      const hsh = (i, j) => { let q = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) | 0; q = Math.imul(q ^ (q >>> 13), 1274126177); return ((q ^ (q >>> 16)) >>> 0) / 4294967296 }
+      return (hsh(xi, zi) * (1 - u) + hsh(xi + 1, zi) * u) * (1 - v) + (hsh(xi, zi + 1) * (1 - u) + hsh(xi + 1, zi + 1) * u) * v
+    }
+    const old = JSON.parse(fs.readFileSync(path.join(HERE, 'handbake_knolls.json'), 'utf8'))
+    const cellOf = (x, z) => `${Math.floor((x + play) / KG)},${Math.floor((z + play) / KG)}`
+    const oldBy = new Map(old.map((k) => [cellOf(k.x, k.z), k]))
+    const cells = [], kept = []
+    // (… made gentle by a road as today's are — mapPrep.sculptKnolls' road rule: R ≥ 80, H ≤ 0.05 R, none on a road
+    //  that climbs over 12 % — where that changes the ground under no piece of the plan by over 4 m (KNOLL_TOL): the
+    //  roads' pitches over the old knolls (roadgrade.mjs, trackdrive.mjs) without a town lowered off its knoll. What
+    //  it does change, the pieces move with — wardenRec.ts, the ground each stood on. 0.5 m left roads 35 and 61
+    //  stalling the bot on 19–22 % climbs by towns; 2 m too; 4 m drove 61 both ways and 35 back)
+    const KNOLL_TOL = Number(ARGS.KNOLL_TOL ?? 4), KNOLL_DIFF = Number(ARGS.KNOLL_DIFF ?? 0.1)
+    const rh = new Map(), rk = (x, z) => Math.floor(x / 128) * 4096 + Math.floor(z / 128)
+    for (const L of roads) for (const q of L) { const k = rk(q[0], q[1]); (rh.get(k) ?? rh.set(k, []).get(k)).push(q) }
+    const roadNear = (x, z, r) => {
+      const ci = Math.floor(x / 128), cj = Math.floor(z / 128), m = Math.ceil(r / 128)
+      for (let i = ci - m; i <= ci + m; i++) for (let j = cj - m; j <= cj + m; j++) for (const q of rh.get(i * 4096 + j) ?? []) if ((q[0] - x) ** 2 + (q[1] - z) ** 2 < r * r) return true
+      return false
+    }
+    const Hn = (x, z) => H0[Math.max(0, Math.min(NF - 1, Math.round((z + FAR_HALF) / CF))) * NF + Math.max(0, Math.min(NF - 1, Math.round((x + FAR_HALF) / CF)))]
+    const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+    const knollAt = (k, x, z) => {
+      const dx = x - k.x, dz = z - k.z, lx = dx * k.ca + dz * k.sa, lz = -dx * k.sa + dz * k.ca, d0 = Math.hypot(lx / k.el, lz * k.el)
+      if (d0 > 1.3 * k.R) return 0
+      const dd = d0 + (vn2(x / 41 + k.seed, z / 41 - k.seed) - 0.5) * 0.3 * k.R, t = dd / (k.R * (1 + k.sk * Math.sign(lx) * 0.2))
+      return t >= 1 ? 0 : k.H * (1 - sm(0, 1, t))
+    }
+    const ph = new Map(), pk = (x, z) => Math.floor(x / 64) * 4096 + Math.floor(z / 64)
+    for (const q of [...P.pieces, ...P.cols]) { const k = pk(q.x, q.z); (ph.get(k) ?? ph.set(k, []).get(k)).push(q) }
+    let gentle = 0, left = 0, keptOld = 0
+    for (let gz = -play; gz < play; gz += KG) for (let gx = -play; gx < play; gx += KG) {
+      let s = (Math.imul(Math.round(gx) + 0x3c6e, 73856093) ^ Math.imul(Math.round(gz) - 0x1f2b, 19349663) ^ 0x5eed) >>> 0
+      const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
+      const country = smoothstep(0.2, 0.55, vn2(gx / 1100 + 4.4, gz / 1100 - 1.7))
+      if (rnd() > 0.55 + 0.45 * country) continue
+      const x = gx + rnd() * KG, z = gz + rnd() * KG
+      const R = Math.max(80, 50 + rnd() * 100); rnd(); rnd()
+      const el = 0.7 + rnd() * 0.6, B = 1.3 * R * Math.max(el, 1 / el) + CF
+      // (does its reach meet the held ground?)
+      let hit = false
+      const i0 = Math.max(LO, Math.floor((x - B + FAR_HALF) / CF)), i1 = Math.min(HI, Math.ceil((x + B + FAR_HALF) / CF))
+      const j0 = Math.max(LO, Math.floor((z - B + FAR_HALF) / CF)), j1 = Math.min(HI, Math.ceil((z + B + FAR_HALF) / CF))
+      for (let j = j0; j <= j1 && !hit; j++) for (let i = i0; i <= i1; i++) if (HOLD[j * NF + i] < 0.5 && Math.hypot(xOf(i) - x, xOf(j) - z) < B) { hit = true; break }
+      if (!hit) continue
+      const key = cellOf(x, z)
+      cells.push([gx, gz])
+      const k = oldBy.get(key)
+      if (!k) continue
+      let use = k
+      // (by a road: its centre within 1.4 R + 8 m, as the load asks — or its oval reach, ~1.3 R / ellipticity, on one)
+      if (roadNear(k.x, k.z, Math.max(k.R * 1.4 + 8, 1.3 * k.R * Math.max(k.el, 1 / k.el) + 8))) {
+        const climbs = Math.hypot(Hn(k.x + 40, k.z) - Hn(k.x - 40, k.z), Hn(k.x, k.z + 40) - Hn(k.x, k.z - 40)) / 80 > 0.12
+        const R2 = Math.max(k.R, 80), nk = climbs ? null : { ...k, R: R2, H: Math.min(k.H, 0.05 * R2) }
+        // (the most it changes the ground under a piece or a collider of the plan)
+        const B = 1.3 * R2 * Math.max(k.el, 1 / k.el), m = Math.ceil(B / 64)
+        // (and how unevenly: the change's difference across 2 m under any piece — a town let down whole is the same
+        //  town; one let down more at one end than the other has its walls and roofs pulled apart: KNOLL_DIFF)
+        const dOf = (x, z) => knollAt(k, x, z) - (nk ? knollAt(nk, x, z) : 0)
+        let worst = 0, uneven = 0
+        for (let i = Math.floor(k.x / 64) - m; i <= Math.floor(k.x / 64) + m; i++) for (let j = Math.floor(k.z / 64) - m; j <= Math.floor(k.z / 64) + m; j++) for (const q of ph.get(i * 4096 + j) ?? []) {
+          const d = dOf(q.x, q.z)
+          worst = Math.max(worst, Math.abs(d))
+          if (d !== 0) for (const [ox, oz] of [[2, 0], [-2, 0], [0, 2], [0, -2], [1.4, 1.4], [-1.4, 1.4], [1.4, -1.4], [-1.4, -1.4]]) uneven = Math.max(uneven, Math.abs(dOf(q.x + ox, q.z + oz) - d))
+        }
+        if (worst <= KNOLL_TOL && uneven <= KNOLL_DIFF) { use = nk; if (nk) gentle++; else left++ }
+        else keptOld++
+      }
+      if (use) kept.push([use.x, use.z, use.R, use.H, use.ca, use.sa, use.el, use.sk, use.seed])
+    }
+    meta.outland.knollCells = cells
+    meta.outland.knollsAt = kept
+    log(`the load's knolls by the Wardens: ${cells.length} cells take the old load's decision, ${kept.length} knolls — by a road ${gentle} made gentle, ${left} left out, ${keptOld} kept as they were (over ${KNOLL_TOL} m under the plan, or over ${KNOLL_DIFF} m uneven across 2 m)`)
+  }
+  let held = 0
+  for (let j = LO; j <= HI; j++) for (let i = LO; i <= HI; i++) { const k = j * NF + i; FREE[k] *= HOLD[k]; if (HOLD[k] <= 0) held++ }
+  log(`the Wardens' country held (and its two vales; the strips' ways in): ${n} footprints, ${(held * CF * CF / 1e6).toFixed(1)} km² whole`)
+}
 log(`what stays put: ${discs.length} discs, ${segs.length} spans and strips, ${roads.length} roads`)
 
 // ------------------------------------------------------------------------------------- 1. the droplets (terrain.py)

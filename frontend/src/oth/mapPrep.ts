@@ -117,7 +117,12 @@ export function carveVales(meta: MapMeta, raw: Uint16Array): Vale[] {
   const R = 58, D = 240
   type Cand = { x: number; z: number; ex: number; ez: number; floor: number; sc: number }
   const cands: Cand[] = []
-  for (let z = -play + 400; z < play - 400; z += 64) for (let x = -play + 400; x < play - 400; x += 64) {
+  // (PINNED — meta.outland.valesAt, written by scripts/oth/handbake.mjs: the two vales as they were found on the ground
+  //  before the hand-bake, where the Wardens' recorded plan dresses them (wardenRec.ts) — not searched for again on the
+  //  new ground, which would find two others; the bake holds the ground they're cut into as it was)
+  const pinned = O.valesAt
+  if (pinned) for (const [x, z, ex, ez, floor] of pinned) cands.push({ x, z, ex, ez, floor, sc: 0 })
+  else for (let z = -play + 400; z < play - 400; z += 64) for (let x = -play + 400; x < play - 400; x += 64) {
     if (Math.abs(x) < half + 400 && Math.abs(z) < half + 400) continue
     const hc = Hs(x, z)
     if (hc > 560) continue
@@ -1540,7 +1545,15 @@ export function sculptKnolls(meta: MapMeta, raw: Uint16Array): number {
   type Knoll = { x: number; z: number; R: number; H: number; ca: number; sa: number; el: number; sk: number; seed: number }
   const all: Knoll[] = [], KG = 88
   let count = 0
+  // (BY THE WARDENS — meta.outland.knollCells / knollsAt, scripts/oth/handbake.mjs: the cells whose knoll can reach the
+  //  ground the Wardens' recorded plan stands on take the decision the load made before the hand-bake — those knolls,
+  //  as they were; the plan's pieces stand on them. Not today's road rule: it would take a 30 m knoll from under a
+  //  town — the roads over these are the grading's, gradeOutlandRoads; what that moves, the pieces move with:
+  //  wardenRec.ts, the ground each stood on)
+  const pinCells = new Set((O.knollCells ?? []).map(([x, z]) => `${x},${z}`))
+  for (const [x, z, R, H, ca, sa, el, sk, seed] of O.knollsAt ?? []) { all.push({ x, z, R, H, ca, sa, el, sk, seed }); count++ }
   for (let gz = -play; gz < play; gz += KG) for (let gx = -play; gx < play; gx += KG) {
+    if (pinCells.has(`${gx},${gz}`)) continue
     let s = (Math.imul(Math.round(gx) + 0x3c6e, 73856093) ^ Math.imul(Math.round(gz) - 0x1f2b, 19349663) ^ 0x5eed) >>> 0
     const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
     // (some country is hillier than other — a slow noise; most cells hold one)
@@ -1949,11 +1962,11 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
       ...courts.map((c) => ({ x: c.x, z: c.z, r: 30 })),
       ...(meta.outland?.places ?? []).filter((q) => q.kind === 'worldtree' || q.kind === 'arch').map((q) => ({ x: q.x, z: q.z, r: q.kind === 'arch' ? q.r + 10 : 50 })),
     ]
-    meta.paths = planPaths(meta, innerRaw, farRaw, mask, keepOff)
+    meta.paths = planPaths(meta, innerRaw, farRaw, mask, keepOff, meta.outland?.wardensAt)
   }
   lap('paths')
   carveTarns(meta, farRaw)
-  if (o.rgrade !== false) gradeOutlandRoads(meta, farRaw, innerRaw)   // (the roads held to 19 % — after every cut; ?rgrade=0 the A/B)
+  if (o.rgrade !== false) gradeOutlandRoads(meta, farRaw, innerRaw)   // (the roads held to 17 % — after every cut; ?rgrade=0 the A/B)
   lap('rgrade')
   const innerH = heightsOf(innerRaw, meta.inner), farH = heightsOf(farRaw, meta.far)
   lap('heights')
@@ -2026,17 +2039,19 @@ function fromKept(k: KeptPrep, leaf: number, ms: Record<string, number>, lap: (s
  * THE OUTLAND'S ROADS GRADED (2026-12-08 — the user: "make sure the roads are all drivable … fix the existing ones"):
  * roadgrade.mjs found 450 pitches over 22 % on the outland's roads (8 m spans) — the load's knolls on 220 of them
  * (sculptKnolls keeps off the roads now), the rest the baked ground: a 9 m bed on an 8 m grid, the later bakes, a ford's
- * bank. Each road's profile, every 2 m along it, held to G (19 %) by the middle of its two Lipschitz envelopes (the cut
+ * bank. Each road's profile, every 2 m along it, held to G (17 %; 19 % left 22–24 % bumps on the 8 m grid — 2 km of
+ * them by the Wardens' towns, whose old knolls are kept: 34 m at 17 %, 2026-12-08 late) by the middle of its two Lipschitz envelopes (the cut
  * from below and the fill from above, averaged: cut and fill balanced, the grade at most G), the change at most 4 m; the
  * ground under it SHIFTED by that change — its cross-fall kept —, in full over the bed and the cells a wheel reads there,
  * eased out beyond over 2.5 × the change (8 m at least): banks ≤ ~31°. On whichever grid holds the road (the box's 2 m
- * one for the connectors inside it); never on a bridge or 20 m round it. Twice — the grid's samples read back between.
+ * one for the connectors inside it); never on a bridge or 20 m round it. Four passes — the grid's samples read back
+ * between. What stands of the Wardens' recorded plan where it moves the ground moves with it (Wardens.ts planWardens).
  * After every load-time cut, before the heights are read. ?rgrade=0: as before.
  */
 export function gradeOutlandRoads(meta: MapMeta, farRaw: Uint16Array, innerRaw: Uint16Array): number {
   const O = meta.outland
   if (!O?.trails?.lines?.length || meta.id !== 'valley') return 0
-  const G = 0.19, CAP = 4, DS = 2, half = -meta.inner.origin, eBox = half - meta.inner.step
+  const G = 0.17, CAP = 4, DS = 2, half = -meta.inner.origin, eBox = half - meta.inner.step
   const grids = [{ g: meta.far, raw: farRaw, full: 12 }, { g: meta.inner, raw: innerRaw, full: 6 }]
   const at = (k: number, x: number, z: number) => {
     const { g, raw } = grids[k], n = g.n, kq = g.range / 65535

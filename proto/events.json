@@ -787,7 +787,7 @@
         "base": 143.4,
         "peak": [1334, 3798, 801.3],
         "rise": 658,
-        "prominence": 519,
+        "prominence": 521,
         "out": true
       },
       {
@@ -796,7 +796,7 @@
         "base": 295.5,
         "peak": [-4458, 3894, 841.1],
         "rise": 546,
-        "prominence": 492,
+        "prominence": 491,
         "out": true
       },
       {
@@ -805,16 +805,16 @@
         "base": 118.4,
         "peak": [4790, 4214, 437],
         "rise": 319,
-        "prominence": 264,
+        "prominence": 265,
         "out": true
       },
       {
         "name": "The top over Stag Ridge",
-        "start": [392.3, -2636.8],
-        "base": 289.1,
-        "peak": [54, -2730, 385.4],
-        "rise": 96,
-        "prominence": 165,
+        "start": [274.9, -2781.3],
+        "base": 320.1,
+        "peak": [-106, -2826, 386.1],
+        "rise": 66,
+        "prominence": 161,
         "out": true
       },
       {
@@ -888,13 +888,6 @@
         "out": true
       },
       {
-        "name": "The knoll by Lonesome Tower",
-        "start": [-1679.4, 4392.5],
-        "top": [-1674, 4242, 343.5],
-        "roadOff": 52,
-        "out": true
-      },
-      {
         "name": "The knoll by Windy Gap Tower",
         "start": [4352, 3492.1],
         "top": [4434, 3618, 273.5],
@@ -902,17 +895,17 @@
         "out": true
       },
       {
-        "name": "The knoll by Far Country Tower",
-        "start": [5123.2, 5556.6],
-        "top": [4986, 5622, 267.8],
-        "roadOff": 126,
-        "out": true
-      },
-      {
         "name": "The knoll by Hawk's Rest",
         "start": [-2776.4, -5351],
         "top": [-2766, -5502, 221.7],
         "roadOff": 66,
+        "out": true
+      },
+      {
+        "name": "The knoll by Lonesome Tower",
+        "start": [-1642.6, 4501.9],
+        "top": [-1494, 4470, 300.6],
+        "roadOff": 131,
         "out": true
       }
     ],

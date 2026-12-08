@@ -2,7 +2,7 @@
 // let be landed (Airstrips.glideSlope — 3.5°, steeper over the hills, ≤ 9°), flown down that path from 1.9 km out by a
 // test pilot following the guide's own numbers to a stop. Each must: hold the path, clear the land, say no PULL UP
 // (FULL aids), land whole, stop on the strip. A shot of each stop into [outDir].
-//   node scripts/harness/planeland.mjs [outDir]        env: PORT (5200)
+//   node scripts/harness/planeland.mjs [outDir]        env: PORT (5200), Q (extra switches)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 const out = process.argv[2] ?? 'landshots'
@@ -14,7 +14,7 @@ const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args
 const p = await b.newPage()
 const errs = []; p.on('pageerror', (e) => errs.push(e.message))
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-await p.goto(`http://localhost:${PORT}/?x=5150&z=-1665&hour=11&sound=0&tour=0&tips=0&save=0&weather=clear`, { waitUntil: 'load' })
+await p.goto(`http://localhost:${PORT}/?x=5150&z=-1665&hour=11&sound=0&tour=0&tips=0&save=0&weather=clear${process.env.Q ? "&" + process.env.Q : ""}`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready && window.__oth.plane?.ready, { timeout: 600000, polling: 500 })
 await wait(3000)
 await p.evaluate(() => window.__oth.boardPlane()); await wait(1500)

@@ -12,6 +12,7 @@ import { cellSeed, type Rocks } from './Rocks'
 import type { TerrainShadow } from './TerrainShadow'
 import { gameParams } from '../settings'
 import { smoothLine } from './paths'
+import type { WardenRec } from './wardenRec'
 
 /**
  * THE WARDENS' COUNTRY (2026-11-12, the user: "only the centre part of the valley has those explorable things — we need
@@ -926,12 +927,111 @@ class KeepOff {
   }
 }
 
-export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
+/** THE NARROW WAYS through the ruins (paths.ts, the towns' alleys): a piece or a collider standing in a way's middle —
+ *  within 1.25 m of its centre line: a car's width — comes out (the way goes through a gap in the wall; no site moves).
+ *  A vault's door and keystone stay (their places in the list are kept for them). The plan's own last-but-two step,
+ *  and again on a recorded plan (wardenRec.ts): the ways are planned at load on the ground. */
+function keepOffOutcrops(plan: WardenPlan, map: MapData, flat: [number, number, number][]): void {
+  for (const [x, z, r] of flat) map.keepOutcrops(x, z, r)
+  for (const [x, z, r] of plan.keep) if (!map.inBox(x, z)) map.keepOutcrops(x, z, r + 4)
+  for (const p of plan.pieces) if (!map.inBox(p.x, p.z)) map.keepOutcrops(p.x, p.z, Math.hypot(p.sx, p.sz) * 0.5 + 3)
+}
+function dropInWays(plan: WardenPlan, map: MapData): void {
+  if (!map.meta.paths?.lines.length) return
+  const inWay = (x: number, z: number, rot: number, hx: number, hz: number) => {
+    if (map.pathCentre(x, z) > Math.hypot(hx, hz) + 1.3) return false
+    const c = Math.cos(rot), s = Math.sin(rot), ni = Math.max(1, Math.ceil((2 * hx) / 1.2)), nj = Math.max(1, Math.ceil((2 * hz) / 1.2))
+    for (let i = 0; i <= ni; i++) for (let j = 0; j <= nj; j++) { const u = -hx + (2 * hx * i) / ni, v = -hz + (2 * hz * j) / nj; if (map.pathCentre(x + u * c + v * s, z - u * s + v * c) < 1.25) return true }
+    return false
+  }
+  const vaultBits = new Set<number>(plan.vaults.flatMap((v) => [v.door, v.key])), vaultCols = new Set(plan.vaults.flatMap((v) => [v.standing, v.fallen]))
+  const remap = new Int32Array(plan.pieces.length)
+  let w = 0
+  plan.pieces.forEach((q, i) => {
+    const col = KIT[q.k].col, hx = col ? col[1] * q.sx : q.sx * 0.4, hz = col ? col[3] * q.sz : q.sz * 0.4
+    if (!vaultBits.has(i) && inWay(q.x, q.z, q.rot, hx, hz)) { remap[i] = -1; return }
+    remap[i] = w; plan.pieces[w++] = q
+  })
+  plan.pieces.length = w
+  for (const v of plan.vaults) { v.door = remap[v.door]; v.key = remap[v.key] }
+  plan.cols = plan.cols.filter((q) => vaultCols.has(q) || q.ground || !inWay(q.x, q.z, q.rot, q.hx, q.hz))
+}
+
+/** The switches that change what the plan lays: with any of them set the recorded plan isn't the one asked for — it's
+ *  planned live (and ?wplan=live: always). */
+const PLAN_SWITCHES = ['look', 'oroads', 'wkit', 'wkitrot', 'wkittx', 'wkittz', 'wsettle', 'paths', 'wplan']
+/** The plan recorded (wardenRec.ts) — the world's sites as the saves know them — when it's this world's and nothing
+ *  asks for another; else null (planned live). */
+export function recordedPlan(rec: WardenRec | null | undefined, map: MapData): WardenRec | null {
+  if (!rec || rec.plan.mapId !== map.meta.id) return null
+  const q = gameParams()
+  return PLAN_SWITCHES.some((k) => q.has(k)) ? null : rec
+}
+
+/** THE PLAN. `rec`: the recorded one (World.ts fetches public/oth/<world>/wardens.pk — wardenRec.ts, docs/HANDBAKE.md
+ *  § The Wardens' country kept): laid as it is, with what the plan did to the map (the alleys, the outcrops let down)
+ *  — no planning. */
+export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null): WardenPlan {
   const hit = PLANS.get(map)
   if (hit) return hit
   const plan: WardenPlan = { sites: [], pieces: [], cols: [], keep: [], texts: [], vaults: [], mapId: map.meta.id, floors: [], regions: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], fires: [] }
   PLANS.set(map, plan)
   if (map.play <= map.half + 100 || gameParams().get('wardens') === '0') return plan
+  const R = recordedPlan(rec, map)
+  if (R) {
+    Object.assign(plan, R.plan as unknown as WardenPlan)
+    // (what stands where the load's shaping moved the ground since — the roads' grading, gradeOutlandRoads: a roadside
+    //  wall, a writing stone, a town's lane — moved with it, by as much as the ground under it moved: the ground it was
+    //  planned on is in the file (wardenRec.ts, version 2); the vaults' two colliders are entries of cols, moved once)
+    type G = { x: number; y: number; z: number; g?: number }
+    const lift = (o: G) => { if (o.g !== undefined) { o.y += map.coarseHeight(o.x, o.z) - o.g; delete o.g } }
+    // (what hangs on another piece — a creeper on its wall, a banner on a fort's, a roof's slates — moves with that one,
+    //  not with the ground under itself: the piece of walling whose footprint is nearest, within a metre — a wall is a
+    //  piece 8 m long, its middle far from a creeper at its end; a kerb lies on the lane, the road's grading raises it most)
+    const HUNG = new Set(['creeper', 'banner', 'slate']), C = 5, cell = new Map<number, Piece[]>(), ck = (i: number, j: number) => i * 65536 + j
+    const by = new Map<Piece, number>(), hosts: [Piece, number][] = []
+    for (const q of plan.pieces) {
+      const o = q as G
+      if (o.g === undefined) continue
+      by.set(q, map.coarseHeight(q.x, q.z) - o.g)
+      if (!HUNG.has(q.k) && KIT[q.k].col && !q.k.startsWith('kerb')) { const k = ck(Math.floor(q.x / C), Math.floor(q.z / C)); (cell.get(k) ?? cell.set(k, []).get(k)!).push(q) }
+    }
+    for (const q of plan.pieces) {
+      const d = by.get(q)
+      if (d === undefined) continue
+      let host = d
+      if (HUNG.has(q.k)) {
+        let best = 1
+        const ci = Math.floor(q.x / C), cj = Math.floor(q.z / C)
+        for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const h of cell.get(ck(i, j)) ?? []) {
+          const col = KIT[h.k].col!, c = Math.cos(h.rot), s = Math.sin(h.rot), dx = q.x - h.x, dz = q.z - h.z
+          const e = Math.max(0, Math.abs(dx * c - dz * s) - col[1] * h.sx) ** 2 + Math.max(0, Math.abs(dx * s + dz * c) - col[3] * h.sz) ** 2
+          if (e < best) { best = e; host = by.get(h)! }
+        }
+      }
+      hosts.push([q, host])
+    }
+    for (const [q, d] of hosts) { q.y += d; delete (q as G).g }
+    for (const c of plan.cols) lift(c as G)
+    const G = R.ground
+    if (G) {
+      plan.sites.forEach((l, i) => { l.y += map.coarseHeight(l.x, l.z) - G.sites[i] })
+      plan.fires.forEach((l, i) => { l.y += map.coarseHeight(l.x, l.z) - G.fires[i] })
+      plan.vaults.forEach((v, i) => { v.ay += map.coarseHeight(v.ax, v.az) - G.vaults[i] })
+    }
+    // (its towns' alleys, in the order they were laid — one call a town, as the plan made them)
+    for (let i = 0; i < R.alleys.length;) {
+      const nm = R.alleys[i][1], lines: [number, number][][] = []
+      for (; i < R.alleys.length && R.alleys[i][1] === nm; i++) lines.push(R.alleys[i][0])
+      map.addPaths(lines, 'alley', nm)
+    }
+    // (a narrow way planned at load across one of its pieces since: that piece out, as the plan does)
+    const n0 = plan.pieces.length
+    dropInWays(plan, map)
+    if (plan.pieces.length !== n0) console.info(`[wardens] the recorded plan: ${n0 - plan.pieces.length} piece(s) out of a narrow way`)
+    keepOffOutcrops(plan, map, R.flat)
+    return plan
+  }
   const hb = map.half + 90, ho = map.play - 130
   // THE REGIONS' CHARACTER (docs/NEXT_outland.md §1 — "every region gets the same mix and the same stone"): four
   // countries round the outland, each its own stone (the material's tint) and its own leaning —
@@ -1980,28 +2080,7 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
       if (GROW.has(q.k)) q.sy += drop
     }
   }
-  // THE NARROW WAYS through the ruins (paths.ts, the towns' alleys above): a piece or a collider standing in a way's
-  // middle — within 1.25 m of its centre line: a car's width — comes out (the way goes through a gap in the wall; no
-  // site moves). A vault's door and keystone stay (their places in the list are kept for them).
-  if (map.meta.paths?.lines.length) {
-    const inWay = (x: number, z: number, rot: number, hx: number, hz: number) => {
-      if (map.pathCentre(x, z) > Math.hypot(hx, hz) + 1.3) return false
-      const c = Math.cos(rot), s = Math.sin(rot), ni = Math.max(1, Math.ceil((2 * hx) / 1.2)), nj = Math.max(1, Math.ceil((2 * hz) / 1.2))
-      for (let i = 0; i <= ni; i++) for (let j = 0; j <= nj; j++) { const u = -hx + (2 * hx * i) / ni, v = -hz + (2 * hz * j) / nj; if (map.pathCentre(x + u * c + v * s, z - u * s + v * c) < 1.25) return true }
-      return false
-    }
-    const vaultBits = new Set<number>(plan.vaults.flatMap((v) => [v.door, v.key])), vaultCols = new Set(plan.vaults.flatMap((v) => [v.standing, v.fallen]))
-    const remap = new Int32Array(plan.pieces.length)
-    let w = 0
-    plan.pieces.forEach((q, i) => {
-      const col = KIT[q.k].col, hx = col ? col[1] * q.sx : q.sx * 0.4, hz = col ? col[3] * q.sz : q.sz * 0.4
-      if (!vaultBits.has(i) && inWay(q.x, q.z, q.rot, hx, hz)) { remap[i] = -1; return }
-      remap[i] = w; plan.pieces[w++] = q
-    })
-    plan.pieces.length = w
-    for (const v of plan.vaults) { v.door = remap[v.door]; v.key = remap[v.key] }
-    plan.cols = plan.cols.filter((q) => vaultCols.has(q) || q.ground || !inWay(q.x, q.z, q.rot, q.hx, q.hz))
-  }
+  dropInWays(plan, map)
   // THE AIRSTRIPS (Airstrips.ts — docs/AIRSTRIPS.md): nothing of theirs on a strip or in its yard — a dry wall stood
   // across Cutbank Strip (2026-12-02); a vault's door and keystone stay, as above
   if (map.meta.id === 'valley') {
@@ -2036,9 +2115,7 @@ export function planWardens(map: MapData, rocks: Rocks): WardenPlan {
   for (const b of START_SPOTS[map.meta.id]?.bays ?? []) plan.keep.push([b.x, b.z, 3.5])
   // NO OUTCROPS UNDER WHAT THE PLAN LAID (ocrop.ts): its towns and their lanes, its places' ground, every piece — the
   // rock let down there (MapData.keepOutcrops): the ground the plan read (coarseHeight) is the ground they stand on
-  for (const [x, z, r] of flat) map.keepOutcrops(x, z, r)
-  for (const [x, z, r] of plan.keep) if (!map.inBox(x, z)) map.keepOutcrops(x, z, r + 4)
-  for (const p of plan.pieces) if (!map.inBox(p.x, p.z)) map.keepOutcrops(p.x, p.z, Math.hypot(p.sx, p.sz) * 0.5 + 3)
+  keepOffOutcrops(plan, map, flat)
   return plan
 }
 
