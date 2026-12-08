@@ -152,6 +152,32 @@ export const POINTS: { name: string; r: V3; part: 'nose' | 'body' | 'wingL' | 'w
   { name: 'rootR', r: P(1.6, 2.25, 2.2), part: 'wingRin' },
   { name: 'roof', r: P(0, 2.4, 2.4), part: 'roof' },
 ]
+/** THE HULL ONCE IT HAS GONE UP (2026-12-08 — `stripped`, Plane.update at the blast): the prop and spinner, the
+ *  tailplane, the outer wings, the gear are thrown (PlaneWreck.ts), so their points no longer hold it — it leaned ~15° on
+ *  a thrown stab, or stood on its back balanced on the thrown spinner, tail 3 m up. What's left is the hull's own shape
+ *  (plane.py's STATIONS — the belly's corners at hw 0.5, zb 0.90; the aft body's at 5.2; the cowl's front face at 0.3),
+ *  the inner wings' stubs (the root 2.22 m, LE 2.05, the chord 1.5, the joint at 2.75) and the fin (it stays). */
+const STRIPPED: typeof POINTS = [
+  ...POINTS.filter((p) => p.name !== 'spinner' && p.name !== 'stabL' && p.name !== 'stabR'),
+  { name: 'noseTop', r: P(0, 1.66, 0.32), part: 'nose' },
+  { name: 'noseL', r: P(-0.36, 1.3, 0.32), part: 'nose' },
+  { name: 'noseR', r: P(0.36, 1.3, 0.32), part: 'nose' },
+  { name: 'bellyFL', r: P(-0.48, 0.95, 1.2), part: 'body' },
+  { name: 'bellyFR', r: P(0.48, 0.95, 1.2), part: 'body' },
+  { name: 'bellyAL', r: P(-0.48, 0.95, 3.3), part: 'body' },
+  { name: 'bellyAR', r: P(0.48, 0.95, 3.3), part: 'body' },
+  { name: 'aftL', r: P(-0.26, 1.22, 5.2), part: 'body' },
+  { name: 'aftR', r: P(0.26, 1.22, 5.2), part: 'body' },
+  // (the wing's chord line 2.25 at the root, its crown ~2.37 at 30 % — the 'roof' point —, 1.7° of dihedral out to the stubs)
+  { name: 'stubLeL', r: P(-2.7, 2.33, 2.05), part: 'wingLin' },
+  { name: 'stubLeR', r: P(2.7, 2.33, 2.05), part: 'wingRin' },
+  { name: 'stubTeL', r: P(-2.7, 2.33, 3.55), part: 'wingLin' },
+  { name: 'stubTeR', r: P(2.7, 2.33, 3.55), part: 'wingRin' },
+  { name: 'rootLeL', r: P(-1.0, 2.25, 2.05), part: 'wingLin' },
+  { name: 'rootLeR', r: P(1.0, 2.25, 2.05), part: 'wingRin' },
+  { name: 'rootTeL', r: P(-1.0, 2.25, 3.55), part: 'wingLin' },
+  { name: 'rootTeR', r: P(1.0, 2.25, 3.55), part: 'wingRin' },
+]
 /** the prop's hub (the disc's centre) and its radius: a blade tip under the ground is a prop strike */
 const PROP_HUB = P(0, 1.37, 0.25)
 
@@ -246,6 +272,8 @@ export class FlightSim {
   propBent = false
   elevatorGone = false
   wrecked = false
+  /** gone up: its parts thrown (Plane.update at the blast) — the hull lies on what's left of it (STRIPPED) */
+  stripped = false
   inWater = false
   /** how long it has been in the water (s): it floats ~20 s, then sinks (the game lets its surface down — Plane.ts) */
   waterT = 0
@@ -310,7 +338,7 @@ export class FlightSim {
   }
   /** Whole again (a repair, a new plane). */
   repair(): void {
-    this.gear.fill('ok'); this.propBent = false; this.elevatorGone = false; this.wrecked = false; this.inWater = false; this.waterT = 0
+    this.gear.fill('ok'); this.propBent = false; this.elevatorGone = false; this.wrecked = false; this.stripped = false; this.inWater = false; this.waterT = 0
     for (const s of this.surfaces) s.whole = 1
     this.engine = true
     this.carbIce = 0
@@ -666,7 +694,7 @@ export class FlightSim {
     else this.airborne += dt
     // THE BODY'S POINTS: the belly, a wingtip, the tail, the nose on the ground — a skid (stiff, high friction); what
     // breaks by how hard it struck
-    for (const pt of POINTS) {
+    for (const pt of this.stripped ? STRIPPED : POINTS) {
       if ((pt.part === 'wingL' && this.surfaces[1].whole <= 0) || (pt.part === 'wingR' && this.surfaces[3].whole <= 0)) continue
       const rw = rot(this.t1, q, pt.r)
       const x = this.p.x + rw.x, y = this.p.y + rw.y, z = this.p.z + rw.z

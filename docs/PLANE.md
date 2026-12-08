@@ -688,7 +688,14 @@ top, no hand-modelling to lose. Low-poly, flat-shaded panels with bevelled edges
   (`PlaneWreck.geometryOf`). Check: `node scripts/harness/coopwreck.mjs <outdir>` (the dev server and the server): A
   dives into Stillwater Field; B sees it go up ~0.4 s on, with as many pieces, none under the ground, the hull charred;
   C, joining after, sees it lying there; A mends it, and the pieces are gone on both screens.
-- Not done: the hull can still come to rest on its back or nosed in, tail high (the sim's own tumble).
+- **How the hull comes to rest** (2026-12-08): once it has gone up the sim no longer holds it on what was thrown — it
+  leaned ~15° on a thrown stab (upright), or stood on its back balanced on the thrown spinner, tail 2.6 m up (a steep
+  dive). Now (`FlightSim.stripped`, set at the blast; `STRIPPED`) the spinner's and the stabs' points are gone and the
+  hull lies on its own shape from plane.py: the belly's corners, the aft body's, the cowl's front face, the wing roots'
+  leading and trailing edges and the stubs, the fin. Upright it lies level (up 1.00); flipped (a dive past ~75°) it lies
+  on its wing's top and its fin, 8° nose-down, the fin 0.3 m off the ground — a high-wing's nose-over. Flight before the
+  blast is untouched (`npm run test:flight`). Check: `planewreck.mjs`, `coopwreck.mjs` (all pass); eight attitudes were
+  crashed for it — `scripts/harness/wreckpose.mjs` (pitch −20 … −85°, roll 0 … 180°).
 
 ## Back home, and the prop at idle (2026-12-07, later — the user's video: "see these jiggling, fix that"; "once the plane crashes, after 5 min it must respawn to its original place")
 - **The jiggle was the prop.** At idle (700 rpm) the blades were drawn at their true turn: 70° a frame at 60 fps, a

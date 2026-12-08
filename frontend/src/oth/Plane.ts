@@ -823,7 +823,7 @@ export class Plane {
     s.gear[2] = b & PDMG.tail ? 'gone' : 'ok'
     s.surfaces[1].whole = b & PDMG.wingL ? 0 : 1
     s.surfaces[3].whole = b & PDMG.wingR ? 0 : 1
-    s.propBent = !!(b & PDMG.prop); s.elevatorGone = !!(b & PDMG.elevator); s.wrecked = !!(b & PDMG.wreck); s.inWater = !!(b & PDMG.water)
+    s.propBent = !!(b & PDMG.prop); s.elevatorGone = !!(b & PDMG.elevator); s.wrecked = s.stripped = !!(b & PDMG.wreck); s.inWater = !!(b & PDMG.water)
     this.showDamage()
   }
 
@@ -841,9 +841,9 @@ export class Plane {
         this.thrown = true
         // (GTA SA's: it goes up — the fireballs, its parts torn off and thrown, the hull charred — PlaneWreck.ts)
         const af = this.parts.get('airframe'), v = this.sim.v
-        // (what's thrown is gone from the airframe the sim flies too: it lies on its belly, its wings' stubs)
+        // (what's thrown is gone from the airframe the sim flies too: it lies on its belly, its wings' stubs — FlightSim STRIPPED)
         const s = this.sim
-        s.gear[0] = s.gear[1] = s.gear[2] = 'gone'; s.surfaces[1].whole = 0; s.surfaces[3].whole = 0
+        s.gear[0] = s.gear[1] = s.gear[2] = 'gone'; s.surfaces[1].whole = 0; s.surfaces[3].whole = 0; s.stripped = true
         if (af && this.root.parent) {
           const P = this.parts
           showParts((n, vis) => { const o = P.get(n); if (o) o.visible = vis }, this.whole | PDMG.wreck)
