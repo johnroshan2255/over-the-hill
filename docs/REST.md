@@ -1,4 +1,4 @@
-# The rest of the work (2026-12-08, end of the night — `companion` at 23da291, pushed)
+# The rest of the work (2026-12-08 — `companion`; the morning's work at the end: «2026-12-08, morning»)
 
 START HERE. What was done on 2026-12-07 and through the night into 12-08, what was checked before the push, and
 what's left.
@@ -126,9 +126,16 @@ what's left.
     - A 2 m physics tile (16 641 heights, ~25 ms at once on a phone's CPU) is filled 0.3 ms a frame
       (`Physics.farWork`); it is built at once only within 48 m of the car.
     - The load: to ready within its noise (+~1 s at worst); the outland's woods ~2 s later.
-  - LEFT: the SERVER's outland ground (`backend/src/map.rs`, far.bin) has no outcrops. It reads it to judge a climb (a
-    car held to the ground + its slack) and to lay felled wood on the ground — at most ~2 m off on a rock knoll. Port
-    `ocropH` to Rust (the same hash, the same B from the prep) if a climb's peak or a felling ever sits on one.
+  - The SERVER's ground (`backend/src/map.rs`, far.bin and height.bin) has no outcrops — the outland's nor the valley's
+    (baked at the game's load since 12-06). CHECKED 2026-12-08, no port needed:
+    - felled wood: the server's pile `y` is never used — the game lays a pile on its own ground (`Gather.pile`);
+    - a dropped load: its `y` clamped to the server's ground −1 … +30 m, so an outcrop's 2.2 m never clamps it;
+    - a hide: judged on flat distance alone;
+    - a CLIMB: its height is clamped to the server's ground + `airSlack` 2.5 m. Measured in the game, at the 13 climbs'
+      summits (within the 15 m summit ring): the valley's 4 — none; 8 of the outland's 9 — 1.2–1.6 m of outcrop, never
+      the full 2.2. A car's pose is its root at the wheels (`car.root.position`, on the ground), so on the tallest
+      summit outcrop it stands 1.6 m over the server's ground — under the slack: no score clipped. Port `ocropH` (and
+      the outland B from the prep) only if `airSlack` ever drops under ~2.2 m.
 
 ## Left, in order
 1. **The user's eye on the outland's outcrops** (beside the valley's — `?ocrop=0` the A/B), **the clouds and the wreck** — on the phone: `https://<the Mac's LAN address>:5301/?at=plane`
@@ -157,7 +164,7 @@ what's left.
    mended, gone. Both screens throw what was on before the crash's own step (before, the pilot's screen threw 13, the others' 15). The throw
    ~5–25 m now (40 m before). The SOOT was too light: ×0.1–0.2 in linear light showed as a mid grey over the white paint
    (and the loop stepped RGB over the model's RGBA colour) — now 0.03–0.09: black. `scripts/harness/coopwreck.mjs` (all
-   pass), `planewreck.mjs` as before. Left: the hull can still come to rest on its back or nosed in, tail high.
+   pass), `planewreck.mjs` as before. (The hull nosed in, tail high — DONE 2026-12-08, below.)
 5. Then the old lists: `docs/NEXT_left.md` (the phone, the user's
    decisions, the box, CrazyGames), `docs/NEXT_farground.md` § Next (the shrub dots' shadows).
 
@@ -165,3 +172,20 @@ what's left.
 - `scripts/harness/abq.mjs` — the views `hill`, `air150`, `air400` and `oair` are in its V now.
 - `scripts/harness/farshots.mjs` — the cloud views `layer150-*`, `layer250-*`, `layer400-*`; it snaps the layer.
 - `scripts/harness/planewreck.mjs` — the wreck: the hull's height, the pieces at rest, shots, R.
+
+## 2026-12-08, morning
+- **The wreck lies on what's left of it** (7f7c32e — `docs/PLANE.md` § The wreck, «How the hull comes to rest»): once
+  it had gone up, the sim still held the hull on the thrown tailplane and spinner — upright it leaned ~15° on a stab
+  that wasn't there; a steep dive left it on its back balanced on the thrown spinner, tail 2.6 m up. Now
+  (`FlightSim.stripped`, `STRIPPED`) it lies on the hull's own shape from plane.py: level upright; flipped, on its wing's
+  top and its fin, 8° nose-down. `scripts/harness/wreckpose.mjs` (eight attitudes), `planewreck.mjs`,
+  `coopwreck.mjs` (all pass), `npm run test:flight` (all pass), `tsc` clean.
+- **The server's ground and the outcrops** — checked, no port needed (above, under THE OUTLAND'S OUTCROPS).
+- **Not started, a look change — the user's word first:** the shrub dots' shadows (`docs/NEXT_farground.md` § Next). A
+  crescent away from the sun can't be baked as the ground cache is (tiles baked at different hours would disagree), and
+  drawn live it's a second fetch a far pixel; a sun-less dark ring at the dots' feet would bake free (the cache's spare
+  channel, `GroundCache.ts` o3.g).
+- **The clouds' cost (item 2) is still the user's call.** The way to make the layer both cheap and as it looks — a
+  low-resolution pass of the march (a froxel grid: ~160 × 90 directions × the 6 fixed steps, worked out once a frame;
+  each pixel one fetch by its screen place and distance in place of 6 steps × 2 noise fetches) — is not built: a new
+  pass and render target in the gfx layer, the layer's look to be matched pixel for pixel against `?dkn=6`.
