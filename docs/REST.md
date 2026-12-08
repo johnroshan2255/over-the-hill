@@ -189,3 +189,17 @@ what's left.
   low-resolution pass of the march (a froxel grid: ~160 × 90 directions × the 6 fixed steps, worked out once a frame;
   each pixel one fetch by its screen place and distance in place of 6 steps × 2 noise fetches) — is not built: a new
   pass and render target in the gfx layer, the layer's look to be matched pixel for pixel against `?dkn=6`.
+
+## 2026-12-08, later — "z-fighting near the plane, the houses by it, the trees": fix all of them, reversed-Z first
+- **Reversed-Z** (7bea7e3 — `docs/ZFIGHT.md` § The depth itself): near 1, far 0 into a float depth buffer
+  (`src/oth/gfx/depth.ts`, `?revz=0`), WebGPU and WebGL2 (EXT_clip_control), every tier. The impostor crowns that flipped
+  from the air gone (400 m up 0.025 → 0.005 % of pixels flipping on a 2 mm step, over the town 0.21 → 0.09 %); no cost.
+  Checked: lamps on their lenses, the garage, the bakes, `npm test`. `scripts/harness/zmap.mjs`.
+- **The trees' pops** (20f751b — `docs/ZFIGHT.md` § The trees' pops): an impostor's two views either side dithered
+  (`?impblend=0`), the LOD switch dissolved over 0.35 s (`?lodfade=0`), the rank cull's last shrinking out
+  (`?rankfade=0`); no cost on any arm, the phone profile, moving. `scripts/harness/treepop.mjs`.
+- **What's left of "flicker" — the user's call:** on the ground (the hangar's battens and edges from the chase camera, a
+  house's outline, leaves) it's EDGES stepping across pixels as the view moves — the same in either depth
+  (`hangarshimmer.mjs`, now on the Mac too: 11.0 % reversed, 12.8 % standard). What would calm it changes the look or
+  costs: a temporal / post anti-aliasing pass (soft, ~0.2–0.5 ms on a phone), or less contrast in thin far detail (the
+  battens' relief shallower — the near look changes).

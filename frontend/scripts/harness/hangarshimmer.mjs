@@ -2,17 +2,18 @@
 // hangar from ~30 m down the track, the view turned a hair (lookBy ±DX) between eight frames; per pixel the largest step
 // between neighbouring frames — a board wall whose gaps are under a pixel sparkles. Prints the share of pixels in the
 // middle of the wall that jump > 24 levels, and writes the frames and the jump map.
-//   node scripts/harness/hangarshimmer.mjs   env: OUT, TAG, DX (0.4)
+//   node scripts/harness/hangarshimmer.mjs   env: OUT, TAG, DX (0.4), PORT (5200), Q (extra URL switches)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
-const OUT = process.env.OUT || 'C:/Users/johnr/AppData/Local/Temp/claude/s/444566117958/scratchpad/hangar'
+const OUT = process.env.OUT || `${(await import('node:os')).tmpdir()}/hangar`
 const TAG = process.env.TAG || 'a', DX = Number(process.env.DX || 0.4)
 fs.mkdirSync(OUT, { recursive: true })
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 900000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
+const WIN = process.platform === 'win32'
+const b = await puppeteer.launch({ executablePath: WIN ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 900000, args: [`--use-angle=${WIN ? 'd3d11' : 'metal'}`, '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage()
 p.on('pageerror', (e) => console.log('pageerror', e.message))
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-await p.goto('http://localhost:5200/?at=plane&hour=12&weather=clear&time=0&sound=0&hud=0&tour=0&tips=0&save=0', { waitUntil: 'load' })
+await p.goto(`http://localhost:${process.env.PORT || 5200}/?at=plane&hour=12&weather=clear&time=0&sound=0&hud=0&tour=0&tips=0&save=0&freeze=1&deck=0&adaptive=0${process.env.Q || ''}`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready && window.__oth.plane?.ready, { timeout: 600000, polling: 500 })
 await wait(4000)
 // (the track by the hangar — groundtone.mjs's road — and 50 m back along it, looking at the hangar)
