@@ -27,7 +27,8 @@ const CRAG_CELL = 256
 /** THE OUTLAND'S ROCK MODELS (its boulders, boulder fields, crags and ledges, outcrops and verge stones): off since the
  *  outland is played (2026-11-30 — the user: "for rocks use our rock texture/shader, no need actual rocks": the ground's
  *  painted bare rock stays, Terrain's OBARE). ?orockmodels=1: back (each still has its own ?orocks= ?zones= ?crags=
- *  ?orock2=). */
+ *  ?orock2=). (2026-12-08, the outland hand-baked: tried back on — +0.47 ms a frame on a phone's CPU; the user: "only
+ *  the shape … cost must be reduced, not increased": off again.) */
 const OMODELS = gameParams().get('orockmodels') === '1'
 
 /** A seed of its own for a cell / an item at (a, b) (salt: which loop) — placement one change elsewhere can't move. */
@@ -713,6 +714,9 @@ export class Rocks {
     // (the outland's roads run a little way into the box, to its own tracks — scripts/oth/wilds.py: a stone of the
     //  valley's that stands in one is taken off, after every draw: no other stone moves. A 4.8 m block stood in the
     //  west connector — the bot stopped dead against it, scripts/harness/trackdrive.mjs SET=outland)
+    // (… the verge's list too — 2026-12-08, trackdrive.mjs SET=outland: the box's track stones stood in the roads the
+    //  loader joins to dead ends (roadjoin.ts), the car stopped dead or rolled against them)
+    if (map.roadHalf > 1) this.verge = this.verge.filter((r) => r.crag || map.roadEdge(r.x, r.z) > r.s * 0.55 + 0.4)
     return map.roadHalf > 1 ? out.filter((r) => r.crag || map.roadEdge(r.x, r.z) > r.s * 0.55 + 0.4) : out   // (the crags: their own corners asked — block())
   }
 

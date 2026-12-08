@@ -95,4 +95,4 @@ uniform sampler2D uNFar;
 #endif`
 /** ?ocrop=0: the outland's rock flat as before (the A/B). */
 export const OCROP_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('ocrop') !== '0'
-export function ocropDefines(): Record<string, string> { return OCROP_ON ? { OTH_OCROP: '' } : {} }
+export function ocropDefines(): Record<string, string> { return OCROP_ON ? { OTH_OCROP: '', ...(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ocropn') === '1' ? { OTH_OCROP_N1: '' } : {}) } : {} }

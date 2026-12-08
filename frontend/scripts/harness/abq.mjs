@@ -3,6 +3,7 @@
 // (only the front tab renders — a hidden tab's rAF stops, so the GPU is never shared) and its frame timed GPU-drained.
 // Interleaved, so the machine's drift (heat, clocks) falls on every variant alike. ULTRA, 1920 × 1080, uncapped.
 //   node scripts/harness/abq.mjs "|tcut=flat" spawn,lake 4          node scripts/harness/abq.mjs "|hide=water|hide=trees" lake
+// a variant "@5211&…" loads from that port (another checkout's server: a bake's A/B — the last commit's ground beside this one's)
 // env TIER (ultra), CPU (n: each tab's CPU n× slower once loaded — a phone's), PORT (5200), BASE (the server's address instead — e.g. https://localhost:5300, the LAN one), API (webgpu | webgl2: the default backend when unset)
 import puppeteer from 'puppeteer-core'
 import { PACE } from './pace.mjs'
@@ -45,7 +46,9 @@ for (const view of views) {
     p.on('console', (m) => { if (m.type() === 'error' && !/favicon|404/.test(m.text())) console.log(`  [${q}] console error: ${m.text().slice(0, 200)}`) })
     // (a variant's port=N: that server — e.g. a second `npm run dev` with another build, PCDEBUG=1)
     const port = new URLSearchParams(q).get('port') || process.env.PORT || 5200
-    await p.goto(`${process.env.BASE ?? `http://localhost:${port}`}/?tier=${tier}&hour=12&dpr=fixed&time=0&weather=clear&world=${v[0]}&sound=0&save=0${api}${q ? `&${q}` : ''}`, { waitUntil: 'load' })
+    // (a variant "@5211&…": that port's server — another checkout, e.g. the last commit's ground beside this one's)
+    const at = /^@(\d+)&?/.exec(q), qq = at ? q.slice(at[0].length) : q
+    await p.goto(`${at ? `http://localhost:${at[1]}` : process.env.BASE ?? `http://localhost:${port}`}/?tier=${tier}&hour=12&dpr=fixed&time=0&weather=clear&world=${v[0]}&sound=0&save=0${api}${qq ? `&${qq}` : ''}`, { waitUntil: 'load' })
     await p.bringToFront() // (a page in a background tab draws no frames: the game never gets ready)
     await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 180000, polling: 250 })
     // (the outland's woods placed after the start — World.outlandJob: measured with them)

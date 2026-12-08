@@ -7,11 +7,11 @@
 import puppeteer from 'puppeteer-core'
 const LIM = Number(process.env.LIM || 0.25)
 const SPOTS = (process.env.SPOTS || '4562,-1832;2317,-5711;5793,-5847').split(';').map((s) => s.split(',').map(Number))
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 900000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
+const b = await puppeteer.launch({ executablePath: process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 900000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage()
 p.on('pageerror', (e) => console.log('pageerror', e.message))
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-await p.goto('http://localhost:5200/?hour=14&weather=clear&time=0&sound=0&tour=0&tips=0&save=0', { waitUntil: 'load' })
+await p.goto(`http://localhost:${process.env.PORT || 5200}/?hour=14&weather=clear&time=0&sound=0&tour=0&tips=0&save=0`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 600000, polling: 500 })
 await wait(3000)
 // (the valley's own outcrops — mapPrep.rockOutcrops, baked into its 2 m grid — the baseline: a spot with its mask's rock)

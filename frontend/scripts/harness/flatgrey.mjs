@@ -4,15 +4,15 @@
 //   node scripts/harness/flatgrey.mjs  env: OUT, TAG, Q, N (4), MIRES (1: the mires too), SPOTS ("x,z;…": these spots instead)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
-const OUT = process.env.OUT || 'C:/Users/johnr/AppData/Local/Temp/claude/s/444566117958/scratchpad/flat'
+const OUT = process.env.OUT || `${(await import('node:os')).tmpdir()}/flat`
 const TAG = process.env.TAG || 'a', N = Number(process.env.N || 4)
 fs.mkdirSync(OUT, { recursive: true })
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 900000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
+const b = await puppeteer.launch({ executablePath: process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 900000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage()
 p.on('pageerror', (e) => console.log('pageerror', e.message))
 p.on('console', (m) => { if (m.type() === 'error' || /shader|GLSL|compile/i.test(m.text())) console.log('console', m.text().slice(0, 300)) })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-await p.goto(`http://localhost:5200/?hour=${process.env.HOUR || 14}&weather=${process.env.WEATHER || 'cloudy'}&time=0&sound=0&hud=0&tour=0&tips=0&save=0${process.env.Q ?? ''}`, { waitUntil: 'load' })
+await p.goto(`http://localhost:${process.env.PORT || 5200}/?hour=${process.env.HOUR || 14}&weather=${process.env.WEATHER || 'cloudy'}&time=0&sound=0&hud=0&tour=0&tips=0&save=0${process.env.Q ?? ''}`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready, { timeout: 600000, polling: 500 })
 await wait(4000)
 const spots = await p.evaluate((N, MI) => {

@@ -4,9 +4,9 @@
 // is never a flat grey sheet (mapPrep.outcropRock, MapData.keepOutcrops). PASS: none, every kind.
 //   node scripts/harness/waybare.mjs
 import puppeteer from 'puppeteer-core'
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 900000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'] })
+const b = await puppeteer.launch({ executablePath: process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 900000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist', '--mute-audio'] })
 const p = await b.newPage()
-await p.goto('http://localhost:5200/?hour=14&time=0&sound=0&hud=0&tour=0&tips=0&save=0', { waitUntil: 'load' })
+await p.goto(`http://localhost:${process.env.PORT || 5200}/?hour=14&time=0&sound=0&hud=0&tour=0&tips=0&save=0`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready, { timeout: 600000, polling: 500 })
 const out = (await p.evaluate(() => {
   const m = window.__oth.world.map, P = m.meta.paths, out = {}

@@ -749,53 +749,53 @@
         "name": "The top over Whitecrown",
         "start": [3282.9, -5295.5],
         "base": 592.5,
-        "peak": [3414, -4970, 1350.3],
-        "rise": 758,
-        "prominence": 744,
+        "peak": [3414, -4970, 1350],
+        "rise": 757,
+        "prominence": 745,
         "out": true
       },
       {
         "name": "The top over High Meadow",
         "start": [-1744.9, -3619.7],
         "base": 335,
-        "peak": [-2218, -3786, 975.7],
-        "rise": 641,
-        "prominence": 679,
+        "peak": [-2218, -3786, 973.5],
+        "rise": 638,
+        "prominence": 678,
         "out": true
       },
       {
         "name": "The top over The Lonesome Hills",
         "start": [-2844.8, 5579.2],
         "base": 300.8,
-        "peak": [-2762, 5078, 1068.2],
+        "peak": [-2762, 5078, 1068],
         "rise": 767,
-        "prominence": 618,
+        "prominence": 623,
         "out": true
       },
       {
         "name": "The top over Cinder Top",
         "start": [4649.5, 662.4],
         "base": 136.4,
-        "peak": [5174, 374, 1013.9],
-        "rise": 878,
+        "peak": [5174, 374, 1013.5],
+        "rise": 877,
         "prominence": 580,
         "out": true
       },
       {
         "name": "The top over Three Valleys",
         "start": [862.6, 4047.3],
-        "base": 143.3,
+        "base": 143.4,
         "peak": [1334, 3798, 801.3],
         "rise": 658,
-        "prominence": 517,
+        "prominence": 519,
         "out": true
       },
       {
         "name": "The top over Cloud Rest Shoulder",
         "start": [-4202.2, 3630.6],
         "base": 295.5,
-        "peak": [-4458, 3894, 845],
-        "rise": 550,
+        "peak": [-4458, 3894, 841.1],
+        "rise": 546,
         "prominence": 492,
         "out": true
       },
@@ -803,27 +803,27 @@
         "name": "The top over Windy Gap",
         "start": [4518.2, 4486.2],
         "base": 118.4,
-        "peak": [4790, 4214, 437.8],
+        "peak": [4790, 4214, 437],
         "rise": 319,
-        "prominence": 267,
+        "prominence": 264,
         "out": true
       },
       {
         "name": "The top over Stag Ridge",
-        "start": [4.2, -2350.7],
-        "base": 185.9,
-        "peak": [54, -2698, 386.2],
-        "rise": 200,
-        "prominence": 161,
+        "start": [392.3, -2636.8],
+        "base": 289.1,
+        "peak": [54, -2730, 385.4],
+        "rise": 96,
+        "prominence": 165,
         "out": true
       },
       {
         "name": "The top over The Giant's Gate",
         "start": [5404.2, 5989.8],
         "base": 132.8,
-        "peak": [5462, 5622, 314.3],
+        "peak": [5462, 5622, 314.2],
         "rise": 181,
-        "prominence": 151,
+        "prominence": 150,
         "out": true
       }
     ],
@@ -861,9 +861,9 @@
       },
       {
         "name": "The knoll by Granite Watch",
-        "start": [3132.3, -1826.1],
-        "top": [3246, -1926, 361.4],
-        "roadOff": 84,
+        "start": [3572.8, -1728.6],
+        "top": [3462, -1830, 360.2],
+        "roadOff": 62,
         "out": true
       },
       {
@@ -875,30 +875,44 @@
       },
       {
         "name": "The knoll by Cinder Top Lookout",
-        "start": [4203.3, 876.5],
-        "top": [4326, 966, 325.5],
-        "roadOff": 94,
-        "out": true
-      },
-      {
-        "name": "The knoll by Lonesome Tower",
-        "start": [-1598.3, 4886.8],
-        "top": [-1626, 4734, 344.5],
-        "roadOff": 35,
+        "start": [4203.6, 1036],
+        "top": [4158, 1182, 313.2],
+        "roadOff": 63,
         "out": true
       },
       {
         "name": "The knoll by High Meadow Watch",
-        "start": [-905.6, -4322.9],
-        "top": [-1026, -4422, 334.5],
-        "roadOff": 42,
+        "start": [-330, -3814.5],
+        "top": [-234, -3930, 289.9],
+        "roadOff": 144,
+        "out": true
+      },
+      {
+        "name": "The knoll by Lonesome Tower",
+        "start": [-1679.4, 4392.5],
+        "top": [-1674, 4242, 343.5],
+        "roadOff": 52,
         "out": true
       },
       {
         "name": "The knoll by Windy Gap Tower",
-        "start": [4080.8, 2817.2],
-        "top": [4230, 2838, 419.9],
-        "roadOff": 118,
+        "start": [4352, 3492.1],
+        "top": [4434, 3618, 273.5],
+        "roadOff": 67,
+        "out": true
+      },
+      {
+        "name": "The knoll by Far Country Tower",
+        "start": [5123.2, 5556.6],
+        "top": [4986, 5622, 267.8],
+        "roadOff": 126,
+        "out": true
+      },
+      {
+        "name": "The knoll by Hawk's Rest",
+        "start": [-2776.4, -5351],
+        "top": [-2766, -5502, 221.7],
+        "roadOff": 66,
         "out": true
       }
     ],

@@ -1,4 +1,65 @@
-# The rest of the work (2026-12-08 — `companion`; the morning's work at the end: «2026-12-08, morning»)
+# The rest of the work (2026-12-08, evening — branch `outland-handbaked`; the day before it below)
+
+START HERE. The outland HAND-BAKED like the valley (`docs/HANDBAKE.md` — the whole account). This top section is what
+was done, what was checked and **what's open: the frame cost isn't settled**.
+
+## Where things are (2026-12-08, evening)
+- **`outland-handbaked`**: taken from `companion` at ff1e910 and pushed. This commit has everything below.
+  `companion` is unchanged.
+- The user's word, last: **"how cost increase if we only change the shape … don't do anything other than that. Cost
+  must be reduced, not increased."** So only the ground's SHAPE changes. The boulders and the outland's shape light
+  were tried, cost frame time, and are off again (`docs/HANDBAKE.md` § What was done, 3).
+
+## What's in it
+- **The shape**: `scripts/oth/handbake.mjs` bakes the valley's erosion, hummocks and knolls into far.bin, the last of
+  the outland bakes. The huge hills are kept (the peaks within 3 m). Then `pack.mjs`, `events.mjs`, `cargo test`.
+- **The outcrops' light over 4 m** (`Terrain.ts farNormal`): the same three reads as before. `?ocropn=1`: as it was.
+- **The roads, all at load (nothing a frame)**: the load's knolls keep off the roads; `mapPrep.gradeOutlandRoads`
+  holds each outland road to 19 % (`?rgrade=0`); fords ramp down (`carveBeds`); a joined road's bends take the
+  nearest leg (`roadjoin.gradeJoins`); the outcrops keep off the outland's roads in the box; the verge stones keep out
+  of the roads (`Rocks.ts`).
+  - The outland's roads over 22 %: 8.8 km → 1.0 km, the worst 79 % → 24 %, none over 25 % (`roadgrade.mjs`).
+  - Every outland road driven to its end both ways, 36 → 16 notes, all lookout ends or the bot running wide.
+  - The valley's tracks 29 → 25. Bridges 11 → 10.
+  - `roadcheck.mjs`: no new dead end. `watercheck.mjs`: the same as before.
+
+## OPEN — the frame cost (do this first)
+The last commit's ground served from a second checkout on :5211 (`git worktree add <dir> ff1e910`, its node_modules
+linked, `npx vite --port 5211`) beside this one on :5210, then `abq.mjs "@5211|"`. The new ground's cost minus the
+old's, in ms (4–6 rounds each, median):
+
+| view | ULTRA | WebGL2 | LOW | phone profile | phone CPU ×4 |
+|---|---|---|---|---|---|
+| ocrop | +0.00 | −0.02 | −0.04 | +0.03 | −0.13 |
+| oroad | −0.13 | −0.11 | −0.03 | −0.01 | −0.31 |
+| canyon | +0.01 | +0.05 | +0.01 | +0.00 | −0.01 |
+| omeadow | +0.13 | +0.06 | 0.00 | +0.14 | +0.37 |
+| oair | −0.02 | +0.01 | +0.09 | −0.02 | −0.24 |
+| spawn | −0.05 | −0.01 | −0.04 | −0.01 | −0.40 |
+
+On the phone profile, eight more views: osnow −0.01, orocks +0.12, obog −0.02, wtree −0.04, gorge −0.19,
+tarn −0.02, town +0.10, **mire +0.18**.
+
+- **Overall:** about level, and cheaper on a phone's CPU on most views. But some fixed views cost more (omeadow,
+  orocks, town, the mire), and **the user wants none higher**.
+- **No new per-frame work is behind it.** The new land puts more ground, rock and grass into those cameras.
+  - omeadow: the grass +0.07 ms (`hide=grass`), the rest the ground.
+  - The mire: the terrain's draw +0.24 ms (`hide=terrain`).
+    - The steep paint's three reads (`painttri=0`): none of it.
+    - The outcrops (`ocrop=0`): about 0.08 of it. More of the new ground is rock in reach of the outcrops, so more
+      pixels take their branch.
+    - What's left (~0.1 ms) is not found yet.
+- **Next:**
+  1. Find the rest of the mire's terrain cost: `hide=` / switches on both ports, interleaved, 6 rounds.
+  2. Make each costlier view level, or cheaper, without changing the look. For example, keep the outcrops' rock
+     share where it was in the old file, or trim what the new shape draws more of.
+  3. Then the drive A/B (`drivetour.mjs`, `CPU=4`) on both grounds.
+- **Not committed until the user decides: none.** This commit holds the shape as it is now.
+
+## Left from before (unchanged)
+The clouds' cost in the air (a decision), the phone with the user's eye, and the rest below.
+
+# (2026-12-08 — `companion`; the morning's work at the end: «2026-12-08, morning»)
 
 START HERE. What was done on 2026-12-07 and through the night into 12-08, what was checked before the push, and
 what's left.

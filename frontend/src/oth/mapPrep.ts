@@ -349,6 +349,26 @@ export function distanceFields(meta: MapMeta): PreparedMap['fields'] {
   return { n, track, river }
 }
 
+/** THE OUTLAND'S ROADS INSIDE THE BOX (2026-12-08): their distance (m, ≤ 48) on distanceFields' 4 m cells — the
+ *  connectors wilds.py runs in to the box's tracks and the ones roadjoin.ts joins to its dead ends. distanceFields'
+ *  `track` is the box's own tracks: what keeps off a road there (the outcrops, the river's beds at a ford) asks both. */
+export function outlandRoadField(meta: MapMeta): Float32Array {
+  const half = -meta.inner.origin, C = 4, fn = Math.ceil((2 * half) / C) + 1
+  const out = new Float32Array(fn * fn).fill(48), r = Math.ceil(48 / C)
+  for (const L of meta.outland?.trails?.lines ?? []) for (let k = 0; k + 1 < L.length; k++) {
+    const [ax, az] = L[k], [bx, bz] = L[k + 1]
+    if (Math.max(Math.abs(ax), Math.abs(az)) > half + 60 && Math.max(Math.abs(bx), Math.abs(bz)) > half + 60) continue
+    const l = hyp(bx - ax, bz - az), m = Math.max(1, Math.ceil(l / 4))
+    for (let t = 0; t < m; t++) {
+      const x = ax + ((bx - ax) * t) / m, z = az + ((bz - az) * t) / m, ci = Math.round((x + half) / C), cj = Math.round((z + half) / C)
+      for (let j = Math.max(0, cj - r); j <= Math.min(fn - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(fn - 1, ci + r); i++) {
+        const d = Math.sqrt((i * C - half - x) ** 2 + (j * C - half - z) ** 2)
+        if (d < out[j * fn + i]) out[j * fn + i] = d
+      }
+    }
+  }
+  return out
+}
 /** How far each water mesh reaches past its line / ellipse (Water.ts draws them so; the banks clip them): the river's
  *  ribbon and the streams' (× their half width), the lake's disc (× its radii); a pond's disc is its ellipse. */
 export const RIVER_WIDEN = 1.75, STREAM_WIDEN = 1.6, LAKE_DISC = 1.75
@@ -832,6 +852,11 @@ export function rockOutcrops(meta: MapMeta, innerRaw: Uint16Array, innerH: Float
   }
   const src = innerH.slice(), H = (i: number, j: number) => src[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))]
   const ridge = (x: number, z: number, c: number, s: number) => 1 - Math.abs(2 * vn2(x / c + s, z / c - s) - 1)
+  // (… and THE OUTLAND'S ROADS where they run into the box — 2026-12-08, trackdrive.mjs SET=outland: the field above
+  //  is the box's own tracks, so the connectors' beds were lifted into the rock's 0.5–0.75 m ledges and the car rolled
+  //  on them — outlandRoadField, the same 4 m cells, the same rule)
+  const oRoad = outlandRoadField(meta)
+  const ohw = meta.outland?.trails?.hw ?? hw
   let moved = 0
   for (let j = 2; j < n - 2; j++) {
     const z = g.origin + j * st
@@ -846,7 +871,7 @@ export function rockOutcrops(meta: MapMeta, innerRaw: Uint16Array, innerH: Float
       w *= 1 - sm(0.5, 0.9, sl)
       if (w <= 0.01) continue
       const dt = fieldAt(fields.track, x, z)
-      w *= sm(hw + 2, hw + 9, dt)
+      w *= sm(hw + 2, hw + 9, dt) * sm(ohw + 2, ohw + 9, fieldAt(oRoad, x, z))
       if (w <= 0.01) continue
       w *= sm(8, 20, fieldAt(fields.river, x, z))
       if (w <= 0.01) continue
@@ -916,9 +941,12 @@ export function carveBeds(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32A
   const g = meta.inner, n = g.n, C = g.step, o = g.origin, e = -o - 2 * C, k = 65535 / g.range
   const W = meta.water, hwRoad = meta.trails.hw
   const TN = Math.ceil((2 * -o) / 4) + 1
+  // (… or an OUTLAND road's — 2026-12-08, trackdrive.mjs SET=outland: road 74, joined to a dead end across the river,
+  //  had the bed and its 1:2 bank cut through it — the road 1.9 m up its bank in 3 m, the car rolled there)
+  const oRoad = outlandRoadField(meta), ohw = meta.outland?.trails?.hw ?? hwRoad
   const onRoad = (x: number, z: number) => {
     const i = Math.round((x - o) / 4), j = Math.round((z - o) / 4)
-    return i >= 0 && j >= 0 && i < TN && j < TN && track[j * TN + i] < hwRoad + 2
+    return i >= 0 && j >= 0 && i < TN && j < TN && (track[j * TN + i] < hwRoad + 2 || oRoad[j * TN + i] < ohw + 2)
   }
   const bridges = meta.bridges ?? []
   const onBridge = (x: number, z: number) => bridges.some((b) => {
@@ -935,16 +963,45 @@ export function carveBeds(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32A
         const u = t / m, px = L.x[s] + (L.x[s + 1] - L.x[s]) * u, pz = L.z[s] + (L.z[s + 1] - L.z[s]) * u
         if (Math.abs(px) > e || Math.abs(pz) > e) continue
         const py = L.y[s] + (L.y[s + 1] - L.y[s]) * u, hw = L.hw[s] + (L.hw[s + 1] - L.hw[s]) * u, R = hw + 4
-        const ci = Math.round((px - o) / C), cj = Math.round((pz - o) / C), r = Math.ceil(R / C)
+        // (a road ACROSS the water here — its ford ramps; a road only beside it keeps its ground)
+        const ford = onRoad(px, pz) && !onBridge(px, pz)
+        // (the ramp, each bank on its own: the road's ground at the water's edge (hw … hw + 3 m) over the ford's floor,
+        //  Δ — taken off in full at the edge and less and less up the road, over Δ / 4 % (8 m at least): ≤ 6 %
+        //  more than the road's own grade, met smoothly. 2026-12-08: road 74's ford was a 1.9 m bank in 3 m (27 %); an
+        //  18 % ramp to 14 m left a 2 m step where it stopped, on track 65)
+        const tx = (L.x[s + 1] - L.x[s]) / (seg || 1), tz = (L.z[s + 1] - L.z[s]) / (seg || 1), floor = py - 0.25
+        const dEdge = [0, 0]
+        let RF = R
+        if (ford) {
+          const r0 = Math.ceil((hw + 3) / C), ci = Math.round((px - o) / C), cj = Math.round((pz - o) / C)
+          for (let j = Math.max(0, cj - r0); j <= Math.min(n - 1, cj + r0); j++) for (let i = Math.max(0, ci - r0); i <= Math.min(n - 1, ci + r0); i++) {
+            const x = o + i * C, z = o + j * C, d = Math.sqrt((x - px) ** 2 + (z - pz) ** 2)
+            if (d < hw || d > hw + 3 || !onRoad(x, z) || onBridge(x, z)) continue
+            const sd = tx * (z - pz) - tz * (x - px) > 0 ? 1 : 0
+            dEdge[sd] = Math.max(dEdge[sd], Math.min(4, orig(j, i) - floor))
+          }
+          RF = hw + Math.max(8, Math.max(dEdge[0], dEdge[1]) / 0.04)
+        }
+        const ci = Math.round((px - o) / C), cj = Math.round((pz - o) / C), r = Math.ceil(RF / C)
         for (let j = Math.max(0, cj - r); j <= Math.min(n - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(n - 1, ci + r); i++) {
           const x = o + i * C, z = o + j * C, d = Math.sqrt((x - px) ** 2 + (z - pz) ** 2)
-          if (d > R) continue
+          if (d > RF) continue
+          const road = onRoad(x, z) && !onBridge(x, z)
+          if (d > R && !road) continue
           const h = orig(j, i)
-          if (h - py > 6) continue
+          if (h - py > 6 && !(road && ford)) continue
           let target = d <= hw ? py - 0.15 - 0.45 * (1 - (d / hw) ** 2) : py - 0.15 + (d - hw) * 0.5
           // (a TRACK through the water with no bridge — the river's nine fords: the road 25 cm under the surface across
-          //  the water's width, a car drives through it; off the water, the road's ground is left as it is)
-          if (onRoad(x, z) && !onBridge(x, z)) { if (d > hw) continue; target = Math.max(target, py - 0.25) }
+          //  the water's width, a car drives through it; off the water, only the ford's ramp — above)
+          if (road) {
+            if (d > hw && !ford) continue
+            if (d <= hw) target = Math.max(target, floor)
+            else {
+              const D = dEdge[tx * (z - pz) - tz * (x - px) > 0 ? 1 : 0], Lr = Math.max(8, D / 0.04)
+              if (D <= 0 || d > hw + Lr) continue
+              target = Math.max(floor, h - D * (1 - sm(hw, hw + Lr, d)))
+            }
+          }
           if (target >= h) continue
           const key = j * n + i, was = want.get(key)
           if (was === undefined || target < was) want.set(key, target)
@@ -1500,7 +1557,15 @@ export function sculptKnolls(meta: MapMeta, raw: Uint16Array): number {
     // (a road over it: broad and low — the road climbs it at ≤ ~12 %)
     // (the valley's knolls are rolling: flanks mostly 10–20°, few over 35° — a knoll's height at most 0.28 × its radius)
     H = Math.min(H, 0.28 * R)
-    if (roadNear(x, z, R * 1.15)) { R = Math.max(R, 80); H = Math.min(H, 0.1 * R) }
+    // (its reach: R × (1 + 0.1 skew) + 0.15 R of ragged edge — 1.35 R; 2026-12-08: 1.15 R left a knoll's full foot on
+    //  roads just past it — roadgrade.mjs: 220 of the outland roads' 450 pitches over 22 %)
+    if (roadNear(x, z, R * 1.4 + 8)) {
+      // (… and none over a road that already climbs: its 12 % on top of the hill's own grade — 2026-12-08, the outland
+      //  hand-baked: a knoll on a 25 % pitch of road 18, trackdrive.mjs SET=outland stalled on its crest)
+      if (hyp(Hw(x + 40, z) - Hw(x - 40, z), Hw(x, z + 40) - Hw(x, z - 40)) / 80 > 0.12) continue
+      // (and its flank gentle: 0.1 R gave 15 % + the ragged edge's own + the land's — 220 pitches over 22 %; 0.05 R)
+      R = Math.max(R, 80); H = Math.min(H, 0.05 * R)
+    }
     const an = rnd() * Math.PI, k: Knoll = { x, z, R, H, ca: Math.cos(an), sa: Math.sin(an), el: 0.7 + rnd() * 0.6, sk: 0.25 + rnd() * 0.5, seed: rnd() * 100 }
     all.push(k)
     count++
@@ -1817,7 +1882,7 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; rgrade?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
   const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
   if (useKept) warmKept()
   const metaText = await (await fetch(`${base}/meta.json`)).text()
@@ -1888,6 +1953,8 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   }
   lap('paths')
   carveTarns(meta, farRaw)
+  if (o.rgrade !== false) gradeOutlandRoads(meta, farRaw, innerRaw)   // (the roads held to 19 % — after every cut; ?rgrade=0 the A/B)
+  lap('rgrade')
   const innerH = heightsOf(innerRaw, meta.inner), farH = heightsOf(farRaw, meta.far)
   lap('heights')
   // THE DEAD ENDS JOINED (roadjoin.ts — 2026-11-30): laid and GRADED here, before the water's beds, the normals and
@@ -1953,6 +2020,85 @@ function fromKept(k: KeptPrep, leaf: number, ms: Record<string, number>, lap: (s
   onProgress?.(1)
   ms.fromKept = 1
   return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, fields, water, waterBody, pyramid, courts: k.courts as PreparedMap['courts'], vales: k.vales as PreparedMap['vales'], ms }
+}
+
+/**
+ * THE OUTLAND'S ROADS GRADED (2026-12-08 — the user: "make sure the roads are all drivable … fix the existing ones"):
+ * roadgrade.mjs found 450 pitches over 22 % on the outland's roads (8 m spans) — the load's knolls on 220 of them
+ * (sculptKnolls keeps off the roads now), the rest the baked ground: a 9 m bed on an 8 m grid, the later bakes, a ford's
+ * bank. Each road's profile, every 2 m along it, held to G (19 %) by the middle of its two Lipschitz envelopes (the cut
+ * from below and the fill from above, averaged: cut and fill balanced, the grade at most G), the change at most 4 m; the
+ * ground under it SHIFTED by that change — its cross-fall kept —, in full over the bed and the cells a wheel reads there,
+ * eased out beyond over 2.5 × the change (8 m at least): banks ≤ ~31°. On whichever grid holds the road (the box's 2 m
+ * one for the connectors inside it); never on a bridge or 20 m round it. Twice — the grid's samples read back between.
+ * After every load-time cut, before the heights are read. ?rgrade=0: as before.
+ */
+export function gradeOutlandRoads(meta: MapMeta, farRaw: Uint16Array, innerRaw: Uint16Array): number {
+  const O = meta.outland
+  if (!O?.trails?.lines?.length || meta.id !== 'valley') return 0
+  const G = 0.19, CAP = 4, DS = 2, half = -meta.inner.origin, eBox = half - meta.inner.step
+  const grids = [{ g: meta.far, raw: farRaw, full: 12 }, { g: meta.inner, raw: innerRaw, full: 6 }]
+  const at = (k: number, x: number, z: number) => {
+    const { g, raw } = grids[k], n = g.n, kq = g.range / 65535
+    const fx = Math.max(0, Math.min(n - 1.001, (x - g.origin) / g.step)), fz = Math.max(0, Math.min(n - 1.001, (z - g.origin) / g.step))
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = j * n + i
+    return ((raw[a] * (1 - u) + raw[a + 1] * u) * (1 - v) + (raw[a + n] * (1 - u) + raw[a + n + 1] * u) * v) * kq + g.min
+  }
+  const br = meta.bridges ?? []
+  const onBridge = (x: number, z: number) => br.some((b) => {
+    const dx = b.x1 - b.x0, dz = b.z1 - b.z0, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - b.x0) * dx + (z - b.z0) * dz) / l2))
+    return hyp(x - b.x0 - dx * t, z - b.z0 - dz * t) < 20 + b.w / 2
+  })
+  // (the runs: each road resampled every 2 m, cut where it goes onto a bridge or from one grid to the other)
+  const runs: { k: number; x: number[]; z: number[] }[] = []
+  for (const L of O.trails.lines) {
+    let cur: { k: number; x: number[]; z: number[] } | null = null
+    for (let q = 0; q + 1 < L.length; q++) {
+      const [ax, az] = L[q], [bx, bz] = L[q + 1], m = Math.max(1, Math.ceil(hyp(bx - ax, bz - az) / DS))
+      for (let t = 0; t < m + (q + 2 === L.length ? 1 : 0); t++) {
+        const x = ax + ((bx - ax) * t) / m, z = az + ((bz - az) * t) / m
+        const k = x > -eBox && x < eBox && z > -eBox && z < eBox ? 1 : 0
+        if (onBridge(x, z)) { cur = null; continue }
+        if (!cur || cur.k !== k) { cur = { k, x: [], z: [] }; runs.push(cur) }
+        cur.x.push(x); cur.z.push(z)
+      }
+    }
+  }
+  let moved = 0
+  for (let pass = 0; pass < 4; pass++) {
+    // (each cell takes the change of the nearest road point that moves: distance, change, ease)
+    const near = [new Map<number, [number, number, number]>(), new Map<number, [number, number, number]>()]
+    for (const r of runs) {
+      const N = r.x.length
+      if (N < 3) continue
+      const h = r.x.map((x, i) => at(r.k, x, r.z[i])), up = h.slice(), lo = h.slice(), gd = G * DS
+      for (let i = 1; i < N; i++) { up[i] = Math.min(up[i], up[i - 1] + gd); lo[i] = Math.max(lo[i], lo[i - 1] - gd) }
+      for (let i = N - 2; i >= 0; i--) { up[i] = Math.min(up[i], up[i + 1] + gd); lo[i] = Math.max(lo[i], lo[i + 1] - gd) }
+      const { g } = grids[r.k], full = grids[r.k].full, M = near[r.k]
+      for (let i = 0; i < N; i++) {
+        const d = Math.max(-CAP, Math.min(CAP, (up[i] + lo[i]) / 2 - h[i]))
+        if (Math.abs(d) < 0.01) continue
+        const ease = Math.max(8, 2.5 * Math.abs(d)), R = full + ease, c = Math.ceil(R / g.step)
+        const ci = Math.round((r.x[i] - g.origin) / g.step), cj = Math.round((r.z[i] - g.origin) / g.step)
+        for (let j = Math.max(0, cj - c); j <= Math.min(g.n - 1, cj + c); j++) for (let ii = Math.max(0, ci - c); ii <= Math.min(g.n - 1, ci + c); ii++) {
+          const dist = hyp(g.origin + ii * g.step - r.x[i], g.origin + j * g.step - r.z[i])
+          if (dist > R) continue
+          const key = j * g.n + ii, was = M.get(key)
+          if (!was || dist < was[0]) M.set(key, [dist, d, ease])
+        }
+      }
+    }
+    for (let k = 0; k < 2; k++) {
+      const { g, raw, full } = grids[k], kq = g.range / 65535
+      for (const [key, [dist, d, ease]] of near[k]) {
+        const w = 1 - sm(full, full + ease, dist)
+        if (w <= 0) continue
+        raw[key] = Math.max(0, Math.min(65535, Math.round(raw[key] + (w * d) / kq)))
+        if (pass === 0) moved++
+      }
+    }
+  }
+  return moved
 }
 
 /**

@@ -218,7 +218,7 @@ export function planJoins(meta: MapMeta, ground: JoinGround, places: JoinPlace[]
  *  + 0.6 m the bed at the profile; beyond, a bank easing back to the land over 1.2 × the cut or fill (+ 2 m). `inside`
  *  says which nodes this grid owns (the box's for the box's grid, the rest for the world's). */
 export function gradeJoins(roads: [number, number][][], profiles: number[][], hw: number, g: Grid, raw: Uint16Array, H: Float32Array, inside: (x: number, z: number) => boolean): number {
-  const n = g.n, k = 65535 / g.range, want = new Map<number, [number, number]>() // node → [target, weight]
+  const n = g.n, k = 65535 / g.range, want = new Map<number, [number, number, number]>() // node → [target, weight, distance]
   for (let r = 0; r < roads.length; r++) {
     const L = roads[r], P = profiles[r]
     for (let i = 0; i + 1 < L.length; i++) {
@@ -235,7 +235,9 @@ export function gradeJoins(roads: [number, number][][], profiles: number[][], hw
         const y = P[i] + (P[i + 1] - P[i]) * t
         const u = Math.max(0, Math.min(1, (d - hw - 0.6) / (reach - hw - 0.6))), w = 1 - u * u * (3 - 2 * u) // (1 on the bed … 0 at the bank's foot)
         const q = j * n + ii, was = want.get(q)
-        if (!was || w > was[1] || (w === was[1] && d < 0)) want.set(q, [y, w])
+        // (two stretches of one road both over a node — a bend's legs side by side: the NEAREST one's bed. 2026-12-08:
+        //  the first one's kept, road 70's S-bend had a 0.9 m step in 2 m across it — trackdrive.mjs SET=outland, 41 %)
+        if (!was || w > was[1] || (w === was[1] && d < was[2])) want.set(q, [y, w, d])
       }
     }
   }

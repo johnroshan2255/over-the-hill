@@ -676,12 +676,22 @@ vec3 farNormal(vec2 xz) {
   //  its steps a metre apart — where the rock is (B) within reach of them only; the weights read filtered, one fetch
   //  each, not the vertices' four texels: the same within a hair at a pixel)
   if (t0.b > ${(OCROP_LO - 0.13).toFixed(3)}) {
-    vec2 ex = xz + vec2(1.0, 0.0), ez = xz + vec2(0.0, 1.0);
-    float h0 = ocropHw(xz, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, t0.b));
+#ifdef OTH_OCROP_N1
+    // (?ocropn=1: as it was — its slope over 1 m: every ledge and fissure lit sharp, the faces covered in squiggles)
+    vec2 e0 = xz, ex = xz + vec2(1.0, 0.0), ez = xz + vec2(0.0, 1.0);
+    const float SPAN = 1.0;
+#else
+    // (THE VALLEY'S WAY — 2026-12-08, handbake: the valley's outcrops are the same shape in its 2 m grid, their
+    //  normals over 4 m (normalsOf) read a hair blurred — soft sculpted forms, not the 0.45 m ledges' every line. The
+    //  same here: three points 4 m apart round xz — the same three reads as before)
+    vec2 e0 = xz - vec2(2.0), ex = e0 + vec2(4.0, 0.0), ez = e0 + vec2(0.0, 4.0);
+    const float SPAN = 4.0;
+#endif
+    float h0 = ocropHw(e0, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, t0.b));   // (its weight xz's: the 8 m grid's B the same within a hair 2 m off — no fetch more)
     float hx = ocropHw(ex, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, texture(uNFar, gridUv(uFarGrid, ex), 0.0).b));
     float hz = ocropHw(ez, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, texture(uNFar, gridUv(uFarGrid, ez), 0.0).b));
     float ny = max(n.y, 0.2);
-    n = normalize(vec3(n.x / ny - (hx - h0), 1.0, n.z / ny - (hz - h0)));
+    n = normalize(vec3(n.x / ny - (hx - h0) / SPAN, 1.0, n.z / ny - (hz - h0) / SPAN));
   }
 #endif
   return n;
