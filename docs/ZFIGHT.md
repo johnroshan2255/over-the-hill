@@ -183,3 +183,23 @@ square centimetre, inside their own grips. What's real is the list below, all sm
 - **Cost:** none (`abq.mjs`: ULTRA 1080p WebGPU and LOW WebGL2, ± 0.1 ms either sign).
 - **Bites:** a harness comparing frames needs `adaptive=0` — the adaptive resolution moving between two shots reads as
   every edge changing (the first measurement of this was fooled by it).
+
+## The trees' pops (2026-12-08 — after reversed-Z, the rest of "fix all of them")
+What changed on a tree at once, every frame it happened — none of it depth, all of it read as "the trees flicker":
+- **An impostor's VIEW** — the nearest of 12 directions × 3 heights baked: going round a tree its crown snapped 30°; and
+  every tree at one elevation at once as the plane climbed through 14° or 40° (`Trees.ts`, IMP_BLEND). Now the two views
+  either side, over the middle half of the step between them: each pixel takes one or the other by a screen-space
+  dither as often as the blend's weight says — the eye sees a blend; a pixel still reads two textures (a true mix read
+  up to eight: +0.1–0.17 ms over a town's woods from the air — dropped for it). `?impblend=0`, `?impband=` (0.5).
+- **The LOD switch** — near → mid → impostor, swapped whole: a crown's top jumped. Now for 0.35 s after a change the tree
+  is drawn in both, each keeping the pixels the other lets go of (the same dither: never overlapping, never a hole); its
+  instance's grow carries the start (`LOD_GLSL`), the shaders run the fade — no per-frame work on the CPU; a pick when the
+  last ends drops the copies gone (`lodfade=0`). Not a band of distance: standing still, no ring of half-dissolved trees.
+  Checked: mid-way the two share the pixels, after it the frame is the old one to the pixel.
+- **The rank cull past `treeFar`** — a tree whose rank the share passed vanished. Now the last 15 % to go shrink to
+  their foot first (~70 m of flight at 400 m); coming nearer they grow up out of the ground (`?rankfade=0`).
+- **Measured** (`scripts/harness/treepop.mjs` — flights in small steps, the changed pixels in blobs): the worst step going
+  round a wood 0.013 → 0.006 %, climbing over one 0.088 → 0.044 %.
+- **Cost:** none — `abq.mjs` ULTRA WebGPU (town from the air, a hill, 400 m up, a forest; arms swapped) −0.06 … +0.08 ms
+  either sign, LOW WebGL2 `mobile=1` +0.001 … +0.026; `movecost.mjs` 30 m/s the same; a pick +0.01–0.02 ms on the Mac
+  with every dissolve live (the bookkeeping in typed arrays, by tree number).

@@ -23,16 +23,22 @@ import { broadleafGeometry, CROWN, spruceGeometry } from './treeGeometry'
  * a mid LOD (to `treeMid`), and for every species together
  * beyond, IMPOSTORS to `treeReach`: at load each species is rendered (its near LOD) from 12 directions × 3 heights
  * into an image atlas — albedo × AO and the tree-space normal (two render targets at once) — and a far tree is one
- * camera-facing quad showing the baked view nearest its own, relit with the sun from the normal image: 2 triangles,
+ * camera-facing quad showing the baked views either side of its own (dithered between them), relit with the sun from
+ * the normal image: 2 triangles,
  * the full plume detail, the same light. Its alpha test is corrected by the mip level (no shrinking or shimmer far
- * away). Beyond `treeFar` only a share of the impostors is drawn (rank cull), each a little bigger. The lists are
- * rebuilt from 64 m tiles (frustum- and distance-culled) when the camera has moved a few metres or turned.
+ * away). Beyond `treeFar` only a share of the impostors is drawn (rank cull), each a little bigger — the last to go
+ * shrinking out. The lists are rebuilt from 64 m tiles (frustum- and distance-culled) when the camera has moved a few
+ * metres or turned; a tree whose LOD changed then dissolves from one to the other (LOD_GLSL).
  *
  * SHADOWS: every tree stamps a soft shadow (offset away from the sun by its height) into the terrain shadow's tree
  * texture (2 m) — the ground, the grass, the water, the rocks and the car darken under the forest; a tree's lower
  * crown also takes the shade it stands in.
  */
 const TILE = 64
+/** The share of the rank cull's survivors (past `treeFar`) that are shrinking out — the last to go first. */
+const RANK_FADE = 0.15
+/** The LOD dissolve's length (s): a tree changing its detail drawn in both meanwhile — the shaders' LOD_GLSL. */
+const LOD_FADE = 0.35
 /** Values per tree in `data`: x, y, z, height, rotation, species, seed, rank.
  *  Species: 0 spruce, 1 larch, 2 snag (the conifer shape) · 3 birch (gold), 4 aspen (red / orange), 5 green broadleaf
  *  (the broadleaf shape, white trunks) — OTH's mixed autumn woods · 6 OAK (2026-11-12: the broadleaf shape widened into a
@@ -67,8 +73,25 @@ export class Trees {
   private readonly impMat: GFX.ShaderMaterial
   /** ?treemid=geo: the conifers' mid LOD mesh (A/B) — else their impostors start at the near ring. */
   private readonly midGeo = gameParams().get('treemid') === 'geo'
+  private readonly rankFade = gameParams().get('rankfade') !== '0'
+  /** THE LOD DISSOLVE's bookkeeping (?lodfade=0: swapped whole, as before): each tree within the near and mid rings at
+   *  the last pick, by its number — the LOD it had; the trees mid-dissolve — the LOD they leave and when they began. */
+  private readonly lodFade = gameParams().get('lodfade') !== '0'
+  private lodWas = new Int8Array(0)
+  private lodIs = new Int8Array(0)
+  /** (the trees set in each: cleared by them, not the whole array) */
+  private lodWasN: number[] = []
+  private lodIsN: number[] = []
+  private goFrom = new Int8Array(0)
+  private goT = new Float32Array(0)
+  /** (the trees mid-dissolve) */
+  private goN: number[] = []
+  /** (when the last dissolve under way ends: a pick then drops the copies gone wholly) */
+  private lodEnd = -1
   /** THE SEE-THROUGH (seeThrough): what the camera follows (x, y, z) and its radius (m); 0: off. */
   private readonly see = { value: new GFX.Vector4() }
+  /** (the LOD dissolve's clock: seconds, mod 1000 — real time, not the game's: a frozen world still fades) */
+  private readonly lodNow = { value: 0 }
   /** (its cone from the camera, per frame — update: the unit direction to it + its distance L; the cone's slope, where the
    *  cut ends and where its fade starts along it) */
   private readonly seeD = { value: new GFX.Vector4() }
@@ -108,9 +131,9 @@ export class Trees {
     const pre = gameParams().get('treepre') !== '0'
     const leafMat = (pass: 'one' | 'depth' | 'shade', extraDefs: Record<string, string> = {}, extraUni: Record<string, GFX.IUniform> = {}) => new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
-      uniforms: { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: new GFX.Vector4(map.far.n, map.far.step, map.far.origin, 0) }, uLeafTex: this.leafU, uFrondTex: this.frondU, uSee: this.see, uSeeD: this.seeD, uSeeK: this.seeK, ...extraUni },
+      uniforms: { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: new GFX.Vector4(map.far.n, map.far.step, map.far.origin, 0) }, uLeafTex: this.leafU, uFrondTex: this.frondU, uSee: this.see, uSeeD: this.seeD, uSeeK: this.seeK, uLodNow: this.lodNow, ...extraUni },
       vertexColors: true,
-      defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.msaa ? { A2C: '' } : {}), ...(pass === 'depth' ? { TREE_DEPTH: '' } : pass === 'shade' ? { TREE_SHADE: '' } : {}), ...extraDefs },
+      defines: { LOD_FADE: LOD_FADE.toFixed(3), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.msaa ? { A2C: '' } : {}), ...(pass === 'depth' ? { TREE_DEPTH: '' } : pass === 'shade' ? { TREE_SHADE: '' } : {}), ...extraDefs },
       vertexShader: VERT,
       fragmentShader: FRAG,
       side: GFX.DoubleSide,
@@ -127,9 +150,12 @@ export class Trees {
       glslVersion: GFX.GLSL3,
       uniforms: {
         ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: new GFX.Vector4(map.far.n, map.far.step, map.far.origin, 0) },
-        uImpAlb: { value: null }, uImpNor: { value: null }, uImpSize: { value: new GFX.Vector2(IMP.cols * IMP.fw, IMP.rows * IMP.fh) },
+        uLodNow: this.lodNow, uImpAlb: { value: null }, uImpNor: { value: null }, uImpSize: { value: new GFX.Vector2(IMP.cols * IMP.fw, IMP.rows * IMP.fh) },
       },
-      defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), IMP_NA: IMP.cols.toFixed(1), IMP_ROWS: IMP.rows.toFixed(1), IMP_FW: IMP.FW.toFixed(3), IMP_FW_OAK: (IMP.FW * OAK_FW).toFixed(3), IMP_FH: IMP.FH.toFixed(3), IMP_CY: IMP.CY.toFixed(3), IMP_E1: ((IMP.elev[0] + IMP.elev[1]) / 2).toFixed(3), IMP_E2: ((IMP.elev[1] + IMP.elev[2]) / 2).toFixed(3) },
+      defines: { LOD_FADE: LOD_FADE.toFixed(3), ...(tier.spec ? { OTH_SPEC: '' } : {}), IMP_NA: IMP.cols.toFixed(1), IMP_ROWS: IMP.rows.toFixed(1), IMP_FW: IMP.FW.toFixed(3), IMP_FW_OAK: (IMP.FW * OAK_FW).toFixed(3), IMP_FH: IMP.FH.toFixed(3), IMP_CY: IMP.CY.toFixed(3), IMP_E1: ((IMP.elev[0] + IMP.elev[1]) / 2).toFixed(3), IMP_E2: ((IMP.elev[1] + IMP.elev[2]) / 2).toFixed(3),
+        IMP_EL0: IMP.elev[0].toFixed(3), IMP_EL1: IMP.elev[1].toFixed(3), IMP_EL2: IMP.elev[2].toFixed(3),
+        // (?impblend=0: the nearest view alone, as before; ?impband=: the share of a step that's blended)
+        ...(gameParams().get('impblend') !== '0' ? { IMP_BLEND: '', IMP_BAND: Math.min(1, Math.max(0.05, Number(gameParams().get('impband') ?? 0.5))).toFixed(3) } : {}) },
       vertexShader: IMP_VERT,
       fragmentShader: IMP_FRAG,
       // MSAA tiers: the alpha edge resolves to smooth coverage (no hard, shimmering cut-out); LOW keeps the test
@@ -428,9 +454,13 @@ export class Trees {
       this.seeK.value.set((1.6 * se.w) / L, L - 0.35 * se.w, L - 0.9 * se.w, 0)
     }
     const dir = camera.getWorldDirection(_dir)
+    const now = (performance.now() / 1000) % 1000
+    this.lodNow.value = now
+    const ended = this.lodEnd >= 0 && (now - this.lodEnd + 1000) % 1000 < 500
     // (in a lens — the scope, LodEye.ts: chosen again after a small part of the lens's turn, and when the detail's eye moves)
     const E = lodEye, lens = E.on
-    if (camera.position.distanceToSquared(this.lastPos) < 16 && dir.dot(this.lastDir) > E.turn(0.9985) && E.rev === this.lodRev) return
+    if (!ended && camera.position.distanceToSquared(this.lastPos) < 16 && dir.dot(this.lastDir) > E.turn(0.9985) && E.rev === this.lodRev) return
+    this.lodEnd = -1
     this.lodRev = E.rev
     this.lastPos.copy(camera.position)
     this.lastDir.copy(dir)
@@ -444,6 +474,12 @@ export class Trees {
     // (… and every tree's detail is by how far it stands from the SIGHT LINE, not from where you stand)
     const i0 = Math.floor((lens ? E.x0(reach) : cx - reach) / TILE), i1 = Math.floor((lens ? E.x1(reach) : cx + reach) / TILE), j0 = Math.floor((lens ? E.z0(reach) : cz - reach) / TILE), j1 = Math.floor((lens ? E.z1(reach) : cz + reach) / TILE)
     const d = this.data
+    const fade = this.lodFade, fadeR = R[1] + 12
+    if (fade && this.lodWas.length < this.count) {
+      const n = Math.ceil(this.count * 1.25), w = new Int8Array(n).fill(-1), i2 = new Int8Array(n).fill(-1), gf = new Int8Array(n).fill(-1), gt = new Float32Array(n)
+      w.set(this.lodWas); i2.set(this.lodIs); gf.set(this.goFrom); gt.set(this.goT)
+      this.lodWas = w; this.lodIs = i2; this.goFrom = gf; this.goT = gt
+    }
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const k = this.key(i, j), list = this.tiles.get(k)
       if (!list) continue
@@ -466,6 +502,23 @@ export class Trees {
         const sp = d[o + 5], lod = dist < (lens ? R[0] * 0.75 : R[0]) ? 0 : dist < R[1] && (sp >= 2 || this.midGeo) ? 1 : 2
         let grow = 1
         const slot = lod === 2 ? 4 : family(d[o + 5]) * 2 + lod
+        // (THE LOD DISSOLVE: a tree seen at the last pick whose LOD has changed since — the copy going drawn in its old
+        //  LOD as well, until LOD_FADE has run; both marked in their grow — LOD_GLSL)
+        if (fade && dist < fadeR) {
+          this.lodIs[t] = lod
+          this.lodIsN.push(t)
+          const was = this.lodWas[t]
+          let gl = this.goFrom[t]
+          if (was >= 0 && was !== lod) { this.goFrom[t] = gl = was; this.goT[t] = now; this.goN.push(t) }
+          const gt = this.goT[t]
+          if (gl >= 0 && (gl === lod || (now - gt + 1000) % 1000 >= LOD_FADE)) this.goFrom[t] = gl = -1
+          if (gl >= 0) {
+            if (!(gl === 2 && sp === 2)) pick[gl === 2 ? 4 : family(sp) * 2 + gl].push(away, o, -(3001 + gt))
+            grow = -(1 + gt)
+            const end = (gt + LOD_FADE + 0.02) % 1000
+            if (this.lodEnd < 0 || (end - this.lodEnd + 1000) % 1000 < 500) this.lodEnd = end
+          }
+        }
         if (lod === 2) {
           if (d[o + 5] === 2) continue // (no snag impostors: a bare trunk is a pixel there)
           // beyond treeFar the forest thins with distance (rank cull) and the survivors grow a little to keep its cover
@@ -473,10 +526,28 @@ export class Trees {
             const share = Math.pow(R[2] / dist, 0.85)
             if (d[o + 7] > share) continue
             grow = Math.min(1.45, Math.pow(1 / share, 0.35))
+            // (SHRUNK OUT, not dropped — 2026-12-08: a tree whose rank the share is about to pass goes down to its foot
+            //  over the last RANK_FADE of it, ~70 m of flight at 400 m, instead of vanishing whole; coming nearer, it
+            //  grows up out of the ground. ?rankfade=0: as before)
+            if (this.rankFade) {
+              const f = (share - d[o + 7]) / (share * RANK_FADE)
+              if (f < 1) grow *= f * f * (3 - 2 * f)
+            }
           }
         }
         pick[slot].push(away, o, grow)   // (drawn nearest first: by the camera's own distance)
       }
+    }
+    if (fade) {
+      const was = this.lodWas, wn = this.lodWasN
+      for (const t of wn) was[t] = -1
+      wn.length = 0
+      this.lodWas = this.lodIs; this.lodWasN = this.lodIsN
+      this.lodIs = was; this.lodIsN = wn
+      const gn = this.goN
+      let k = 0
+      for (const t of gn) { if (this.lodWas[t] < 0) this.goFrom[t] = -1; else if (this.goFrom[t] >= 0) gn[k++] = t }
+      gn.length = k
     }
     // NEAR → FAR (2026-11-03, every GPU): each LOD's trees written nearest first — a leaf card drawn first fills the
     // depth buffer, and the leaves of every tree behind it fail the early depth test unshaded (a leaf card's discard /
@@ -680,9 +751,32 @@ vec3 treeAlbedo(float species, float fol, float j) {
 }
 `
 
+// THE LOD DISSOLVE (2026-12-08 — a tree changing its detail with distance, near → mid → impostor, swapped whole in one
+// frame: a crown's top jumped). Now for LOD_FADE seconds after a change the tree is drawn in BOTH, each keeping the
+// pixels the other lets go of — a screen-space dither, so the two never overlap and never leave a hole. Its instance
+// says so in its grow (aT1.w, then 1): −(1 + t0) the one coming in, −(3001 + t0) the one going, t0 its start on
+// uLodNow's clock (seconds, mod 1000). vKeep: the share of the dither this copy keeps — [lo, hi).
+const LOD_GLSL = /* glsl */ `
+uniform float uLodNow;
+float lodGrow(float g, out vec2 keep) {
+  keep = vec2(0.0, 2.0);
+  if (g >= 0.0) return g;
+  float m = -g, go = step(3000.0, m), t0 = m - 1.0 - 3000.0 * go;
+  float f = clamp(mod(uLodNow - t0 + 1000.0, 1000.0) / LOD_FADE, 0.0, 1.0);
+  keep = go > 0.5 ? vec2(f, 2.0) : vec2(0.0, f);
+  return 1.0;
+}
+`
+// (the dither: interleaved gradient noise — the same in every pass and both copies)
+const LOD_KEEP = /* glsl */ `
+  { float hd = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (hd < vKeep.x || hd >= vKeep.y) discard; }
+`
+
 const VERT = /* glsl */ `
 ${ATMOS_GLSL}
 ${SPECIES_GLSL}
+${LOD_GLSL}
 uniform vec4 uFarGrid;
 ${SHADOW_GLSL}
 in vec4 aT0; // x, y, z, height
@@ -704,9 +798,10 @@ out float vAo;
 out float vSun;
 out float vSpecies;
 out float vH;
+out vec2 vKeep;
 
 void main() {
-  float H = aT0.w * aT1.w;
+  float H = aT0.w * lodGrow(aT1.w, vKeep);
   float species = aT1.y;
   vec3 p = position;
   float fol = color.g;
@@ -788,6 +883,7 @@ in float vAo;
 in float vSun;
 in float vSpecies;
 in float vH;
+in vec2 vKeep;
 uniform vec4 uSeeD;
 uniform vec4 uSeeK;
 
@@ -824,6 +920,7 @@ void main() {
   if (card) lt = leafCard(vLeaf.xy, vLeaf.z);
   if (vLeaf.z < -0.5) ft = frondCard(vLeaf.x, vLeaf.y, -vLeaf.z);
 #ifndef TREE_SHADE
+  ${LOD_KEEP}
   float cut = card ? lt.a : vLeaf.z < -0.5 ? ft.a : 1.0;
   float keep = vFol > 1.5 ? seeKeep(vWorld) : 1.0; // (the see-through: the foliage of the trees in its cone)
 #ifdef A2C
@@ -933,38 +1030,59 @@ void main() {
 }
 `
 
-// IMPOSTOR: a camera-facing quad showing the baked view nearest this tree's own (its rotation and the camera's
-// direction from it), relit with the sun from the baked normal.
+// IMPOSTOR: a camera-facing quad showing the baked views either side of this tree's own (its rotation and the camera's
+// direction from it — dithered between them, IMP_BLEND), relit with the sun from the baked normal.
 const IMP_VERT = /* glsl */ `
 ${ATMOS_GLSL}
+${LOD_GLSL}
 uniform vec4 uFarGrid;
 ${SHADOW_GLSL}
 in vec4 aT0; // x, y, z, height
 in vec4 aT1; // rotation, species, seed, grow
-out vec2 vUv;
 out vec2 vCell; // (0…1 across and up the tree's own view in the atlas)
+out vec4 vFrame; // the two azimuth columns and the two elevation rows this view lies between
+out vec2 vW;     // how far toward the second of each (0: the first alone)
 out vec3 vWorld;
 out float vSun;
 out float vRot;
 out float vSpecies;
 out float vTint;
+out vec2 vKeep;
 void main() {
-  float H = aT0.w * aT1.w;
+  float H = aT0.w * lodGrow(aT1.w, vKeep);
   vec3 center = aT0.xyz + vec3(0.0, IMP_CY * H, 0.0);
   vec3 toCam = normalize(uCamPos - center);
   float c = cos(aT1.x), s = sin(aT1.x);
   vec3 dl = vec3(toCam.x * c + toCam.z * s, toCam.y, -toCam.x * s + toCam.z * c); // into the tree's own frame
   float az = atan(dl.x, dl.z);
   if (az < 0.0) az += 6.2831853;
-  float ia = mod(floor(az / 6.2831853 * IMP_NA + 0.5), IMP_NA);
   float el = asin(clamp(dl.y, -1.0, 1.0));
+#ifdef IMP_BLEND
+  // (BLENDED — 2026-12-08: the nearest view alone snapped a tree's crown 30° at once as you went round it, and every
+  //  tree at one elevation at once as the plane climbed through 14° or 40°. Now the two views either side, mixed over
+  //  the middle IMP_BAND of the step between them; out of it, one view as before)
+  float fa = az / 6.2831853 * IMP_NA, a0 = floor(fa);
+  float te = el < IMP_EL1 ? (el - IMP_EL0) / (IMP_EL1 - IMP_EL0) : 1.0 + (el - IMP_EL1) / (IMP_EL2 - IMP_EL1);
+  te = clamp(te, 0.0, 2.0);
+  float e0 = min(floor(te), 1.0);
+  vW = clamp((vec2(fa - a0, te - e0) - 0.5) / IMP_BAND + 0.5, 0.0, 1.0);
+  float ia = mod(a0, IMP_NA), ie = e0;
+  vFrame = vec4(ia, mod(a0 + 1.0, IMP_NA), 0.0, 1.0);
+#else
+  float ia = mod(floor(az / 6.2831853 * IMP_NA + 0.5), IMP_NA);
   float ie = el < IMP_E1 ? 0.0 : el < IMP_E2 ? 1.0 : 2.0;
+  vW = vec2(0.0);
+  vFrame = vec4(ia, ia, 0.0, 0.0);
+#endif
   vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
   vec3 upv = cross(toCam, right);
   vec3 p = center + right * (position.x * (aT1.y > 5.5 ? IMP_FW_OAK : IMP_FW) * H) + upv * ((position.y - 0.5) * IMP_FH * H);
   float row = (aT1.y < 1.5 ? aT1.y : aT1.y - 1.0) * 3.0 + ie; // (IMP_SPECIES order: 0 1 3 4 5 6)
   vCell = vec2(position.x + 0.5, position.y);
-  vUv = vec2((ia + position.x + 0.5) / IMP_NA, (row + position.y) / IMP_ROWS);
+  vFrame.zw += row;
+  // (wholly the second view: that one alone — one read, not two)
+  if (vW.x >= 1.0) { vFrame.x = vFrame.y; vW.x = 0.0; }
+  if (vW.y >= 1.0) { vFrame.z = vFrame.w; vW.y = 0.0; }
   vWorld = p;
   vRot = aT1.x;
   vSpecies = aT1.y;
@@ -979,26 +1097,36 @@ ${ATMOS_GLSL}
 uniform sampler2D uImpAlb;
 uniform sampler2D uImpNor;
 uniform vec2 uImpSize;
-in vec2 vUv;
 in vec2 vCell;
+in vec4 vFrame;
+in vec2 vW;
 in vec3 vWorld;
 in float vSun;
 in float vRot;
 in float vSpecies;
 in float vTint;
+in vec2 vKeep;
 void main() {
-  vec4 a = texture(uImpAlb, vUv);
-  // alpha test, corrected by the mip level (mips average the alpha down: far trees would thin out and shimmer)
-  vec2 px = vUv * uImpSize;
+  // (the mip level from the cell's own derivatives — the frame may differ from one pixel to the next below)
+  vec2 fr = 1.0 / vec2(IMP_NA, IMP_ROWS);
+  vec2 px = vCell * uImpSize * fr;
   float lod = max(0.0, 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px)))));
+  // (BLENDED BY DITHER: each pixel takes the view on one side or the other, as often as the blend's weight says — a
+  //  screen-space dither, so the two views mix on the screen as the eye sees a blend, and a pixel reads two textures
+  //  as before: a true mix's second and third reads cost +0.1–0.17 ms over a town's woods from the air)
+  float hd = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec2 uv = (vec2(hd < vW.x ? vFrame.y : vFrame.x, fract(hd + 0.618034) < vW.y ? vFrame.w : vFrame.z) + vCell) * fr;
+  vec4 a = textureLod(uImpAlb, uv, lod), nb = textureLod(uImpNor, uv, lod);
+  // alpha test, corrected by the mip level (mips average the alpha down: far trees would thin out and shimmer)
   float alpha = clamp((a.a * (1.0 + 0.45 * lod) - 0.35) / 0.3, 0.0, 1.0);
   // (the view above this one in the atlas starts with its trunk's foot: blurred down a mip, it showed as a dark dash
   //  over the tree's top — the top texels, as many as the mip blurs across, are left out; the tip stands lower)
   if (vCell.y > 1.0 - (exp2(lod) + 0.5) / (uImpSize.y / IMP_ROWS)) discard;
   if (alpha < 0.02) discard;
+  ${LOD_KEEP}
   // (premultiplied by coverage, both targets — see bakeImpostors: divided back, a mip's edge is the tree's own average)
   float cov = max(a.a, 0.004);
-  vec4 nn = texture(uImpNor, vUv) / cov;
+  vec4 nn = nb / cov;
   nn.a = min(nn.a, 1.0);
   vec3 n = normalize(nn.rgb * 2.0 - 1.0);
   float c = cos(vRot), s = sin(vRot);
