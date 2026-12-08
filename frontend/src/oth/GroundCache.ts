@@ -2,6 +2,7 @@ import * as GFX from './gfx'
 import { ATMOS_GLSL } from './Atmosphere'
 import { PAINT_GLSL } from './paint'
 import { ROCK_RELIEF_GLSL } from './rockRelief'
+import { DIRT_RELIEF_GLSL } from './dirtRelief'
 import { gameParams } from '../settings'
 
 /** Levels round the camera: the finest texel × 2^k, k = 0 … 7 (ULTRA: 3.1 cm … 4 m; the coarsest reaches ~2 km); a
@@ -134,6 +135,7 @@ const bakeFrag = (heightGlsl: string, surfGlsl: string) => /* glsl */ `
 ${ATMOS_GLSL}
 ${heightGlsl}
 ${ROCK_RELIEF_GLSL}
+${DIRT_RELIEF_GLSL}
 ${PAINT_GLSL}
 ${surfGlsl}
 uniform vec4 uWin;  // the window's first texel (x, z) now, and before

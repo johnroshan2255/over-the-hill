@@ -7,6 +7,7 @@ import { PATH_HW, PATH_REACH } from './paths'
 import { PAINT_GLSL } from './paint'
 import { NFAR_DECL, OCROP_GLSL, OCROP_HI, OCROP_LO, OCROP_MAX, ocropDefines } from './ocrop'
 import { ROCK_RELIEF_GLSL } from './rockRelief'
+import { DIRT_RELIEF_GLSL } from './dirtRelief'
 import type { Tier } from './quality'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { gameParams } from '../settings'
@@ -827,7 +828,10 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   //  the relief too, softer — clods and wheel-churned creases the low sun picks out)
   // (PERF, 2026-11-13: within ~30 … 90 m only — a pixel 3 … 9 cm of ground: farther off a clod is under a pixel, and
   //  the relief's reads ran down every track to the horizon)
+#ifndef OTH_DIRT
   s.relief = max(s.relief, g.trail * 0.55 * (1.0 - smoothstep(0.03, 0.09, foot)));
+#endif
+  // (… since 2026-12-09 the tracks' earth takes the SOIL's relief instead — dirtRelief.ts; ?dirt=0 the creases)
 #endif
   s.rip = vec2(0.0);
   // CLIFF FACES (2026-10-27, "cliffs … the colour is the key"): a steep rock face reads as LAYERED stone — beds of
@@ -906,12 +910,15 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
       vec3 earth = TRAIL_LOOK * vec3(1.12, 1.06, 0.95) * (0.9 + 0.22 * p.fine.g + 0.14 * p.grain.g);
       s.col = mix(s.col, earth, e);
       s.under *= 1.0 - e; s.grassy *= 1.0 - e; s.flower *= 1.0 - e;
+#ifdef OTH_DIRT
+      s.trail = max(s.trail, e); // (the worn earth is DIRT: the soil's relief, the rain's pools — dirtRelief.ts)
+#endif
     }
   }
 #endif
   // the puddles' inputs: the bog (thick mud: water at any weather) and the ruts' pools' noise (filled by the rain)
   s.bog = max(smoothstep(0.8, 0.92, mud + (texture(uNoise, xz * 0.05).g - 0.5) * 0.3), mudPool);
-  s.pudN = pud && (g.trail > 0.2 || g.rock > 0.3) ? texture(uNoise, xz * 0.085).g + texture(uNoise, xz * 0.31).r * 0.16 : 0.0;
+  s.pudN = pud && (s.trail > 0.2 || g.rock > 0.3) ? texture(uNoise, xz * 0.085).g + texture(uNoise, xz * 0.31).r * 0.16 : 0.0;
   s.dots = g.dots;
   s.shape = 0.0;
   return s;
@@ -1043,6 +1050,7 @@ const FRAG = /* glsl */ `
 ${FRAG_OUT}
 ${ATMOS_GLSL}
 ${ROCK_RELIEF_GLSL}
+${DIRT_RELIEF_GLSL}
 ${PAINT_GLSL}
 uniform vec4 uInGrid;
 uniform vec4 uFarGrid;
@@ -1171,6 +1179,14 @@ void main() {
 #if defined(OTH_ROCK_RELIEF) && !defined(TC_RELIEF)
   N = rockRelief(vWorld, N, s.relief, dpx, dpy, cav);
 #endif
+#if defined(OTH_ROCK_RELIEF) && defined(OTH_DIRT) && !defined(TC_RELIEF)
+  // THE DIRT'S RELIEF (dirtRelief.ts): the bare earth's clods, stones and cracks in the light — the tracks, the roads,
+  // the Wardens' worn paths and yards
+  {
+    float dirtK = s.trail * (1.0 - s.rock);
+    if (dirtK > 0.02) { float dcav; N = dirtRelief(vWorld, N, dirtK, dpx, dpy, dcav); cav *= dcav; }
+  }
+#endif
 #ifdef TC_RDBG
   // (?tcut=rdbg: R the relief's strength, G how much survives the pixel's size, B cached)
   gl_FragColor = vec4(s.relief, reliefShow(max(length(dpx), length(dpy))), cached ? 1.0 : 0.0, 1.0); return;
@@ -1192,6 +1208,19 @@ void main() {
   // grass's edge, where the ground alone must look like the field from afar
   float under = s.under * (1.0 - smoothstep(uGrassR * 0.3, uGrassR * 0.95, length(vWorld - uLodPos)));
   vec3 lit = col * (1.0 - 0.14 * under);
+#ifdef OTH_DIRT
+  // THE WET EARTH (dirtRelief.ts): darker and glossier in its hollows than on its crests — where the soil's shape shows
+  // (no even sheet of gloss: farther off the rain's darkening alone, Atmosphere's shade)
+  // (the stones bedded in the earth: a paler, greyer stone — the earth's own tone, a step lighter, as the paint's pebbles)
+  // (only where the soil's relief was read: elsewhere — most of the land — nothing to do; a few ALU a pixel over the
+  //  whole screen measured +0.02 ms)
+  if (gDirtF > 0.0) {
+    lit = mix(lit, vec3(dot(lit, vec3(0.3, 0.4, 0.3))) * vec3(1.4, 1.38, 1.33), smoothstep(0.0, 0.5, gDirtS) * 0.85);
+    float wetHollow = uWet * gDirtF * smoothstep(0.8, 0.35, gDirtH);
+    lit *= 1.0 - 0.2 * wetHollow;
+    s.rough = mix(s.rough, 0.42, wetHollow);
+  }
+#endif
 #ifdef OTH_SHAPE
   // the small shapes' light: the hollows, and the bumps' slopes against the hill's (its normal ~30 m across)
 #ifdef TC_NONB
@@ -1217,19 +1246,42 @@ void main() {
 #else
   if ((uWet > 0.05 && pudOn > 0.2) || s.bog > 0.0) {
 #endif
+#ifdef OTH_DIRT
+    // (2026-12-09 — "rain on the ground is like a plane sheet": the water fills the HOLLOWS first — its edge ragged
+    //  round the clods, the stones standing out of it (gDirtH, where the soil's relief was read; elsewhere a finer noise
+    //  breaks the edge); shallow at its edge, the bed showing through; a damp, darker rim round it; rain rings on it)
+    // (in the dry only a mire's mud pools come here — as before: deep, no rim, no rings)
+    float pud = 0.0, pDeep = 1.0, ringLit = 0.0;
+    vec3 Nw = vec3(0.0, 1.0, 0.0);
+    if (uWet > 0.05) {
+      float pn = s.pudN + (uWet - 1.0) * 0.35 - (gDirtH - 0.5) * 0.14 * gDirtF;
+      if (foot < 0.1 && gDirtF < 0.5) pn += (texture(uNoise, xz * 1.7 + 0.3).r - 0.5) * 0.05 * (1.0 - gDirtF);
+      pud = smoothstep(0.72, 0.745, pn) * pudOn;
+      pDeep = max(smoothstep(0.745, 0.85, pn), s.bog);
+      c *= 1.0 - 0.28 * smoothstep(0.62, 0.725, pn) * (1.0 - pud) * pudOn * uWet;   // (the damp rim)
+      vec2 ring = rainRings(xz, uRain * step(0.01, pud) * (1.0 - smoothstep(0.008, 0.025, foot)));
+      Nw = normalize(vec3(-ring.x, 1.0, -ring.y));
+      ringLit = length(ring); // (a ring's crest catches the light: under a grey sky a tilted mirror shows the same grey)
+    }
+#else
     float pud = smoothstep(0.71, 0.76, s.pudN + (uWet - 1.0) * 0.35) * pudOn * step(0.05, uWet);
+    float pDeep = 1.0;
+    vec3 Nw = vec3(0.0, 1.0, 0.0);
+    float ringLit = 0.0;
+#endif
     pud = max(pud, s.bog * 0.85);
     float fr = 0.12 + 0.6 * pow(1.0 - max(V.y, 0.0), 4.0);
     // (dark muddy water: the bed shows through, the sky in it at a glance; the bed LIT — at night the water dark too)
     // (a MUD pool — s.bog — is TURBID: from above it's milky brown, paler than the wet mud round it, not a black
     //  hole; and it takes more of the sky at a glance than a film of rain does)
     float tb = s.bog * 0.75;
-    vec3 mirror = mix(c * 0.14, c * vec3(1.7, 1.5, 1.22), tb) + skyColor(reflect(-V, vec3(0.0, 1.0, 0.0))) * mix(fr * 0.55, 0.1 + 0.62 * pow(1.0 - max(V.y, 0.0), 3.0), tb) + headlight(vec3(0.5), vec3(0.0, 1.0, 0.0), vWorld) * 0.6;
+    vec3 mirror = mix(mix(c * 0.3, c * 0.14, pDeep), c * vec3(1.7, 1.5, 1.22), tb) + skyColor(reflect(-V, Nw)) * mix(fr * 0.55, 0.1 + 0.62 * pow(1.0 - max(V.y, 0.0), 3.0), tb) + headlight(vec3(0.5), vec3(0.0, 1.0, 0.0), vWorld) * 0.6;
 #ifdef OTH_LOOK
     // (round 4 — the roads' audit: under the look's pale sky the mires' pools mirrored it near white and read as snow
     //  lying on the road: a mud pool takes less of the sky, and that sky browned by the silt in it)
-    mirror = mix(mirror, mix(c * 0.14, c * vec3(1.5, 1.3, 1.05), tb) + skyColor(reflect(-V, vec3(0.0, 1.0, 0.0))) * vec3(0.62, 0.52, 0.4) * mix(fr * 0.45, 0.06 + 0.3 * pow(1.0 - max(V.y, 0.0), 3.0), tb), s.bog);
+    mirror = mix(mirror, mix(mix(c * 0.3, c * 0.14, pDeep), c * vec3(1.5, 1.3, 1.05), tb) + skyColor(reflect(-V, Nw)) * vec3(0.62, 0.52, 0.4) * mix(fr * 0.45, 0.06 + 0.3 * pow(1.0 - max(V.y, 0.0), 3.0), tb), s.bog);
 #endif
+    mirror += skyColor(vec3(0.0, 1.0, 0.0)) * ringLit * 0.55;
     c = mix(c, mirror, pud * 0.9);
   }
   // the fields' sheen: grass back-lit by a low sun glows warm

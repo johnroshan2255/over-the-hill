@@ -410,3 +410,47 @@ outside it will look real"*.
 - **Tools**: `scripts/harness/sheets.mjs` — every drawn mesh split into pieces; an OPEN piece ≤ 3 cm thick and ≥ 0.25 m²
   is a SHEET (paper), and a CLOSED piece wound inward is INSIDE OUT — listed by area and the nearest place (`DETAIL=<place>`:
   each piece's size, colour, volume). `scripts/harness/insideout.mjs <file.glb …>` — the same for a model, offline.
+
+## The dirt as dirt, the rain not a sheet (2026-12-09)
+The user: "make the dirt place have a dirt shader / texture like we have the rock … also the rain water on the ground —
+now dirt and rain on the ground are like a plane sheet". Before: the tracks' earth was flat paint, with the ROCK's
+creases borrowed at 55 % within ~30–90 m. The rain's puddles were flat dark decals with smooth edges, and the wet
+earth one even darker sheet.
+
+- **THE SOIL'S RELIEF** (`src/oth/dirtRelief.ts`, called from `Terrain.ts` beside `rockRelief`), on the tracks, the
+  roads and the Wardens' worn paths and yards. Their earth now counts as `s.trail`, in the ground cache's bake too.
+  - What it draws: packed earth's soft swells (~1.3 m), and stones 5–10 cm bedded in it, big and small, here and there,
+    paler and greyer (the paint noise's Worley cells, A). A fine grit and, in the dry, hairline cracks, read once a
+    pixel as shading only. The light changes; the earth keeps its paint.
+  - Limits: one projection from above, faded out on banks over ~37° (nothing stretched). The stones fade out before
+    they shrink to a few pixels, else only their shaded side shows, as a black speck. The whole relief is gone once a
+    pixel is ~4 cm of ground.
+  - Cost: 4 fetches a pixel where it shows, against the creases' 6 that it replaces. HIGH / ULTRA on PCs only
+    (`tier.rockRelief`, as the rock).
+  - The noise's channel B (brush strokes, stretched 1:6) is never used: it drew slashes through the earth.
+- **THE RAIN ON IT**:
+  - The water fills the HOLLOWS first: the edge is ragged round the swells and the stones stand out of it. Where
+    there's no relief (far off, phones), one finer noise read breaks the edge.
+  - Each puddle is shallow at its edge (the wet bed shows), with a damp darker rim round it.
+  - RAIN RINGS on the water while it rains: two layers of hashed cells, each a drop's ring running out and fading,
+    ALU only, within ~15 m. Each ring's crest catches the light, because under a grey sky a tilted mirror shows the
+    same grey.
+  - The wet earth is darker and glossier in its hollows than on its crests.
+  - In the dry, the mires' mud pools draw as before.
+- **`?dirt=0`**: as before (the creases on the tracks, the flat puddles), the A/B. `scripts/harness/dirtshots.mjs`
+  takes the shots, clear and rain, any view.
+- **Cost** (`gpuab2.mjs`, `OLD=5210 EXTRA_OLD="dirt=0"`, the GPU's own clock, 4–5 rounds; an A/A run reads
+  +0.000–0.001 ms):
+
+  | ULTRA | spawn | mire | oroad | town | a track | a track, looking down |
+  |---|---|---|---|---|---|---|
+  | dry | +0.010 | +0.022 | +0.017 | +0.001 | +0.010 | +0.012 |
+  | rain | +0.020 | +0.033 | — | — | +0.043 | +0.069 (its puddles filling the screen) |
+
+  - The phone profile (`mobile=1`, no relief): spawn and oroad +0.008. Its mire and town jumped between 0.79 and
+    1.0 ms within each side's own rounds: noise.
+  - What's left at ULTRA (~1–2 % of a frame) is the soil's relief on ground that had none (the Wardens' yards) and a
+    touch more than the creases on the tracks.
+  - Cut on the way: the stone tint and the wet earth's mix ran on every terrain pixel (+0.02 ms, now only where the
+    relief was read). The rim, rings and edge noise ran on the mires' pools in the dry (now only in rain).
+  - Tried, no saving: the relief's reach pulled in further; the rings taken out.

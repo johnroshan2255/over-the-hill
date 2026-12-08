@@ -1,4 +1,35 @@
-# The rest of the work (2026-12-09, small hours — branch `outland-handbaked`; the evening's below)
+# The rest of the work (2026-12-09, morning — branch `outland-handbaked`; the night's below)
+
+START HERE. Since the push at 2715b06 (the Wardens' country kept, every check run), the user's next ask: **"make the
+dirt place have a dirt shader / texture like we have the rock … also the rain water on the ground — now dirt and rain
+on the ground are like a plane sheet."** Done and committed; the account is in `docs/LOOK.md` § The dirt as dirt, the
+rain not a sheet.
+
+## What's in it
+- **The soil's relief** (`dirtRelief.ts`) on the tracks, roads and the Wardens' worn yards: packed earth's swells,
+  pale stones bedded in it, the dry's hairline cracks. It replaces the rock's creases the tracks borrowed.
+- **The rain on it**:
+  - the puddles fill the hollows, with ragged edges, shallow rims and a damp ring;
+  - rain rings on the water;
+  - the wet earth glossier in its hollows.
+- `?dirt=0`: the A/B. `dirtshots.mjs`: the shots.
+- **Checked**: by eye, near and mid-distance, dry and rain, ULTRA and LOW, and the mire's mud pools the same in the dry
+  (shots). `npm test` and tsc pass.
+
+## OPEN
+- **The cost** (`gpuab2.mjs` against `?dirt=0`, an A/A at +0.000):
+  - dry at ULTRA: +0.001 to +0.022 ms;
+  - in rain: +0.020 to +0.069 ms, the most with a screen full of near puddles (the rings);
+  - the phone profile: +0.008 on its steady views.
+
+  Cut from +0.036 / +0.079 on the way; what's left is the relief on ground that had none (the yards). The user's
+  call whether that's within "no fps drop"; `?dirt=0` is the switch if not. Next cut to try: the rings in one layer of
+  cells, not two.
+- **The user's eye**: the stones' size and number, the cracks (faint now, read once a pixel), the rings' brightness
+  (`ringLit * 0.55`).
+- Not yet seen on a phone (the rings and the puddle edges run there; the relief doesn't).
+
+# The night before (2026-12-09, small hours — committed and pushed, 2715b06)
 
 START HERE. On top of 8ccd533 (the outland hand-baked), committed and pushed at the user's word: the Wardens' country kept as it was, the
 outcrops' normal cheaper, and everything else checked on the new ground. The user, last: **"make sure our map unlock
