@@ -191,6 +191,9 @@ What changed on a tree at once, every frame it happened — none of it depth, al
   either side, over the middle half of the step between them: each pixel takes one or the other by a screen-space
   dither as often as the blend's weight says — the eye sees a blend; a pixel still reads two textures (a true mix read
   up to eight: +0.1–0.17 ms over a town's woods from the air — dropped for it). `?impblend=0`, `?impband=` (0.5).
+  Within 150 m (`IMP_MIXD`, `?impmixd=`) the views are MIXED instead: there an impostor is many pixels high and the dither
+  stippled its needles (seen the same day, from the ground); few trees are that near, and the reads cost nothing
+  measurable (ULTRA −0.07 … +0.045 ms, LOW `mobile=1` arms swapped ±0.06 either way — the order's own bias).
 - **The LOD switch** — near → mid → impostor, swapped whole: a crown's top jumped. Now for 0.35 s after a change the tree
   is drawn in both, each keeping the pixels the other lets go of (the same dither: never overlapping, never a hole); its
   instance's grow carries the start (`LOD_GLSL`), the shaders run the fade — no per-frame work on the CPU; a pick when the

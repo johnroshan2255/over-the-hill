@@ -155,7 +155,7 @@ export class Trees {
       defines: { LOD_FADE: LOD_FADE.toFixed(3), ...(tier.spec ? { OTH_SPEC: '' } : {}), IMP_NA: IMP.cols.toFixed(1), IMP_ROWS: IMP.rows.toFixed(1), IMP_FW: IMP.FW.toFixed(3), IMP_FW_OAK: (IMP.FW * OAK_FW).toFixed(3), IMP_FH: IMP.FH.toFixed(3), IMP_CY: IMP.CY.toFixed(3), IMP_E1: ((IMP.elev[0] + IMP.elev[1]) / 2).toFixed(3), IMP_E2: ((IMP.elev[1] + IMP.elev[2]) / 2).toFixed(3),
         IMP_EL0: IMP.elev[0].toFixed(3), IMP_EL1: IMP.elev[1].toFixed(3), IMP_EL2: IMP.elev[2].toFixed(3),
         // (?impblend=0: the nearest view alone, as before; ?impband=: the share of a step that's blended)
-        ...(gameParams().get('impblend') !== '0' ? { IMP_BLEND: '', IMP_BAND: Math.min(1, Math.max(0.05, Number(gameParams().get('impband') ?? 0.5))).toFixed(3) } : {}) },
+        ...(gameParams().get('impblend') !== '0' ? { IMP_BLEND: '', IMP_BAND: Math.min(1, Math.max(0.05, Number(gameParams().get('impband') ?? 0.5))).toFixed(3), IMP_MIXD: Number(gameParams().get('impmixd') ?? 150).toFixed(1) } : {}) },
       vertexShader: IMP_VERT,
       fragmentShader: IMP_FRAG,
       // MSAA tiers: the alpha edge resolves to smooth coverage (no hard, shimmering cut-out); LOW keeps the test
@@ -1042,6 +1042,7 @@ in vec4 aT1; // rotation, species, seed, grow
 out vec2 vCell; // (0…1 across and up the tree's own view in the atlas)
 out vec4 vFrame; // the two azimuth columns and the two elevation rows this view lies between
 out vec2 vW;     // how far toward the second of each (0: the first alone)
+out float vMix;  // 1: mixed (a near impostor, big on the screen), 0: dithered
 out vec3 vWorld;
 out float vSun;
 out float vRot;
@@ -1057,7 +1058,9 @@ void main() {
   float az = atan(dl.x, dl.z);
   if (az < 0.0) az += 6.2831853;
   float el = asin(clamp(dl.y, -1.0, 1.0));
+  vMix = 0.0;
 #ifdef IMP_BLEND
+  vMix = step(length(uCamPos - center), IMP_MIXD);
   // (BLENDED — 2026-12-08: the nearest view alone snapped a tree's crown 30° at once as you went round it, and every
   //  tree at one elevation at once as the plane climbed through 14° or 40°. Now the two views either side, mixed over
   //  the middle IMP_BAND of the step between them; out of it, one view as before)
@@ -1100,6 +1103,7 @@ uniform vec2 uImpSize;
 in vec2 vCell;
 in vec4 vFrame;
 in vec2 vW;
+in float vMix;
 in vec3 vWorld;
 in float vSun;
 in float vRot;
@@ -1114,9 +1118,30 @@ void main() {
   // (BLENDED BY DITHER: each pixel takes the view on one side or the other, as often as the blend's weight says — a
   //  screen-space dither, so the two views mix on the screen as the eye sees a blend, and a pixel reads two textures
   //  as before: a true mix's second and third reads cost +0.1–0.17 ms over a town's woods from the air)
-  float hd = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  vec2 uv = (vec2(hd < vW.x ? vFrame.y : vFrame.x, fract(hd + 0.618034) < vW.y ? vFrame.w : vFrame.z) + vCell) * fr;
-  vec4 a = textureLod(uImpAlb, uv, lod), nb = textureLod(uImpNor, uv, lod);
+  //  — far only: on a near impostor, many pixels high, the two views' needles stippled; there they're MIXED, the second
+  //  view read only by the trees between two (IMP_MIXD: few trees, so the reads add nothing measurable)
+  vec4 a, nb;
+  if (vMix > 0.5) {
+    vec2 u1 = (vFrame.xz + vCell) * fr;
+    a = textureLod(uImpAlb, u1, lod); nb = textureLod(uImpNor, u1, lod);
+    if (vW.x > 0.0) {
+      vec2 u2 = (vFrame.yz + vCell) * fr;
+      a = mix(a, textureLod(uImpAlb, u2, lod), vW.x); nb = mix(nb, textureLod(uImpNor, u2, lod), vW.x);
+    }
+    if (vW.y > 0.0) {
+      vec2 u3 = (vFrame.xw + vCell) * fr;
+      vec4 a3 = textureLod(uImpAlb, u3, lod), n3 = textureLod(uImpNor, u3, lod);
+      if (vW.x > 0.0) {
+        vec2 u4 = (vFrame.yw + vCell) * fr;
+        a3 = mix(a3, textureLod(uImpAlb, u4, lod), vW.x); n3 = mix(n3, textureLod(uImpNor, u4, lod), vW.x);
+      }
+      a = mix(a, a3, vW.y); nb = mix(nb, n3, vW.y);
+    }
+  } else {
+    float hd = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec2 uv = (vec2(hd < vW.x ? vFrame.y : vFrame.x, fract(hd + 0.618034) < vW.y ? vFrame.w : vFrame.z) + vCell) * fr;
+    a = textureLod(uImpAlb, uv, lod); nb = textureLod(uImpNor, uv, lod);
+  }
   // alpha test, corrected by the mip level (mips average the alpha down: far trees would thin out and shimmer)
   float alpha = clamp((a.a * (1.0 + 0.45 * lod) - 0.35) / 0.3, 0.0, 1.0);
   // (the view above this one in the atlas starts with its trunk's foot: blurred down a mip, it showed as a dark dash
