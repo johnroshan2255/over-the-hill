@@ -1,15 +1,39 @@
-# The rest of the work (2026-12-07, end of the day — `farground` merged into `companion` (f6e17d5); later, on the
-# Windows laptop: the wreck in co-op (03aa50e), pushed; 2026-12-08: the outland's outcrops)
+# The rest of the work (2026-12-08, end of the night — `companion` at 23da291, pushed)
 
-START HERE for what was done on 2026-12-07 in the `farground` worktree and what's left after it.
+START HERE. What was done on 2026-12-07 and through the night into 12-08, what was checked before the push, and
+what's left.
 
 ## Where things are
-- **`companion`** has it all: the far field, the gold and the green by the land, the cloud layer, the plane's wreck
-  (merged from `farground`, f6e17d5) and the other session's map edge (be5e007). Pushed.
+- **`companion`** has it all and is pushed (`origin/companion` = 23da291): the far field, the gold and the green by
+  the land, the cloud layer, the plane's wreck (merged from `farground`, f6e17d5), the other session's map edge
+  (be5e007), the wreck in co-op (03aa50e), and the four commits since 7 pm below.
 - The `farground` worktree is gone from this laptop (`git worktree list`: `companion` alone). The phone's preview
   (:5301) was the Mac's: build it again from `companion` there.
+- Not committed, on purpose: `frontend/coopshots/` (coopwreck.mjs's shots) and `World.ts` (shows as modified; no
+  change in its text).
 
-## Done today
+## Since 7 pm (2026-12-07 → 08), commit by commit
+| commit | what |
+|---|---|
+| 06636a5 | the cars' contact shadows laid on the ground as it's drawn (`MapData.drawnHeight`), not under it |
+| de5d84f | the prop's idle strobe fixed; a wrecked plane home whole after 5 min (`planeback.mjs`); CALL VEHICLE (`callcar.mjs`) |
+| 149edd8 | the cabin's "fighting" (the pilot's own shoulder, `NEAR_CUT`); seated near plane 15 cm (`FPP_NEAR`); the hangar's boards butted; all rock the valley's grey, nothing streaked; Stillwater's strip the meadow's green; the night's darks lifted (`uOthDim`); the ferns gone |
+| 23da291 | THE OUTLAND'S OUTCROPS — the valley's raised rock everywhere (`ocrop.ts`, `?ocrop=0`); none by a way or a place; the Wardens' plan as it was; and the per-frame cost 06636a5 brought (below) |
+
+## Checked before the push (the user: "check all we did after 7 pm, fix any bugs and every fps drop")
+- **A bug found and fixed: 06636a5's frame cost.** The contact shadows asked `drawnHeight` for ~300 corners a frame,
+  four full `height()` reads each — with the horizon's rays, 1 269 calls a frame. The corners lie on the 2 m lattice,
+  so they're read straight now (`MapData.latticeHeight`); the horizon reads `coarseHeight`: 159 calls a frame.
+- **Load and hitches** from the first outcrops: a load 10 s longer (210 000 chunks made) → within its noise; a 2 m
+  physics tile ~25 ms at once on a phone's CPU → filled 0.3 ms a frame.
+- **All pass:** `callcar.mjs`, `planeback.mjs`, `coopwreck.mjs`, `planewreck.mjs` (no errors), `hangarshimmer.mjs`
+  (as at 149edd8), `outcropground.mjs`, `outcropdrive.mjs`, `waybare.mjs`; `npm test` (wire 168),
+  `npm run test:coplanar`, `events.mjs --check` (up to date), `tsc --noEmit` clean.
+- **Frame rate:** `abq.mjs` (ocrop, orocks, oair, spawn) nothing on any tier; `drivetour.mjs` on the outland's roads
+  at CPU ×4 the same as `?ocrop=0` (30 640 vs 30 807 frames, p50 within ~0.6 ms) — on a prod preview (:4174).
+- **Saves safe:** the Wardens' 542 sites the same as at 149edd8, every id.
+
+## Done on 2026-12-07 and 08, in detail
 - **The far field as grass**, then **the gold and the green by the land** (`docs/NEXT_farground.md`): baked, nothing a
   frame. Merged.
 - **The plane's wreck** (`docs/PLANE.md` § The wreck): it no longer sinks into the ground. It blows up at the cabin and
