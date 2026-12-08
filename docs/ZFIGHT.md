@@ -162,3 +162,24 @@ square centimetre, inside their own grips. What's real is the list below, all sm
   to 0.3–0.4 m (the mounds, a track's cut), and a sheet 4 cm up went under. Now they take `MapData.drawnHeight` — the
   triangles' own height (four `height()` reads; 225 vertices a car). Checked by a red sheet 1 cm over the worst spot: on
   `height()` the ground cut crescents through it, on `drawnHeight()` none.
+
+## The depth itself: REVERSED-Z (2026-12-08 — "lots of z-fighting … near the plane, the houses and buildings by it, even the trees")
+- **Why it flipped:** the depth buffer kept a standard projection's z/w in 24 bits. Its step grows with the square of the
+  distance — z² / (near · 2²⁴): at the chase camera's 0.3 m near plane 2 mm at 100 m, 1.8 cm at 300 m, 20 cm at 1 km. The
+  laps above are held apart by 2 mm (cars) to 2 cm (far LODs), so from the plane — 150–400 m up, everything that far — the
+  depth stopped telling them apart; two impostor trees a few cm apart in depth flipped whole crowns.
+- **The fix (`src/oth/gfx/depth.ts`):** near → 1, far → 0 into a FLOAT depth buffer (its steps finest near 0, now the far
+  end): about 2⁻²³ of the distance all the way out, 0.1 mm at 1 km. Each camera's projection has its z row negated
+  (PlayCanvas's frustum culling unchanged), its shader matrix's z row written exactly; cleared to 0, GREATER-EQUAL, a polygon
+  offset's sign turned (`material.ts`); every shader gets `USE_REVERSED_DEPTH_BUFFER` (the sky's far plane — `Sky.ts`).
+  WebGPU: PlayCanvas's fixed `depth24plus-stencil8` made `depth32float` at the device. WebGL2: `EXT_clip_control` (0 … 1);
+  the MSAA buffer is already 32F. `?revz=0` the standard depth.
+- **Measured** (`scripts/harness/zmap.mjs`, the camera stepped 2 mm, the pixels that flip; standard → reversed): 400 m up by
+  Stillwater Field 0.025 → 0.005 %, over the ruined town 0.21 → 0.09 %, over a forest 0.05 → 0.03 % — WebGPU and WebGL2
+  (LOW too) alike. The hangar from the chase camera, the town's street, the cockpit, a forest from the ground: unchanged —
+  what flips there is edges stepping across pixels (the battens, outlines, leaves), not depth.
+- **Checked:** every car's lamps on their lenses (`lampshot.mjs`, the polygon offset), the garage (`garagetest.mjs` ALL
+  PASS), the title's world, the impostor and ground-cache bakes (offscreen, orthographic), `npm test`.
+- **Cost:** none (`abq.mjs`: ULTRA 1080p WebGPU and LOW WebGL2, ± 0.1 ms either sign).
+- **Bites:** a harness comparing frames needs `adaptive=0` — the adaptive resolution moving between two shots reads as
+  every edge changing (the first measurement of this was fooled by it).

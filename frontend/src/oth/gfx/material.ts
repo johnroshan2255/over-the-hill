@@ -1,5 +1,6 @@
 import * as pc from 'playcanvas'
 import { gfx } from './core'
+import { depth } from './depth'
 import { Color, Matrix3, Matrix4, Vector2, Vector3, Vector4 } from './math'
 import { Texture } from './texture'
 
@@ -274,7 +275,8 @@ const hasWord = (src: string, w: string) => new RegExp(`\\b${w}\\b`).test(src)
 
 /** Convert one material's sources for PlayCanvas (with its defines and whether it's drawn instanced by matrix). */
 export function convert(vertex: string, fragment: string, defines: Record<string, unknown>, instanceMatrix: boolean, vertexColors = false, has: Set<string> | null = null): Layout {
-  const defs = Object.entries(defines).map(([k, v]) => `#define ${k} ${v === true || v === '' ? '' : String(v)}`).join('\n')
+  // (REVERSED-Z — depth.ts: a shader that places something on the far plane itself — the sky — asks USE_REVERSED_DEPTH_BUFFER)
+  const defs = Object.entries(depth.reversed ? { USE_REVERSED_DEPTH_BUFFER: '', ...defines } : defines).map(([k, v]) => `#define ${k} ${v === true || v === '' ? '' : String(v)}`).join('\n')
   // the fragment: our FRAG_OUT (PlayCanvas declares its own output), three's tone-map / colour-space includes
   let fs = fragment
     .replace(/layout\s*\(\s*location\s*=\s*0\s*\)\s*out\s+highp\s+vec4\s+pc_fragColor\s*;/g, '')
@@ -430,11 +432,13 @@ export class Material {
     else bs = new B(true, EQUATION[this.blendEquation], FACTOR[this.blendSrc], FACTOR[this.blendDst], EQUATION[this.blendEquationAlpha ?? this.blendEquation], FACTOR[this.blendSrcAlpha ?? this.blendSrc], FACTOR[this.blendDstAlpha ?? this.blendDst])
     if (!this.colorWrite) { bs = bs.clone(); bs.setColorWrite(false, false, false, false) }
     m.blendState = bs
-    m.depthState = new pc.DepthState(this.depthTest ? (this.depthEqual ? pc.FUNC_EQUAL : pc.FUNC_LESSEQUAL) : pc.FUNC_ALWAYS, this.depthTest && this.depthWrite)
+    // (REVERSED-Z — depth.ts: near is 1, so nearer passes GREATER-EQUAL, and an offset toward the eye is up)
+    const rev = depth.reversed
+    m.depthState = new pc.DepthState(this.depthTest ? (this.depthEqual ? pc.FUNC_EQUAL : rev ? pc.FUNC_GREATEREQUAL : pc.FUNC_LESSEQUAL) : pc.FUNC_ALWAYS, this.depthTest && this.depthWrite)
     m.cull = this.side === DoubleSide ? pc.CULLFACE_NONE : this.side === BackSide ? pc.CULLFACE_FRONT : pc.CULLFACE_BACK
     m.alphaToCoverage = this.alphaToCoverage
-    m.depthBias = this.polygonOffset ? this.polygonOffsetUnits : 0
-    m.slopeDepthBias = this.polygonOffset ? this.polygonOffsetFactor : 0
+    m.depthBias = this.polygonOffset ? (rev ? -this.polygonOffsetUnits : this.polygonOffsetUnits) : 0
+    m.slopeDepthBias = this.polygonOffset ? (rev ? -this.polygonOffsetFactor : this.polygonOffsetFactor) : 0
   }
 }
 

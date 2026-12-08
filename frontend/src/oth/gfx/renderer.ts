@@ -1,5 +1,6 @@
 import * as pc from 'playcanvas'
 import { gfx, initGfx } from './core'
+import { depth, reverseProjection } from './depth'
 import { CustomToneMapping, NoToneMapping, outputState, pushGlobals } from './material'
 import { Color, Quaternion, Vector3, Vector4 } from './math'
 import { type Camera, type Object3D, OrthographicCamera, PerspectiveCamera, type Scene, installAsyncWarm, warm } from './scene'
@@ -125,6 +126,7 @@ export class Renderer {
     if (!e) {
       e = new pc.Entity(`oth-cam-${cam.id}`)
       e.addComponent('camera', { clearColorBuffer: true, clearDepthBuffer: true, clearStencilBuffer: true, frustumCulling: true, aspectRatioMode: pc.ASPECT_MANUAL })
+      if (depth.reversed) reverseProjection(e.camera!)
       gfx().app.root.addChild(e)
       e.enabled = false
       this.cams.set(cam, e)
@@ -158,6 +160,7 @@ export class Renderer {
       installAsyncWarm()
       const e = this.warmCam = new pc.Entity('oth-warm-cam')
       e.addComponent('camera', { clearColorBuffer: true, clearDepthBuffer: true, clearStencilBuffer: true, frustumCulling: false, priority: -10, layers: [warm.layer.id], rect: new pc.Vec4(0, 0, 0.0005, 0.0005), scissorRect: new pc.Vec4(0, 0, 0.0005, 0.0005) })
+      if (depth.reversed) reverseProjection(e.camera!)
       gfx().app.root.addChild(e)
     }
     const c = this.warmCam.camera!, m = this.main!.camera!

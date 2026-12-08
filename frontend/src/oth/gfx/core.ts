@@ -1,6 +1,7 @@
 import * as pc from 'playcanvas'
 import { unpacked } from './gltf'
 import { installPipelineDedupe } from './pipedupe'
+import { initDepth } from './depth'
 import nagaWasm from 'naga-wasm/naga_bg.wasm?url'
 
 /**
@@ -55,6 +56,8 @@ export async function initGfx(canvas: HTMLCanvasElement, o: { api?: 'webgl2' | '
   // (one pipeline per description — scene.ts; ?pipedupe=0: PlayCanvas's own, the A/B)
   const wgpu = (device as unknown as { wgpu?: GPUDevice }).wgpu
   if (wgpu && new URLSearchParams(location.search).get('pipedupe') !== '0') installPipelineDedupe(wgpu)
+  // (REVERSED-Z — depth.ts: the float depth buffer, the clip range, the shaders' projection; ?revz=0 the standard depth)
+  initDepth(device)
   const opts = new pc.AppOptions()
   opts.graphicsDevice = device
   opts.componentSystems = [pc.RenderComponentSystem, pc.CameraComponentSystem]
