@@ -679,3 +679,13 @@ empty."* (§12's ten a room is history: the load test's numbers per player still
   `scripts/harness/coopbays.mjs` — four browsers loading one room AT THE SAME MOMENT: four bays, each car on its own,
   the three others drawn on every screen, box to box ≥ 2.15 m apart, all within 0.1 m of one height, the fifth refused,
   solo on bay 0 (run twice — the first runs caught the old track spread and the late `bay`, both fixed).
+- **SINCE 2026-12-09 — BY THE HOST, not the bays** (the user: "in multiplayer he will spawn near the host, in public or
+  in private"): a new game starts on the ridge's knoll now (start.ts `spawn`), and a newcomer's car is set down BESIDE
+  THE HOST (`main.ts byHost`: the room's host as the server tells it — `host`; their place from `Remotes.whereIs`),
+  facing their way, on clear, dry ground under 22°: beside them, then behind, then further out — each newcomer trying
+  the places from its own (`bay` 1–3: still the server's, now a slot), so four arriving at once never pick one. Tried
+  as the host's pose comes in, for 20 s, and only while the newcomer's car hasn't been driven off; the host's in a
+  plane or a garage's bay: left where it is. The bays' moves and the spread along the first track are gone (the
+  outpost and its bays stay in the world). `scripts/harness/coophost.mjs` (replaces `coopbays.mjs`): private — a host
+  who drove off, three joining at once: 7–12 m from the host, facing its way, ≥ 4.6 m apart box to box, on the ground;
+  public — the newcomer by the room's host; solo — the knoll at 06:33.

@@ -81,6 +81,7 @@ export class ChaseCam {
         return
       }
       if (!this.drag) return
+      this.held = false
       this.orbit -= (e.clientX - this.lx) * 0.006
       this.pitch = GFX.MathUtils.clamp(this.pitch + (e.clientY - this.ly) * 0.004, PITCH_MIN, 1.2)
       this.lx = e.clientX; this.ly = e.clientY
@@ -99,6 +100,7 @@ export class ChaseCam {
     // (kept within ±π: round and round, the ease back behind the car takes the short way)
     const o = this.orbit - dx * 0.005
     this.orbit = Math.atan2(Math.sin(o), Math.cos(o))
+    this.held = false
     this.pitch = GFX.MathUtils.clamp(this.pitch + dy * 0.0035, PITCH_MIN, 1.2)
     this.idle = 0
   }
@@ -130,6 +132,15 @@ export class ChaseCam {
   snap(): void {
     if (this.car.sim) this.yaw = this.car.sim.heading
   }
+  /** A VIEW HELD (a new game's first — start.ts spawn): behind the car's heading turned by `orbit`, at `pitch`, kept
+   *  there — not eased back behind the car — till the player drives off (> 1.5 m/s) or turns the camera. */
+  hold(orbit: number, pitch: number): void {
+    this.snap()
+    this.orbit = Math.atan2(Math.sin(orbit), Math.cos(orbit))
+    this.pitch = GFX.MathUtils.clamp(pitch, PITCH_MIN, 1.2)
+    this.held = true
+  }
+  private held = false
   /** OVER THE SHOULDER (a gun aimed — Weapons.ts): the look point this far to the right of what's followed (m);
    *  eased there (`sideNow`). */
   side = 0
@@ -185,9 +196,10 @@ export class ChaseCam {
       const sp = Math.abs(this.car.sim.speed)
       if (sp > 0.8 && this.idle > 0.6 && Math.abs(d) < 1.2) this.yaw += d * Math.min(1, dt * 0.9 * Math.min(1, sp / 4))
     } else this.yaw += d * Math.min(1, dt * 3.2)
+    if (this.held && Math.abs(this.car.sim.speed) > 1.5) this.held = false
     if (!this.drag) {
       this.idle += dt // (the mouse look zeroes it as it turns)
-      if (this.idle > 1.5) this.orbit *= Math.max(0, 1 - dt * 1.8)
+      if (this.idle > 1.5 && !this.held) this.orbit *= Math.max(0, 1 - dt * 1.8)
       // (a look at the sky eases back down once you drive on; stopped, it stays)
       if (this.idle > 1.5 && this.pitch < PITCH_LOW && Math.abs(this.car.sim.speed) > 2) this.pitch += (PITCH_LOW - this.pitch) * Math.min(1, dt * 1.8)
     }

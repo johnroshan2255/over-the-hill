@@ -119,7 +119,7 @@ export class Objectives {
     if (this.line.classList.contains('on') === hidden) { this.line.classList.toggle('on', !hidden); this.lineT = 0; if (!hidden) this.placeLine() }
     // (the first-game tips ONCE A PLAYER — 2026-12-09, the user: "only shows once per player, in solo or even in
     //  co-op": kept as seen the first frame they're on the screen; this game's go on to their end, no later game
-    //  shows them — solo or co-op, a new game or not)
+    //  shows them — solo or co-op — but a NEW GAME, which erases the mark (save.ts, since that night))
     if (!this.marked && this.tutorial && !hidden) { this.marked = true; try { localStorage.setItem(KEY, 'done') } catch { /* (not kept) */ } }
     // (the tips' clock stands while they're hidden — how to play up, a scene, the map)
     if (!hidden) this.stageT += dt

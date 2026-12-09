@@ -3,6 +3,8 @@
  * (backend/, `PUT /v1/saves/:player`) takes the same shape when the game moves to it. Saved every 20 s while playing
  * and when the page is hidden or closed (main.ts); the title screen's CONTINUE starts from it.
  */
+import { DEFAULTS, loadSettings, saveSettings, type Settings } from './settings'
+
 export interface Progress {
   v: 1
   map: string
@@ -53,23 +55,31 @@ export function saveProgress(p: Progress): void {
  * A NEW GAME ERASES THE PROGRESS (2026-11-29, the user: "if we start a new game it will delete all their progress —
  * show a warning before that: all the maps unlocked, all the money, all things"): the journey, the journal (money,
  * cars bought, repair kits), the weapons found and their pick-ups, the regions unlocked, the places found, the notes
- * read, the Wardens' vaults opened and their script learned, the survey notes' land explored — in every world. Kept: the settings, the minimap's
- * choice, the player's name and id for co-op. The title screen asks first (Menu: NEW GAME → the warning); it is done
+ * read, the Wardens' vaults opened and their script learned, the survey notes' land explored — in every world (since
+ * 2026-12-09 everything the game keeps but KEEP's, below). Kept: the screen's and sound's settings,
+ * the player's name and id for co-op. The title screen asks first (Menu: NEW GAME → the warning); it is done
  * on the NEXT load (`eraseRequested`, main.ts), before the game reads any of it — the game behind the title has it
  * in hand already, and would save it again on its way out.
  */
-// (the TOUR's mark was erased too from 2026-12-06 — "when new game starts we had a helper that teaches the game, now its
-//  gone" — and is KEPT since 2026-12-09, as the tips' is: "the initial helper only shows once per player, in solo or
-//  even in co-op, only once" — Tour.ts, Objectives.ts; the pause menu's TUTORIAL plays it any time)
-const PROGRESS_KEYS = ['overhill.progress.v1', 'overhill.journal.v1', 'overhill.weapons.v1', 'overhill.weaponsites.v1']
-const PROGRESS_PREFIXES = ['oth.found.', 'oth.regions.', 'oth.notes.', 'oth.wvaults.', 'oth.wtexts.', 'oth.survey.']
+// EVERYTHING OF THE PLAYER'S (2026-12-09, night — the user: "when I start a new game it's not showing the helpers —
+// make sure all data of the user gets deleted and make a new start"): every key the game keeps (`overhill.*`, `oth.*`)
+// is erased — what's yet to come too — but KEEP's: the co-op ACCOUNT (name, id, its friends and what events earned it
+// on the server — not a journey's), the device's own facts (a shader fallback, the tab slots' beats) and the
+// developer's perf marks, the players muted in chat. THE HELPERS SHOW AGAIN: the tour's, the tips' and How to play's
+// marks erased (kept "once a player" from 12-09 noon till now). THE SETTINGS: the game's own back to the defaults —
+// the car picked and its paints (a new game started in the last bought car and the start gave it free), the gearbox,
+// the aids, the companion…; the screen's and the sound's kept (quality, resolution, upscale, anti-aliasing, the fps
+// overlay, the rain's drops, sound, the announcer).
+const KEEP = ['overhill.player.v1', 'overhill.bot.v1', 'overhill.slot.', 'overhill.perfmarks.', 'overhill.settings.v1', 'oth.wgslFallback', 'oth.muted']
+const DEVICE: (keyof Settings)[] = ['quality', 'antialias', 'resolution', 'upscale', 'fpsOverlay', 'rain', 'sound', 'announcer']
 export function eraseProgress(): void {
   try {
-    for (const k of PROGRESS_KEYS) localStorage.removeItem(k)
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i)
-      if (k && PROGRESS_PREFIXES.some((p) => k.startsWith(p))) localStorage.removeItem(k)
-    }
+    // (the keys listed FIRST, then removed: an index walked while removing skips some — the order isn't kept)
+    const keys = Object.keys(localStorage).filter((k) => (k.startsWith('overhill.') || k.startsWith('oth.')) && !KEEP.some((p) => k.startsWith(p)))
+    for (const k of keys) localStorage.removeItem(k)
+    const was = loadSettings(), st: Settings = { ...DEFAULTS, paints: {} }
+    for (const k of DEVICE) (st as unknown as Record<string, unknown>)[k] = was[k]
+    saveSettings(st)
   } catch {
     /* (nothing kept to erase) */
   }

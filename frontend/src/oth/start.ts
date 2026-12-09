@@ -42,6 +42,11 @@ export interface StartSpot {
    *  strip's small ones 1 m), clear of the outpost, the bays, the bridge
    *  and the hill race's start (mapPrep startMounds: faded out under 0.8 m over the lake — the waterline never moves) */
   mounds?: [number, number, number, number][]
+  /** WHERE A NEW GAME PUTS YOU (2026-12-09 — the user's screenshot: "when the player starts a new game I want him to be
+   *  here … the exact view, the sunlight and all"), over `car`: the car, the hour, and the chase camera's view held
+   *  round the car (orbit and pitch, rad — ChaseCam.hold) till the player drives or turns it. The lake's outpost, its
+   *  road and bays stay in the world as they were. */
+  spawn?: { x: number; z: number; heading: number; hour: number; orbit: number; pitch: number }
 }
 
 /** THE FRAME everything here is given in: the first spot the car stood (along the shore, facing ENE) */
@@ -59,6 +64,10 @@ const BAYS = [bay(36), bay(40.5), bay(31.5), bay(45)]
 
 export const START_SPOTS: Record<string, StartSpot> = {
   valley: {
+    // (the knoll on the ridge west of the lake — rock, ~170 m up, 790 m WNW of the Lakeside Shack: the car broadside
+    //  facing WSW, the camera off its right side looking SE over the haze to the far peaks, the lake to the left —
+    //  at 06:33, the low sun from the left; found from the user's screenshot by its compass and the shack's distance)
+    spawn: { x: -1084, z: -1476, heading: 2.09, hour: 6.55, orbit: 1.73, pitch: 0.2 },
     car: BAYS[0],
     // (2026-12-04, round 3 — the user: "put me and the others near the tower and camp, in the grass, facing the lake":
     //  a row of four on the flat turf between the shore road and the camp, 4.5 m apart, their noses 2 m short of the

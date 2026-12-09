@@ -371,6 +371,14 @@ export class Remotes {
   /** (x, z) in a garage's bay — a car there is its player's, in their garage (2026-12-04: anyone in any garage at once —
    *  the user): not drawn, not solid, not in anyone's way (main.ts: Shops.inBay) */
   inBay: ((x: number, z: number) => boolean) | null = null
+  /** WHERE PLAYER `sid` IS (2026-12-09 — a newcomer set down by the host: main.ts joinCoop): where they stand and which
+   *  way they face, in a car or on foot — null till their first pose is in, while they fly, or in a garage's bay. */
+  whereIs(sid: number): { x: number; z: number; heading: number } | null {
+    const a = this.avatars.get(sid)
+    if (!a || a.kind < 0 || a.kind === Kind.Plane || !Number.isFinite(a.pos.x + a.pos.z + a.heading)) return null
+    if (this.inBay?.(a.pos.x, a.pos.z)) return null
+    return { x: a.pos.x, z: a.pos.z, heading: a.heading }
+  }
   /** Where their cars (driven or parked) and walkers stand — a newcomer's car is set down clear of them (main.ts). */
   occupied(): { x: number; z: number; r: number; h?: number; hx?: number; hz?: number }[] {
     const out: { x: number; z: number; r: number; h?: number; hx?: number; hz?: number }[] = []

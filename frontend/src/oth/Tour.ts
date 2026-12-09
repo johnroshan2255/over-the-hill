@@ -105,7 +105,7 @@ export class Tour {
   start(): void {
     // (ONCE A PLAYER — 2026-12-09, the user: "keep a mark of the player's first game, so the initial helper only shows
     //  once per player, in solo or even in co-op"): kept as seen the moment it starts, not only played through or
-    //  skipped — a game left halfway never brings it back; NEW GAME doesn't either (save.ts). The pause menu's
+    //  skipped — a game left halfway never brings it back; a NEW GAME does (since that night — save.ts). The pause menu's
     //  TUTORIAL plays it again any time.
     try { localStorage.setItem(SEEN, 'done') } catch { /* (not kept) */ }
     this.steps = this.h.touch ? TOUCH : DESK

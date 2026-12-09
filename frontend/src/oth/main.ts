@@ -195,7 +195,9 @@ async function boot() {
   //  time where we have god rays, like evening or near evening" (it was noon since 12-04): the sun ~16° up in the west —
   //  long warm light; its shafts (Glow.ts: a low sun in front, among the trees) as soon as you turn west — the start
   //  faces the lake, north. CONTINUE puts back the journey's own hour, below; ?hour= over both)
-  atmos.hour = num('hour', 17)
+  // (since 2026-12-09 — the user's screenshot: a new game at 06:33, the low morning sun over the haze — start.ts
+  //  spawn.hour)
+  atmos.hour = num('hour', START_SPOTS[startId]?.spawn?.hour ?? 17)
   // ?time=0 stops the clock (the shot harness); [ / ] an hour back / on, T stops / starts it
   if (q.get('time') === '0') atmos.dayMinutes = 0
   // ?freeze=1 (pixdiff.mjs): the shaders' clock held still — the wind, the water, the leaves the same in every capture,
@@ -672,19 +674,38 @@ async function boot() {
   /** (co-op) s left till our car is set down clear of the others' (everyone starts on one track: the last to come stood
    *  in the others' cars) — once their poses are in. */
   let coopSpread = 0
-  /** (co-op, a new game) our bay at the start (start.ts — the server's `bay`), if our car is still parked on the
-   *  start's pad (within 22 m of bay 0: on one of the four) — else null */
-  const startBay = () => {
-    const S = START_SPOTS[world.map.meta.id]
-    if (!coop || !S || !car.sim || onFoot || riding || flying || car.speedKmh > 3 || Math.hypot(car.pos.x - S.bays[0].x, car.pos.z - S.bays[0].z) > 22) return null
-    return S.bays[coop.session.bay] ?? S.bays[0]
+  /** CO-OP: A NEWCOMER SET DOWN BY THE HOST (2026-12-09 — the user: "in multiplayer he will spawn near the host, in
+   *  public or in private"; it was the start's four bays by the lake): our car beside the host's — or by them on foot —
+   *  facing their way, on clear, dry, gentle ground; each newcomer tries the places round the host from its own (the
+   *  server's `bay`, 1–3), so four arriving at once never pick one. True once there's nothing more to do (we host, or
+   *  we're set down — or nowhere was clear: left where we are); false while the host's place isn't known yet. */
+  const byHost = (): boolean => {
+    if (!coop) return true
+    const S = coop.session
+    if (!S.host) return false
+    if (S.host === S.me.sid) return true
+    if (!car.sim || onFoot || riding || flying || cut || passenger) return true
+    const h = coop.remotes.whereIs(S.host)
+    if (!h) return false
+    const occ = coop.remotes.occupied(), half = car.half, me = Math.hypot(half.x, half.z)
+    const clash = (x: number, z: number) => occ.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + me + 1)
+    const steep = (x: number, z: number) => Math.max(Math.abs(map.height(x + 2, z) - map.height(x - 2, z)), Math.abs(map.height(x, z + 2) - map.height(x, z - 2))) > 4 * Math.tan((22 * Math.PI) / 180)
+    // (right, behind — m, the host's frame: beside them first, then behind, then further out)
+    const SLOTS: [number, number][] = [[7, 0], [-7, 0], [0, 12], [7, 12], [-7, 12], [14, 0], [-14, 0], [0, -12], [14, 12], [-14, 12], [21, 0], [-21, 0], [0, 24], [7, -12], [-7, -12]]
+    const k0 = Math.max(0, S.bay - 1), c = Math.cos(h.heading), sn = Math.sin(h.heading)
+    for (let i = 0; i < SLOTS.length; i++) {
+      const [sx, sz] = SLOTS[(k0 + i) % SLOTS.length]
+      const x = h.x + c * sx + sn * sz, z = h.z - sn * sx + c * sz
+      if (clash(x, z) || !clearAt(x, z, half.x + 0.4) || map.waterAt(x, z) !== null || steep(x, z)) continue
+      car.placeAt(x, z, h.heading)
+      lastPos.copy(car.pos)
+      chase.snap()
+      return true
+    }
+    return true
   }
-  /** onto our bay (if not on it) — four arriving at once each in their own, none on another */
-  const toBay = () => { const b = startBay(); if (b && Math.hypot(car.pos.x - b.x, car.pos.z - b.z) > 1) car.placeAt(b.x, b.z, b.heading) }
   const spreadOut = () => {
     if (!coop || !car.sim || onFoot || riding || flying || cut || car.speedKmh > 3) return
-    // (on the start's pad: our own bay, never a step aside — whoever stands in ours is on their way to theirs)
-    if (startBay()) { toBay(); return }
     const occ = coop.remotes.occupied(), half = car.half, me = Math.hypot(half.x, half.z)
     const clash = (x: number, z: number) => occ.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + me + 1)
     if (!clash(car.pos.x, car.pos.z)) return
@@ -3705,12 +3726,16 @@ async function boot() {
       // (PASSENGERS — Seats.ts: the others who sit in OUR car are drawn in it, its doors opened for them)
       // (our plane in a bay of its own on the field — everyone's was parked on one spot, inside each other)
       plane.park(session.me.sid)
-      // THE START'S BAYS (start.ts — 2026-12-04, the user: four arriving at once, "no car overlapping or one above
-      // another"): a new game's car, still parked where solo parks it (bay 0), moved to the bay the server gave us
-      // — now if the server's `bay` is in, else when it comes (it follows the welcome, maybe after `connect` resolved);
-      // and then never spread along the track below: the bays ARE the spread there (spreadOut sends us to ours too)
-      const atStart = startBay() !== null
-      if (atStart) { toBay(); const off = session.on((e) => { if (e.t === 'bay') { off(); toBay() } }) }
+      // BY THE HOST (byHost): tried as the host's first pose comes in — for 20 s, and only while our car hasn't been
+      // driven off from where it came (a player already on their way is left where they are)
+      {
+        const from = car.sim ? { x: car.pos.x, z: car.pos.z } : null, t0 = performance.now()
+        const tryHost = () => {
+          if (!from || !coop || coop.session !== session || performance.now() - t0 > 20000 || Math.hypot(car.pos.x - from.x, car.pos.z - from.z) > 5 || car.speedKmh > 3) return
+          if (!byHost()) setTimeout(tryHost, 250)
+        }
+        tryHost()
+      }
       // (flying: OUR PLANE is what the others sit in — Plane.seatHost; else our car)
       coop.remotes.ourCar = () => flying && plane.ready ? plane.seatHost() : (car.sim && car.model ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
       coop.remotes.ground = surf
@@ -3872,18 +3897,7 @@ async function boot() {
       coop.pieces.onDust = (x, y, z, r, soil) => dust.puff(x, y, z, r, soil ? 5 : Math.round(5 + r * 3), soil ? [0.3, 0.24, 0.18] : [0.46, 0.43, 0.38])
       // (THE TRAILER (Trailer.ts) is no longer set behind the car — taken off every car 2026-11-28 at the user's word;
       //  `trailer` stays null, and Gather / Coop / the chase camera already go without one)
-      // (each player 12 m on from the one before, along the start's track — back along it where it goes back, else on
-      //  ahead (the valley's start is the track's first point) — never all on the one spot; facing along the track)
-      const k = (session.me.sid - 1) % 16
-      if (k && !atStart && car.sim && !onFoot && !riding && !flying) {
-        const L = map.meta.trails.lines[0]
-        let i = 0
-        for (let j = 1; j < L.length; j++) if ((L[j][0] - car.pos.x) ** 2 + (L[j][1] - car.pos.z) ** 2 < (L[i][0] - car.pos.x) ** 2 + (L[i][1] - car.pos.z) ** 2) i = j
-        const step = i > 0 ? -1 : 1
-        for (let d = 0, n = 0; n < 400 && i + step >= 0 && i + step < L.length - 5 && d < 12 * k; n++, i += step) d += Math.hypot(L[i + step][0] - L[i][0], L[i + step][1] - L[i][1])
-        const n = L[Math.min(L.length - 1, i + 4)]
-        car.placeAt(L[i][0], L[i][1], Math.atan2(-(n[0] - L[i][0]), -(n[1] - L[i][1])))
-      }
+      // (the newcomers were set 12 m apart along the start's track till 2026-12-09 — now by the host: byHost, above)
     } catch (e) {
       toast(`Co-op: ${e instanceof Error ? e.message : 'no connection'} — driving alone`, 6000)
     }
@@ -4070,6 +4084,16 @@ async function boot() {
       if (Math.abs(p.x) > world.map.half - 600 || Math.abs(p.z) > world.map.half - 600) status.textContent = 'Getting the outland ready…'
       await job(num('obudget0', 40), () => new Promise<void>((r) => requestAnimationFrame(() => r())), { focus: outlandFocus, within: num('onear', 800), onTile: outlandTile })
       performance.measure('oth:outland-early', { start: t0 })
+    }
+  }
+  // A NEW GAME's FIRST VIEW (start.ts spawn — 2026-12-09, the user's screenshot: "the exact view, the sunlight and
+  // all"): the car on the ridge's knoll, the hour put back to the spawn's (the clock ran under the title), the chase
+  // camera off the car's side as in the picture — held there till the player drives or turns it (ChaseCam.hold)
+  {
+    const sp = START_SPOTS[world.map.meta.id]?.spawn
+    if (sp && !saved && !coopWorld && !q.has('x') && !q.has('at') && car.sim && !onFoot && !flying && Math.hypot(car.pos.x - sp.x, car.pos.z - sp.z) < 6) {
+      if (!q.has('hour')) { atmos.hour = sp.hour; if (shadow.baking) shadowReady = false }
+      chase.hold(sp.orbit, sp.pitch)
     }
   }
   status.textContent = 'Getting the valley ready…'

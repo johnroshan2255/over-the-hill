@@ -1,4 +1,64 @@
-# The landing's bounce; an event's card on a phone held sideways (2026-12-09, evening)
+# A new game on the ridge's knoll, a new player's; co-op by the host; the striped road (2026-12-09, night)
+
+START HERE. The user's screenshots: "when the player starts a new game I want him to be here in the image — the exact
+view, the sunlight and all. In multiplayer he will spawn near the host in public or in private. Then fix the road issue
+and fps drop [a second screenshot]"; and "when I start a new game make sure all money, bought cars and all will be
+gone — like a new player starts a game".
+- **THE START** (`start.ts spawn`, `Vehicle.startOf`, `main.ts`, `ChaseCam.hold`): the knoll on the ridge west of the
+  lake, rock, ~170 m up, (−1084, −1476). Found from the screenshot: the compass put the Lakeside Shack at a bearing of
+  ~107°, 790 m off, and the view at ~141°. The search climbed every knoll on that arc and shot each at 06:33; the one
+  on the estimate matched (the far peaks, the ridge on the right, the trees on the left).
+  - The car broadside, facing WSW (heading 2.09).
+  - THE HOUR 06:33 (`spawn.hour` 6.55 — the clock ran under the title, so it is put back at play), clear (a new
+    game's first spell).
+  - The camera off the car's side looking SE (orbit 1.73, pitch 0.2), HELD there: not eased back behind the car till
+    it drives off (> 1.5 m/s) or the mouse / a finger turns it.
+  - The server's new room starts at 06:33 too (`sky.rs Sky::new`).
+  - The lake's outpost, its road and its bays stay in the world as they were.
+- **A NEW GAME IS A NEW PLAYER'S** (`save.ts eraseProgress`; the user, later: "when I start a new game it's not showing
+  the helpers — make sure all data of the user gets deleted"): every key the game keeps (`overhill.*`, `oth.*`) is
+  erased now, but the co-op account (name, id), the device's own facts (a shader fallback, the tab slots), the perf
+  marks and the chat's mutes. THE HELPERS SHOW AGAIN (the tour's, the tips' and How to play's marks erased — "once a
+  player" since noon held only till a new game). The settings: the game's back to the defaults (the car picked and its
+  paints — a new game started in the last bought car and the start gave it free —, the gearbox, aids, companion…), the
+  screen's and sound's kept. The erase lists the keys first, then removes them: walking `localStorage.key(i)` while
+  removing skipped some (the regions and survey came through). `scripts/harness/newgame.mjs`: a player with 5 400 ◆,
+  two cars bought, the Lynx picked in blue, upgrades, kits, three regions, the crate taken, every helper seen — NEW GAME:
+  the Offroader in its own colour, 0 ◆, nothing bought or unlocked, the TOUR on the screen, the account kept, the knoll
+  at 06:33 — all pass.
+  - (Not touched: what co-op's events have earned an account — titles, paints, the roof rack, the light bar — kept by
+    the server per player, not in the browser: a new game doesn't reach it. The user's call.)
+- **CO-OP: BY THE HOST** (`main.ts byHost`, `Remotes.whereIs` — docs/MULTIPLAYER.md §16's last point): a newcomer's
+  car is set down beside the room's host, facing their way, on clear, dry ground under 22°. Each newcomer tries the
+  places from its own slot (the server's `bay`), so four at once never pick one. The bays' moves and the old spread
+  along the first track are gone. `scripts/harness/coophost.mjs` (replaces `coopbays.mjs`):
+  - private, the host driven off to the shack, three joining at once: 7–12 m from the host, ≤ 2° off its heading,
+    ≥ 4.6 m apart box to box, on the ground;
+  - public: the newcomer 7 m from the room's host;
+  - solo: the knoll at 06:33. All pass.
+- Checked: tsc, `npm test`, `cargo test`; the start shot against the screenshot.
+
+## OPEN — the striped road and its fps drop (the user's second screenshot: NOT REPRODUCED)
+Dark bands across a dirt road, ~7–8 m apart, the road's edge stepping at each; near Granite Watch (3.9 km), on the
+autopilot with the companion, the camera high; ~17:15 by the save's clock (a game hour is a real minute). Tried, all
+at ULTRA (the user's quality), no stripes:
+- 10 outland roads from a 24 m camera at 09:00 and at 17:15, the clock stopped;
+- the autopilot at 45 km/h toward Granite Watch from 4 km out, the camera high (the ground cache's strips are baked
+  every frame — no budget — so no stale strips), at 10:00, then at 17:00 with the clock running: 20 frames along it.
+
+The land's shadow re-bakes every ~8 s while the clock runs (the sun moves 1.5° — ~3.2 s of a worker's CPU each); here
+no hitch from it (p99 9.4 ms, one 54 ms frame in a minute) — on a weaker machine it may be the drop. The user's perf
+marks were off (nothing logged). NEXT: the spot from the user — drive there, stop, the autosave holds it (read from
+their Chrome: `overhill.progress.v1`, a page on the game's origin that isn't the game).
+- Later (the user: "it's in the outland — the last 2 days' commits made it"): the user's frame zoomed — soft GREEN
+  smears ~2 m wide across the road every ~8 m (the grass's field / cotton strips are 2 m: 16 texels of 12.5 cm), the
+  earth between them shaded in a sawtooth. Ruled out: the dirt relief (`?dirt=0`), the outcrops (`?ocrop=0`), the
+  ground's height steps (the old build ff1e910 has MORE), the road field (exact on the CPU along every road), the grass
+  and field shaders (unchanged since ff1e910). The dark mud blotches on outland roads are the same at every commit since
+  ff1e910 (not this). Not reproduced in headless Chrome (36 shots on the autopilot, a 14 m camera) nor in the user's
+  own Chrome (the autopilot to Granite Watch): the spot and its conditions are needed.
+
+# The landing's bounce; an event's card on a phone held sideways (2026-12-09, evening — committed bbd51bb)
 
 START HERE. The afternoon's two OPEN items, done (below: the afternoon's section, the landing's bounce as it was found).
 - **THE LANDING'S BOUNCE** (`VehicleSim.afterReal`): a car dropped level came back up at 0.57 of its landing speed

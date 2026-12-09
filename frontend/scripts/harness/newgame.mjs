@@ -1,0 +1,55 @@
+// newgame.mjs — A NEW GAME IS A NEW PLAYER'S (2026-12-09 — the user: "when i start new game make sure all money, bought
+// cars and all will be gone — like a new player starts a game"): a player with money, a bought car (the Lynx, picked,
+// in its own paint), upgrades, kits, regions, today's crate taken, the reveal seen — NEW GAME (save.ts requestErase,
+// then the page) — and in the game: the Offroader in its own colour, 0 ◆, no car bought, no upgrade, no kit, nothing
+// unlocked; the crate's mark and the reveal's gone; the HELPERS' marks gone (that night: they show again); the screen's
+// settings kept (the quality), the game's back to the defaults (the gearbox); the co-op account kept. Then the start: the ridge's knoll, 06:33.  (a dev server — PORT, 5200)
+import puppeteer from 'puppeteer-core'
+const PORT = process.env.PORT || 5200
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+let ok = true
+const check = (c, w) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${w}`); if (!c) ok = false; return c }
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 600000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
+const p = await b.newPage()
+const errs = []
+p.on('pageerror', (e) => { if (!/AudioContext/.test(e.message)) errs.push(e.message) })
+// (the old player's browser: written before the page's own code runs — once: the reload below must not write it back)
+await p.evaluateOnNewDocument(() => {
+  if (sessionStorage.getItem('t.seeded')) return
+  sessionStorage.setItem('t.seeded', '1')
+  localStorage.setItem('overhill.settings.v1', JSON.stringify({ car: 'lynx', ride: 'car', paints: { lynx: '#2255aa', offroader: '#aa2222' }, quality: 'low', gearbox: 'manual' }))
+  localStorage.setItem('overhill.journal.v1', JSON.stringify({ v: 1, coins: 5400, paints: [], cars: ['lynx', 'sierra'], kits: 2, upgrades: { lynx: { engine: [2, 2] } } }))
+  localStorage.setItem('overhill.progress.v1', JSON.stringify({ v: 1, map: 'valley', car: 'lynx', x: -139, z: -1123, heading: 0, hour: 9, travelled: 5000, playSeconds: 900, savedAt: Date.now() }))
+  localStorage.setItem('oth.regions.valley', '[0,1,2]')
+  localStorage.setItem('overhill.crate.v1', String(Math.floor(Date.now() / 864e5)))
+  localStorage.setItem('oth.revealSeen', '1')
+  localStorage.setItem('oth.tutorial', 'done')
+  localStorage.setItem('oth.tour', '1')
+  localStorage.setItem('oth.howto', '1')
+  localStorage.setItem('overhill.player.v1', JSON.stringify({ id: 'p_test', name: 'Tester', token: 't' }))
+  sessionStorage.setItem('overhill.erase', '1')   // (NEW GAME pressed on the title: save.ts requestErase)
+})
+await p.goto(`http://localhost:${PORT}/?sound=0&solorace=0`, { waitUntil: 'load' })
+await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 600000, polling: 500 })
+await sleep(3000)
+const s = await p.evaluate(() => {
+  const o = window.__oth, j = JSON.parse(localStorage.getItem('overhill.journal.v1') || 'null'), st = JSON.parse(localStorage.getItem('overhill.settings.v1') || '{}')
+  return { car: o.car.id, paint: o.car.paint ?? null, coins: o.coins, jcars: j?.cars ?? [], up: j?.upgrades ?? {}, kits: j?.kits ?? 0, regions: localStorage.getItem('oth.regions.valley'), crate: localStorage.getItem('overhill.crate.v1'), reveal: localStorage.getItem('oth.revealSeen'), tut: localStorage.getItem('oth.tutorial'), tour: localStorage.getItem('oth.tour'), howto: localStorage.getItem('oth.howto'), acct: localStorage.getItem('overhill.player.v1'), touring: document.body.classList.contains('oth-touring'), tips: !!document.querySelector('.oth-tip.on, .oth-objective.on, [class*=objective][class~=on]'), st: { car: st.car, paints: st.paints, quality: st.quality, gearbox: st.gearbox }, x: o.car.pos.x, z: o.car.pos.z, hour: o.hour }
+})
+console.log('  ', JSON.stringify(s))
+check(s.car === 'offroader', `in the Offroader (${s.car})`)
+check(!s.paint, `in its own colour (${s.paint})`)
+check(s.coins === 0, `0 ◆ (${s.coins})`)
+check(s.jcars.filter((c) => c !== 'offroader').length === 0 && !Object.keys(s.up).length && !s.kits, `no car bought, no upgrade, no kit (${JSON.stringify(s.jcars)})`)
+check(!s.regions || s.regions === '[]', `nothing unlocked (${s.regions})`)
+check(s.crate === null && s.reveal === null, "the crate's mark and the reveal's gone")
+check(s.st.car === 'offroader' && !Object.keys(s.st.paints ?? {}).length, 'the settings: the car picked back to the Offroader, no paints')
+check(s.st.quality === 'low' && s.st.gearbox === 'auto', 'the screen\'s settings kept (quality), the game\'s back to the defaults (gearbox)')
+check(!!s.acct, 'the co-op account kept')
+check(s.touring, 'the TOUR is on the screen (its mark erased — shown again, marked as it starts)')
+check(s.howto === null, "How to play's mark erased")
+check(Math.hypot(s.x + 1084, s.z + 1476) < 3 && Math.abs(s.hour - 6.55) < 0.25, `the start: the knoll at 06:33 (${s.x.toFixed(0)}, ${s.z.toFixed(0)}, ${s.hour.toFixed(2)})`)
+check(errs.length === 0, `no page errors${errs.length ? ': ' + errs[0] : ''}`)
+await b.close()
+console.log(ok ? 'ALL PASS' : 'SOME FAILED')
+process.exit(ok ? 0 : 1)

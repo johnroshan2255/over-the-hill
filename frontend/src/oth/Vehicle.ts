@@ -1888,9 +1888,9 @@ export function carSolid(R: typeof RAPIER, shape: { mesh: Float32Array; hulls: F
 /** THE START: a map's chosen spot (start.ts — the valley's lakeside), else the map's first track where it passes nearest the spawn, along it (the desert's is its pass road — which
  *  runs on out over the crossing's gate line: not from its end). Where a new game puts the car. */
 function startOf(map: MapData): { x: number; z: number; heading: number } {
-  // (the valley's: by the lake — start.ts)
+  // (the valley's: its spawn, the ridge's knoll — start.ts)
   const spot = START_SPOTS[map.meta.id]
-  if (spot) return { ...spot.car }
+  if (spot) return spot.spawn ? { x: spot.spawn.x, z: spot.spawn.z, heading: spot.spawn.heading } : { ...spot.car }
   const L = map.meta.trails.lines[0], sp = map.meta.spawn
   let k = 0
   for (let i = 1; i + 4 < L.length; i++) if ((L[i][0] - sp.x) ** 2 + (L[i][1] - sp.z) ** 2 < (L[k][0] - sp.x) ** 2 + (L[k][1] - sp.z) ** 2) k = i
