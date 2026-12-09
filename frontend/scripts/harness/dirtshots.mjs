@@ -6,7 +6,9 @@
 //   e.g. "205:250:1.8:1.57:-0.45" a valley track by Lookout Peak, "201:250:1.2:1.57:-0.9" the same looking down
 import puppeteer from 'puppeteer-core'
 const [pre, views, ...ws] = process.argv.slice(2)
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 900000, args: ['--use-angle=d3d11', '--mute-audio', '--window-size=1280,720'] })
+const win = process.platform === 'win32'
+const b = await puppeteer.launch({ executablePath: win ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  headless: 'new', protocolTimeout: 900000, args: [...(win ? ['--use-angle=d3d11'] : []), '--mute-audio', '--window-size=1280,720'] })
 for (const w of ws.length ? ws : ['clear', 'rain']) {
   const p = await b.newPage(); await p.setViewport({ width: 1280, height: 720 })
   await p.goto(`http://localhost:${process.env.PORT || 5210}/?weather=${w}&${process.env.Q ?? ''}&tier=high&hour=12&time=0&sound=0&save=0&tour=0&tips=0&hud=0`, { waitUntil: 'load' })

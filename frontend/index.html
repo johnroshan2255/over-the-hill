@@ -466,6 +466,9 @@
       .oth-map-info { flex: 1; min-width: 0; padding: 5px 12px 4px; background: rgba(8, 8, 10, .55); color: rgba(244, 239, 230, .75); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .oth-map-zoom { display: flex; gap: 4px; }
       .oth-map-zoom button { width: 34px; padding: 0; color: #f4efe6; font-size: 20px; }
+      .oth-map .oth-map-close { width: 40px; padding: 0; color: #f4efe6; font-size: 18px; }
+      .oth-map .oth-map-close:hover { background: rgba(242, 169, 59, .85); color: #120c04; }
+      body.touch .oth-map .oth-map-close { width: 48px; min-height: 40px; font-size: 20px; }
       .oth-map-route { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 6px 12px 5px; background: rgba(8, 8, 10, .78); border-left: 4px solid #a24dff; white-space: nowrap; overflow: hidden; }
       .oth-map-route small { color: rgba(244, 239, 230, .62); font-size: 13px; }
       .oth-map-route span { margin-left: auto; padding-left: 12px; color: #f2a93b; }
@@ -681,6 +684,9 @@
       .oth-event-splash b { font: 400 clamp(44px, 9vh, 92px)/1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .03em; text-shadow: 0 4px 0 rgba(8, 8, 10, .6), 0 0 26px rgba(8, 8, 10, .45); }
       .oth-event-splash span { padding: 3px 14px 2px; background: rgba(8, 8, 10, .72); border-top: 3px solid #f2a93b; font: 600 clamp(15px, 2.4vh, 22px) 'Barlow Condensed', system-ui; letter-spacing: .12em; }
       .oth-event-splash.win b { color: #f2c14a; }
+      /* (failed — San Andreas' MISSION FAILED!: the title red, its line's rule too) */
+      .oth-event-splash.fail b { color: #d8432f; }
+      .oth-event-splash.fail span { border-top-color: #d8432f; }
       @keyframes oth-splash-in { from { opacity: 0; transform: translateX(-50%) scale(1.12); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
       body.oth-cine-on .oth-event-splash, body.oth-map-open .oth-event-splash { display: none; }
       /* A DROP RACE's OFFER (oth/Events.ts — docs/events/DROP.md): accept / decline under its line, a tap or Y / N */

@@ -1,3 +1,29 @@
+# Played on the phone over the Wi-Fi (2026-12-09, late morning — branch `outland-handbaked`)
+
+START HERE. The user played co-op on their phone (`npm run preview:lan`, https://<the Mac's Wi-Fi IP>:5300, the
+server with `OVERHILL_UDP=0.0.0.0:5290 OVERHILL_UDP_PUBLIC=<that IP>:5290`) with a headless follower in the same
+public room, and asked for these:
+- **The map closes on a phone**: a ✕ in its top bar (`MapView.ts`, `.oth-map-close`): a touch screen had no way out —
+  the minimap button that opens it lies under it.
+- **Every co-op event is an OFFER** (`Events.ts`): Accept / Decline on the card for a race, climb, king, hide & seek
+  and convoy too, not only the drop race. Accept: the GPS to the start ring (in by driving into it — the server's rule
+  as ever); Decline: the card, ring and mark gone for that event. Checked in a private room, a phone's viewport.
+- **RACE FAILED!** in red (San Andreas' MISSION FAILED!) when a time race runs out (`SoloRace.ts`, "Out of time · 2.8
+  km short of …") or a drop race ends without us at the finish (`Events.ts`).
+- **The card's distance** is the GPS's road still to drive (it was the crow's line — short of the road the clock was
+  reckoned on, and jumpy).
+- **LONG RACES** at random — one solo offer in three: 2 – 3.4 km of road, 3 – 5 min (`docs/SOLO_RACE.md`).
+- `scripts/harness/coopfollow.mjs`: a headless player who joins the public session and follows you (the autopilot on
+  the GPS to you; out and walking when you are). `solorace.mjs` passes; `npm test`, tsc.
+
+## OPEN
+- On a landscape phone the GET OUT button sits over the event card's top, and the event's distance mark over its
+  Decline (as before this; seen in the shots).
+- The phone dropped out of the room ~8 s after joining, twice — most likely Chrome freezing the tab when the user
+  switched apps; it came back by itself once. Not reproduced here.
+- The drop race's red title not seen at a real race's end (only built; the solo one is checked).
+- Before it, still open: the dirt's cost (the user's call) — below.
+
 # The rest of the work (2026-12-09, morning — branch `outland-handbaked`; the night's below)
 
 START HERE. Since the push at 2715b06 (the Wardens' country kept, every check run), the user's next ask: **"make the
@@ -23,8 +49,8 @@ rain not a sheet.
   - the phone profile: +0.008 on its steady views.
 
   Cut from +0.036 / +0.079 on the way; what's left is the relief on ground that had none (the yards). The user's
-  call whether that's within "no fps drop"; `?dirt=0` is the switch if not. Next cut to try: the rings in one layer of
-  cells, not two.
+  call whether that's within "no fps drop"; `?dirt=0` is the switch if not. (No cut left to try in the rain: the rings
+  taken out whole saved nothing — `docs/LOOK.md`; the rain's cost is the puddles' edges.)
 - **The user's eye**: the stones' size and number, the cracks (faint now, read once a pixel), the rings' brightness
   (`ringLit * 0.55`).
 - Not yet seen on a phone (the rings and the puddle edges run there; the relief doesn't).

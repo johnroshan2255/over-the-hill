@@ -24,6 +24,9 @@ frontend/screenshots
 # the look's shots and the roads' audit sheets (scripts/harness/audit.mjs vg/...): local review, not committed
 frontend/vg
 
+# roadcheck.mjs's report (its default out folder): local review, not committed
+frontend/roadcheck
+
 # reference shots from Over the Hill's store page and videos (theirs: never committed)
 docs/ref
 

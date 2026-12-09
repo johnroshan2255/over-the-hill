@@ -19,8 +19,12 @@ and is hooked into `main.ts` (the frame, the map's marks, the GPS).
   minimap, a ring on the ground and a mark on the screen. The card counts down, and "hurry up" plays at 15 s left. The
   clock is game time, so it stops in the pause menu.
 - **There in time** (within 18 m of the place's road point): **MADE IT! +250 ◆ · 0:14 to spare**, the pay goes into
-  the purse, and the announcer says "objective achieved". **Out of time**: **OUT OF TIME**, with no pay. Either way the
-  GPS goes back to the objective's waypoint.
+  the purse, and the announcer says "objective achieved". **Out of time**: **RACE FAILED!** in red, as San Andreas'
+  MISSION FAILED! (2026-12-09), with how far short you were by the road ("Out of time · 1.5 km short of Old Sawmill"),
+  and no pay. Either way the GPS goes back to the objective's waypoint.
+- **While it runs** the card's "to go" is the GPS's road still to drive, the same road the time allowed was reckoned
+  on (2026-12-09 — it was the straight line, which fell short of the road and jumped about). The clock is real time
+  (a frame's step is capped at 0.1 s, so only under 10 fps does it run slow, in the player's favour).
 - Going into co-op or back to the title calls it off quietly.
 
 ## The numbers
@@ -30,6 +34,11 @@ and is hooked into `main.ts` (the frame, the map's marks, the GPS).
 - **Which one**: a place 600 m – 1.8 km away as the crow flies, with 0.8 – 2.6 km of road to it, never the last one
   offered. It also skips any route the GPS averages under 29 km/h on, so no rock crawls. (Lookout Peak's last 400 m are
   a crawl at 9 km/h: its "race" was 8 minutes at walking pace, and the autopilot ran out of time on it.)
+- **LONG RACES** (2026-12-09 — the user: "sometimes randomly make long races, like 3 min or 5 min"): one offer in
+  three, at random, looks for a long one first: a place 1.2 – 3 km away as the crow flies with 2 – 3.4 km of road,
+  whose time allowed comes to **3 – 5 minutes**. Ten places are tried, one route a frame. The card and the title say
+  **LONG RACE**. If none fits from where you are (4 of 9 spots round the map had one), a short one is offered instead.
+  From the start: Falls Road Garage, 2.8 km, 4:50, +320 ◆.
 - **The time allowed**: the GPS's own estimate for the route from where you are when it's offered (40 km/h on tracks,
   slower on rough ones and off-road legs — `Nav.ts`) plus 30 s, rounded up to the next 5 s.
 - **The pay**: 100 ◆ plus 80 a km of that route, to the nearest 10 (1.3 km pays 210, 1.9 km pays 250). For comparison,

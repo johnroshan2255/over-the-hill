@@ -129,7 +129,15 @@ export class MapView {
       b.addEventListener('click', () => this.zoomBy(k), sig)
       zoom.appendChild(b)
     }
-    bar.append(this.info, zoom)
+    // CLOSE (2026-12-09 — the user, on the phone: "no option to close the map when it's opened"): Tab / Esc on a
+    // keyboard; a touch screen had nothing — the round minimap button that opens it lies under it
+    const close = document.createElement('button')
+    close.className = 'oth-map-close'
+    close.textContent = '✕'
+    close.title = 'Close (Tab)'
+    close.setAttribute('aria-label', 'Close the map')
+    close.addEventListener('click', () => { if (this.open) this.toggle() }, sig)
+    bar.append(this.info, zoom, close)
     this.canvas = document.createElement('canvas')
     this.ctx = this.canvas.getContext('2d')!
     this.under = document.createElement('canvas')

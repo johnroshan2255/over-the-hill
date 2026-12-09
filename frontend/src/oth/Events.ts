@@ -77,7 +77,7 @@ export interface EventHost {
   toGrid(x: number, z: number, heading: number): void
   /** (a drop race) why we can't race now (a passenger in someone's car …) — null: we can */
   canRace(): string | null
-  /** (a drop race) the GPS's line to the next box (null: the race is over for us — the GPS given back) */
+  /** the GPS's line: a drop race's next box; an accepted event's start ring (null: given back) */
   gps(t: { x: number; z: number; name: string } | null): void
   /** the player whose arrow is off the maps and whose name shows only close (the hider, when we seek) — 0: nobody */
   hide(sid: number): void
@@ -114,6 +114,9 @@ export class CoopEvents {
   /** (a drop race) the offer we declined (its id); the one we were put on the grid for; the next box as we judge it
    *  (and for which race), where we were last frame; a box missed */
   private declined = 0
+  /** (any other event — 2026-12-09, the user on the phone: "a notification for hide and seek but no accept / reject
+   *  button") the call we ACCEPTED: the GPS to its start ring — in by driving into it, as ever (the server's rule) */
+  private accepted = 0
   private gridFor = 0
   private box = 0
   private boxFor = 0
@@ -185,29 +188,38 @@ export class CoopEvents {
 
   /** In the room's event (an entrant) — the game leaves the camp prompt and such alone meanwhile. */
   get mine(): boolean { return !!this.cur && this.cur.phase !== 'done' && this.cur.entrants.includes(this.h.session.me.sid) }
-  /** A drop race offered to us, not answered yet (the card's buttons and Y / N are live). */
+  /** An event called and offered to us, not answered yet (the card's buttons and Y / N are live) — a drop race, and
+   *  since 2026-12-09 every other kind too. */
   get offering(): boolean {
     const c = this.cur
-    return !!c && c.kind === 'drop' && c.phase === 'call' && this.declined !== c.id && !c.entrants.includes(this.h.session.me.sid) && this.h.enabled()
+    return !!c && c.phase === 'call' && this.declined !== c.id && this.accepted !== c.id && !c.entrants.includes(this.h.session.me.sid) && this.h.enabled()
   }
-  /** (a drop race) accept the offer: in — brought to the start when it closes. */
+  /** Accept the offer. A drop race: in — brought to the start when it closes. Any other: the GPS to its start ring —
+   *  driven into, we're in ("I'm in", as ever). */
   accept(): void {
     const c = this.cur
-    if (!c || c.kind !== 'drop' || c.phase !== 'call') return
+    if (!c || c.phase !== 'call') return
     const why = this.h.canRace()
     if (why) { this.h.toast(why, 3200); return }
+    if (c.kind !== 'drop') {
+      this.accepted = c.id; this.hudT = 0
+      this.h.chime()
+      this.h.toast(this.near(c) <= R.startRadius ? "You're at the start — stay in the ring" : 'Drive into the ring to join — it\'s on the GPS', 3200)
+      return
+    }
     this.h.session.ask({ t: 'enter', event: c.id }).then(() => this.h.chime(), (e: unknown) => this.h.toast(e instanceof Error ? e.message : 'Not now', 3000))
   }
   /** The big title in the middle of the screen for `ms` (`win`: the end's gold). */
-  private title2(head: string, sub: string, ms: number, win = false): void {
+  private title2(head: string, sub: string, ms: number, tone: 'win' | 'fail' | '' = ''): void {
     this.splash.replaceChildren(el('b', '', head), el('span', '', sub))
-    this.splash.classList.toggle('win', win)
+    this.splash.classList.toggle('win', tone === 'win')
+    this.splash.classList.toggle('fail', tone === 'fail')
     this.splash.classList.add('on')
     clearTimeout(this.splashT)
     this.splashT = window.setTimeout(() => this.splash.classList.remove('on'), ms)
   }
-  /** (a drop race) decline: the card goes; nothing else changes. */
-  decline(): void { if (this.cur?.kind === 'drop' && this.cur.phase === 'call') { this.declined = this.cur.id; this.hudT = 0 } }
+  /** Decline: the card, its ring and mark go (only this game knows); nothing else changes. */
+  decline(): void { if (this.cur?.phase === 'call' && !this.cur.entrants.includes(this.h.session.me.sid)) { this.declined = this.cur.id; this.hudT = 0 } }
   /** (the harness) a drop race as this game judges it: the next box, a box missed, the gates drawn */
   get drop(): { box: number; missed: boolean; gates: number; declined: boolean; next: number[] | null } | null {
     const c = this.cur
@@ -283,9 +295,13 @@ export class CoopEvents {
     this.gates.hide()
     // (a drop race: GTA's end first — "RACE WON! +300 ◆", a place, or not there — then the card with everyone's)
     const late = kind === 'drop' ? 3200 : 0
-    if (kind === 'drop' && me) this.title2(me.place === 1 ? 'Race won!' : me.place ? `${ord(me.place)} place` : "Didn't make it", me.pay ? `+${me.pay} ◆` : 'only who gets there is paid', late, me.place === 1)
-    // the card: the places first, each one's score and pay — ours marked
     const boxes = kind === 'drop' ? C.drop[this.cur.course].boxes.length : 0
+    // (not there by the end: San Andreas' MISSION FAILED! — big, red — 2026-12-09)
+    if (kind === 'drop' && me) {
+      if (me.place) this.title2(me.place === 1 ? 'Race won!' : `${ord(me.place)} place`, me.pay ? `+${me.pay} ◆` : 'only who gets there is paid', late, me.place === 1 ? 'win' : '')
+      else this.title2('Race failed!', `${Math.floor(me.score)} of ${boxes} boxes — out of time`, late + 1400, 'fail')
+    }
+    // the card: the places first, each one's score and pay — ours marked
     const score = (r: Row) => (kind === 'convoy' ? `${Math.round(r.score)} s together${r.place ? '' : " · didn't arrive"}` : kind === 'race' ? (r.place && r.score > C.race[this.cur!.course].points.length ? 'Up the tower' : `${Math.floor(r.score)} checkpoints`) : kind === 'drop' ? (r.score >= boxes ? 'There' : `${Math.floor(r.score)} / ${boxes} boxes`) : kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
     this.result.replaceChildren(
       el('b', '', EVENT_NAMES[kind]),
@@ -372,8 +388,9 @@ export class CoopEvents {
   update(dt: number): void {
     const c = this.cur, on = !!c && this.h.enabled()
     this.gates.update(dt)
-    // (a drop race not ours — declined, let run out, or it closed without us: nothing of it but its mark on the map)
-    const notOurs = !!c && c.kind === 'drop' && !c.entrants.includes(this.h.session.me.sid) && (c.phase !== 'call' || this.declined === c.id)
+    // (a drop race not ours — declined, let run out, or it closed without us: nothing of it but its mark on the map;
+    //  any other event declined: nothing of it at all)
+    const notOurs = !!c && !c.entrants.includes(this.h.session.me.sid) && (this.declined === c.id || (c.kind === 'drop' && c.phase !== 'call'))
     if (!on || notOurs) {
       if (this.gpsKey) { this.gpsKey = ''; this.h.gps(null) }
       if (this.card.classList.contains('on')) { this.card.classList.remove('on', 'offer'); document.body.classList.remove('oth-event-on'); this.board.classList.remove('on'); this.mark.classList.remove('on'); this.ring.visible = false; this.release() }
@@ -416,7 +433,13 @@ export class CoopEvents {
       }
     } else {
       this.gates.hide()
-      if (this.gpsKey) { this.gpsKey = ''; this.h.gps(null) }
+      // (accepted, not in yet: the GPS to the start ring — given back once we're in, or the call's over)
+      const key = c.kind !== 'drop' && c.phase === 'call' && !mine && this.accepted === c.id ? `ring:${c.id}` : ''
+      if (key !== this.gpsKey) {
+        this.gpsKey = key
+        const s = this.start(c)
+        this.h.gps(key ? { x: s[0], z: s[1], name: `${EVENT_NAMES[c.kind]} · the start` } : null)
+      }
     }
     // A CONVOY's waypoints, in order, as the server takes them
     if (c.kind === 'convoy' && mine && c.phase === 'run') {

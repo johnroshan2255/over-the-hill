@@ -1880,6 +1880,7 @@ async function boot() {
       guide.set({ world: world.id, x: t.x, z: t.z, name: t.name }, ride.pos)
       soloWp = guide.waypoint
     },
+    left: () => (soloWp && guide.waypoint === soloWp && guide.route ? guide.remaining : null),
   })
   const startTour = () => { releaseMouse(); note.close(); tour.start() }
   /** THE NOTE'S MOMENTS (twice a second): the tracker for the region you're in while its note's open; a locked region's
