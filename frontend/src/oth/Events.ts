@@ -7,6 +7,7 @@ import type { Session } from '../net/Session'
 import type { Ev, EventKind } from '../net/wire'
 import type { VoiceLine } from './Audio'
 import { RulesCard } from './EventRules'
+import { markClearOfCard } from './markClear'
 
 /**
  * THE EVENTS, as a game shows them (2026-11-30 — docs/EVENTS.md, each event's spec in docs/events/*.md; the numbers
@@ -575,7 +576,9 @@ export class CoopEvents {
     if (behind) { x = -x; y = -y }
     const out = behind || Math.abs(x) > 0.9 || Math.abs(y) > 0.8
     if (out) { const k = 1 / Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8, 1e-6); x *= k; y *= k; if (behind) y = Math.min(y, -0.2) }
-    this.mark.style.transform = `translate(${((x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((-y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -100%)`
+    const sx = (x * 0.5 + 0.5) * innerWidth
+    const sy = markClearOfCard(this.card, sx, (-y * 0.5 + 0.5) * innerHeight)
+    this.mark.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`
     this.mark.classList.toggle('edge', out)
     const label = d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / 5) * 5} m`
     if (this.markDist.textContent !== label) this.markDist.textContent = label

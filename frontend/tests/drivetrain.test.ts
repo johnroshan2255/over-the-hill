@@ -491,6 +491,22 @@ for (const id of Object.keys(SPECS) as (keyof typeof SPECS)[]) {
     check(`${id}: a 1.5 m drop never passes through the ground`, minY > -0.4 && t.axesUp() > 0.95, `lowest y ${minY.toFixed(2)} m`)
     p.dispose()
   }
+  for (const H of [1, 4]) {
+    // A LANDING doesn't spring the car back up (VehicleSim afterReal: the bump stops give little back, the rebound less
+    // digressive): dropped level from H, the speed it rises at after ≤ 0.52 of the speed it landed at (0.57 / 0.53 when
+    // the stops were pure springs — 0.70 the Sierra's from 4 m, on Rapier's travel clamp)
+    const p = world()
+    const t = car(p, id)
+    run(p, t, 2, {})
+    t.place(0, H, 0, 0)
+    let vDown = 0, vUp = 0, down = true
+    run(p, t, 5, {}, () => {
+      const vy = t.body.linvel().y
+      if (down) { vDown = Math.min(vDown, vy); if (vy > 0 && vDown < -1) down = false } else vUp = Math.max(vUp, vy)
+    })
+    check(`${id}: a ${H} m drop lands, not springs back (up ≤ 0.52 × the landing speed)`, vUp <= 0.52 * -vDown, `${(vUp / -vDown).toFixed(2)}`)
+    p.dispose()
+  }
   {
     // Boat handoff: the hull out (boat ≥ 0.5) takes over — no wheel torque; folded away, it drives off again.
     const p = world()

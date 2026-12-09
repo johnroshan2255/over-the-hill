@@ -777,6 +777,8 @@ export class TruckSim extends VehicleBase {
   private readonly din: DriverInput = { throttle: 0, steer: 0, handbrake: false, boost: false, parked: false, brake: 0 }
   private readonly arb: number[] = []
   private readonly travelW: number[] = []
+  /** Rapier's own travel limit per wheel (m of compression): past it the wheel's length reads clamped. */
+  private readonly clampW: number[] = []
   private readonly kBump: number[] = []
   /** Per wheel: where the bump stop starts (compression, m) and the hard stop's rate past `travelW` (N/m). */
   private readonly bumpAt: number[] = []
@@ -932,6 +934,7 @@ export class TruckSim extends VehicleBase {
       this.sagW[i] = sag
       this.restW[i] = rest
       this.travelW[i] = travel
+      this.clampW[i] = sag + 1.3 * T
       this.bumpAt[i] = sag + 0.45 * T
       this.arb[i] = ax.arb * fScale * fScale
       this.kBump[i] = (32 * sw * M * G_REAL) / (T * T)
@@ -1112,7 +1115,8 @@ export class TruckSim extends VehicleBase {
       const pair = i ^ 1
       const arbF = this.arb[i] * (x[i] - x[pair])
       const bz = Math.min(x[i], this.travelW[i]) - this.bumpAt[i], hard = x[i] - this.travelW[i]
-      let bump = (bz > 0 ? this.kBump[i] * bz * bz : 0) + (hard > 0 ? this.kHard[i] * hard : 0)
+      const bProg = bz > 0 ? this.kBump[i] * bz * bz : 0, bHard = hard > 0 ? this.kHard[i] * hard : 0
+      let bump = bProg + bHard
       // DAMPER (ours — Rapier's is off in this mode, it only saw the body's motion, never the wheel's): on the real
       // compression rate, body AND ground (a stone, a kerb, a rut under the tyre), bump / rebound rates from the
       // spec, DIGRESSIVE like a valved damper — linear to 0.25 m/s of shaft speed, then 0.35 × the slope (the
@@ -1129,6 +1133,21 @@ export class TruckSim extends VehicleBase {
         sv = -((lv.x + w.y * rz - w.z * ry) * u[0] + (lv.y + w.z * rx - w.x * rz) * u[1] + (lv.z + w.x * ry - w.y * rx) * u[2])
       }
       this.xPrev[i] = Math.max(1e-6, x[i])
+      // BUMP STOPS GIVE LITTLE BACK (rubber and the axle on its stops: hysteresis): while the shaft opens they push
+      // with a share of what they took — the progressive rubber STOP_RET_PROG, the hard stop STOP_RET_HARD — eased in
+      // over the first STOP_RET_V of shaft speed (a car resting on them feels no step). As pure springs they returned
+      // a landing whole: dropped 1 m a car came back up at 0.57 of its landing speed.
+      // (at Rapier's travel clamp the shaft reads still while the body may already be rising off the stops: there the
+      // body's own speed at the corner says whether they open)
+      let so = sv
+      if (bHard > 0 && hp && x[i] >= this.bumpW[i] + this.clampW[i] - 1e-3) {
+        const rx = hp.x - com.x, ry = hp.y - com.y, rz = hp.z - com.z
+        so = -((lv.x + w.y * rz - w.z * ry) * u[0] + (lv.y + w.z * rx - w.x * rz) * u[1] + (lv.z + w.x * ry - w.y * rx) * u[2])
+      }
+      if (so < 0 && bump > 0) {
+        const o = Math.min(1, -so / STOP_RET_V)
+        bump = bProg * (1 - o * (1 - STOP_RET_PROG)) + bHard * (1 - o * (1 - STOP_RET_HARD))
+      }
       // HARD STOP, inelastic (the axle on its rubber stops): past full bump the corner's closing speed is taken out
       // over ~2 steps — the wheel carries the body up the stone, it doesn't spring it into the air (a stiff spring
       // alone stored the hit and threw the car a metre up off a 25 cm rock).
@@ -1137,7 +1156,9 @@ export class TruckSim extends VehicleBase {
         if (sv > this.hardHit[i]) this.hardHit[i] = sv
       }
       const av = Math.abs(sv)
-      let damp = Math.sign(sv) * ((sv > 0 ? this.dampB[i] : this.dampR[i]) ?? 0) * M * (av < DAMP_KNEE ? av : DAMP_KNEE + DAMP_HIGH * (av - DAMP_KNEE))
+      // (rebound less digressive than bump — DAMP_HIGH_R: it only slows the body rising, so no hit grows harsher by it; digressive
+      // both ways its ζ fell to ~0.15 at a landing's 2–4 m/s and the car sprang back up)
+      let damp = Math.sign(sv) * ((sv > 0 ? this.dampB[i] : this.dampR[i]) ?? 0) * M * (av < DAMP_KNEE ? av : DAMP_KNEE + (sv > 0 ? DAMP_HIGH : DAMP_HIGH_R) * (av - DAMP_KNEE))
       // A tyre only pushes: rebound damping can't pull the wheel down onto the ground.
       // (only ever a limit on the damper's pull — never a push: when the anti-roll bar already out-pulls the spring
       // on an unloading inside wheel, the damper adds nothing)
@@ -1793,6 +1814,14 @@ const FRAME_HI = 0.74
  *  peaked at 28 m/s² vs 9 m/s² now; a pothole's 2 m/s still meets ~60 % of the linear force.) */
 const DAMP_KNEE = 0.5
 const DAMP_HIGH = 0.5
+/** The rebound side's slope past the knee (less digressive than bump — see afterReal; 0.9 rode worse on rough ground:
+ *  the stock Sierra 0.88 → 1.02 in upfeel's rough, and broke the Lynx's suspension ladder). */
+const DAMP_HIGH_R = 0.7
+/** The share of their force the bump stops push with while opening (progressive rubber / hard stop), eased in over
+ *  STOP_RET_V m/s of shaft speed. */
+const STOP_RET_PROG = 0.6
+const STOP_RET_HARD = 0.15
+const STOP_RET_V = 0.3
 /** Tyre-envelope sample offsets along the wheel's heading (× the tyre radius); the hub first. */
 // (± 0.93 r: a tyre meets a stone as tall as half its radius ~0.9 r ahead of the hub — it starts climbing there)
 /** A ray's hit a tyre can stand on: its surface within 60° of the body's up `u` (else a wall's side — tyreEnvelope). */

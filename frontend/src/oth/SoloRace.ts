@@ -4,6 +4,7 @@ import { GroundRing } from './GroundRing'
 import type { MapData } from './MapData'
 import { RoadGraph, fmtDist } from './Nav'
 import type { VoiceLine } from './Audio'
+import { markClearOfCard } from './markClear'
 
 /**
  * THE SOLO TIME RACE (2026-12-06 — the user: "like in gta san andreas we will get a random mission in solo mode where
@@ -327,7 +328,8 @@ export class SoloRace {
     if (behind) { x = -x; y = -y }
     const out = behind || Math.abs(x) > 0.9 || Math.abs(y) > 0.8
     if (out) { const k = 1 / Math.max(Math.abs(x) / 0.9, Math.abs(y) / 0.8, 1e-6); x *= k; y *= k; if (behind) y = Math.min(y, -0.2) }
-    this.mark.style.transform = `translate(${((x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((-y * 0.5 + 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -100%)`
+    const sx = (x * 0.5 + 0.5) * innerWidth, sy = markClearOfCard(this.card, sx, (-y * 0.5 + 0.5) * innerHeight)
+    this.mark.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`
     this.mark.classList.toggle('edge', out)
     const label = fmtDist(d)
     if (this.markDist.textContent !== label) this.markDist.textContent = label

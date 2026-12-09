@@ -1,4 +1,51 @@
-# The cars: stuck on a slope, the spring, R, the spawn on a hill; each car its own engine; the clear-out (2026-12-09, afternoon — not committed)
+# The landing's bounce; an event's card on a phone held sideways (2026-12-09, evening)
+
+START HERE. The afternoon's two OPEN items, done (below: the afternoon's section, the landing's bounce as it was found).
+- **THE LANDING'S BOUNCE** (`VehicleSim.afterReal`): a car dropped level came back up at 0.57 of its landing speed
+  from 1 m, 0.53 from 4 m (the Sierra 0.70 — every car the same within 0.03: the rates scale with the mass). A trace
+  of one wheel showed it: the bump stops (the progressive rubber and the hard stop) were pure springs and handed the
+  landing back whole. Now:
+  - the stops push with only a share of their force while the shaft opens: the rubber 60 % (`STOP_RET_PROG`), the
+    hard stop 15 % (`STOP_RET_HARD`), eased in over the first 0.3 m/s of shaft speed, so a car resting on them feels
+    no step;
+  - at Rapier's own travel clamp the shaft reads still while the body is already rising off the stops (the Sierra
+    from 4 m): there the body's speed at that corner says whether they open (`clampW`);
+  - the rebound side less digressive than the bump side (`DAMP_HIGH_R` 0.7 past the knee, bump's 0.5 kept: no hit
+    grows harsher).
+
+  Now: 0.44 from 1 m, 0.36 from 4 m (no car over 0.49 / 0.41). The numbers were picked on a grid in Node (real
+  Rapier, one bundle a setting, nothing shared between runs — the afternoon's runs had swapped the src under each
+  other): 0.9 rebound / 0.4 rubber bounced least (0.40 / 0.33) but rode worse on rough ground (upfeel's rough: the
+  stock Sierra 0.88 → 1.02) and broke the Lynx's suspension ladder; 0.7 / 0.6 / 0.15 passes every ladder of all 21
+  cars and leaves the stock cars' rough ride where it was (−0.011 on average, each within the metric's ±0.05 noise).
+  - `tests/drivetrain.test.ts`: every car dropped 1 m and 4 m, up ≤ 0.52 × the landing speed (`npm test` — 832
+    passes; it would fail at the old 0.57). `npm run test:upfeel`: every level felt (21 cars).
+  - In the game (`carissues.mjs` TESTS=drop,reset,bump,roll, `Q=damage=0`; the Sierra, Offroader, Lynx, Wayfarer,
+    Bronc): a drop settles in 1 bounce (1.2–1.4 s), R stood 12 of 12 with no bounce, full lock at 40 / 60 / 80 km/h
+    never rolls (lean ≤ 6°), a bump still in ~4 s — as before.
+- **AN EVENT'S CARD ON A PHONE HELD SIDEWAYS** (`index.html`, `markClear.ts`):
+  - On a short landscape screen (≤ 380 px — a phone with Chrome's bars is ~340) the door (GET OUT) sits at 92–138 px
+    on the right and the pads take the bottom 108: the card went under the door, and an offer's card (106 px with
+    Accept / Decline) didn't fit between them at all. Now the card sits BESIDE the door, its top level with the
+    door's, the standings under it. While a card is up, the door's word goes under the door, not to its left under
+    the card.
+  - The event's distance mark, pushed to the screen's right edge, sat on the card's see-through Decline. Now it goes
+    just below the card whenever it would fall inside it, for the co-op events and the solo race alike
+    (`markClearOfCard`).
+  - `scripts/harness/cardclear.mjs` (an emulated phone, `W` × `H`, 780 × 360 by default): the solo race's offer and
+    the door up; the card clear of the door, its word and the pads; Accept / Decline 112 × 44; the race's place
+    carried round the car so the mark sweeps every edge (48 frames): never in the card. Passes at 360 and 337 tall.
+
+## OPEN
+- The landing still comes back at ~0.4: what's left is the main spring's own return through ζ 0.3 / 0.5 (the dampers'
+  strength left as the spec sheets give it). A real truck is lower still; a firmer rebound rode worse on rough ground
+  (above).
+- The road kinks that throw a car on the outland's roads (the afternoon's "Played") are the hand-baked ground's: not
+  touched.
+- From the phone: the drop out of the room ~8 s after joining (likely Chrome freezing a tab sent to the back); the
+  drop race's red title at a real race's end; the dirt's cost (the user's call). All as below.
+
+# The cars: stuck on a slope, the spring, R, the spawn on a hill; each car its own engine; the clear-out (2026-12-09, afternoon — committed fd017b9)
 
 START HERE. The user: "when I stop on a slope and try to drive again it sticks — I have to back up then go forward … is the
 gear still not in first? check the manual gear shift … bouncing like a spring, easily rotates and falls, no car does that
@@ -65,7 +112,7 @@ then play the game for any issue"; then "make a rest.md and commit and push all"
   the track across a 35° side slope — a real SUV tips there too), the rest LANDINGS — the outland's roads have kinks
   (the grade turning 15–20 % within 3 m, 2.5 a km — the 8 m grid; valley tracks 3.3 a km) that throw a car at 60–75
   km/h for up to a second, and it lands hard and comes back up.
-- **OPEN — the landing's bounce** (measured, not committed): a car dropped level comes back up at e = 0.55 of its
+- **OPEN — the landing's bounce** (DONE that evening — the section above; as it was found then): a car dropped level comes back up at e = 0.55 of its
   landing speed from 1 m, 0.65 from 4 m (`dropped onto flat ground, max vy after / vy before`) — a real truck far less.
   Two causes found in `VehicleSim.afterReal`: (1) the bump stops are pure springs — the hard stop (`kHard`, 12 × the
   corner's weight per travel) gives back all it stored; (2) the damper is digressive both ways (`DAMP_HIGH` 0.5 past

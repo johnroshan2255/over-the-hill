@@ -678,6 +678,14 @@
       body.touch .oth-event em { font-size: 22px; }
       body.touch .oth-event small { font-size: 11px; }
       body.touch .oth-event-stand { top: calc(190px + env(safe-area-inset-top)); font-size: 12px; width: 251px; }
+      /* (a phone sideways — ~340 px tall with Chrome's bars: the door sits at 92–138 px on the right and the pads take the
+         bottom 108, no room for an offer's card between them — the card BESIDE the door, its top with the door's, the
+         standings under it; while a card is up the door's word under the door, not to its left under the card) */
+      @media (orientation: landscape) and (max-height: 380px) {
+        body.touch .oth-event { top: calc(92px + env(safe-area-inset-top)); right: calc(68px + env(safe-area-inset-right)); }
+        body.touch .oth-event-stand { top: calc(160px + env(safe-area-inset-top)); right: calc(68px + env(safe-area-inset-right)); }
+        body.touch:has(.oth-event.on) .oth-door span { top: 100%; left: 50%; right: auto; transform: translateX(-50%); margin: 3px 0 0; }
+      }
       /* THE MISSION TITLE (oth/Events.ts — GTA San Andreas': the race's name as it starts, "RACE WON! +300 ◆" as it ends) */
       .oth-event-splash { position: fixed; left: 50%; top: 22vh; transform: translateX(-50%); z-index: 9; display: none; flex-direction: column; align-items: center; gap: 4px; color: #f4efe6; text-align: center; text-transform: uppercase; pointer-events: none; animation: oth-splash-in .35s ease-out; }
       .oth-event-splash.on { display: flex; }
