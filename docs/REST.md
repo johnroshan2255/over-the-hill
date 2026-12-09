@@ -1,3 +1,88 @@
+# The cars: stuck on a slope, the spring, R, the spawn on a hill; each car its own engine; the clear-out (2026-12-09, afternoon — not committed)
+
+START HERE. The user: "when I stop on a slope and try to drive again it sticks — I have to back up then go forward … is the
+gear still not in first? check the manual gear shift … bouncing like a spring, easily rotates and falls, no car does that
+… R on a fallen car: it comes back straight but bounces like a spring and 40 % of the time falls again … fix these in all
+cars, co-op, solo, all"; then "any bug you find — like the spawn bug on the hillside — fix it"; then "all cars have almost
+the same sound … download free sounds which suit the cars, by name, model and year"; then "delete everything unwanted …
+then play the game for any issue"; then "make a rest.md and commit and push all".
+- **Stuck on a slope** (`Drivetrain.shiftLogic`): the MANUAL box (and an automatic held in a high gear) kept its gear at
+  a standstill — stopped on a hill in 3rd it couldn't pull away; backing up worked because R→D at a stop sets 1st. Now
+  stopped (< 0.8 m/s, a wheel down) in D in a gear above 1st it drops to 1st, manual or not. `carissues.mjs` HILL: every
+  car from a stop on 9°, 15°, 22°, auto and manual, climbs (the 15° line's stall at ~20 m is a TREE on its line — the
+  car pushing a trunk, found by the contact pairs; not the car).
+- **Rolling over on a bump** (`VehicleSim.tyreEnvelope`): the tyre's envelope rays are cast along the body's down —
+  rolled, they slanted into a ruin wall's FACE beside the wheel and read it as ground under the tyre: the wheel lifted,
+  the car rolled more, the rays slanted more — a car tipped over against walls (off-road line 4095,5330). A hit counts
+  as ground now only if it can be stood on (its normal within 60° of the body's up — `standable`); the reference ray
+  under the hub as Rapier's own. Six off-road lines × 19 cars: rolled 0.
+- **R (the reset)** (`Vehicle.reset → setDown`, `VehicleBase.placeOn`): it dropped the car LEVEL from 0.6 m — on a side
+  slope it met the ground on its uphill wheels first and was levered over (6 of 12 resets on 20–28° fell again), and the
+  drop bounced. Now: set down tilted to the ground's normal, on its wheels (its stand height + 5 cm), still; on ground
+  over 30° the nearest ≤ 25° spot within 15 m (not water); a side lean over 14° turned to face up or down the slope;
+  1.2 s settling (the spin and the vertical speed damped — the yaw kept); the shocks' memory and the drivetrain reset.
+  `carissues.mjs` RESET: 12 positions (roof / left / right side on 0–28°) × 19 cars: stood 12 of 12, 0 bounces.
+- **THE SPAWN BUG ON A HILLSIDE** (`VehicleBase.massNow`): a NEW body has no mass until Rapier's next step, but the wheel
+  controller runs before it — on a slope a wheel touched in the car's first step, its impulse divided by a mass of 0,
+  the velocity went NaN and Rapier switched the body off for good: the car hung FROZEN 0.65 m over the hill (every
+  car changed to, spawned or called onto ground where a wheel met it at once; 4 of 6 hillside spots). Now the mass is
+  computed at every placement; and whatever makes a NaN, the car is never frozen by it again (`unNaN` before and after
+  the wheels: the body back on, its motion zeroed where it stands, the drivetrain's state cleared — `Drivetrain.reset`
+  clears a NaN rack too). It broke every test after the first car in the earlier runs.
+- **The spring**: a drop settles in 1 bounce (1.3–1.5 s) on every car; the reset's bounce and the walls' lift were most
+  of it. The dampers' strength (class zeta [0.3, 0.5]) left as it was. BUT see "Played" below: a hard LANDING still
+  comes back up at half its speed — the next step.
+- **Each car its own ENGINE — RECORDINGS** (`scripts/oth/engines.mjs` → `public/oth/audio/engine/<car>.mp3 + .json`;
+  `engineSynth.ts` RECORDING mode; `Audio.loadRec`): the synth had four kit voices for 18 cars (and the Wayfarer's V6
+  on the V8's). Now each car plays a real recording of its kind of engine from freesound.org — CC0 where one fits, four
+  CC-BY-4.0 (the Offroader, Bronc, Boar, Lynx: their credit must be shown to players — there's no credits screen yet,
+  `docs/ASSETS.md` lists all 18 and the shifts): GM V8s (Caprice, Cadillac, F-350) for the Sierra / Grand Wagon /
+  Squarebody, an old Ford V8 for the Bronc, a Dakota for the Wayfarer, old trucks and 50s sixes for the Powerline /
+  Woodbox / Boar / Wagon 63, a vintage six for the Forty and Forty-Five (one file: the same 2F), a Jeep CJ5 four for the
+  Scoutling, a NIVA for the Steppe, a LAND ROVER for the Eighty-Eight, a VW TDI for the Guardian, a Toyota Hilux diesel
+  for the Seventy, a VW Golf for the Lynx. The script tracks each recording's pitch (a subharmonic sum, dynamic
+  programming: no octave jumps) into a table — its revs relative to its idle, usable or not, rising / falling, its level;
+  the game plays GRAINS (110–160 ms, crossfaded) from the frame whose revs are the sim's (rising with the throttle open,
+  falling with it shut), carried on from where the last ended while it fits, at the rate that puts its pitch exactly on
+  the rpm, at the sim's loudness. The synth still cranks the starter, and comes in under a recording above its highest
+  revs (pitched ×1.3 first; never more than half). `?engrec=0` the synth alone. Only the car driven is downloaded
+  (≈ 420 KB; 7.4 MB for all). `engcheck.mjs` renders each car's drive off-line (WAVs, spectrograms, loudness against the
+  synth); in the game each car's recording loads and plays, no errors.
+- **THE GEAR LEVER** (`Audio.clunk`): a manual box's every change a clunk of its stick — a long-throw truck stick's
+  before 1980, a short modern box's after (six takes each, CC0, `engines.mjs SHIFTS`); any lever moved at a stop (P / R /
+  N / D) a softer one; an automatic's own changes heard as the revs' drop only.
+- **The clear-out** (the user: "delete everything we don't use"): the PlayCanvas spike pages (`frontend/spike/`) and
+  their harnesses, six one-off harnesses nothing referenced (`buildprof`, `cliffshot`, `crawltest`, `glcount`,
+  `navphone`, `zfightplane`), the root's empty `package-lock.json`, `docs/IDEA_expedition.md` (an unbuilt idea) — all in
+  git history; 443 MB of old harness screenshots (`frontend/screenshots/`, git-ignored). Kept: every doc `CLAUDE.md` or
+  another doc points to, the specs that make the game's numbers, every asset the game loads (by name, pattern or glob),
+  the source meshes `rider.py` reads.
+- **Played** (after the clear-out; the production build, `drivetour.mjs SHARD=0/8 PLAIN=1` — 19 ways, 9 valley tracks
+  and 10 outland roads, 30 min at 22 m/s): no page errors, every way driven to its end; frames p50 1.5–2.4 ms, p99 8–20
+  (one track 54); the long frames (70–230 ms) all in WebGPU's own `mapAsync` / `createView` / `submit` — the machine's
+  stalls (PERF.md, 12-07), not the game's. The recorded engines load and play for each car (no errors). The tour's
+  driver rolled the car 11 times; replayed one by one: 2 were the driver (full lock sawn at 50 km/h on two wheels; off
+  the track across a 35° side slope — a real SUV tips there too), the rest LANDINGS — the outland's roads have kinks
+  (the grade turning 15–20 % within 3 m, 2.5 a km — the 8 m grid; valley tracks 3.3 a km) that throw a car at 60–75
+  km/h for up to a second, and it lands hard and comes back up.
+- **OPEN — the landing's bounce** (measured, not committed): a car dropped level comes back up at e = 0.55 of its
+  landing speed from 1 m, 0.65 from 4 m (`dropped onto flat ground, max vy after / vy before`) — a real truck far less.
+  Two causes found in `VehicleSim.afterReal`: (1) the bump stops are pure springs — the hard stop (`kHard`, 12 × the
+  corner's weight per travel) gives back all it stored; (2) the damper is digressive both ways (`DAMP_HIGH` 0.5 past
+  0.5 m/s), so at a landing's 2–4 m/s of rebound its ζ falls to ~0.15. Tried: the stops giving back 15 % (hard) / 40 %
+  (progressive) while opening (eased in over the first 0.3 m/s of shaft speed — no step for a car resting on them) and
+  the rebound side nearly linear (`DAMP_HIGH_R` 0.9; rebound only slows the body rising — no hit grows harsher):
+  e 0.55 → 0.37 (1 m), 0.65 → 0.35 (4 m); the burnout tests pass; `test:upfeel` then failed one ladder (the Offroader's
+  suspension level 2 vs 1: 0.56 → 0.55, the test wants ≥ 0.01) — and later runs of the variants contradicted each other
+  (the src swapped by overlapping runs), so it was left out until it's measured again cleanly, one build at a time.
+  Also tried and DROPPED: inertia × 1.25 (made the bounce worse and stopped two burnouts catching fire); measuring the
+  shaft at Rapier's travel clamp by the body's corner and the hard stop by the closing speed the corner still has (no
+  change to the bounce; broke 9 of the upgrade ladders); pitch / roll damped in the air under aids Full (no measurable
+  effect on the rolls). The road kinks themselves (an outland bake change) not touched — the user's hand-baked ground.
+- The harnesses: `carissues.mjs` (HILL, DROP, BUMP, SPEEDBUMP, OFFROAD, RESET, ROLL — `Q=damage=0`: a car wrecked by a
+  roll broke every later car's test), `carfeel.mjs` (each car driven by keys: park, accelerate, brake, swerve, rough,
+  the screen), `engcheck.mjs`.
+
 # Round 2 on the phone: every event's end, clocks to the distance, the helper once (2026-12-09, noon — not committed)
 
 START HERE. After the user's second look ("the message I asked was: when you fail a race, give a message … randomly

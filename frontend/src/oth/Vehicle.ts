@@ -368,15 +368,72 @@ export class Vehicle {
     this.physics.follow(t.x + dx, t.z + dz)
   }
 
-  /** R: back on its wheels where it is, same heading. */
-  reset(): void {
+  /** R: back on its wheels where it is (`heading`: facing that way — the autopilot's, along its route; else its own).
+   *
+   *  (2026-12-09, the user: "when I press R on a fallen car it comes back straight but bounces like a spring and 40 %
+   *  of the time the car falls again"): it was stood LEVEL 0.8 m over the ground and dropped — on a side slope its
+   *  uphill wheels met the ground first and levered it over (6 of 12 on 20–28° slopes fell again, up to 14 bounces —
+   *  carissues.mjs), and the ground under it was read from the car's own height: lying against a ruin's wall it was
+   *  set on the wall's top, 2 m up. Now it is SET DOWN: tilted to the ground under its four corners, its tyres just
+   *  on it (its own standing height — nothing to drop, nothing to spring back), clear of any wall or rock
+   *  (clearSpot); across a slope steeper than 14° it's turned to face up or down it (whichever is nearer how it was
+   *  facing — a car never stands across a hillside it just rolled down), on ground steeper than 30° moved to the
+   *  nearest gentler spot within 15 m; then held calm for a second (`settleT`: its rocking and bounce damped out). */
+  reset(heading?: number): void {
     if (!this.sim) return
     const t = this.sim.body.translation()
     this.w0.on = false
     this.physics.follow(t.x, t.z)
-    // (on what's under it — a slab's top it rolled on, else the ground; never inside the rock)
-    this.sim.place(t.x, this.physics.surface(t.x, t.z, Math.max(this.map.height(t.x, t.z), t.y - 1.5)) + 0.8, t.z, this.sim.heading)
+    this.setDown(t.x, t.y, t.z, heading ?? this.sim.heading)
   }
+  /** (reset) the spot, the tilt and the height — see reset. */
+  private setDown(x0: number, y0: number, z0: number, h0: number): void {
+    const sim = this.sim!, m = this.model?.half ?? { x: 1, y: 0.9, z: 2.2 }
+    const H = (x: number, z: number) => this.map.height(x, z)
+    // the ground's slope at (x, z) over the car's footprint: its normal (from the map's height — a bridge's deck or a
+    // slab is level, below)
+    const normal = (x: number, z: number): [number, number, number] => {
+      const e = 1.6
+      const gx = (H(x + e, z) - H(x - e, z)) / (2 * e), gz = (H(x, z + e) - H(x, z - e)) / (2 * e)
+      const l = Math.hypot(gx, 1, gz)
+      return [-gx / l, 1 / l, -gz / l]
+    }
+    const steep = (x: number, z: number) => Math.acos(Math.min(1, normal(x, z)[1]))
+    let x = x0, z = z0
+    if (steep(x, z) > (30 * Math.PI) / 180) {
+      search: for (let d = 3; d <= 15; d += 3) for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2, px = x0 + Math.cos(a) * d, pz = z0 + Math.sin(a) * d
+        if (steep(px, pz) <= (25 * Math.PI) / 180 && this.map.waterAt(px, pz) === null) { x = px; z = pz; break search }
+      }
+    }
+    // across a hillside: faced up or down it, whichever is nearer its heading
+    let heading = h0, n = normal(x, z)
+    const fallLen = Math.hypot(n[0], n[2])
+    if (fallLen > 0.04) {
+      // d: downhill, level (the normal leans that way); the roll this heading would stand at: tan θ × |forward × d|
+      const dx = n[0] / fallLen, dz = n[2] / fallLen, fx = -Math.sin(heading), fz = -Math.cos(heading)
+      const roll = Math.atan((fallLen / n[1]) * Math.abs(fx * dz - fz * dx))
+      if (roll > (14 * Math.PI) / 180) {
+        const down = Math.atan2(-dx, -dz), up = Math.atan2(dx, dz) // (forward = −(sin h, cos h))
+        const diff = (a: number) => Math.abs(Math.atan2(Math.sin(a - heading), Math.cos(a - heading)))
+        heading = diff(down) < diff(up) ? down : up
+      }
+    }
+    // clear of walls, a place's boxes, rocks, trunks — and the ground there again
+    ;({ x, z } = this.physics.clearSpot(x, z, heading, m.x, m.z, m.y * 2))
+    n = normal(x, z)
+    // what it stands on: a bridge's deck or a slab it was on (the solid thing under where it was, from its own height)
+    // — never the top of a wall it lay against (only straight under its middle, from no higher than it was)
+    const g = this.physics.surface(x, z, H(x, z), y0 + 0.3)
+    if (g > H(x, z) + 0.4) n = [0, 1, 0]
+    const s = sim.standHeight + 0.05
+    sim.placeOn(x + n[0] * s, g + n[1] * s, z + n[2] * s, heading, n)
+    this.settleT = 1.2
+    this.readPose(this.curP, this.curQ)
+    this.prevP.copy(this.curP); this.prevQ.copy(this.curQ)
+  }
+  /** (setDown) seconds left of the calm after a reset: its rocking and bouncing damped out */
+  private settleT = 0
 
   /** How wet the land is (main.ts: the weather's uWet): the tyres lose grip (each surface's own `wet`), the tracks
    *  turn half to MUD in the rain. */
@@ -647,6 +704,16 @@ export class Vehicle {
       this.sim.cut = this.misT > 0 ? 0.1 : 1
     }
     this.readPose(this.prevP, this.prevQ)
+    // (THE CALM after a reset — setDown: its rocking and its bounce on the springs taken out over a second, its turn
+    //  about its own up left to it; the controls as ever)
+    if (this.settleT > 0) {
+      this.settleT -= dt
+      const b = this.sim.body, w = b.angvel(), v = b.linvel(), k = Math.max(0, 1 - dt * 9), q = b.rotation()
+      const uy = 1 - 2 * (q.x * q.x + q.z * q.z), ux = 2 * (q.x * q.y - q.w * q.z), uz = 2 * (q.y * q.z + q.w * q.x)
+      const along = w.x * ux + w.y * uy + w.z * uz // (the yaw: about its own up)
+      b.setAngvel({ x: ux * along + (w.x - ux * along) * k, y: uy * along + (w.y - uy * along) * k, z: uz * along + (w.z - uz * along) * k }, true)
+      b.setLinvel({ x: v.x, y: v.y * k, z: v.z }, true)
+    }
     this.sim.step(dt)
     this.sim.keepAbove(this.map.height(t.x, t.z))
     // FORDING (a river, a stream, a pond's edge): the water drags the car back by its depth (and holds it up a little

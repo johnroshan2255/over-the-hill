@@ -386,6 +386,11 @@ export class OthAudio {
   /** the car the engine's voice is (a new car: its own voice, started) and the gear last heard (a change: a dip) */
   private voiceOf = ''
   private lastGear = ''
+  /** THE ENGINE'S RECORDING (scripts/oth/engines.mjs → engine/<car>.mp3 + .json; engineSynth's RECORDING mode): the car
+   *  it's for, the last two decoded (a change back is at once); `?engrec=0` the synth alone (the A/B) */
+  private recFor = ''
+  private readonly recs = new Map<string, { buf: AudioBuffer; tab: { hop: number; centre: number; ratio: number[]; ok: string; dir: string; level: number[] } }>()
+  private readonly recOn = typeof location === 'undefined' || new URLSearchParams(location.search).get('engrec') !== '0'
   private squeal: { src: AudioBufferSourceNode; gain: GainNode } | null = null
   private gravel: { src: AudioBufferSourceNode; gain: GainNode } | null = null
   /** The bike's FREEWHEEL: a ratchet's clicks (made here, 36 a second at rate 1 — played at the rear wheel's turns a
@@ -669,7 +674,9 @@ export class OthAudio {
       if (this.voiceOf !== this.car.id && this.car.id) {
         this.voiceOf = this.car.id
         E.port.postMessage({ voice: VOICES[this.car.id] ?? VOICES[vehicleDef(this.car.id).voice ?? ''] ?? VOICES.offroader })
+        E.port.postMessage({ rec: null }) // (the last car's recording never on this one: the synth till its own is in)
         E.port.postMessage({ event: 'start' })
+        this.loadRec(this.car.id)
       }
       const thr = Math.max(0, sim.controls.throttle)
       let rpm: number, load: number, idle = 0, red = 0
@@ -683,6 +690,13 @@ export class OthAudio {
       // a gear change (a numbered gear to another): the drive dips
       const gear = this.car.gear
       if (gear !== this.lastGear && /\d$/.test(gear) && /\d$/.test(this.lastGear)) E.port.postMessage({ event: 'shift' })
+      // THE LEVER (2026-12-09 — "check the gear shift sound"): a manual box's every change a clunk of its stick (a
+      // long-throw truck's before 1980, a short modern one's after — engines.mjs); any box's lever moved at a stop (P /
+      // R / N / D) a softer one. An automatic's own changes: the revs' drop only, as in the car.
+      if (gear && this.lastGear && gear !== this.lastGear && D) {
+        const box = D.R.gearbox.kind, sel = !/\d$/.test(gear) || !/\d$/.test(this.lastGear)
+        if (box === 'manual' || (sel && speed < 2)) this.clunk(Number(vehicleDef(this.car.id).year) < 1980 ? 'old' : 'new', (sel ? 0.55 : 0.9) * near)
+      }
       this.lastGear = gear
       // the car from the camera: the further, the quieter and the duller
       glide(this.engineTone.frequency, 1500 + 7500 * near, t, 0.2)
@@ -815,6 +829,52 @@ export class OthAudio {
     return true
   }
 
+  /** The car's engine recording to the worklet: fetched and decoded once (the last two kept), its table with it. */
+  private loadRec(id: string): void {
+    const E = this.engine, ctx = this.ctx
+    if (!E || !ctx) return
+    // (its gear lever's clunks fetched now: the first change has them)
+    const kind = Number(vehicleDef(id).year) < 1980 ? 'old' : 'new'
+    for (let k = 0; k < 6; k++) this.clip(`engine/shift_${kind}_${k}.mp3`)
+    if (!this.recOn) return
+    this.recFor = id
+    const send = (r: { buf: AudioBuffer; tab: { hop: number; centre: number; ratio: number[]; ok: string; dir: string; level: number[] } }) => {
+      if (this.recFor !== id || this.voiceOf !== id) return
+      const data = r.buf.getChannelData(0).slice(), t = r.tab
+      E.port.postMessage({ rec: { data, sr: r.buf.sampleRate, hop: t.hop, centre: t.centre, ratio: Float32Array.from(t.ratio), ok: Uint8Array.from(t.ok, (c) => +c), dir: Int8Array.from(t.dir, (c) => '-0+'.indexOf(c) - 1), level: Float32Array.from(t.level) } }, [data.buffer])
+    }
+    const had = this.recs.get(id)
+    if (had) { send(had); return }
+    void (async () => {
+      let tab = await (await fetch(BASE + `engine/${id}.json`)).json()
+      const file = tab.same ?? id
+      if (tab.same) tab = await (await fetch(BASE + `engine/${file}.json`)).json()
+      const buf = await ctx.decodeAudioData(await (await fetch(BASE + `engine/${file}.mp3`)).arrayBuffer())
+      const r = { buf, tab }
+      this.recs.set(id, r)
+      while (this.recs.size > 2) this.recs.delete(this.recs.keys().next().value!)
+      send(r)
+    })().catch(() => {}) // (none for this car, or offline: its synth voice, as before)
+  }
+  /** The gear lever's clunk (`old` / `new`: engines.mjs SHIFTS), a take never twice running, ±3 % pitch. */
+  private clunkLast = -1
+  private clunk(kind: 'old' | 'new', gain: number): void {
+    const ctx = this.ctx
+    if (!ctx || gain <= 0.02) return
+    let i = Math.floor(Math.random() * 6)
+    if (i === this.clunkLast) i = (i + 1) % 6
+    const buf = this.clip(`engine/shift_${kind}_${i}.mp3`)
+    // (the other takes fetched with the first: the next change has one ready)
+    for (let k = 0; k < 6; k++) this.clip(`engine/shift_${kind}_${k}.mp3`)
+    if (!buf) return
+    this.clunkLast = i
+    const src = ctx.createBufferSource(), g = ctx.createGain()
+    src.buffer = buf; src.playbackRate.value = 0.97 + 0.06 * Math.random()
+    g.gain.value = 0.55 * gain
+    src.connect(g).connect(this.master)
+    src.start()
+  }
+
   /** A clip, decoded — or null while it's being fetched (asked for the first time: fetched now). */
   private clip(file: string): AudioBuffer | null {
     const c = this.clips.get(file)
@@ -835,7 +895,7 @@ export class OthAudio {
     const r = (v: number) => +v.toFixed(3)
     return {
       state: this.ctx?.state ?? 'not started', muted: this.muted, indoors: this.indoorsNow, world: this.master ? r(this.master.gain.value) : null,
-      engine: this.engine ? { voice: this.voiceOf, gear: this.lastGear, dB: this.engineLevel() } : null,
+      engine: this.engine ? { voice: this.voiceOf, rec: this.recs.has(this.voiceOf) ? this.voiceOf : '', gear: this.lastGear, dB: this.engineLevel() } : null,
       engineBus: this.engineBus ? r(this.engineBus.gain.value) : 0, tone: this.engineTone ? Math.round(this.engineTone.frequency.value) : 0,
       squeal: this.squeal ? r(this.squeal.gain.gain.value) : null, gravel: this.gravel ? r(this.gravel.gain.gain.value) : null,
       beds: this.beds ? Object.fromEntries(Object.entries(this.beds).map(([k, b]) => [k, { target: r(b.target), level: r(b.gain.gain.value), playing: !b.el.paused }])) : null,

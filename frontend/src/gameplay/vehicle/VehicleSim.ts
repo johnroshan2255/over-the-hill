@@ -208,13 +208,79 @@ abstract class VehicleBase {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true)
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
     this.speed = 0
+    this.massNow()
+  }
+  /** THE MASS NOW, not at the next world step (2026-12-09 — the user's "spawn bug in the hillside"): Rapier sums a
+   *  new body's mass from its colliders only in its next step, but the wheel controller runs BEFORE it — on a slope
+   *  a wheel already touched in the car's first step, its impulse was divided by a mass of 0, the velocity went NaN
+   *  and Rapier switched the body off for good: the car hung frozen 0.65 m over the hill (every car changed to,
+   *  spawned or called onto ground where a wheel met it at once — carissues.mjs: 4 of 6 hillside spots). */
+  protected massNow(): void {
+    this.body.recomputeMassPropertiesFromColliders()
+  }
+
+  /** SET DOWN on the ground (the R key's reset, the autopilot's): the body at (x, y, z) — y its origin, already raised
+   *  off the ground — facing `heading` and tilted to the ground's normal `n` (pitch and roll alike), still. Not level in
+   *  the air as `place` stands it: on a side slope a level car met the ground on its uphill wheels first and was
+   *  levered over (2026-12-09, carissues.mjs: 6 of 12 resets on 20–28° fell again). */
+  placeOn(x: number, y: number, z: number, heading: number, n: [number, number, number]): void {
+    const nl = Math.hypot(n[0], n[1], n[2]) || 1
+    const ux = n[0] / nl, uy = n[1] / nl, uz = n[2] / nl
+    // forward: the heading's (−sin, 0, −cos) laid into the ground's plane; right = forward × up; the body's +Z = −forward
+    let fx = -Math.sin(heading), fy = 0, fz = -Math.cos(heading)
+    const d = fx * ux + fy * uy + fz * uz
+    fx -= ux * d; fy -= uy * d; fz -= uz * d
+    const fl = Math.hypot(fx, fy, fz) || 1
+    fx /= fl; fy /= fl; fz /= fl
+    const rx = fy * uz - fz * uy, ry = fz * ux - fx * uz, rz = fx * uy - fy * ux
+    // the rotation's columns: X = right, Y = up, Z = −forward → its quaternion
+    const m00 = rx, m10 = ry, m20 = rz, m01 = ux, m11 = uy, m21 = uz, m02 = -fx, m12 = -fy, m22 = -fz
+    const tr = m00 + m11 + m22
+    let qw: number, qx: number, qy: number, qz: number
+    if (tr > 0) { const s = Math.sqrt(tr + 1) * 2; qw = 0.25 * s; qx = (m21 - m12) / s; qy = (m02 - m20) / s; qz = (m10 - m01) / s }
+    else if (m00 > m11 && m00 > m22) { const s = Math.sqrt(1 + m00 - m11 - m22) * 2; qw = (m21 - m12) / s; qx = 0.25 * s; qy = (m01 + m10) / s; qz = (m02 + m20) / s }
+    else if (m11 > m22) { const s = Math.sqrt(1 + m11 - m00 - m22) * 2; qw = (m02 - m20) / s; qx = (m01 + m10) / s; qy = 0.25 * s; qz = (m12 + m21) / s }
+    else { const s = Math.sqrt(1 + m22 - m00 - m11) * 2; qw = (m10 - m01) / s; qx = (m02 + m20) / s; qy = (m12 + m21) / s; qz = 0.25 * s }
+    this.body.setTranslation({ x, y, z }, true)
+    this.body.setRotation({ x: qx, y: qy, z: qz, w: qw }, true)
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true)
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
+    this.speed = 0
+    this.massNow()
+  }
+  /** How far the body's origin stands off the ground on its wheels at rest (m, along its up): the tyres' bottoms at
+   *  rest are the model's own (the springs' sag is built into where they hang — configure). */
+  get standHeight(): number {
+    let h = 0
+    for (const w of this.spec.wheels) h += w.hub[1] - w.radius
+    return -h / this.spec.wheels.length
   }
 
   set enabled(v: boolean) {
+    this.wantOff = !v
     if (this.body.isEnabled() !== v) this.body.setEnabled(v)
   }
   get enabled(): boolean {
-    return this.body.isEnabled()
+    return !this.wantOff
+  }
+  private wantOff = false
+  /** After unNaN brought the body back (TruckSim: its drivetrain's state cleared). */
+  protected recovered(): void {}
+  /** A NON-FINITE STATE never freezes the car (a NaN velocity and Rapier switches the body off — for good): the body
+   *  switched back on, its motion zeroed where it stands; true if it had to be. */
+  protected unNaN(): boolean {
+    const b = this.body, v = b.linvel(), w = b.angvel()
+    const bad = !b.isEnabled() || !Number.isFinite(v.x + v.y + v.z + w.x + w.y + w.z)
+    if (!bad) return false
+    const t = b.translation(), q = b.rotation()
+    if (!Number.isFinite(t.x + t.y + t.z + q.x + q.y + q.z + q.w)) return false // (nowhere to stand it: left as it is)
+    b.setEnabled(true)
+    b.setLinvel({ x: 0, y: 0, z: 0 }, true)
+    b.setAngvel({ x: 0, y: 0, z: 0 }, true)
+    b.resetForces(true); b.resetTorques(true)
+    this.massNow()
+    this.speed = 0
+    return true
   }
 
   /** World-space forward (−Z of the chassis) and up axes. */
@@ -311,6 +377,7 @@ abstract class VehicleBase {
   /** One fixed step: controls → wheel forces → raycast vehicle update. Call before world.step(). */
   step(dt: number): void {
     if (!this.enabled) return
+    if (this.unNaN()) this.recovered()
     const lv = this.body.linvel()
     this.preVel.x = lv.x; this.preVel.y = lv.y; this.preVel.z = lv.z
     const { f } = this.axes()
@@ -328,6 +395,7 @@ abstract class VehicleBase {
     this.drive(dt, this.speed)
     this.vc.updateVehicle(dt, undefined, this.wheelRayGroups(), (c) => c.parent()?.handle !== this.body.handle)
     this.afterWheels(dt, this.speed)
+    if (this.unNaN()) this.recovered()
     // Hill hold, AFTER the tyre impulses (they re-add a little drift every step): the horizontal velocity and
     // the yaw spin are cancelled, the suspension keeps settling vertically.
     if (this.holding) {
@@ -950,6 +1018,7 @@ export class TruckSim extends VehicleBase {
     const ax = hd[1] * u[2] - hd[2] * u[1], ay = hd[2] * u[0] - hd[0] * u[2], az = hd[0] * u[1] - hd[1] * u[0]
     // The ground under the hub as the wheel ray sees it (GROUND_GROUPS): everything else is lift above it.
     ray.origin.x = hp.x; ray.origin.y = hp.y; ray.origin.z = hp.z
+    // (the reference the samples are measured from, as Rapier's own wheel ray meets it — taken as it is)
     const h0 = this.physics.world.castRay(ray, L, true, undefined, GROUND_GROUPS, undefined, this.body)
     const g0 = h0 ? L - h0.timeOfImpact : 0
     let hub = -Infinity, best = -Infinity
@@ -959,7 +1028,18 @@ export class TruckSim extends VehicleBase {
         const w = side === 0 ? 0 : side === 1 ? e : -e
         const ox = hp.x + hd[0] * s + ax * w, oy = hp.y + hd[1] * s + ay * w, oz = hp.z + hd[2] * s + az * w
         ray.origin.x = ox; ray.origin.y = oy; ray.origin.z = oz
-        const hit = this.physics.world.castRay(ray, L, true, undefined, RAY_GROUPS, undefined, this.body)
+        const hit = this.physics.world.castRayAndGetNormal(ray, L, true, undefined, RAY_GROUPS, undefined, this.body)
+        // A ray that STARTS INSIDE something (a wall's box, a rock taller than the hub, a building) is a face the tyre is
+        // pressed against, never ground to stand on: skipped. (2026-12-09, the user: "easily rotates and falls" — it read
+        // the ground at its own origin, the hub's height: a front wheel nosed into a ruin's wall was lifted 75 cm in a
+        // quarter second and the car climbed the wall face on one wheel and rolled; carissues.mjs, the off-road lines.)
+        if (hit && hit.timeOfImpact < 0.02) continue
+        // … and A FACE, not a top: the rays go down the BODY's up, so a car leaning toward a wall cast them slantwise into
+        // the wall's side — read as ground 60–80 cm up, the wheel lifted, the lean grew, the rays met the face higher:
+        // over it went (the same off-road line, after the first fix). A hit on anything steeper than 60° from the body's
+        // up is the side of a thing, pressed against, not climbed: skipped. A boulder's rounded top, a kerb's, a slab's
+        // are under 60°: still climbed.
+        if (hit && !standable(hit.normal, u)) continue
         // Ground height above the ray's end, along the body's up axis (no hit = at the end: nothing to climb).
         const g = hit ? L - hit.timeOfImpact : 0
         const gx = ox - u[0] * (L - g), gz = oz - u[2] * (L - g)
@@ -972,6 +1052,8 @@ export class TruckSim extends VehicleBase {
     // Under the hub (± 0.35 r) the tyre stands on what is there, however tall (a boulder: up onto it); ahead / behind
     // a wall lifts it at most 0.8 r — taller than that it's a face the tyre is pushed against, not a step it climbs.
     // (negative = a dip the tyre sinks into: the roughness's troughs, never more than they are deep)
+    // (every sample inside a face — the wheel buried in a wall's box: nothing to stand on, the ground as it is)
+    if (hub === -Infinity && best === -Infinity) return 0
     return Math.max(hub - g0, Math.min(0.8 * r, best - g0))
   }
   private envRay: RAPIER.Ray | null = null
@@ -1253,6 +1335,18 @@ export class TruckSim extends VehicleBase {
   place(x: number, y: number, z: number, heading: number, pitch = 0): void {
     super.place(x, y, z, heading, pitch)
     this.drivetrain?.reset()
+  }
+  protected recovered(): void {
+    this.drivetrain?.reset()
+    this.xPrev.fill(0)
+    this.bumpW.fill(0)
+  }
+  placeOn(x: number, y: number, z: number, heading: number, n: [number, number, number]): void {
+    super.placeOn(x, y, z, heading, n)
+    this.drivetrain?.reset()
+    // (the shocks' memory: no shaft speed carried over from how it lay — the first contact reads the body's, 0)
+    this.xPrev.fill(0)
+    this.bumpW.fill(0)
   }
 
   /** TYRE HEAT (Simulation handling; Drivetrain TYRE): wheel k's tread surface temperature (°C; 20 outside the
@@ -1701,6 +1795,8 @@ const DAMP_KNEE = 0.5
 const DAMP_HIGH = 0.5
 /** Tyre-envelope sample offsets along the wheel's heading (× the tyre radius); the hub first. */
 // (± 0.93 r: a tyre meets a stone as tall as half its radius ~0.9 r ahead of the hub — it starts climbing there)
+/** A ray's hit a tyre can stand on: its surface within 60° of the body's up `u` (else a wall's side — tyreEnvelope). */
+const standable = (n: { x: number; y: number; z: number }, u: number[]) => n.x * u[0] + n.y * u[1] + n.z * u[2] > 0.5
 const ENV_D = [0, 0.35, -0.35, 0.7, -0.7, 0.93, -0.93]
 const _hd = [0, 0, 0]
 const _x = [0, 0, 0, 0]

@@ -289,6 +289,9 @@ export class Drivetrain {
   /** Put the car at rest (teleport / place). */
   reset(): void {
     this.omega.fill(0); this.alpha.fill(0); this.kappa.fill(0)
+    // (the rack too: a NaN once in it stayed there for good — every steered wheel's force NaN after it)
+    if (!Number.isFinite(this.steerAngle)) this.steerAngle = 0
+    for (let i = 0; i < this.steer.length; i++) if (!Number.isFinite(this.steer[i])) this.steer[i] = 0
     this.we = this.R.power.wIdle
     this.gear = this.selector === 'R' ? -1 : 1
     this.shifting = false
@@ -1159,6 +1162,16 @@ export class Drivetrain {
       const out = Math.abs(this.carrierSpeed()) * gb.final * (this.lowRange ? R.drive.low : 1)
       const want = out > 0.5 ? Math.max(gb.range[1], Math.min(gb.range[0], wTarget / out)) : gb.range[0]
       this.cvt += Math.sign(want - this.cvt) * Math.min(Math.abs(want - this.cvt), dt)
+      return
+    }
+    // STOPPED: IN 1st (2026-12-09, the user: "when I stop on a slope then try to drive again it's stuck, so I have to
+    // drive a bit back then go forward … check manual gear shift too"): a MANUAL box stayed in the gear it was
+    // stopped in — 3rd up a 22° slope, the clutch slipping at its launch revs against a load 3rd can't lift, the
+    // hill-start hold keeping it from rolling back: it sat there; reverse and forward again put it in 1st. A driver
+    // drops to 1st as the car stops — so does the box (manual and auto alike: the ratio swapped as it stands, the
+    // clutch out anyway). carissues.mjs, the hills.
+    if (this.stepped && this.selector === 'D' && this.gear > 1 && Math.abs(ch.speed) < 0.8 && this.anyContact(w)) {
+      this.gear = 1; this.shiftTo = 1; this.shifting = false
       return
     }
     if (!this.stepped || this.selector !== 'D' || this.manual) return

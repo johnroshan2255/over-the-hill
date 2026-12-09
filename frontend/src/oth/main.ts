@@ -817,13 +817,8 @@ async function boot() {
   autopilot.onMessage = (m) => toast(m, 2600)
   car.pilot = (dt, sim, manual, up) => autopilot.drive(dt, sim, manual, up)
   // (its reset — the R key's: back on its wheels where it is, on what's under it — facing along the route)
-  autopilot.resetCar = (heading) => {
-    const s = car.sim
-    if (!s) return
-    const t = s.body.translation()
-    physics.follow(t.x, t.z)
-    s.place(t.x, physics.surface(t.x, t.z, Math.max(world.map.height(t.x, t.z), t.y - 1.5)) + 0.8, t.z, heading)
-  }
+  // (set down as R does it — tilted to the ground, at its standing height, faced up or down a steep hillside: Vehicle.reset)
+  autopilot.resetCar = (heading) => car.reset(heading)
   const toggleAutopilot = () => {
     if (!autopilot.on && (!driving || riding || onFoot)) { toast('Autopilot drives the 4×4 — get in first'); return }
     autopilot.toggle()

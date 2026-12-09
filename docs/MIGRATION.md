@@ -1,5 +1,7 @@
 # overhill → PlayCanvas (branch `playcanvas-migration`)
 
+> (2026-12-09: the migration done, its spike pages — `frontend/spike/` — and their harnesses `spikepc` / `spikefloor` / `spikeops.mjs` were removed; they're in git history before that day.)
+
 The user, 2026-11-03: *"make a full plan for the migration then do it in steps and make sure we get 500 fps in ULTRA on
 PC — do step by step until it is fully migrated, don't stop."* PlayCanvas was chosen over Babylon.js (phones first,
 small runtime, mature WebGPU + automatic WebGL2 fallback; the engine as a library, no editor — MIT, no subscription).
