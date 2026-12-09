@@ -10,7 +10,9 @@ start's ground level enough to line up on).
 
 A hill-climb sprint and a foot race in one: at 40–60 km/h on these roads 850 m is 50–75 s of driving; the ladder is
 13.6 m (the deck's height — `Climb.ts`), 12–15 s of climbing. A course takes a good driver **about a minute and a
-half**; four minutes is the limit.
+half**. The limit is the course's own (2026-12-09 — the user: "make sure the other events act according to the
+countdown"; it was four minutes for every course, 700 m or 1 000): its road at **9 m/s** (32 km/h, a careful drive,
+as the drop race's) **+ 90 s** — the ladder's 30 s and a minute: 2:49 for 700 m, 3:21 for 1 km.
 
 ## In the game
 
@@ -21,13 +23,13 @@ half**; four minutes is the limit.
 - **Finished**: on foot or on the ladder within **9 m** of the tower and **11 m** above its base — the deck.
 - **The standings**: who has finished (by when), then who has passed the most checkpoints, then who is nearest the
   next one.
-- **It ends** when everyone has finished, **30 s after the winner** (600 ticks), or at **4 minutes** (4 800 ticks).
+- **It ends** when everyone has finished, **30 s after the winner** (600 ticks), or at **the course's limit** (`limitTicks`: the road ÷ `speedForLimit` + `limitSlackTicks`).
 - Places: the finishers in order, then the rest by how far they got.
 
 ```json
 {
   "id": "race", "name": "Race to the tower",
-  "runTicks": 4800, "endAfterFirstTicks": 600,
+  "speedForLimit": 9, "limitSlackTicks": 1800, "endAfterFirstTicks": 600,
   "checkpointRadius": 22, "footRadius": 12, "deckRadius": 9, "deckRise": 11,
   "roadMin": 700, "roadMax": 1000, "checkpointEvery": 170
 }

@@ -40,7 +40,7 @@ await soon(1)
 await p.waitForFunction(() => window.__oth.soloRace.state?.phase === 'offer', { timeout: 30000, polling: 200 }).catch(() => {})
 let s = await st(), c = await card()
 check(s?.phase === 'offer', `offered: to ${s?.to} — ${Math.round(s?.road ?? 0)} m of road, ${s?.limit} s, +${s?.pay} ◆`)
-check(!!c && c.offer && c.title === 'Time race' && /^to .+ · [\d.]+ (km|m)$/.test(c.where) && /accept\?$/.test(c.line), `the card: "${c?.title}" / "${c?.where}" / "${c?.line}" / ${c?.clock}`)
+check(!!c && c.offer && ['Sprint', 'Time race', 'Long race'].includes(c.title) && /^to .+ · [\d.]+ (km|m)$/.test(c.where) && /accept\?$/.test(c.line), `the card: "${c?.title}" / "${c?.where}" / "${c?.line}" / ${c?.clock}`)
 await p.screenshot({ path: `${dir}/1_offer.png` })
 // ---- 2 N declines
 console.log('— 2 · N declines —')

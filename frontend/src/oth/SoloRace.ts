@@ -18,14 +18,17 @@ import type { VoiceLine } from './Audio'
  *   every place a drop race goes to, valley, outland and island) is the GPS's waypoint, a diamond on the map and the
  *   minimap, a ring on the ground and a mark on the screen; the card counts down; "hurry up" at 15 s.
  * - THERE IN TIME (within 18 m): "MADE IT! +220 ◆" — the pay into the purse; out of time: "OUT OF TIME", no pay.
+ * - THE COUNTDOWN FIRST (2026-12-09 — the user: "randomly 25 s, 50 s or 3 min or 5 min, not a fixed one … if it's 5
+ *   min make sure the distance is that long"): each offer rolls one of COUNTDOWNS — 25 s, 50 s, 1:30, 3:00, 5:00 —,
+ *   then looks for a finish whose time allowed comes within ±20 % of it (never over 5:00): a point on the road graph
+ *   whose road time from here (the GPS's own — Nav.ts reach) fits, named for the nearest place — the place's own name
+ *   when it's its finish, "near …" otherwise —, then routed whole. None fits from here: the next nearest countdown.
+ *   SPRINT (≤ 1 min), TIME RACE, LONG RACE (≥ 2:45) on the card.
  * - THE TIME ALLOWED: the GPS's own estimate for the route from where you are when it's offered (40 km/h on the tracks,
- *   slower on rough ones, off-road legs slower still — Nav.ts) + 30 s, to the next 5 s — and only a route the GPS
- *   averages 29 km/h or more on (no rock crawls: a race at walking pace is none). THE PAY: 100 ◆ + 80 a km of
- *   that route, to the nearest 10 (a tower is 250, a place 60 — journal.ts REWARD).
- * - THE PLACE: one 600 m – 1.8 km from you as the crow flies, 0.8 – 2.6 km of road, never the last one offered.
- * - A LONG RACE now and then (2026-12-09 — the user: "sometimes randomly make long races, like 3 min or 5 min"): one
- *   offer in three, a place 1.2 – 3 km off with 2 – 3.4 km of road whose time allowed comes to 3 – 5 minutes (ten
- *   places tried, one a frame); the card says LONG RACE. None fits from here: a short one instead.
+ *   slower on rough ones, off-road legs slower still — Nav.ts) + 15 % + 10 s, to the next 5 s (it was + 30 s: a
+ *   sprint's whole clock) — and only a route the GPS averages 29 km/h or more on (no rock crawls: a race at walking
+ *   pace is none). THE PAY: 50 ◆ + 90 a km of that route, to the nearest 10 (a tower is 250, a place 60 —
+ *   journal.ts REWARD).
  * - FAILED (the same day — "when I accept a race and fail, say some message like in GTA SA"): out of time, the big
  *   red RACE FAILED! in the middle of the screen, as San Andreas' MISSION FAILED!, why under it.
  * - THE DISTANCE on the card while it runs (the same day — "check the counter is proper to the distance"): the GPS's
@@ -33,24 +36,28 @@ import type { VoiceLine } from './Audio'
  * The clock is game time: it stops with the pause menu. Called off (quietly) if you go into co-op or the title.
  * `?solorace=0`: never offered (the harnesses); `__oth.soloRace.offer()` offers one now.
  */
+// (its card, mark and title are the co-op events' look — `oth-solo` besides, so the co-op harnesses tell theirs apart)
 const C = EVENTS.courses
 const RADIUS = 18
 const OFFER_S = 20
 const FIRST_S = 120
 const EVERY_S: [number, number] = [240, 420]
-const CROW: [number, number] = [600, 1800]
-const ROAD: [number, number] = [800, 2600]
-/** A LONG RACE: how often (one offer in …), how far, how much road, and the time it allows (s, the slack in) */
-const LONG_P = 1 / 3
-// (3 – 5 min at the GPS's ~40 km/h, 30 s of it slack: 2 – 3.4 km of road — and a place no farther by the crow)
-const CROW_LONG: [number, number] = [1200, 3000]
-const ROAD_LONG: [number, number] = [2000, 3400]
-const LIMIT_LONG: [number, number] = [180, 300]
-/** places tried for one offer (one route planned a frame): a long one's road misses more often — the GPS's way round */
-const TRIES = 5, TRIES_LONG = 10
+/** THE COUNTDOWNS an offer rolls among (s), and how near the time allowed must come to the one rolled (±) */
+const COUNTDOWNS = [25, 50, 90, 180, 300]
+const WITHIN = 0.2
+/** never more than 5 minutes on the clock */
+const MAX_LIMIT = 300
+/** the GPS's estimate → the time allowed: × this + this (s), to the next 5 s */
+const SLACK_K = 1.15
+/** finishes tried for one offer (one route planned a frame) */
+const TRIES = 10
+/** a road point's name: the nearest place within this (m), else "a checkpoint" */
+const NAME_R = 700
+/** the shortest road a race may have (m) */
+const ROAD_MIN = 120
 /** (m/s: the slowest average a race's route may have, by the GPS's estimate) and the seconds over that estimate allowed */
 const MIN_AVG = 8
-const SLACK = 30
+const SLACK = 10
 
 export interface SoloRaceHost {
   map(): MapData
@@ -73,7 +80,10 @@ export interface SoloRaceHost {
   left?(): number | null
 }
 
-interface Run { to: string; x: number; z: number; road: number; limit: number; pay: number; phase: 'offer' | 'run'; left: number; long: boolean }
+interface Run { to: string; x: number; z: number; road: number; limit: number; pay: number; phase: 'offer' | 'run'; left: number; long: boolean; kind: string }
+type Finish = { to: string; x: number; z: number; target: number }
+/** the card's title for a race allowed `limit` s */
+const kindOf = (limit: number) => (limit <= 60 ? 'Sprint' : limit >= 165 ? 'Long race' : 'Time race')
 
 const mmss = (s: number) => { const t = Math.max(0, Math.ceil(s)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` }
 const el = (tag: string, cls: string, text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e }
@@ -91,15 +101,15 @@ export class SoloRace {
   private wait = FIRST_S
   private lastTo = ''
   private readonly all = places()
-  private readonly card = el('div', 'oth-event')
+  private readonly card = el('div', 'oth-event oth-solo')
   private readonly title = el('b', '', 'Time race')
   private readonly where = el('small', '')
   private readonly line = el('span', '')
   private readonly clock = el('em', '')
   private readonly acts = el('div', 'oth-event-acts')
-  private readonly mark = el('div', 'oth-event-mark')
+  private readonly mark = el('div', 'oth-event-mark oth-solo')
   private readonly markDist = el('span', '')
-  private readonly splash = el('div', 'oth-event-splash')
+  private readonly splash = el('div', 'oth-event-splash oth-solo')
   private splashT = 0
   private readonly ring: GroundRing
   private readonly onKey: (e: KeyboardEvent) => void
@@ -138,32 +148,50 @@ export class SoloRace {
   /** A race on (accepted, running): the game leaves its own prompts alone meanwhile. */
   get mine(): boolean { return this.run?.phase === 'run' }
 
-  /** (the places still to try for the next offer — one route planned a frame: five in one frame were up to 129 ms on a
-   *  ×4 CPU, a phone's hitch; one is ~10–50 ms there, as the GPS's own when a waypoint is set) */
-  private trying: { to: string; x: number; z: number }[] | null = null
-  /** (the offer being looked for: a long one — LONG_P of them) */
-  private long = false
+  /** (the finishes still to try for the next offer — one route planned a frame: five in one frame were up to 129 ms on
+   *  a ×4 CPU, a phone's hitch; one is ~10–50 ms there, as the GPS's own when a waypoint is set) */
+  private trying: Finish[] | null = null
+  /** (the countdowns still to roll through for this offer, the one rolled first) */
+  private rolls: number[] = []
 
-  /** Up to five places 600 m – 1.8 km off (a long race: ten, 1.2 – 3 km), at random (never the last one). */
-  private candidates(long = this.long): { to: string; x: number; z: number }[] {
-    const p = this.h.pos(), [lo, hi] = long ? CROW_LONG : CROW
-    const near = this.all.filter((q) => { const d = Math.hypot(q.x - p.x, q.z - p.z); return d >= lo && d <= hi && q.to !== this.lastTo })
-    for (let k = near.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [near[k], near[j]] = [near[j], near[k]] }
-    return near.slice(0, long ? TRIES_LONG : TRIES)
+  /** The countdowns in the order to try: `first`, then the rest nearest it first. */
+  private order(first: number): number[] { return [...COUNTDOWNS].sort((a, b) => Math.abs(Math.log(a / first)) - Math.abs(Math.log(b / first))) }
+
+  /** (the roads' reach from where the offer is looked for — once an offer: every node's road time, Nav.ts reach) */
+  private reachAt: { x: number; z: number; t: Float64Array } | null = null
+  /** Up to TRIES finishes for a countdown of `target` s, at random (never the last one): points on the road graph whose
+   *  ROAD TIME from here — the GPS's own reckoning — makes a clock within ±20 % of it; named after the nearest place
+   *  (its own name when the point is its finish). Each is then routed whole (tryPlace): the off-road legs, the ends. */
+  private candidates(target: number): Finish[] {
+    const p = this.h.pos(), map = this.h.map(), g = RoadGraph.of(map.meta)
+    if (!this.reachAt || Math.hypot(this.reachAt.x - p.x, this.reachAt.z - p.z) > 20) this.reachAt = { x: p.x, z: p.z, t: g.reach(p.x, p.z, (MAX_LIMIT - SLACK) / SLACK_K + 5, map) }
+    const T = this.reachAt.t, lo = (target * (1 - WITHIN) - SLACK) / SLACK_K, hi = (Math.min(MAX_LIMIT, target * (1 + WITHIN)) - SLACK) / SLACK_K
+    const at: number[] = []
+    for (let i = 0; i < T.length; i++) if (T[i] >= lo && T[i] <= hi && Math.hypot(g.x[i] - p.x, g.z[i] - p.z) >= ROAD_MIN * 0.6) at.push(i)
+    const out: Finish[] = []
+    for (let k = 0; k < TRIES && at.length; k++) {
+      const i = at.splice(Math.floor(Math.random() * at.length), 1)[0], x = g.x[i], z = g.z[i]
+      let best: { to: string; x: number; z: number } | null = null, bd = NAME_R
+      for (const q of this.all) { const d = Math.hypot(q.x - x, q.z - z); if (d < bd) { bd = d; best = q } }
+      const name = !best ? 'a checkpoint' : bd < 40 ? best.to : `a checkpoint near ${best.to}`
+      if (name === this.lastTo) continue
+      out.push(bd < 40 && best ? { to: best.to, x: best.x, z: best.z, target } : { to: name, x, z, target })
+    }
+    return out
   }
-  /** One place tried: its route planned from here — offered if it's a race (true). */
-  private tryPlace(q: { to: string; x: number; z: number }, long = this.long): boolean {
+  /** One finish tried: its route planned from here — offered if its time allowed comes near its countdown (true). */
+  private tryPlace(q: Finish): boolean {
     const p = this.h.pos(), map = this.h.map()
     const r = RoadGraph.of(map.meta).route(p.x, p.z, q.x, q.z, map)
     // (a race on the tracks: never one whose way is mostly a rock crawl or off the road — the GPS's average under
     //  29 km/h: Lookout Peak's last 400 m are a crawl at 9 km/h, a race of 8 minutes at walking pace)
-    const [lo, hi] = long ? ROAD_LONG : ROAD
-    if (!(r.length >= lo && r.length <= hi) || !Number.isFinite(r.time) || r.length / r.time < MIN_AVG) return false
-    const limit = Math.ceil((r.time + SLACK) / 5) * 5, pay = 100 + Math.round((r.length / 1000) * 8) * 10
-    // (a long one: its clock 3 – 5 minutes)
-    if (long && (limit < LIMIT_LONG[0] || limit > LIMIT_LONG[1])) return false
-    this.run = { to: q.to, x: q.x, z: q.z, road: r.length, limit, pay, phase: 'offer', left: OFFER_S, long }
-    this.title.textContent = long ? 'Long race' : 'Time race'
+    if (!(r.length >= ROAD_MIN) || !Number.isFinite(r.time) || r.length / r.time < MIN_AVG) return false
+    const limit = Math.ceil((r.time * SLACK_K + SLACK) / 5) * 5, pay = 50 + Math.round((r.length / 1000) * 9) * 10
+    // (the countdown rolled: the time allowed within ±20 % of it — the distance is what that clock is)
+    if (Math.abs(limit - q.target) > q.target * WITHIN + 2.5 || limit > MAX_LIMIT) return false
+    const kind = kindOf(limit)
+    this.run = { to: q.to, x: q.x, z: q.z, road: r.length, limit, pay, phase: 'offer', left: OFFER_S, long: kind === 'Long race', kind }
+    this.title.textContent = kind
     this.lastTo = q.to
     this.hurried = false
     this.hudT = 0
@@ -171,11 +199,13 @@ export class SoloRace {
     return true
   }
 
-  /** Offer one now, every place tried in this frame (the harness; `long`: a long one only). False: no place fits. */
-  offer(long = false): boolean {
+  /** Offer one now, every finish tried in this frame (the harness; `target`: that countdown first, s — else one rolled).
+   *  False: none fits from here. */
+  offer(target = COUNTDOWNS[Math.floor(Math.random() * COUNTDOWNS.length)]): boolean {
     if (this.run) return false
     this.trying = null
-    for (const q of this.candidates(long)) if (this.tryPlace(q, long)) return true
+    this.reachAt = null
+    for (const t of this.order(target)) for (const q of this.candidates(t)) if (this.tryPlace(q)) return true
     return false
   }
 
@@ -186,7 +216,7 @@ export class SoloRace {
     r.left = r.limit
     this.hudT = 0
     this.h.gps({ x: r.x, z: r.z, name: `Time race · ${r.to}` })
-    this.title2(r.long ? 'Long race' : 'Time race', `to ${r.to} · ${fmtDist(r.road)} · ${mmss(r.limit)}`, 2600)
+    this.title2(r.kind, `to ${r.to} · ${fmtDist(r.road)} · ${mmss(r.limit)}`, 2600)
     this.h.say('go')
   }
 
@@ -236,13 +266,19 @@ export class SoloRace {
       //  frame; none fits from here: again in 20 s)
       if (!this.h.canOffer()) { this.trying = null; return }
       if (this.trying) {
-        const q = this.trying.shift() as { to: string; x: number; z: number; short?: boolean } | undefined
-        if (q && this.tryPlace(q, this.long && !q.short)) this.trying = null
-        else if (!this.trying.length) { this.trying = null; this.wait = 20 }
+        const q = this.trying.shift()
+        if (q && this.tryPlace(q)) { this.trying = null; this.rolls = [] }
+        else if (!this.trying.length) {
+          // (none for this countdown: the next nearest it; none for any: again in 20 s)
+          const t = this.rolls.shift()
+          if (t !== undefined) this.trying = this.candidates(t)
+          else { this.trying = null; this.wait = 20 }
+        }
       } else if ((this.wait -= dt) <= 0) {
-        // (one offer in three a LONG race; none of those fits from here: a short one's places after them)
-        this.long = Math.random() < LONG_P
-        this.trying = this.long ? [...this.candidates(true), ...this.candidates(false).map((q) => ({ ...q, short: true }))] : this.candidates(false)
+        // THE COUNTDOWN rolled first — then a finish that far
+        this.rolls = this.order(COUNTDOWNS[Math.floor(Math.random() * COUNTDOWNS.length)])
+        this.reachAt = null
+        this.trying = this.candidates(this.rolls.shift()!)
       }
       return
     }

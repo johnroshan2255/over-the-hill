@@ -17,7 +17,8 @@
 //   9 A CONVOY (2026-12-01): two drive the road together, a third sets off 12 s behind — "with the convoy" on the
 //     two's cards, "alone — close up" on the third's; all in within 20 s: the convoy WHOLE, each paid for it
 // It runs the server itself (a scratch database): SERVER=<the binary> (../backend/target/debug/overhill-server), on
-// :5280. Needs the dev server.   env: PORT (5200)
+// :5280 (SPORT — another, beside a server already running there: the dev server's proxy then pointed at it,
+// OVERHILL_SERVER=http://127.0.0.1:<SPORT> npx vite …). Needs the dev server.   env: PORT (5200)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -35,12 +36,15 @@ let ok = true
 const check = (c, what) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); if (!c) ok = false; return c }
 const EV = JSON.parse(fs.readFileSync(new URL('../../../proto/events.json', import.meta.url), 'utf8'))
 const ADMIN = 'the-harness-admin-token'
+const SPORT = process.env.SPORT || 5280
+/** the big title on a screen now (the event's end — GTA's), and its tone: "Race failed!: … [fail]" */
+const splashOf = (p) => p.evaluate(() => [...document.querySelectorAll('.oth-event-splash.on')].map((e) => `${e.querySelector('b')?.textContent}: ${e.querySelector('span')?.textContent}${e.classList.contains('fail') ? ' [fail]' : e.classList.contains('win') ? ' [win]' : ''}`).join(' | '))
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oth-event-'))
 let server = null
 const startServer = async () => {
-  server = spawn(SERVER, [], { env: { ...process.env, OVERHILL_ADDR: '127.0.0.1:5280', OVERHILL_DB: path.join(tmp, 'game.db'), OVERHILL_MAPS: path.resolve('public/oth'), OVERHILL_DRAIN_SECS: '0', OVERHILL_ADMIN: ADMIN, RUST_LOG: 'warn' }, stdio: ['ignore', 'inherit', 'inherit'] })
-  for (let i = 0; i < 100; i++) { try { if ((await fetch('http://127.0.0.1:5280/health')).ok) return } catch { /* (not up yet) */ } await sleep(100) }
+  server = spawn(SERVER, [], { env: { ...process.env, OVERHILL_ADDR: `127.0.0.1:${SPORT}`, OVERHILL_DB: path.join(tmp, 'game.db'), OVERHILL_MAPS: path.resolve('public/oth'), OVERHILL_DRAIN_SECS: '0', OVERHILL_ADMIN: ADMIN, RUST_LOG: 'warn' }, stdio: ['ignore', 'inherit', 'inherit'] })
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${SPORT}/health`)).ok) return } catch { /* (not up yet) */ } await sleep(100) }
   throw new Error('the server did not start')
 }
 const stopServer = (signal = 'SIGINT') => new Promise((res) => { if (!server) return res(); server.once('exit', res); server.kill(signal) })
@@ -82,7 +86,7 @@ const sidOf = (p) => p.evaluate(() => window.__oth.coop.session.me.sid)
 const coins = (p) => p.evaluate(() => window.__oth.coins)
 /** The event as a page has it (null: none). */
 const ev = (p) => p.evaluate(() => { const s = window.__oth.events?.state; return s ? { id: s.id, kind: s.kind, phase: s.phase, course: s.course, left: s.left, entrants: s.entrants, hider: s.hider, shown: s.shown, target: s.target } : null })
-const card = (p) => p.evaluate(() => { const c = document.querySelector('.oth-event'); return c?.classList.contains('on') ? { title: `${c.querySelector('b').textContent} · ${c.querySelector('small').textContent}`, line: c.querySelector('span').textContent, clock: c.querySelector('em').textContent, mine: c.classList.contains('mine') } : null })
+const card = (p) => p.evaluate(() => { const c = document.querySelector('.oth-event:not(.oth-solo)'); return c?.classList.contains('on') ? { title: `${c.querySelector('b').textContent} · ${c.querySelector('small').textContent}`, line: c.querySelector('span').textContent, clock: c.querySelector('em').textContent, mine: c.classList.contains('mine') } : null })
 const phase = (p, want, ms = 30000) => p.waitForFunction((want) => window.__oth.events?.state?.phase === want, { timeout: ms, polling: 100 }, want).then(() => true, () => false)
 const noEvent = (p, ms = 30000) => p.waitForFunction(() => !window.__oth.events?.state, { timeout: ms, polling: 200 }).then(() => true, () => false)
 const call = (p, kind) => p.evaluate((kind) => window.__oth.coop.session.callEvent(kind).then(() => 'called', (e) => e.message), kind)
@@ -120,7 +124,7 @@ const course = EV.courses.race[e0?.course ?? 0]
   }
   // (2026-12-03: the card says it — no banner across the screen saying it again)
   check(!(await sawToast(B, /drive into the ring to join/i, 1500)), 'no banner across the screen saying it again')
-  const mark = await B.evaluate(() => { const m = document.querySelector('.oth-event-mark'); return m?.classList.contains('on') ? m.textContent : '' })
+  const mark = await B.evaluate(() => { const m = document.querySelector('.oth-event-mark:not(.oth-solo)'); return m?.classList.contains('on') ? m.textContent : '' })
   check(/\d/.test(mark), `the mark on Ravi's screen points to it (${mark})`)
   await B.bringToFront(); await sleep(500)
   await B.screenshot({ path: `${out}/1a_called.png` })
@@ -205,7 +209,7 @@ const foundBefore = await Promise.all(all.map((p) => p.evaluate(() => window.__t
   await racing[1]
   await climb(A) // (Asha on the ladder a few seconds behind him)
   await B.bringToFront()
-  const upB = await B.waitForFunction(() => window.__oth.events.lastResult || [...document.querySelectorAll('.oth-event span')].some((s) => /You're up/.test(s.textContent)), { timeout: 40000, polling: 100 }).then(() => true, () => false)
+  const upB = await B.waitForFunction(() => window.__oth.events.lastResult || [...document.querySelectorAll('.oth-event:not(.oth-solo) span')].some((s) => /You're up/.test(s.textContent)), { timeout: 40000, polling: 100 }).then(() => true, () => false)
   check(upB, 'Ravi is up the ladder: "You\'re up — waiting for the rest"')
   await racing[2]
 }
@@ -214,12 +218,15 @@ const foundBefore = await Promise.all(all.map((p) => p.evaluate(() => window.__t
 console.log('\n— 4 · the result —')
 {
   await Promise.all(all.map((p) => p.waitForFunction(() => window.__oth.events.lastResult, { timeout: 45000, polling: 200 }).catch(() => {})))
+  // (GTA's end, big on each screen — 2026-12-09: the winner's gold, a place, and who never got up the tower FAILED, red)
+  const ends = await Promise.all(all.map(splashOf))
+  check(/^Race won!/.test(ends[1]) && /^2nd place/.test(ends[0]) && /^Race failed!.*not up the tower/.test(ends[2]) && /fail/.test(ends[2]), `the end on each screen: ${ends.join(' / ')}`)
   const rows = await A.evaluate(() => window.__oth.events.lastResult)
   const placeOf = (i) => rows?.find((r) => r.sid === sids[i])
   check(placeOf(1)?.place === 1 && placeOf(0)?.place === 2 && placeOf(2)?.place === 3, `the order of arrival: ${rows?.filter((r) => r.place).map((r) => `${r.place} ${r.name}`).join(' · ')}`)
   // (the announcer: the winner's "you win", the others' "congratulations" — and a "hurry up" only to who was still out)
   const last = await Promise.all(all.map((p) => p.evaluate(() => window.__oth.audio().announcer.said.at(-1)?.line)))
-  check(last[1] === 'you_win' && last[0] === 'congratulations' && last[2] === 'congratulations', `said at the end: ${last.join(' / ')}`)
+  check(last[1] === 'you_win' && last[0] === 'congratulations' && last[2] === 'time_over', `said at the end: ${last.join(' / ')}`)
   check(placeOf(1)?.pay === 160 && placeOf(0)?.pay === 100 && placeOf(2)?.pay === 40, `the pay: ${rows?.map((r) => `${r.name} +${r.pay}`).join(', ')} ◆ (three took part: a share each, the first two a bonus)`)
   // (what else came into a purse on the way — a place found by the road, shared by the crew — is its own line's)
   const found = await Promise.all(all.map((p) => p.evaluate(() => window.__toasts.filter((t) => /Discovered|found /.test(t)).reduce((n, t) => n + Number(/\+(\d+) ◆/.exec(t)?.[1] ?? 0), 0))))
@@ -228,6 +235,8 @@ console.log('\n— 4 · the result —')
   const same = (await Promise.all(all.map((p) => p.evaluate(() => JSON.stringify(window.__oth.events.lastResult))))).every((r, _, a) => r === a[0])
   check(same, 'the same result on every screen')
   await C.bringToFront(); await sleep(300)
+  // (the card comes after GTA's big end — 3.2 s on, since 2026-12-09)
+  await C.waitForFunction(() => document.querySelector('.oth-event-result')?.classList.contains('on'), { timeout: 6000, polling: 100 }).catch(() => {})
   const res = await C.evaluate(() => { const r = document.querySelector('.oth-event-result'); return r?.classList.contains('on') ? [...r.querySelectorAll('div')].map((d) => d.textContent).join(' | ') : '' })
   check(/1Ravi.*\+160/.test(res) && /2Asha.*\+100/.test(res), `the card on Meera's screen: ${res}`)
   await C.screenshot({ path: `${out}/4a_result.png` })
@@ -336,12 +345,15 @@ console.log('\n— 6 · hide & seek —')
   check((await ev(A)).phase === 'run', 'a seeker beside the hider during the head start: no tag')
   await put(S0, sx, sz, 300)
   // the head start over: the seeker comes within 8 m — found
-  await S0.waitForFunction(() => { const c = document.querySelector('.oth-event span'); return c && /Find /.test(c.textContent) }, { timeout: 60000, polling: 250 }).catch(() => {})
+  await S0.waitForFunction(() => { const c = document.querySelector('.oth-event:not(.oth-solo) span'); return c && /Find /.test(c.textContent) }, { timeout: 60000, polling: 250 }).catch(() => {})
   check(/Find /.test((await card(S0))?.line ?? ''), `the head start over, a seeker's card: "${(await card(S0))?.line}"`)
   await put(S0, sx + 204, sz + 40, 300)
   await S0.waitForFunction(() => window.__oth.events.lastResult, { timeout: 8000, polling: 100 }).catch(() => {})
   const rows = await S0.evaluate(() => window.__oth.events.lastResult)
   const s0 = sids[all.indexOf(S0)]
+  const hiderPage = all[sids.indexOf(st.hider)]
+  const e0 = await splashOf(S0), eh = hiderPage ? await splashOf(hiderPage) : ''
+  check(/^Found them!/.test(e0) && /^Found!/.test(eh) && /fail/.test(eh), `the end: the seeker "${e0}", the hider "${eh}"`)
   check(rows?.find((r) => r.sid === s0)?.place === 1 && rows?.find((r) => r.sid === st.hider)?.place === 2, `found: ${rows?.filter((r) => r.place).map((r) => `${r.place} ${r.name} +${r.pay} ◆`).join(' · ')}`)
   await sleep(800)
   check((await S0.evaluate(() => window.__oth.coop.remotes.hide)) === 0 && (await S0.evaluate((name) => window.__oth.coop.remotes.list.some((q) => q.name === name), NAMES[hi])), 'over: the hider is back on the map')
@@ -359,7 +371,7 @@ console.log('\n— 7 · a player who leaves mid-event drops out —')
   await put(A, k.start[0], k.start[1]); await put(B, k.start[0] + 6, k.start[1])
   check(await phase(A, 'run', 20000), 'both in: it runs')
   await put(A, k.top[0], k.top[1], 400); await put(B, k.top[0] + 4, k.top[1], 2600)
-  const contested = await A.evaluate(() => { const o = window.__oth.events; return o.state && document.querySelector('.oth-event span').textContent })
+  const contested = await A.evaluate(() => { const o = window.__oth.events; return o.state && document.querySelector('.oth-event:not(.oth-solo) span').textContent })
   const s1 = await A.evaluate((sid) => { const r = [...document.querySelectorAll('.oth-event-stand div')]; return r.map((d) => d.textContent).join(' | ') }, sids[0])
   check(/you 0 s/.test(contested ?? ''), `both on the top: nobody is king ("${contested}" · ${s1})`)
   await B.browser().close()
@@ -389,12 +401,12 @@ console.log('\n— 8 · a public room calls its own —')
   check(/public/.test(await call(P, 'race')), 'nobody calls one by hand in a public session')
   check(!(await ev(P)), 'none on yet (the first comes 2 minutes after the second player)')
   // (whoever runs the server: the room's next event due in 2 s)
-  const r = await fetch('http://127.0.0.1:5280/v1/admin/event', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ADMIN}` }, body: JSON.stringify({ world: room, in: 2 }) })
+  const r = await fetch(`http://127.0.0.1:${SPORT}/v1/admin/event`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ADMIN}` }, body: JSON.stringify({ world: room, in: 2 }) })
   check(r.ok, 'brought forward by the server\'s admin')
   check(await phase(P, 'call', 10000), 'the room calls one by itself')
   const e = await ev(P), c = await card(Q)
   check(!!c && /Drive into the ring to join/.test(c.line), `Quinn's card: "${c?.title}" / "${c?.line}"`)
-  const off = await R.evaluate(() => ({ card: document.querySelector('.oth-event')?.classList.contains('on') ?? false, mark: document.querySelector('.oth-event-mark')?.classList.contains('on') ?? false, toasts: window.__toasts.filter((t) => /ring to join/.test(t)).length }))
+  const off = await R.evaluate(() => ({ card: document.querySelector('.oth-event:not(.oth-solo)')?.classList.contains('on') ?? false, mark: document.querySelector('.oth-event-mark:not(.oth-solo)')?.classList.contains('on') ?? false, toasts: window.__toasts.filter((t) => /ring to join/.test(t)).length }))
   check(!off.card && !off.mark && off.toasts === 0, 'Rey, events off: no card, no mark, no line')
   // Rey drives into the ring all the same: never entered
   const st = EV.courses[e.kind][e.course].start
@@ -462,6 +474,7 @@ console.log('\n— 9 · a convoy —')
   await K.waitForFunction(() => window.__oth.events.lastResult, { timeout: 60000, polling: 200 }).catch(() => {})
   const rows = await K.evaluate(() => window.__oth.events.lastResult)
   const sk = await sidOf(K), sl = await sidOf(L), sm = await sidOf(M)
+  console.log(`  the end on each screen: ${(await Promise.all([K, L, M].map(splashOf))).join(' / ')}`)
   const of = (sid) => rows?.find((r) => r.sid === sid)
   console.log(`  the result: ${rows?.map((r) => `${r.place || '–'} ${r.name} ${Math.round(r.score)} s +${r.pay} ◆`).join(' · ')}`)
   // (Kai and Lin together all the way: the same seconds together, and the last jump takes both through the last

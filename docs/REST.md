@@ -1,3 +1,31 @@
+# Round 2 on the phone: every event's end, clocks to the distance, the helper once (2026-12-09, noon — not committed)
+
+START HERE. After the user's second look ("the message I asked was: when you fail a race, give a message … randomly
+25 s, 50 s, 3 min or 5 min, not a fixed one … if it's 5 min make sure the distance is that long … the other events by
+their countdown … check the other events too … the initial helper only once a player, solo or co-op"):
+- **Every event ends GTA's way** (`Events.ts finale`), big in the middle 3.2 s before the standings card, red when
+  failed: RACE WON! / 2nd place / RACE FAILED! "3 of 6 checkpoints — not up the tower in time"; the drop race's;
+  CONVOY DONE! / CONVOY FAILED! "didn't arrive in time"; CLIMB WON! / CLIMB FAILED! "never left the start"; KING OF THE
+  HILL! / HILL LOST!; hide & seek — NEVER FOUND! / FOUND! (the hider), FOUND THEM! / SEEK FAILED! (the seeker). The
+  announcer's "time over" on a fail.
+- **The solo race's COUNTDOWN rolled first** (`SoloRace.ts`, `docs/SOLO_RACE.md`): 25 s, 50 s, 1:30, 3:00 or 5:00 at
+  random, then a finish whose road time fits it within ±20 % (the road graph searched once from you — `Nav.ts
+  RoadGraph.reach`), SPRINT / TIME RACE / LONG RACE on its card; time allowed = the GPS's estimate × 1.15 + 10 s.
+  `solorace.mjs` 22/22.
+- **Co-op clocks by each course's length** (`docs/events/RACE.md`, `CLIMB.md` → `events.mjs` → `limitTicks` on each
+  course, the server's `events.rs`): a race was 4 min whatever its road — now its road at 9 m/s + 90 s (2:49 – 3:21);
+  a climb 2 min — now its slope at 4 m/s + 30 s, 2 – 5 min (2:01 – 4:55), shown on its rules card. The drop race
+  (road / 9 m/s + 60 s) and the convoy (road / 7 m/s + 60 s) were already by length; KING (3 min) and HIDE (3 min
+  after a 45 s head start) are held for a time — their clock is the game. `cargo test` passes.
+- **The first-game helper ONCE A PLAYER** (`Tour.ts start`, `Objectives.ts update`): its mark kept the moment it shows
+  (not only played through or skipped), solo or co-op; NEW GAME no longer erases it (`save.ts`). The pause menu's
+  TUTORIAL plays it any time. Checked: a second game shows neither the tour nor the tips.
+- The solo race's card, mark and title carry `oth-solo`; the co-op harnesses read only the co-op card
+  (`.oth-event:not(.oth-solo)`) — they read the solo card when both were up.
+- `coopevent.mjs` (`SPORT` — a second server port): the race's end on three screens (won / 2nd / failed in red) and
+  hide & seek's pass. FAILING, not from this round: section 4's pause menu › GARAGE › RANGER (the garage screen since
+  12-04 — the harness from 12-03); the convoy's end too in runs alongside builds — on a quiet machine it passes.
+
 # Played on the phone over the Wi-Fi (2026-12-09, late morning — branch `outland-handbaked`)
 
 START HERE. The user played co-op on their phone (`npm run preview:lan`, https://<the Mac's Wi-Fi IP>:5300, the

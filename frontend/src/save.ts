@@ -58,9 +58,10 @@ export function saveProgress(p: Progress): void {
  * on the NEXT load (`eraseRequested`, main.ts), before the game reads any of it — the game behind the title has it
  * in hand already, and would save it again on its way out.
  */
-// (and the TOUR's 'played' mark — 2026-12-06, the user: "when new game starts we had a helper that teaches the game, now
-//  its gone": a new game teaches again — Tour.ts)
-const PROGRESS_KEYS = ['overhill.progress.v1', 'overhill.journal.v1', 'overhill.weapons.v1', 'overhill.weaponsites.v1', 'oth.tour']
+// (the TOUR's mark was erased too from 2026-12-06 — "when new game starts we had a helper that teaches the game, now its
+//  gone" — and is KEPT since 2026-12-09, as the tips' is: "the initial helper only shows once per player, in solo or
+//  even in co-op, only once" — Tour.ts, Objectives.ts; the pause menu's TUTORIAL plays it any time)
+const PROGRESS_KEYS = ['overhill.progress.v1', 'overhill.journal.v1', 'overhill.weapons.v1', 'overhill.weaponsites.v1']
 const PROGRESS_PREFIXES = ['oth.found.', 'oth.regions.', 'oth.notes.', 'oth.wvaults.', 'oth.wtexts.', 'oth.survey.']
 export function eraseProgress(): void {
   try {

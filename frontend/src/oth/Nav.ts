@@ -270,6 +270,28 @@ export class RoadGraph {
     return [...near, ...c.filter((k, i) => i >= 4 && k % 2 === 0)].slice(0, 160)
   }
 
+  /** THE ROADS' REACH from (sx, sz): every node's fastest time there (s; Infinity past `maxT` or never reached) — the
+   *  route's own search, from one start to all, stopped at `maxT` (SoloRace.ts: a finish whose road time fits a
+   *  countdown — 2026-12-09). */
+  reach(sx: number, sz: number, maxT: number, map?: MapData): Float64Array {
+    const n = this.size, dist = new Float64Array(n).fill(Infinity), heap = new Heap(n)
+    const S = this.ends(sx, sz)
+    let any = false
+    for (const k of S) { const t = offRoad(sx, sz, this.x[k], this.z[k], map); if (t < dist[k]) { dist[k] = t; heap.push(k, t); any = true } }
+    if (!any) for (const k of S.slice(0, 6)) { dist[k] = (Math.hypot(this.x[k] - sx, this.z[k] - sz) / V_OFF) * 3; heap.push(k, dist[k]) }
+    while (heap.size) {
+      const a = heap.pop(), da = dist[a]
+      if (heap.key > da) continue
+      if (da > maxT) break
+      for (let e = this.off[a]; e < this.off[a + 1]; e++) {
+        const b = this.to[e], nd = da + this.cost[e]
+        if (nd < dist[b]) { dist[b] = nd; heap.push(b, nd) }
+      }
+    }
+    for (let i = 0; i < n; i++) if (dist[i] > maxT) dist[i] = Infinity
+    return dist
+  }
+
   /** The fastest way from (sx, sz) to (tx, tz); `map` (this world's ground) prices the off-road legs, without it they're
    *  straight lines at the off-road pace (the other world's leg, drawn on its map). */
   route(sx: number, sz: number, tx: number, tz: number, map?: MapData, obstacles?: Obstacles): Route {

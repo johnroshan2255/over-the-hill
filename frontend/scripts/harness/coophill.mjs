@@ -35,7 +35,7 @@ const open = async (acct, id, who) => {
   return p
 }
 const ev = (p) => p.evaluate(() => { const s = window.__oth.events?.state; return s ? { kind: s.kind, phase: s.phase, course: s.course, entrants: s.entrants, target: s.target } : null })
-const card = (p) => p.evaluate(() => { const c = document.querySelector('.oth-event'); return c?.classList.contains('on') ? { title: `${c.querySelector('b').textContent} · ${c.querySelector('small').textContent}`, line: c.querySelector('span').textContent } : null })
+const card = (p) => p.evaluate(() => { const c = document.querySelector('.oth-event:not(.oth-solo)'); return c?.classList.contains('on') ? { title: `${c.querySelector('b').textContent} · ${c.querySelector('small').textContent}`, line: c.querySelector('span').textContent } : null })
 const phase = (p, want, ms = 30000) => p.waitForFunction((want) => window.__oth.events?.state?.phase === want, { timeout: ms, polling: 100 }, want).then(() => true, () => false)
 const put = async (p, x, z, ms = 350) => { await p.evaluate((x, z) => window.__oth.car.placeAt(x, z, 0), x, z); await sleep(ms) }
 const secs = async (p) => Number(((await card(p))?.line ?? '').match(/you (\d+) s/)?.[1] ?? NaN)

@@ -29,20 +29,25 @@ and is hooked into `main.ts` (the frame, the map's marks, the GPS).
 
 ## The numbers
 
-- **The places**: every place a drop race goes to (`proto/events.json` `courses.drop`), in the valley, the outland and
-  on the island. The target is that course's finish, the road's point nearest the place.
-- **Which one**: a place 600 m – 1.8 km away as the crow flies, with 0.8 – 2.6 km of road to it, never the last one
-  offered. It also skips any route the GPS averages under 29 km/h on, so no rock crawls. (Lookout Peak's last 400 m are
-  a crawl at 9 km/h: its "race" was 8 minutes at walking pace, and the autopilot ran out of time on it.)
-- **LONG RACES** (2026-12-09 — the user: "sometimes randomly make long races, like 3 min or 5 min"): one offer in
-  three, at random, looks for a long one first: a place 1.2 – 3 km away as the crow flies with 2 – 3.4 km of road,
-  whose time allowed comes to **3 – 5 minutes**. Ten places are tried, one route a frame. The card and the title say
-  **LONG RACE**. If none fits from where you are (4 of 9 spots round the map had one), a short one is offered instead.
-  From the start: Falls Road Garage, 2.8 km, 4:50, +320 ◆.
+- **THE COUNTDOWN FIRST** (2026-12-09 — the user: "randomly 25 s, 50 s or 3 min or 5 min, not a fixed one … if it's
+  5 min make sure the distance is that long"): each offer rolls one of **25 s, 50 s, 1:30, 3:00, 5:00**, then looks
+  for a finish whose time allowed comes within **±20 %** of it, and never over 5:00.
+- **The finish**: a point on the GPS's road graph whose ROAD time from you fits that countdown. The road graph's own
+  search runs once from where you are to every road point (`Nav.ts RoadGraph.reach`, stopped at 5 min). Ten of the
+  points that fit are tried at random, each routed whole (the off-road legs, the ends), one a frame. A point by a place
+  (within 40 m: a drop race's finish) takes its name; the rest are "a checkpoint near …" the nearest place within
+  700 m, or "a checkpoint". None fits that countdown: the next nearest one; none at all: again in 20 s.
+- **The card's title**: **SPRINT** (a minute or less), **TIME RACE**, **LONG RACE** (2:45 or more).
+- **No rock crawls**: a route the GPS averages under 29 km/h on is skipped. (Lookout Peak's last 400 m are a crawl at
+  9 km/h: its "race" was 8 minutes at walking pace, and the autopilot ran out of time on it.)
 - **The time allowed**: the GPS's own estimate for the route from where you are when it's offered (40 km/h on tracks,
-  slower on rough ones and off-road legs — `Nav.ts`) plus 30 s, rounded up to the next 5 s.
-- **The pay**: 100 ◆ plus 80 a km of that route, to the nearest 10 (1.3 km pays 210, 1.9 km pays 250). For comparison,
-  a tower pays 250 and a place 60 (`journal.ts REWARD`).
+  slower on rough ones and off-road legs — `Nav.ts`) **× 1.15 + 10 s**, rounded up to the next 5 s. (It was + 30 s,
+  which would be a sprint's whole clock.)
+- **What it came to** from the start (on its track): rolled 25 s → a sprint of 30 s for 174 m; 50 s → 45 s for 314 m;
+  1:30 → 1:20 for 638 m; 3:00 → 2:50 for 1.5 km; 5:00 → 4:40 for 2.5 km. Each about 21 – 32 km/h to make it. Far out
+  on open ground the drive to the nearest road eats the short ones: a longer one is offered.
+- **The pay**: 50 ◆ plus 90 a km of that route, to the nearest 10 (174 m pays 70, 1.5 km 180, 2.5 km 280). For
+  comparison, a tower pays 250 and a place 60 (`journal.ts REWARD`).
 
 ## Its cost
 

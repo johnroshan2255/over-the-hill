@@ -267,7 +267,8 @@ export class CoopEvents {
     // THE RULES as the count starts (we're in it): three pictures, gone at GO — a drop race's after its title
     if (e.phase === 'count' && e.entrants.includes(me) && this.rulesFor !== e.id) {
       this.rulesFor = e.id
-      const left = e.left * TICK, opts = { hider: e.hider === me, to: e.kind === 'drop' ? C.drop[e.course]?.to : undefined }
+      // (a climb's clock is its course's own — docs/events/CLIMB.md, 2026-12-09)
+      const left = e.left * TICK, opts = { hider: e.hider === me, to: e.kind === 'drop' ? C.drop[e.course]?.to : undefined, limitTicks: e.kind === 'climb' ? C.climb[e.course]?.limitTicks : undefined }
       if (e.kind === 'drop') setTimeout(() => { if (this.cur?.id === e.id && this.cur.phase === 'count') this.rules.show('drop', opts, left - 3800 + 600) }, 3800)
       else this.rules.show(e.kind, opts, left + 600)
     }
@@ -283,6 +284,31 @@ export class CoopEvents {
     this.hudT = 0
   }
 
+  /** How the event ended for us, said big (GTA's): the head, the line under it, gold / plain / red. */
+  private finale(kind: EventKind, me: Row, rows: Row[], boxes: number): { head: string; sub: string; tone: 'win' | 'fail' | '' } {
+    const nth = me.place ? `${ord(me.place)} place` : ''
+    const won = (head: string, sub = '') => ({ head, sub, tone: 'win' as const })
+    const failed = (head: string, sub: string) => ({ head, sub, tone: 'fail' as const })
+    switch (kind) {
+      case 'drop': return me.place === 1 ? won('Race won!') : me.place ? { head: nth, sub: 'only who gets there is paid', tone: '' } : failed('Race failed!', `${Math.floor(me.score)} of ${boxes} boxes — out of time`)
+      case 'race': {
+        const n = C.race[this.cur!.course].points.length, up = me.score > n
+        if (!up) return failed('Race failed!', `${Math.min(n, Math.floor(me.score))} of ${n} checkpoints — not up the tower in time`)
+        return me.place === 1 ? won('Race won!', 'first up the tower') : { head: nth, sub: 'up the tower', tone: '' }
+      }
+      case 'convoy': return me.place ? (me.place === 1 ? won('Convoy done!', `${Math.round(me.score)} s together`) : { head: nth, sub: `${Math.round(me.score)} s together`, tone: '' }) : failed('Convoy failed!', "didn't arrive in time")
+      case 'climb': return me.place === 1 ? won('Climb won!', `+${Math.round(me.score)} m — the highest`) : me.place ? { head: nth, sub: `+${Math.round(me.score)} m`, tone: '' } : failed('Climb failed!', 'never left the start')
+      case 'king': return me.place === 1 ? won('King of the hill!', `${Math.round(me.score)} s held`) : me.place ? { head: nth, sub: `${Math.round(me.score)} s held`, tone: '' } : failed('Hill lost!', 'never held it alone')
+      case 'hide': {
+        const hider = this.cur!.hider === me.sid
+        if (hider) return me.place === 1 ? won('Never found!', 'you win') : failed('Found!', 'they got within ' + K.hide.tagRadius + ' m')
+        if (me.place === 1) return won('Found them!', 'you win')
+        const first = rows.find((r) => r.place === 1)
+        return failed('Seek failed!', first && first.sid !== this.cur!.hider ? `${this.name(first.sid)} found them first` : 'not found in time')
+      }
+    }
+  }
+
   private onResult(rows: Row[], id: number): void {
     this.lastResult = rows
     const me = rows.find((r) => r.sid === this.h.session.me.sid)
@@ -293,13 +319,14 @@ export class CoopEvents {
     // (a drop race we weren't in: no card — it was theirs)
     if (kind === 'drop' && !me) return
     this.gates.hide()
-    // (a drop race: GTA's end first — "RACE WON! +300 ◆", a place, or not there — then the card with everyone's)
-    const late = kind === 'drop' ? 3200 : 0
+    // GTA's END FIRST (San Andreas' MISSION PASSED! / MISSION FAILED! — 2026-12-09, the user: "when you fail in a race
+    // give a message", every event): won in gold, a place, or FAILED in red with why — then the card with everyone's
+    const late = me ? 3200 : 0
     const boxes = kind === 'drop' ? C.drop[this.cur.course].boxes.length : 0
-    // (not there by the end: San Andreas' MISSION FAILED! — big, red — 2026-12-09)
-    if (kind === 'drop' && me) {
-      if (me.place) this.title2(me.place === 1 ? 'Race won!' : `${ord(me.place)} place`, me.pay ? `+${me.pay} ◆` : 'only who gets there is paid', late, me.place === 1 ? 'win' : '')
-      else this.title2('Race failed!', `${Math.floor(me.score)} of ${boxes} boxes — out of time`, late + 1400, 'fail')
+    const end = me ? this.finale(kind, me, rows, boxes) : null
+    if (me && end) {
+      const pay = me.pay ? `+${me.pay} ◆` : ''
+      this.title2(end.head, [end.sub, pay].filter(Boolean).join(' · '), late + (end.tone === 'fail' ? 1400 : 0), end.tone)
     }
     // the card: the places first, each one's score and pay — ours marked
     const score = (r: Row) => (kind === 'convoy' ? `${Math.round(r.score)} s together${r.place ? '' : " · didn't arrive"}` : kind === 'race' ? (r.place && r.score > C.race[this.cur!.course].points.length ? 'Up the tower' : `${Math.floor(r.score)} checkpoints`) : kind === 'drop' ? (r.score >= boxes ? 'There' : `${Math.floor(r.score)} / ${boxes} boxes`) : kind === 'climb' ? `+${Math.round(r.score)} m` : `${Math.round(r.score)} s`)
@@ -316,7 +343,7 @@ export class CoopEvents {
     // how it went, said: a win (shared at the top: a tie), a place, or out of time
     if (me) {
       const tie = me.place === 1 && rows.filter((r) => r.place === 1).length > 1
-      this.h.say(tie ? 'its_a_tie' : me.place === 1 ? 'you_win' : me.place ? 'congratulations' : 'time_over')
+      this.h.say(end?.tone === 'fail' ? 'time_over' : tie ? 'its_a_tie' : me.place === 1 ? 'you_win' : me.place ? 'congratulations' : 'time_over')
     }
     setTimeout(() => this.result.classList.remove('on'), late + R.resultTicks * TICK)
   }

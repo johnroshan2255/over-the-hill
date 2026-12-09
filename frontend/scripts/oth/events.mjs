@@ -181,6 +181,8 @@ const dry = (x, z) => !inBox(x, z) || H(x, z) > lake + 2 || (!inLake(x, z) && !n
 const startOk = (n, i, out = false) => (i === undefined || onMain(i)) && (out ? inPlay : inBox)(n[0], n[1]) && slope(n[0], n[1]) < 0.22 && dry(n[0], n[1])
 
 // ---- RACE TO THE TOWER: from each tower's foot back along the roads, the shortest way, to a start 700–1000 m off
+/** A climb's time limit (docs/events/CLIMB.md): the slope start → top at the spec's speed + the slack, kept in its range. */
+const climbLimit = (n, base, p) => { const L = Math.hypot(Math.hypot(p.x - n[0], p.z - n[1]), p.y - base); return Math.max(kinds.climb.limitMinTicks, Math.min(kinds.climb.limitMaxTicks, Math.round((L / kinds.climb.speedForLimit) * rules.tickHz) + kinds.climb.limitSlackTicks)) }
 const R = kinds.race
 const race = []
 for (const t of towers) {
@@ -215,7 +217,7 @@ for (const t of towers) {
     }
     points.push([r1(t.x), r1(t.z)])
     const a = nodes[way[0]], b = nodes[way[Math.min(way.length - 1, 5)]]
-    race.push({ name: `${t.name}${picks.length > 1 ? ` · ${'AB'[k]}` : ''}`, start: [r1(a[0]), r1(a[1])], heading: r1(Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]))), points, tower: { id: t.id, region: t.region, x: r1(t.x), z: r1(t.z), y: t.y }, road: Math.round(dist[s]), footOff: Math.round(off) })
+    race.push({ name: `${t.name}${picks.length > 1 ? ` · ${'AB'[k]}` : ''}`, start: [r1(a[0]), r1(a[1])], heading: r1(Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]))), points, tower: { id: t.id, region: t.region, x: r1(t.x), z: r1(t.z), y: t.y }, road: Math.round(dist[s]), footOff: Math.round(off), limitTicks: Math.round((dist[s] / R.speedForLimit) * rules.tickHz) + R.limitSlackTicks })
   }
 }
 
@@ -242,7 +244,7 @@ for (const p of apart(tops(16, 240, (x, z, h) => { const pr = h - ringMean(x, z,
   if (d > C.roadWithin) continue
   const n = nodes[s], near = meta.landmarks.filter((l) => l.kind !== 'tower').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
   const region = valleyTowers.slice().sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
-  climb.push({ name: `The top over ${near && Math.hypot(near.x - p.x, near.z - p.z) < 700 ? near.name : region.regionName}`, start: [r1(n[0]), r1(n[1])], base: r1(H(n[0], n[1])), peak: [r1(p.x), r1(p.z), r1(p.y)], rise: Math.round(p.y - H(n[0], n[1])), prominence: Math.round(p.s) })
+  climb.push({ name: `The top over ${near && Math.hypot(near.x - p.x, near.z - p.z) < 700 ? near.name : region.regionName}`, start: [r1(n[0]), r1(n[1])], base: r1(H(n[0], n[1])), peak: [r1(p.x), r1(p.z), r1(p.y)], rise: Math.round(p.y - H(n[0], n[1])), prominence: Math.round(p.s), limitTicks: climbLimit(n, H(n[0], n[1]), p) })
   if (climb.length >= 4) break
 }
 // (… and OUT IN THE OUTLAND — 2026-12-03: its summits by a road, one a region at most, searched coarser — its land is
@@ -270,7 +272,7 @@ const regionOf = (x, z) => towers.slice().sort((a, b) => Math.hypot(a.x - x, a.z
     if (d > C.roadWithin) continue
     used.add(region.region)
     const n = nodes[s], near = [...meta.landmarks, ...(meta.outland?.places ?? [])].filter((l) => l.kind !== 'tower' && l.name).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
-    climb.push({ name: `The top over ${near && Math.hypot(near.x - p.x, near.z - p.z) < 700 ? near.name : region.regionName}`, start: [r1(n[0]), r1(n[1])], base: r1(H(n[0], n[1])), peak: [r1(p.x), r1(p.z), r1(p.y)], rise: Math.round(p.y - H(n[0], n[1])), prominence: Math.round(p.s), out: true })
+    climb.push({ name: `The top over ${near && Math.hypot(near.x - p.x, near.z - p.z) < 700 ? near.name : region.regionName}`, start: [r1(n[0]), r1(n[1])], base: r1(H(n[0], n[1])), peak: [r1(p.x), r1(p.z), r1(p.y)], rise: Math.round(p.y - H(n[0], n[1])), prominence: Math.round(p.s), out: true, limitTicks: climbLimit(n, H(n[0], n[1]), p) })
   }
 }
 
@@ -541,8 +543,8 @@ if (process.argv.includes('--check')) {
   fs.writeFileSync(out, json)
   const secs = (t) => `${t / rules.tickHz} s`
   console.log(`proto/events.json: ${rules.order.join(', ')} — call ${secs(rules.callTicks)}, count ${secs(rules.countTicks)}, one every ${secs(rules.gapTicks)}`)
-  for (const c of race) console.log(`  race   ${c.name.padEnd(24)} ${String(c.road).padStart(4)} m of road, ${c.points.length} checkpoints, the tower ${c.footOff} m off the road`)
-  for (const c of climb) console.log(`  climb  ${c.name.padEnd(34)} ${c.rise} m to climb (it stands ${c.prominence} m out), the top at ${c.peak.map(Math.round).join(', ')}`)
+  for (const c of race) console.log(`  race   ${c.name.padEnd(24)} ${String(c.road).padStart(4)} m of road, ${c.points.length} checkpoints, the tower ${c.footOff} m off the road, limit ${secs(c.limitTicks)}`)
+  for (const c of climb) console.log(`  climb  ${c.name.padEnd(34)} ${c.rise} m to climb (it stands ${c.prominence} m out), the top at ${c.peak.map(Math.round).join(', ')}, limit ${secs(c.limitTicks)}`)
   for (const c of king) console.log(`  king   ${c.name.padEnd(34)} the top at ${c.top.map(Math.round).join(', ')}, a road ${c.roadOff} m off`)
   for (const c of hide) console.log(`  hide   ${c.name.padEnd(24)} from ${c.start.map(Math.round).join(', ')}`)
   for (const c of drop) console.log(`  drop   ${c.name.padEnd(28)} ${String(c.len).padStart(4)} m, ${c.boxes.length} boxes (every ${Math.round(c.len / c.boxes.length)} m), limit ${secs(c.limitTicks)}`)

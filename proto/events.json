@@ -33,7 +33,10 @@
     "climb": {
       "id": "climb",
       "name": "Hill climb",
-      "runTicks": 2400,
+      "speedForLimit": 4,
+      "limitSlackTicks": 600,
+      "limitMinTicks": 2400,
+      "limitMaxTicks": 6000,
       "bounds": 700,
       "summitRadius": 15,
       "airSlack": 2.5,
@@ -121,7 +124,8 @@
     "race": {
       "id": "race",
       "name": "Race to the tower",
-      "runTicks": 4800,
+      "speedForLimit": 9,
+      "limitSlackTicks": 1800,
       "endAfterFirstTicks": 600,
       "checkpointRadius": 22,
       "footRadius": 12,
@@ -272,7 +276,8 @@
           "y": 299.3
         },
         "road": 995,
-        "footOff": 45
+        "footOff": 45,
+        "limitTicks": 4011
       },
       {
         "name": "Eagle Point Tower · B",
@@ -294,7 +299,8 @@
           "y": 299.3
         },
         "road": 997,
-        "footOff": 45
+        "footOff": 45,
+        "limitTicks": 4014
       },
       {
         "name": "Lookout Peak",
@@ -316,7 +322,8 @@
           "y": 314.2
         },
         "road": 998,
-        "footOff": 31
+        "footOff": 31,
+        "limitTicks": 4017
       },
       {
         "name": "Fork Lookout · A",
@@ -338,7 +345,8 @@
           "y": 127.5
         },
         "road": 997,
-        "footOff": 122
+        "footOff": 122,
+        "limitTicks": 4015
       },
       {
         "name": "Fork Lookout · B",
@@ -360,7 +368,8 @@
           "y": 127.5
         },
         "road": 997,
-        "footOff": 122
+        "footOff": 122,
+        "limitTicks": 4016
       },
       {
         "name": "Ridge Lookout",
@@ -382,7 +391,8 @@
           "y": 83.6
         },
         "road": 997,
-        "footOff": 10
+        "footOff": 10,
+        "limitTicks": 4016
       },
       {
         "name": "Heron Ridge Tower · A",
@@ -404,7 +414,8 @@
           "y": 155.5
         },
         "road": 997,
-        "footOff": 136
+        "footOff": 136,
+        "limitTicks": 4015
       },
       {
         "name": "Heron Ridge Tower · B",
@@ -426,7 +437,8 @@
           "y": 155.5
         },
         "road": 998,
-        "footOff": 136
+        "footOff": 136,
+        "limitTicks": 4019
       },
       {
         "name": "Granite Watch",
@@ -448,7 +460,8 @@
           "y": 374.1
         },
         "road": 1000,
-        "footOff": 11
+        "footOff": 11,
+        "limitTicks": 4022
       },
       {
         "name": "Windy Gap Tower · A",
@@ -468,7 +481,8 @@
           "y": 422
         },
         "road": 708,
-        "footOff": 11
+        "footOff": 11,
+        "limitTicks": 3374
       },
       {
         "name": "Windy Gap Tower · B",
@@ -490,7 +504,8 @@
           "y": 422
         },
         "road": 997,
-        "footOff": 11
+        "footOff": 11,
+        "limitTicks": 4015
       },
       {
         "name": "Stag Ridge Lookout",
@@ -512,7 +527,8 @@
           "y": 385.3
         },
         "road": 996,
-        "footOff": 11
+        "footOff": 11,
+        "limitTicks": 4013
       },
       {
         "name": "Far Country Tower",
@@ -534,7 +550,8 @@
           "y": 314.2
         },
         "road": 997,
-        "footOff": 14
+        "footOff": 14,
+        "limitTicks": 4015
       },
       {
         "name": "Hawk's Rest",
@@ -556,7 +573,8 @@
           "y": 323.8
         },
         "road": 995,
-        "footOff": 11
+        "footOff": 11,
+        "limitTicks": 4012
       },
       {
         "name": "Cinder Top Lookout · A",
@@ -578,7 +596,8 @@
           "y": 351.4
         },
         "road": 997,
-        "footOff": 12
+        "footOff": 12,
+        "limitTicks": 4015
       },
       {
         "name": "Cinder Top Lookout · B",
@@ -600,7 +619,8 @@
           "y": 351.4
         },
         "road": 995,
-        "footOff": 12
+        "footOff": 12,
+        "limitTicks": 4012
       },
       {
         "name": "Lonesome Tower · A",
@@ -622,7 +642,8 @@
           "y": 347.5
         },
         "road": 1000,
-        "footOff": 11
+        "footOff": 11,
+        "limitTicks": 4021
       },
       {
         "name": "Lonesome Tower · B",
@@ -644,7 +665,8 @@
           "y": 347.5
         },
         "road": 993,
-        "footOff": 11
+        "footOff": 11,
+        "limitTicks": 4006
       },
       {
         "name": "High Meadow Watch",
@@ -666,7 +688,8 @@
           "y": 338.5
         },
         "road": 997,
-        "footOff": 11
+        "footOff": 11,
+        "limitTicks": 4016
       },
       {
         "name": "Thunder Knob Tower",
@@ -687,7 +710,8 @@
           "y": 349.4
         },
         "road": 932,
-        "footOff": 14
+        "footOff": 14,
+        "limitTicks": 3871
       },
       {
         "name": "Three Valleys Lookout",
@@ -709,7 +733,8 @@
           "y": 297.6
         },
         "road": 997,
-        "footOff": 13
+        "footOff": 13,
+        "limitTicks": 4016
       }
     ],
     "climb": [
@@ -719,7 +744,8 @@
         "base": 92.3,
         "peak": [-1146, -650, 322.6],
         "rise": 230,
-        "prominence": 180
+        "prominence": 180,
+        "limitTicks": 3504
       },
       {
         "name": "The top over Eagle Point",
@@ -727,7 +753,8 @@
         "base": 229.6,
         "peak": [806, -570, 322.5],
         "rise": 93,
-        "prominence": 170
+        "prominence": 170,
+        "limitTicks": 2427
       },
       {
         "name": "The top over Old Hut",
@@ -735,7 +762,8 @@
         "base": 113.9,
         "peak": [-954, 262, 271.9],
         "rise": 158,
-        "prominence": 157
+        "prominence": 157,
+        "limitTicks": 2962
       },
       {
         "name": "The top over Valley View",
@@ -743,7 +771,8 @@
         "base": 147.6,
         "peak": [918, 998, 269.7],
         "rise": 122,
-        "prominence": 132
+        "prominence": 132,
+        "limitTicks": 2455
       },
       {
         "name": "The top over Whitecrown",
@@ -752,7 +781,8 @@
         "peak": [3414, -4970, 1350],
         "rise": 757,
         "prominence": 745,
-        "out": true
+        "out": true,
+        "limitTicks": 4774
       },
       {
         "name": "The top over High Meadow",
@@ -761,7 +791,8 @@
         "peak": [-2218, -3786, 973.5],
         "rise": 638,
         "prominence": 678,
-        "out": true
+        "out": true,
+        "limitTicks": 4659
       },
       {
         "name": "The top over The Lonesome Hills",
@@ -770,7 +801,8 @@
         "peak": [-2762, 5078, 1068],
         "rise": 767,
         "prominence": 623,
-        "out": true
+        "out": true,
+        "limitTicks": 5201
       },
       {
         "name": "The top over Cinder Top",
@@ -779,7 +811,8 @@
         "peak": [5174, 374, 1013.5],
         "rise": 877,
         "prominence": 580,
-        "out": true
+        "out": true,
+        "limitTicks": 5909
       },
       {
         "name": "The top over Three Valleys",
@@ -788,7 +821,8 @@
         "peak": [1334, 3798, 801.3],
         "rise": 658,
         "prominence": 521,
-        "out": true
+        "out": true,
+        "limitTicks": 4835
       },
       {
         "name": "The top over Cloud Rest Shoulder",
@@ -797,7 +831,8 @@
         "peak": [-4458, 3894, 841.1],
         "rise": 546,
         "prominence": 491,
-        "out": true
+        "out": true,
+        "limitTicks": 3888
       },
       {
         "name": "The top over Windy Gap",
@@ -806,7 +841,8 @@
         "peak": [4790, 4214, 437],
         "rise": 319,
         "prominence": 265,
-        "out": true
+        "out": true,
+        "limitTicks": 3097
       },
       {
         "name": "The top over Stag Ridge",
@@ -815,7 +851,8 @@
         "peak": [-106, -2826, 386.1],
         "rise": 66,
         "prominence": 161,
-        "out": true
+        "out": true,
+        "limitTicks": 2546
       },
       {
         "name": "The top over The Giant's Gate",
@@ -824,7 +861,8 @@
         "peak": [5462, 5622, 314.2],
         "rise": 181,
         "prominence": 150,
-        "out": true
+        "out": true,
+        "limitTicks": 2671
       }
     ],
     "king": [

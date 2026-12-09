@@ -85,7 +85,7 @@ const put = async (p, x, z, ms = 350, h = 0) => { await p.evaluate((x, z, h) => 
 const sidOf = (p) => p.evaluate(() => window.__oth.coop.session.me.sid)
 const coins = (p) => p.evaluate(() => window.__oth.coins)
 const ev = (p) => p.evaluate(() => { const s = window.__oth.events?.state; return s ? { id: s.id, kind: s.kind, phase: s.phase, course: s.course, left: s.left, entrants: s.entrants, hider: s.hider, target: s.target } : null })
-const card = (p) => p.evaluate(() => { const c = document.querySelector('.oth-event'); return c?.classList.contains('on') ? { title: `${c.querySelector('b').textContent} · ${c.querySelector('small').textContent}`, line: c.querySelector('span').textContent, clock: c.querySelector('em').textContent, mine: c.classList.contains('mine') } : null })
+const card = (p) => p.evaluate(() => { const c = document.querySelector('.oth-event:not(.oth-solo)'); return c?.classList.contains('on') ? { title: `${c.querySelector('b').textContent} · ${c.querySelector('small').textContent}`, line: c.querySelector('span').textContent, clock: c.querySelector('em').textContent, mine: c.classList.contains('mine') } : null })
 const phaseAll = (ps, want, ms = 30000) => Promise.all(ps.map((p) => p.waitForFunction((want) => window.__oth.events?.state?.phase === want, { timeout: ms, polling: 100 }, want).then(() => true, () => false))).then((r) => r.every(Boolean))
 const noEvent = (p, ms = 30000) => p.waitForFunction(() => !window.__oth.events?.state, { timeout: ms, polling: 200 }).then(() => true, () => false)
 const call = (p, kind) => p.evaluate((kind) => window.__oth.coop.session.callEvent(kind).then(() => 'called', (e) => e.message), kind)
@@ -168,7 +168,7 @@ async function play(S, kind) {
   check(es.every((q) => q && q.id === e.id && q.kind === kind && q.course === e.course), `the same event on every screen (${kind} #${e?.course})`)
   const course = EV.courses[kind][e.course]
   const title = kind === 'drop' ? `Drop race · to ${course.to} · ${(course.len / 1000).toFixed(1)} km` : `${NAME[kind]} · ${course.name}`
-  await Promise.all(P.map((p) => p.waitForFunction(() => document.querySelector('.oth-event')?.classList.contains('on'), { timeout: 1500, polling: 100 }).catch(() => {})))
+  await Promise.all(P.map((p) => p.waitForFunction(() => document.querySelector('.oth-event:not(.oth-solo)')?.classList.contains('on'), { timeout: 1500, polling: 100 }).catch(() => {})))
   const cards = await Promise.all(P.map(card))
   check(cards.every((c) => c && c.title === title && (kind === 'drop' ? /Winner 300 ◆ — accept/.test(c.line) : /Drive into the ring to join/.test(c.line))), `the card everywhere: "${cards[1]?.title}" / "${cards[1]?.line}"`)
   console.log(`   ${course.name}${course.start ? ` — its start ${course.start.map(Math.round).join(', ')}` : ''}`)
@@ -353,7 +353,7 @@ const BODY = {
     const seen = await seek[0].evaluate((name) => { const o = window.__oth, a = [...o.coop.remotes.avatars.values()].find((q) => q.r.name === name); return { onMap: o.coop.remotes.list.some((q) => q.name === name), tag: a ? a.tag.style.display !== 'none' : null } }, S.N[hi])
     check(!seen.onMap && seen.tag === false, `off the seekers' map, no name tag (${JSON.stringify(seen)})`)
     check((await H.evaluate(() => window.__oth.coop.remotes.list.length)) === 2, 'the hider still sees both seekers')
-    await seek[0].waitForFunction(() => { const c = document.querySelector('.oth-event span'); return c && /Find /.test(c.textContent) }, { timeout: 60000, polling: 250 }).catch(() => {})
+    await seek[0].waitForFunction(() => { const c = document.querySelector('.oth-event:not(.oth-solo) span'); return c && /Find /.test(c.textContent) }, { timeout: 60000, polling: 250 }).catch(() => {})
     check(/Find /.test((await card(seek[0]))?.line ?? ''), `the head start over: "${(await card(seek[0]))?.line}"`)
     check(!(await seek[0].evaluate(() => window.__oth.car.held)), 'the seekers let go')
     if (S.mode === 'private') {
@@ -397,7 +397,7 @@ const BODY = {
     console.log(`   at the end: ${(await Promise.all(S.P.map(async (p) => `"${(await card(p))?.line ?? '—'}"`))).join(' · ')}`)
     // (one short of the end: where its game has it, and why — on foot, its car's state, the waypoint it waits for)
     for (const [i, p] of S.P.slice(0, 2).entries()) {
-      const why = await p.evaluate(() => { const o = window.__oth, c = o.car.pos, t = o.events.state?.target, d = o.car.damage; return { line: document.querySelector('.oth-event span')?.textContent, car: [Math.round(c.x), Math.round(c.z)], onFoot: o.onFoot, hero: o.onFoot ? [Math.round(o.hero.pos.x), Math.round(o.hero.pos.z)] : null, target: t ? [Math.round(t.x), Math.round(t.z)] : null, dmg: d ? { whole: d.whole, dead: d.dead, wrecked: d.wrecked } : null, passenger: !!o.passenger } })
+      const why = await p.evaluate(() => { const o = window.__oth, c = o.car.pos, t = o.events.state?.target, d = o.car.damage; return { line: document.querySelector('.oth-event:not(.oth-solo) span')?.textContent, car: [Math.round(c.x), Math.round(c.z)], onFoot: o.onFoot, hero: o.onFoot ? [Math.round(o.hero.pos.x), Math.round(o.hero.pos.z)] : null, target: t ? [Math.round(t.x), Math.round(t.z)] : null, dmg: d ? { whole: d.whole, dead: d.dead, wrecked: d.wrecked } : null, passenger: !!o.passenger } })
       if (/alone|Waypoint/.test(why.line ?? '')) console.log(`   (${S.N[i]} not there: ${JSON.stringify(why)})`)
     }
     check(/with the convoy/.test(mid?.a ?? ''), `halfway, A beside B: "${mid?.a}"`)

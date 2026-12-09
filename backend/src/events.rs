@@ -123,7 +123,9 @@ pub struct Pay {
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct RaceSpec {
-    pub run_ticks: u32,
+    /// (the course's limit is made from these — events.mjs: the road ÷ speed + the slack; kept here as read)
+    pub speed_for_limit: f32,
+    pub limit_slack_ticks: u32,
     pub end_after_first_ticks: u32,
     pub checkpoint_radius: f32,
     pub foot_radius: f32,
@@ -134,7 +136,11 @@ pub struct RaceSpec {
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ClimbSpec {
-    pub run_ticks: u32,
+    /// (the course's limit is made from these — events.mjs: the slope ÷ speed + the slack, kept to min … max)
+    pub speed_for_limit: f32,
+    pub limit_slack_ticks: u32,
+    pub limit_min_ticks: u32,
+    pub limit_max_ticks: u32,
     pub bounds: f32,
     pub summit_radius: f32,
     pub air_slack: f32,
@@ -212,6 +218,9 @@ pub struct RaceCourse {
     /// The checkpoints in order; the last is the tower's foot.
     pub points: Vec<[f32; 2]>,
     pub tower: Tower,
+    /// Its time limit: its road at the spec's speed + the slack (docs/events/RACE.md — 2026-12-09, was 4 min for all).
+    #[serde(rename = "limitTicks")]
+    pub limit_ticks: u32,
 }
 
 #[derive(Deserialize, Debug)]
@@ -221,6 +230,9 @@ pub struct ClimbCourse {
     /// The start ring's height (m): the climb is counted over it.
     pub base: f32,
     pub peak: [f32; 3],
+    /// Its time limit: the slope at the spec's speed + the slack, 2 – 5 min (docs/events/CLIMB.md — 2026-12-09).
+    #[serde(rename = "limitTicks")]
+    pub limit_ticks: u32,
 }
 
 #[derive(Deserialize, Debug)]
@@ -407,8 +419,8 @@ impl Specs {
 
     fn run_ticks(&self, k: Kind, c: usize) -> u32 {
         match k {
-            Kind::Race => self.kinds.race.run_ticks,
-            Kind::Climb => self.kinds.climb.run_ticks,
+            Kind::Race => self.courses.race[c].limit_ticks,
+            Kind::Climb => self.courses.climb[c].limit_ticks,
             Kind::King => self.kinds.king.run_ticks,
             Kind::Hide => self.kinds.hide.head_ticks + self.kinds.hide.run_ticks,
             Kind::Drop => self.courses.drop[c].limit_ticks,
@@ -1379,11 +1391,12 @@ mod tests {
             }
             assert!(tick < t0 + 10_000);
         }
-        // the standings came once a second, and midway had 3 ahead of 1 ahead of 2
+        // the standings came once a second: never 2 ahead of 1 or 1 ahead of 3, and on the way 3 ahead of 1 ahead of 2
+        // (which second each falls on follows the course's own limit — 2026-12-09: one may catch 1 and 2 level)
         assert!(stood.len() >= 5);
-        let mid = &stood[2];
-        let score = |sid: u32| mid.iter().find(|e| e.0 == sid).unwrap().1;
-        assert!(score(3) > score(1) && score(1) > score(2), "{mid:?}");
+        let score = |st: &Vec<(u32, f32, u8)>, sid: u32| st.iter().find(|e| e.0 == sid).unwrap().1;
+        for st in &stood[..4] { assert!(score(st, 3) >= score(st, 1) && score(st, 1) >= score(st, 2), "{st:?}") }
+        assert!(stood[..4].iter().any(|st| score(st, 3) > score(st, 1) && score(st, 1) > score(st, 2)), "{:?}", &stood[..4]);
         // the result: 3, 1, 2 — by when each stood on the deck; 4 left: no place, no pay
         let of = |sid: u32| rows.iter().find(|r| r.sid == sid).unwrap();
         assert_eq!((of(3).place, of(1).place, of(2).place, of(4).place), (1, 2, 3, 0));
@@ -1418,7 +1431,7 @@ mod tests {
                 break rows;
             }
         };
-        assert_eq!(tick - t0, s.kinds.race.run_ticks, "nobody up the ladder: the 4 minutes");
+        assert_eq!(tick - t0, c.limit_ticks, "nobody up the ladder: the course's own limit");
         let of = |sid: u32| rows.iter().find(|r| r.sid == sid).unwrap();
         assert_eq!((of(2).place, of(2).pay), (1, 160), "2 got furthest along the road");
         assert_eq!((of(1).place, of(1).pay), (0, 40), "1 passed no checkpoint: a share for staying, no place");
@@ -1459,7 +1472,7 @@ mod tests {
                 break rows;
             }
         };
-        assert_eq!(tick - t0, s.kinds.climb.run_ticks, "two minutes");
+        assert_eq!(tick - t0, c.limit_ticks, "the course's own limit");
         let of = |sid: u32| rows.iter().find(|r| r.sid == sid).unwrap();
         assert_eq!((of(1).place, of(2).place), (1, 2));
         assert!((of(1).score - (far * 0.3 * 0.4 + 0.5)).abs() < 0.5, "{} m over the start", of(1).score);

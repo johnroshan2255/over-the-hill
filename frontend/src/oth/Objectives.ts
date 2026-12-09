@@ -90,6 +90,8 @@ export class Objectives {
   }
 
   get tutorial(): boolean { return this.stage !== 'off' }
+  /** (the tips kept as seen — once) */
+  private marked = false
   /** What to do now and which region it's about (QuestLog.ts). */
   get current(): { head: string; text: string; sub: string; region: number } { return this.cur }
   get trackedRegion(): number | null { return this.tracked }
@@ -115,6 +117,10 @@ export class Objectives {
     // (shown / hidden the frame it changes — a class compared, nothing written otherwise: the quests closing, the
     //  tour's light on it the next moment)
     if (this.line.classList.contains('on') === hidden) { this.line.classList.toggle('on', !hidden); this.lineT = 0; if (!hidden) this.placeLine() }
+    // (the first-game tips ONCE A PLAYER — 2026-12-09, the user: "only shows once per player, in solo or even in
+    //  co-op": kept as seen the first frame they're on the screen; this game's go on to their end, no later game
+    //  shows them — solo or co-op, a new game or not)
+    if (!this.marked && this.tutorial && !hidden) { this.marked = true; try { localStorage.setItem(KEY, 'done') } catch { /* (not kept) */ } }
     // (the tips' clock stands while they're hidden — how to play up, a scene, the map)
     if (!hidden) this.stageT += dt
     if (this.freshT > 0 && !hidden && (this.freshT -= dt) <= 0) this.line.classList.remove('fresh')

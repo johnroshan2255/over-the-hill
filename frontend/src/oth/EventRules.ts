@@ -12,6 +12,8 @@ import type { EventKind } from '../net/wire'
 const K = EVENTS.kinds, TICK_S = 1 / EVENTS.rules.tickHz
 const secs = (t: number) => Math.round(t * TICK_S)
 const mins = (t: number) => `${Math.round((t * TICK_S) / 60)} min`
+/** (a course's own clock, exact — 2:55) */
+const mss = (t: number) => { const s = Math.round(t * TICK_S); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 
 /** The pictures: 24 × 24, drawn in strokes (currentColor). */
 const ICON: Record<string, string> = {
@@ -38,10 +40,10 @@ const svg = (k: string) => `<svg viewBox="0 0 24 24" width="26" height="26" fill
 
 type Tile = [icon: string, words: string]
 /** Each event's three (four words at most each — they're read in a glance, not studied). */
-export function rulesOf(kind: EventKind, opts: { hider?: boolean; to?: string } = {}): { name: string; tiles: Tile[] } {
+export function rulesOf(kind: EventKind, opts: { hider?: boolean; to?: string; limitTicks?: number } = {}): { name: string; tiles: Tile[] } {
   switch (kind) {
     case 'race': return { name: K.race.name, tiles: [['ring', 'Every checkpoint, in order'], ['ladder', 'Out, up the tower'], ['trophy', 'First on top wins']] }
-    case 'climb': return { name: K.climb.name, tiles: [['peak', 'Get as high as you can'], ['boot', 'Drive, then on foot'], ['clock', `${mins(K.climb.runTicks)} · highest wins`]] }
+    case 'climb': return { name: K.climb.name, tiles: [['peak', 'Get as high as you can'], ['boot', 'Drive, then on foot'], ['clock', `${mss(opts.limitTicks ?? K.climb.limitMinTicks)} · highest wins`]] }
     case 'king': return { name: K.king.name, tiles: [['crown', 'Hold the ring, in your car'], ['push', 'Two in it: push them out'], ['clock', `${mins(K.king.runTicks)} · longest wins`]] }
     case 'hide': return opts.hider
       ? { name: 'You hide', tiles: [['eyeoff', `${secs(K.hide.headTicks)} s head start`], ['area', 'Stay in the area'], ['clock', `${mins(K.hide.runTicks)} unfound: you win`]] }
@@ -73,7 +75,7 @@ export class RulesCard {
   }
   get isOn(): boolean { return this.el.classList.contains('on') }
 
-  show(kind: EventKind, opts: { hider?: boolean; to?: string } = {}, ms = 6000): void {
+  show(kind: EventKind, opts: { hider?: boolean; to?: string; limitTicks?: number } = {}, ms = 6000): void {
     const r = rulesOf(kind, opts)
     const head = document.createElement('b')
     head.textContent = r.name
