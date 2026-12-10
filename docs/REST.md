@@ -1,4 +1,4 @@
-# The film's drive and score, the World Tree, the land from above, the falls, the clouds, the stalls (2026-12-10 — not committed)
+# The film's drive and score, the World Tree, the land from above, the falls, the clouds, the stalls (2026-12-10 — committed e5c5430, pushed, branch `outland-handbaked`)
 
 START HERE. The user, on the film: *"the video does not include any driving, and the World Tree is just a big blob, not
 a tree"*; *"from the top the terrain looks filled with grass and things [in another game's video] — ours a random green
@@ -56,6 +56,19 @@ music in the initial video; add a different vibe and lots of rock texture near t
   0.000 m); the music measured at the speakers' side (−33 dB at dawn, −20 dB at the title, −27 dB in the drive; the
   game's music in after); `npm test`; `events.mjs --check` up to date; `cargo test` (67 passed); `zfightbuilt.mjs`
   (0.50 m², as before); `sheets.mjs` (the crown's cores closed); the production build.
+- **Left, in order:**
+  1. **1000+ fps at ULTRA on this laptop — the user's target, NOT met (280–500).** The renderer project in
+     `docs/PERF.md` (2026-12-10): the static kit merged into fewer draws, WebGPU render bundles for what doesn't
+     change, `Scene.sync` skipping hidden subtrees, then the GPU's 1.2 ms. Waiting on the user's go-ahead — it
+     touches `src/oth/gfx` throughout. Measure with `abq.mjs` (ULTRA, 1920 × 1080, uncapped, interleaved).
+  2. The user's eye on the film (its drive, its score) and the World Tree, the land from above, the falls and the
+     clouds in their own Chrome (`?save=0`).
+  3. The film and the new clumps on a phone (60 fps there): `introshots.mjs PLAY=1` on the phone profile, then the
+     real one (`docs/PLAN_phone_test.md`).
+  4. From before: the striped road (waiting on the user's spot); the hero flock from Blender if the code's geese
+     aren't enough.
+- **A/B switches** (each the old way): `?introdrive=0` the film's glide, `?wtcrown=0`, `?wtstones=0`, `?tufts=0`,
+  `?whitewater=0`, `?fallfoot=0`, `?intro=1` the film every time, `?intro=0` never.
 
 # (before it) The opening film and Hank's helper (2026-12-09, late)
 
