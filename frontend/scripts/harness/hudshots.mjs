@@ -1,10 +1,11 @@
 // hudshots.mjs [outDir] — WHAT THE PLAYER SEES (2026-12-03, the user: "the screen is filled with a lot of things that
 // prevent our view … make sure all compact"): stills of the screens that matter, on a DESKTOP (1280×720) and a PHONE
 // (Pixel 5 held landscape, touch), and how much of the screen the HUD covers in each (the boxes of what's shown):
-//   1 the first game — the title's PLAY, then the tutorial's first steps
+//   1 the first game — the title's PLAY, the opening film skipped, then the helper (Hank and his checklists) done
 //   2 driving, the tutorial done
 //   3 co-op: an event called (its rules), the count, GO
-// It runs the server itself (a scratch database) on :5280.   env: PORT (5200), SERVER (the release binary), ONLY=desk|phone
+// It runs the server itself (a scratch database) on :5280.   env: PORT (5200), SERVER (the release binary), ONLY=desk|phone,
+// SOLO=1 (the first game only — no server)
 import puppeteer, { KnownDevices } from 'puppeteer-core'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -20,9 +21,10 @@ const ANGLE = process.platform === 'win32' ? 'd3d11' : process.platform === 'dar
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const EV = JSON.parse(fs.readFileSync(new URL('../../../proto/events.json', import.meta.url), 'utf8'))
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oth-hud-'))
-const server = spawn(SERVER, [], { env: { ...process.env, OVERHILL_ADDR: '127.0.0.1:5280', OVERHILL_DB: path.join(tmp, 'game.db'), OVERHILL_MAPS: path.resolve('public/oth'), OVERHILL_DRAIN_SECS: '0', OVERHILL_ADMIN: 'hud-admin-token', RUST_LOG: 'warn' }, stdio: ['ignore', 'inherit', 'inherit'] })
-process.on('exit', () => { try { server.kill('SIGKILL') } catch { /* gone */ } })
-for (let i = 0; i < 100; i++) { try { if ((await fetch('http://127.0.0.1:5280/health')).ok) break } catch { /* not yet */ } await sleep(100) }
+const SOLO = !!process.env.SOLO // (SOLO=1: the first game only — no server, no co-op)
+const server = SOLO ? null : spawn(SERVER, [], { env: { ...process.env, OVERHILL_ADDR: '127.0.0.1:5280', OVERHILL_DB: path.join(tmp, 'game.db'), OVERHILL_MAPS: path.resolve('public/oth'), OVERHILL_DRAIN_SECS: '0', OVERHILL_ADMIN: 'hud-admin-token', RUST_LOG: 'warn' }, stdio: ['ignore', 'inherit', 'inherit'] })
+process.on('exit', () => { try { server?.kill('SIGKILL') } catch { /* gone */ } })
+for (let i = 0; i < (SOLO ? 0 : 100); i++) { try { if ((await fetch('http://127.0.0.1:5280/health')).ok) break } catch { /* not yet */ } await sleep(100) }
 const api = async (method, p, body, token) => {
   const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined })
   const j = await r.json().catch(() => null)
@@ -84,42 +86,81 @@ for (const kind of kinds) {
     }
     await sleep(4000)
     await shot(p, `${kind}_1_start`)
-    // THE TOUR (Tour.ts): each step as it shows, then done the way a player would — the glance waits itself out
+    // THE FILM (Intro.ts): a new game opens with it — a held finger or Space skips it
+    if (await p.evaluate(() => window.__oth.intro?.on)) {
+      await sleep(2500)
+      await shot(p, `${kind}_1_film`)
+      if (device) {
+        await p.evaluate(() => document.querySelector('canvas')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: 300, clientY: 200 })))
+        await sleep(900)
+        await p.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9, pointerType: 'touch' })))
+      } else { await p.keyboard.down('Space'); await sleep(900); await p.keyboard.up('Space') }
+      await p.waitForFunction(() => !window.__oth.intro.on, { timeout: 8000, polling: 100 }).catch(() => errs.push('the film not skipped'))
+      await sleep(1500)
+    }
+    // THE HELPER (Tour.ts): Hank's lines; each checklist done the way a player would — a shot as each list comes up
     const press = async (code, ms = 120) => { await p.keyboard.down(code); await sleep(ms); await p.keyboard.up(code) }
     const pad = (k, ms = 150) => p.evaluate(async (k, ms) => { const e = document.querySelector(`.oth-touch [data-k="${k}"]`); if (!e) return; e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await new Promise((r) => setTimeout(r, ms)); e.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })) }, k, ms)
-    const tap = (sel) => p.evaluate((sel) => { const e = document.querySelector(sel); e?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); e?.click?.() }, sel)
+    // (a finger dragged over the game — ChaseCam's touch look; two for a pinch)
+    const drag = (dx, dy) => p.evaluate(async (dx, dy) => {
+      const c = document.querySelector('canvas'), x = innerWidth / 2, y = innerHeight / 2, ev = (t, o) => new PointerEvent(t, { bubbles: true, pointerType: 'touch', ...o })
+      c.dispatchEvent(ev('pointerdown', { pointerId: 11, clientX: x, clientY: y }))
+      for (let k = 1; k <= 10; k++) { window.dispatchEvent(ev('pointermove', { pointerId: 11, clientX: x + (dx * k) / 10, clientY: y + (dy * k) / 10 })); await new Promise((r) => setTimeout(r, 16)) }
+      window.dispatchEvent(ev('pointerup', { pointerId: 11 }))
+    }, dx, dy)
+    const pinch = (out) => p.evaluate(async (out) => {
+      const c = document.querySelector('canvas'), x = innerWidth / 2, y = innerHeight / 2, ev = (t, o) => new PointerEvent(t, { bubbles: true, pointerType: 'touch', ...o })
+      c.dispatchEvent(ev('pointerdown', { pointerId: 21, clientX: x - 60, clientY: y })); c.dispatchEvent(ev('pointerdown', { pointerId: 22, clientX: x + 60, clientY: y }))
+      for (let k = 1; k <= 10; k++) { window.dispatchEvent(ev('pointermove', { pointerId: 22, clientX: x + 60 + (out ? -5 : 8) * k, clientY: y })); await new Promise((r) => setTimeout(r, 16)) }
+      window.dispatchEvent(ev('pointerup', { pointerId: 21 })); window.dispatchEvent(ev('pointerup', { pointerId: 22 }))
+    }, out)
+    const mouse = async (dx, dy) => { await p.mouse.move(640, 360); for (let k = 1; k <= 12; k++) { await p.mouse.move(640 + (dx * k) / 12, 360 + (dy * k) / 12); await sleep(16) } }
     const seen = []
-    for (let k = 0; k < 14; k++) {
+    let saidShot = false
+    for (let k = 0; k < 240; k++) {
       const st = await p.evaluate(() => window.__oth.tour.step)
       if (!st) break
-      seen.push(st.word)
-      await shot(p, `${kind}_1_tour${st.i + 1}_${st.word.replace(/[^a-z]+/gi, '').toLowerCase()}`)
-      const w = st.word.toLowerCase()
-      if (st.auto) await sleep(4000)
-      else if (device) {
-        if (/gas/.test(w)) await pad('gas', 1400)
+      if (!saidShot) { saidShot = true; await sleep(1500); await shot(p, `${kind}_1_hank`) }
+      const todo = st.list.find((i) => !i.done)
+      if (!todo) { await sleep(300); continue }
+      if (!seen.includes(st.list[0].label)) { seen.push(st.list[0].label); await sleep(700); await shot(p, `${kind}_1_list${seen.length}_${st.list[0].label.replace(/[^a-z]+/gi, '').toLowerCase()}`) }
+      const w = todo.label.toLowerCase()
+      if (device) {
+        if (w === 'look left') await drag(-200, 0)
+        else if (w === 'look right') await drag(200, 0)
+        else if (w === 'look up') await drag(0, -120)
+        else if (w === 'look down') await drag(0, 120)
+        else if (w === 'zoom in') await pinch(false)
+        else if (w === 'zoom out') await pinch(true)
+        else if (/drive/.test(w)) await pad('gas', 1400)
         else if (/steer/.test(w)) { await pad('left'); await pad('right') }
         else if (/brake/.test(w)) await pad('brake', 900)
-        else if (/quests/.test(w)) await tap('.oth-obj.on')
-        else if (/close/.test(w)) await tap('.oth-quest .q-close')
+        else if (/open the map/.test(w)) { await p.evaluate(() => document.querySelector('.oth-radar-box')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await sleep(900); await shot(p, `${kind}_1_map`) }
+        else if (/close/.test(w)) await p.evaluate(() => document.querySelector('.oth-map-close')?.click())
       } else {
-        if (/^drive/.test(w)) await press('KeyW', 1300)
+        if (w === 'look left') await mouse(-220, 0)
+        else if (w === 'look right') await mouse(220, 0)
+        else if (w === 'look up') await mouse(0, -130)
+        else if (w === 'look down') await mouse(0, 130)
+        else if (w === 'zoom in') await p.mouse.wheel({ deltaY: -120 })
+        else if (w === 'zoom out') await p.mouse.wheel({ deltaY: 120 })
+        else if (/^drive/.test(w)) await press('KeyW', 1300)
         else if (/steer/.test(w)) { await press('KeyA'); await press('KeyD') }
         else if (/brake/.test(w)) await press('KeyS', 900)
-        else if (/map/.test(w)) await press('Tab')
-        else if (/quests|close/.test(w)) await press('KeyJ')
+        else if (/open the map/.test(w)) { await press('Tab'); await sleep(900); await shot(p, `${kind}_1_map`) }
+        else if (/close/.test(w)) await press('Tab')
       }
-      await sleep(700)
+      await sleep(500)
     }
     const left = await p.evaluate(() => window.__oth.tour.step)
-    console.log(`   the tour's steps: ${seen.join(' → ')} — ${left ? `STUCK at "${left.word}"` : 'done'}`)
-    if (left) errs.push(`the tour stuck at ${left.word}`)
+    console.log(`   the helper's lists: ${seen.join(' → ')} — ${left ? `STUCK at "${left.say}" (${left.list.filter((i) => !i.done).map((i) => i.label).join(', ')})` : 'done'}`)
+    if (left) errs.push(`the helper stuck at ${left.say}`)
     await sleep(1500)
     await shot(p, `${kind}_1_after`)
     await b.close()
   }
   // ---- 2 + 3 co-op: two players; driving; an event called, the count, GO
-  {
+  if (!SOLO) {
     const [a1, a2] = [await api('POST', '/v1/players', { name: 'Asha' }), await api('POST', '/v1/players', { name: 'Ravi' })]
     const W = await api('POST', '/v1/worlds', { name: 'Look', visibility: 'invite' }, a1.token)
     await api('POST', '/v1/worlds/join', { code: W.code }, a2.token)
@@ -159,5 +200,5 @@ for (const kind of kinds) {
   }
 }
 console.log(`\npage errors: ${errs.length} ${[...new Set(errs)].join(' | ').slice(0, 300)}`)
-server.kill()
+server?.kill()
 process.exit(0)

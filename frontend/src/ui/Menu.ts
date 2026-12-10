@@ -32,6 +32,8 @@ export interface MenuHandlers {
   onHowTo?: () => void
   /** THE TUTORIAL played again (the pause menu's — Tour.ts) */
   onTutorial?: () => void
+  /** the tutorial running now: the entry SKIPS it instead */
+  tutorialOn?: () => boolean
   /** Pause: back to the game. */
   onResume?: () => void
   /** Pause: save and restart with the new settings, at the same spot. */
@@ -241,7 +243,7 @@ export class Menu {
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
         ...(this.h.onHowTo ? [{ label: 'How to play', go: () => this.h.onHowTo?.() }] : []),
-        ...(this.h.onTutorial ? [{ label: 'Tutorial', note: 'play it again', go: () => this.h.onTutorial?.() }] : []),
+        ...(this.h.onTutorial ? [this.h.tutorialOn?.() ? { label: 'Skip tutorial', go: () => this.h.onTutorial?.() } : { label: 'Tutorial', note: 'play it again', go: () => this.h.onTutorial?.() }] : []),
         { label: 'Apply & restart', note: 'here', go: () => this.h.onRestart?.() },
         { label: 'Quit to title', go: () => this.h.onQuit?.() },
       ]

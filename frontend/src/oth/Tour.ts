@@ -1,283 +1,317 @@
 /**
- * THE TOUR — the first game's tutorial (2026-11-29, the user: "like a new website after you make an account — next,
- * next, or skip; and when it asks you to press W, A, S or D, nothing else works until you do it or skip — like Genshin
- * Impact's start").
+ * THE FIRST GAME's HELPER (2026-12-09 — the user, with a capture of a calm opening for reference: "make the helper like
+ * that, and the quest like that — simple and elegant; we are complicating everything"). Before it (2026-11-29 / 12-03):
+ * a cover over the screen, every key held back but the one taught, the HUD outlined — all gone. Now, as there:
  *
- * 2026-12-03 (the user: "helpers need to be clear and concise, not just some text in a box — players won't read most
- * of the time"): LEARNED BY DOING, nothing to read —
- *  - a GLANCE first (3.5 s, on its own): the HUD's parts each outlined with a word on it — MAP, QUEST, ◆ MONEY …;
- *    the game's own screen under it, not dimmed;
- *  - then the DO steps, Genshin's prompt low in the middle: the KEYS big (lit while held, a bar filling for a hold),
- *    ONE word for what they do, a hint of three words at most — and ONLY those keys reach the game (`gate`, asked
- *    before anything else: main.ts) till it's done; on a phone the pad it's about is the one hole in the cover. Esc
- *    still pauses (the browser keeps it); a key let go always goes through;
- *  - the last: FOLLOW ♜ over the quest, gone by itself.
- * Dots say how far along; SKIP ✕ ends it, any time. Kept once played or skipped (`oth.tour`); the pause menu plays it
- * again.
+ *  - ONE VOICE: Hank (the valley's garages are his — Hank's Garage, Hank's Repairs) on the radio — a line at a time in
+ *    a small card high in the middle, under the compass: his face, his name, the words typed out; a click on it moves on;
+ *  - a CHECKLIST on the left, under the quest line: what to do, each with its key — ticked as it's DONE (the camera
+ *    turned each way and zoomed, W held, A and D, S; the map opened and closed). Nothing is held back: the game plays
+ *    as ever all along — the list only watches;
+ *  - THE QUEST in his words: the first tower to climb — then the quest line under the minimap takes it on; and as the
+ *    first-game tips move on (Objectives.ts — at the tower's region, its notes done, its fog lifted) he says what's
+ *    next (`say`).
+ *
+ * Kept as seen once it starts (`oth.tour` — a NEW GAME erases it, save.ts); the pause menu plays it again, or skips it.
  */
 export interface TourHost {
   touch: boolean
   mapOpen(): boolean
-  questOpen(): boolean
   paused(): boolean
-  /** the tour ended: played through (true) or skipped */
+  /** something holds the screen (the garage, a scene, a menu): the card waits, hidden */
+  busy(): boolean
+  /** the player's own turns of the camera so far (ChaseCam.moved) */
+  moved(): { left: number; right: number; up: number; down: number; zin: number; zout: number }
+  /** the car's speed, m/s (a gamepad's drive ticks DRIVE by it) */
+  speed(): number
+  /** the first tower the quest is for (its name) */
+  tower(): string
+  /** the quest line: shown fresh (its detail out again) */
+  quest(): void
+  /** a sound: a box ticked, Hank's radio */
+  sound(s: 'tick' | 'radio'): void
+  /** the helper ended: played through (true) or skipped */
   onEnd(completed: boolean): void
 }
 
-interface Step {
-  /** what's lit: the first of these on screen (none: nothing) */
-  at?: string[]
-  /** the ONE word (or two) for what this step teaches */
-  word: string
-  /** a hint under it — three words at most */
-  hint?: string
-  /** DO: the keys that reach the game (the rest held back) — or, on a phone, the pads that matter (data-k) */
-  keys?: string[]
-  pads?: string[]
-  /** the keys shown as caps: "code|label" */
-  caps?: string[]
-  /** done: any of these held this long (s) */
-  hold?: [string[], number]
-  /** done: each of these pressed once */
-  all?: string[]
-  /** done: any of these pressed */
-  any?: string[]
-  /** done: the game says so (the map open, the quests closed …) */
-  until?: (h: TourHost) => boolean
-  /** done by itself after this long (s) — and nothing held back meanwhile: the GLANCE, the last word */
-  auto?: number
-  /** THE GLANCE: these parts of the HUD outlined, each with its word */
-  tags?: [sel: string[], word: string][]
+/** A thing to do: its key(s) and words; done when `done` says so (from where it was when the list came up). */
+interface Item { caps: string[]; label: string; done: (w: Watch) => boolean }
+/** What the lists watch: the camera's turns since the list came up, the keys and pads held and pressed. */
+interface Watch {
+  m: { left: number; right: number; up: number; down: number; zin: number; zout: number }
+  held: (k: string) => number
+  hit: (k: string) => boolean
+  speed: number
+  map: boolean
+  mapWas: boolean
 }
+/** A beat of the script: a line said, a list put up (the next beat waits for it), and Hank's nudge if it's slow. */
+interface Beat { say: string; list?: Item[]; nudge?: string; quest?: boolean }
 
 const SEEN = 'oth.tour'
+/** Hank's face: drawn here (a cap, a grey beard — the palette's amber) — no image to load. */
+const FACE = '<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" fill="#2a241d"/><path d="M5 48c2-9 10-13 19-13s17 4 19 13z" fill="#3a5878"/><path d="M20 29h8v8h-8z" fill="#a8774f"/><ellipse cx="24" cy="23.5" rx="9.6" ry="11" fill="#c8946a"/><path d="M14.5 23.5c.3 9.5 4.6 13.6 9.5 13.6s9.2-4.1 9.5-13.6c-2.3 4.1-5.6 5.7-9.5 5.7s-7.2-1.6-9.5-5.7z" fill="#a7a197"/><path d="M19.3 27.6c1.6-1.5 3.6-1.2 4.7-.5 1.1-.7 3.1-1 4.7.5-1.6 1.2-3.6 1-4.7.6-1.1.4-3.1.6-4.7-.6z" fill="#7f7a71"/><circle cx="20.4" cy="22.2" r="1.15" fill="#2a1d14"/><circle cx="27.6" cy="22.2" r="1.15" fill="#2a1d14"/><path d="M18.3 19.7h4.3M25.4 19.7h4.3" stroke="#6f6a62" stroke-width="1.4" stroke-linecap="round"/><path d="M13.6 18.6C13.6 10 18.4 6.6 24 6.6s10.4 3.4 10.4 12z" fill="#f2a93b"/><path d="M12 18.2h24l-1.4 2.6H13.4z" fill="#b87a1c"/><circle cx="24" cy="12" r="1.6" fill="#b87a1c"/></svg>'
 
 export class Tour {
-  private readonly cover: HTMLDivElement
-  private readonly blocks: HTMLDivElement[] = []
-  private readonly ring: HTMLDivElement
   private readonly card: HTMLDivElement
-  /** (the glance's outlines and words) */
-  private readonly tagEls: HTMLDivElement[] = []
-  private steps: Step[] = []
+  private readonly text: HTMLElement
+  private readonly listEl: HTMLDivElement
+  private beats: Beat[] = []
   private i = -1
-  private readonly held = new Set<string>()
-  private readonly hit = new Set<string>()
-  private acc = 0
+  private open = false
+  // the line on the card: what it says, how much of it is out, how long it has stood
+  private line = ''
+  private shown = 0
+  private stood = 0
+  private queue: string[] = []
+  private saying = false
+  // the list up, its items' state, the watch's start, how long it has waited
+  private list: Item[] | null = null
+  private ticked: boolean[] = []
+  private listT = 0
+  private nudged = false
+  private listDone = -1
+  private base = { left: 0, right: 0, up: 0, down: 0, zin: 0, zout: 0 }
+  private readonly heldT = new Map<string, number>()
+  private readonly down = new Set<string>()
+  private readonly hits = new Set<string>()
+  private mapWas = false
   private placeT = 0
 
   constructor(private readonly h: TourHost) {
-    this.cover = document.createElement('div')
-    this.cover.className = 'oth-tour'
-    for (let k = 0; k < 4; k++) { const b = document.createElement('div'); b.className = 'tr-block'; this.cover.appendChild(b); this.blocks.push(b) }
-    this.ring = document.createElement('div')
-    this.ring.className = 'tr-ring'
     this.card = document.createElement('div')
-    this.card.className = 'tr-card'
-    this.cover.append(this.ring, this.card)
-    this.ring.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.nudge() })
-    // (the cover takes every click but the card's — and, on a phone's DO step, the hole's)
-    for (const b of this.blocks) b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.nudge() })
-    this.card.addEventListener('pointerdown', (e) => {
-      e.stopPropagation()
-      const t = e.target as HTMLElement
-      e.preventDefault()
-      if (t.closest('.tr-skip')) this.end(false)
-      // (the glance, the last word: a tap on the card moves on)
-      else if (this.steps[this.i]?.auto) this.next()
-    })
-    // (a phone's pads pressed through the hole: what a DO step watches)
+    this.card.className = 'oth-hank'
+    this.card.innerHTML = `<i>${FACE}</i><div><small>Hank · on the radio</small><p></p></div>`
+    this.text = this.card.querySelector('p')!
+    this.card.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.hurry() })
+    this.listEl = document.createElement('div')
+    this.listEl.className = 'oth-todo'
+    // (a phone's pads: what the drive list watches — pressed through, never taken)
     const padOf = (e: Event) => ((e.target as HTMLElement | null)?.closest?.('[data-k]') as HTMLElement | null)?.dataset.k
-    document.addEventListener('pointerdown', (e) => { const k = padOf(e); if (k && this.isOpen) { this.held.add('pad:' + k); this.hit.add('pad:' + k) } }, true)
-    for (const t of ['pointerup', 'pointercancel', 'pointerleave']) document.addEventListener(t, (e) => { const k = padOf(e); if (k) this.held.delete('pad:' + k) }, true)
-    addEventListener('resize', () => { if (this.isOpen) this.place() })
-    document.body.appendChild(this.cover)
+    document.addEventListener('pointerdown', (e) => { const k = padOf(e); if (k) { this.down.add('pad:' + k); this.hits.add('pad:' + k) } }, true)
+    for (const t of ['pointerup', 'pointercancel', 'pointerleave']) document.addEventListener(t, (e) => { const k = padOf(e); if (k) this.down.delete('pad:' + k) }, true)
+    document.body.append(this.card, this.listEl)
   }
 
-  get isOpen(): boolean { return this.i >= 0 }
+  get isOpen(): boolean { return this.open }
   static get due(): boolean { try { return localStorage.getItem(SEEN) !== 'done' } catch { return false } }
-  /** (the harness) the step on now: its word, and how many there are */
-  get step(): { i: number; n: number; word: string; auto: boolean } | null {
-    const s = this.steps[this.i]
-    return s ? { i: this.i, n: this.steps.length, word: s.word, auto: !!s.auto } : null
+  /** (the harness) the beat on now, how many; what the card says; the list's items and which are ticked */
+  get step(): { i: number; n: number; say: string; list: { label: string; done: boolean }[] } | null {
+    if (!this.open) return null
+    return { i: this.i, n: this.beats.length, say: this.line, list: (this.list ?? []).map((it, k) => ({ label: it.label, done: this.ticked[k] })) }
   }
 
   start(): void {
-    // (ONCE A PLAYER — 2026-12-09, the user: "keep a mark of the player's first game, so the initial helper only shows
-    //  once per player, in solo or even in co-op"): kept as seen the moment it starts, not only played through or
-    //  skipped — a game left halfway never brings it back; a NEW GAME does (since that night — save.ts). The pause menu's
-    //  TUTORIAL plays it again any time.
+    // (kept as seen the moment it starts — a game left halfway never brings it back; a NEW GAME does — save.ts)
     try { localStorage.setItem(SEEN, 'done') } catch { /* (not kept) */ }
-    this.steps = this.h.touch ? TOUCH : DESK
+    this.beats = script(this.h.touch, this.h.tower())
     this.i = -1
-    this.held.clear()
-    document.body.classList.add('oth-touring')
-    this.cover.classList.add('on')
+    this.open = true
+    this.queue = []
+    document.body.classList.add('oth-guide')
     this.next()
   }
 
-  /** THE GATE (main.ts asks it first, for every key): false — the key never reaches the game. */
-  gate(e: KeyboardEvent): boolean {
-    if (!this.isOpen) return true
-    if (e.type === 'keyup') { this.held.delete(e.code); return true }
-    if (this.h.paused() || e.code === 'Escape') return true
-    const s = this.steps[this.i]
-    // (the glance, the last word: Enter / Space move on; anything else goes to the game — nothing's taught yet)
-    if (s.auto) {
-      if (!e.repeat && ['Enter', 'NumpadEnter', 'Space'].includes(e.code)) { this.next(); return false }
-      return true
-    }
-    if (s.keys?.includes(e.code)) { this.held.add(e.code); this.hit.add(e.code); return true }
-    if (!e.repeat && s.keys) this.nudge()
-    return false
+  /** Skipped (the pause menu): the card and the list away, the quest line left to it. */
+  skip(): void { this.end(false) }
+
+  /** HANK SAYS a line (the tips as they move on — main.ts): after what he's saying now. */
+  say(line: string): void {
+    if (this.saying || this.queue.length) this.queue.push(line)
+    else this.speak(line)
   }
 
-  /** Each frame (main.ts): a DO step's progress; the light kept on what it's about (the HUD moves). */
+  /** Every key, first (main.ts): watched, never held back. */
+  gate(e: KeyboardEvent): boolean {
+    if (e.type === 'keyup') { this.down.delete(e.code); return true }
+    if (!e.repeat) { this.down.add(e.code); this.hits.add(e.code) }
+    // (Enter moves Hank on, as a click on his card)
+    if (this.saying && !e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter') && !this.h.paused()) this.hurry()
+    return true
+  }
+
+  /** Each frame (main.ts). */
   update(dt: number): void {
-    if (!this.isOpen) return
-    if ((this.placeT -= dt) <= 0) { this.placeT = 0.25; this.place() }
-    const s = this.steps[this.i]
-    if (this.h.paused()) return
-    let done = false
-    if (s.auto) { this.acc += dt; done = this.acc >= s.auto }
-    else if (s.hold) { if (s.hold[0].some((k) => this.held.has(k))) this.acc += dt; done = this.acc >= s.hold[1] }
-    else if (s.all) done = s.all.every((k) => this.hit.has(k))
-    else if (s.any) done = s.any.some((k) => this.hit.has(k))
-    else if (s.until) done = s.until(this.h)
-    if (done) { this.next(); return }
-    for (const c of this.card.querySelectorAll<HTMLElement>('.tr-caps kbd')) { const k = c.dataset.k ?? ''; c.classList.toggle('on', this.held.has(k) || (!!s.all && this.hit.has(k))) }
-    const bar = this.card.querySelector('.tr-bar i') as HTMLElement | null
-    if (bar) bar.style.width = `${Math.min(100, (this.acc / (s.auto ?? s.hold?.[1] ?? 1)) * 100).toFixed(0)}%`
+    const away = this.h.paused() || this.h.busy()
+    this.card.classList.toggle('away', away)
+    this.listEl.classList.toggle('away', this.h.paused() || this.h.busy())
+    if (away) return
+    const side = this.h.mapOpen()
+    if ((this.placeT -= dt) <= 0 || side !== this.card.classList.contains('side')) { this.placeT = 0.5; this.place() }
+    for (const k of this.down) this.heldT.set(k, (this.heldT.get(k) ?? 0) + dt)
+    // THE CARD: the line typed out (40 a second), stood long enough to read, then away — the next in the queue
+    if (this.saying) {
+      if (this.shown < this.line.length) {
+        this.shown = Math.min(this.line.length, this.shown + dt * 40)
+        this.text.textContent = this.line.slice(0, Math.floor(this.shown))
+      } else if ((this.stood += dt) > Math.max(2.6, 1.2 + this.line.length * 0.05)) {
+        this.saying = false
+        this.card.classList.remove('on')
+        if (this.queue.length) this.speak(this.queue.shift()!)
+      }
+    }
+    if (!this.open) return
+    // THE LIST: ticked as it's done; once all are, it goes (0.9 s on) and the script moves on
+    if (this.list) {
+      this.listT += dt
+      const w = this.watch()
+      this.list.forEach((it, k) => {
+        if (this.ticked[k] || !it.done(w)) return
+        this.ticked[k] = true
+        this.listEl.children[k]?.classList.add('done')
+        this.h.sound('tick')
+      })
+      this.mapWas = this.mapWas || w.map
+      if (this.listDone < 0 && this.ticked.every(Boolean)) this.listDone = 0
+      if (this.listDone >= 0 && (this.listDone += dt) > 0.9) { this.hideList(); this.next(); return }
+      // (slow: Hank says how, once)
+      const b = this.beats[this.i]
+      if (b?.nudge && !this.nudged && this.listT > 22 && !this.saying) { this.nudged = true; this.speak(b.nudge) }
+      return
+    }
+    // a beat with no list: on once its line is said
+    if (!this.saying && !this.queue.length) this.next()
   }
 
   private next(): void {
     this.i++
-    this.acc = 0
-    this.hit.clear()
-    if (this.i >= this.steps.length) { this.end(true); return }
-    const s = this.steps[this.i]
-    // (a step about something not on screen now — tucked away, not on this device: passed over)
-    if (s.at && !this.find(s.at) && (!s.keys || s.pads)) { this.next(); return }
-    this.render()
-    this.place()
+    if (this.i >= this.beats.length) { this.end(true); return }
+    const b = this.beats[this.i]
+    this.speak(b.say)
+    if (b.quest) this.h.quest()
+    if (b.list) this.showList(b.list)
   }
 
   private end(completed: boolean): void {
-    if (!this.isOpen) return
-    this.i = -1
-    this.held.clear()
-    this.cover.classList.remove('on')
-    for (const t of this.tagEls) t.style.display = 'none'
-    document.body.classList.remove('oth-touring')
+    if (!this.open) return
+    this.open = false
+    this.hideList()
+    if (!completed) { this.queue = []; this.saying = false; this.card.classList.remove('on') }
+    document.body.classList.remove('oth-guide')
     try { localStorage.setItem(SEEN, 'done') } catch { /* (not kept) */ }
     this.h.onEnd(completed)
   }
 
-  /** "not that one": the card shakes */
-  private nudge(): void { this.card.classList.remove('shake'); void this.card.offsetWidth; this.card.classList.add('shake') }
+  private speak(line: string): void {
+    this.line = line
+    this.shown = 0
+    this.stood = 0
+    this.saying = true
+    this.text.textContent = ''
+    this.card.classList.remove('on'); void this.card.offsetWidth; this.card.classList.add('on')
+    this.h.sound('radio')
+  }
+  /** a click on the card, Enter: the line out at once — or, out already, on to the next */
+  private hurry(): void {
+    if (!this.saying) return
+    if (this.shown < this.line.length) { this.shown = this.line.length; this.text.textContent = this.line }
+    else this.stood = 1e3
+  }
 
-  private find(sel: string[]): HTMLElement | null {
-    for (const q of sel) {
-      const e = document.querySelector(q) as HTMLElement | null
-      if (e && e.getClientRects().length) { const r = e.getBoundingClientRect(); if (r.width > 2 && r.height > 2 && r.bottom > 0 && r.top < innerHeight) return e }
+  private showList(items: Item[]): void {
+    this.list = items
+    this.ticked = items.map(() => false)
+    this.listT = 0
+    this.listDone = -1
+    this.nudged = false
+    this.base = { ...this.h.moved() }
+    this.hits.clear()
+    this.heldT.clear()
+    this.mapWas = false
+    // (the items are ours, written here — no player's text in this markup)
+    this.listEl.innerHTML = items.map((it) => `<div class="it"><em></em>${it.caps.map((c) => `<kbd>${c}</kbd>`).join('')}<span>${it.label}</span></div>`).join('')
+    this.listEl.classList.remove('on'); void this.listEl.offsetWidth; this.listEl.classList.add('on')
+    this.place()
+  }
+  private hideList(): void {
+    this.list = null
+    this.listEl.classList.remove('on')
+  }
+
+  private watch(): Watch {
+    const m = this.h.moved(), b = this.base
+    return {
+      m: { left: m.left - b.left, right: m.right - b.right, up: m.up - b.up, down: m.down - b.down, zin: m.zin - b.zin, zout: m.zout - b.zout },
+      held: (k) => this.heldT.get(k) ?? 0,
+      hit: (k) => this.hits.has(k),
+      speed: this.h.speed(),
+      map: this.h.mapOpen(),
+      mapWas: this.mapWas,
     }
-    return null
   }
 
-  private render(): void {
-    const s = this.steps[this.i], doing = !!(s.keys || s.pads)
-    const caps = (s.caps ?? []).map((c) => { const [k, label] = c.split('|'); return `<kbd data-k="${k}">${label ?? k}</kbd>` }).join('')
-    // (the steps are ours, written here — no player's text goes into this markup)
-    const dots = this.steps.map((_, k) => `<i${k < this.i ? ' class="done"' : k === this.i ? ' class="on"' : ''}></i>`).join('')
-    this.card.className = `tr-card${doing ? ' do' : ''}${s.auto ? ' auto' : ''}${s.tags ? ' glance' : ''}`
-    this.card.innerHTML = `${caps ? `<div class="tr-caps">${caps}</div>` : ''}<b>${s.word}</b>${s.hint ? `<p>${s.hint}</p>` : ''}${s.hold || s.auto ? '<div class="tr-bar"><i></i></div>' : ''}<div class="tr-foot"><span class="tr-dots">${dots}</span><button class="tr-skip">Skip ✕</button></div>`
-    // THE GLANCE's outlines (made once, as many as it needs)
-    const tags = s.tags ?? []
-    while (this.tagEls.length < tags.length) { const t = document.createElement('div'); t.className = 'tr-tag'; t.appendChild(document.createElement('b')); this.cover.appendChild(t); this.tagEls.push(t) }
-    this.tagEls.forEach((t, k) => { (t.firstChild as HTMLElement).textContent = tags[k]?.[1] ?? '' })
-  }
-
-  /** The light on the step's part of the screen, the cover around it, the card beside it; the glance's outlines. */
+  /** The list under the quest line (it moves with the minimap); the card under the compass and its plate. */
   private place(): void {
-    const s = this.steps[this.i]
-    if (!s) return
-    const W = innerWidth, H = innerHeight, pad = 6
-    // the glance: each part found outlined, its word on its inner edge (the parts not on this screen left out)
-    const tags = s.tags ?? []
-    this.tagEls.forEach((t, k) => {
-      const e = tags[k] ? this.find(tags[k][0]) : null
-      if (!e) { t.style.display = 'none'; return }
-      const b = e.getBoundingClientRect()
-      t.style.cssText = `display:block;left:${b.left - 3}px;top:${b.top - 3}px;width:${b.width + 6}px;height:${b.height + 6}px`
-      t.classList.toggle('low', b.top > H / 2)
-    })
-    const el = s.at ? this.find(s.at) : null
-    let r: { l: number; t: number; r: number; b: number } | null = null
-    if (el) {
-      const b = el.getBoundingClientRect()
-      r = { l: Math.max(0, b.left - pad), t: Math.max(0, b.top - pad), r: Math.min(W, b.right + pad), b: Math.min(H, b.bottom + pad) }
-      // (a phone's steering: both pads lit together)
-      if (s.pads?.includes('right')) {
-        const o = document.querySelector('.oth-touch [data-k="right"]')?.getBoundingClientRect()
-        if (o) { r.l = Math.min(r.l, o.left - pad); r.r = Math.min(W, Math.max(r.r, o.right + pad)); r.t = Math.min(r.t, o.top - pad); r.b = Math.max(r.b, o.bottom + pad) }
-      }
+    let y = 170
+    for (const q of ['.oth-obj.on', '.oth-radar', '.oth-radar-tab']) {
+      const e = document.querySelector(q) as HTMLElement | null
+      if (!e || !e.getClientRects().length) continue
+      const r = e.getBoundingClientRect()
+      if (r.height > 0 && r.top < innerHeight / 2) y = Math.max(y, r.bottom + 10)
     }
-    // the cover: four blocks round the lit part, lightly dimmed — the ring over the part takes its clicks too, except
-    // on a phone's DO step (its pads pressed through it); nothing lit: the game's screen as it is (a DO step's keys
-    // held back all the same — the gate; a phone's whole screen covered but its pads)
-    const bl = this.blocks, doing = !!(s.keys || s.pads)
-    const set = (e: HTMLDivElement, l: number, t: number, w: number, hh: number) => { e.style.cssText = `left:${l}px;top:${t}px;width:${Math.max(0, w)}px;height:${Math.max(0, hh)}px` }
-    if (r) {
-      set(bl[0], 0, 0, W, r.t); set(bl[1], 0, r.b, W, H - r.b)
-      set(bl[2], 0, r.t, r.l, r.b - r.t); set(bl[3], r.r, r.t, W - r.r, r.b - r.t)
-    } else for (const e of bl) set(e, 0, 0, 0, 0)
-    this.ring.style.cssText = r ? `display:block;left:${r.l}px;top:${r.t}px;width:${r.r - r.l}px;height:${r.b - r.t}px;pointer-events:${s.pads ? 'none' : 'auto'}` : 'display:none'
-    this.cover.classList.remove('dim')
-    this.cover.classList.toggle('half', doing && !!r)
-    // the card: low in the middle (Genshin's prompt) — above the phone's pads, out of the map's middle when it's open;
-    // beside the part it lights when low would cover it
-    const cw = this.card.offsetWidth || 240, ch = this.card.offsetHeight || 120
-    let x = (W - cw) / 2, y = H - ch - (this.h.touch ? Math.max(70, H * 0.3) : 40)
-    if (!r && doing && this.h.mapOpen()) { x = W - cw - 12; y = H - ch - 60 }
-    // (a phone's pad: the prompt just over it, pointing at what to press — not over the car in the middle)
-    else if (r && s.pads && r.t > H / 2) {
-      y = Math.max(8, r.t - ch - 10); x = Math.max(8, Math.min(W - cw - 8, (r.l + r.r) / 2 - cw / 2))
-      // (not over GET OUT, above the right-hand pads: beside it instead)
-      const d = document.querySelector('.oth-door')?.getBoundingClientRect()
-      if (d && d.width && x < d.right && x + cw > d.left && y < d.bottom && y + ch > d.top) x = Math.max(8, d.left - cw - 8)
+    this.listEl.style.top = `${Math.round(y)}px`
+    // (the map open: the card to the free column on the left, under the list — not over the map)
+    const side = this.h.mapOpen()
+    this.card.classList.toggle('side', side)
+    if (side) {
+      const r = this.listEl.getBoundingClientRect()
+      this.card.style.top = `${Math.round(this.list ? r.bottom + 12 : y)}px`
+      return
     }
-    else if (r && y < r.b && y + ch > r.t) {
-      const below = r.b + 12, above = r.t - 12 - ch
-      y = below + ch <= H - 8 ? below : above >= 8 ? above : y
-      if (y < r.b && y + ch > r.t) x = r.r + 12 + cw <= W - 8 ? r.r + 12 : Math.max(8, r.l - 12 - cw)
+    let c = 66
+    for (const q of ['.oth-compass', '.oth-compass-near']) {
+      const e = document.querySelector(q) as HTMLElement | null
+      if (!e || !e.getClientRects().length) continue
+      const r = e.getBoundingClientRect()
+      if (r.height > 0 && r.top < innerHeight / 3) c = Math.max(c, r.bottom + 10)
     }
-    this.card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
+    this.card.style.top = `${Math.round(c)}px`
   }
 }
 
-// ---- THE STEPS
-const RADAR = ['.oth-radar', '.oth-radar-tab'], COMPASS = ['.oth-compass'], QUEST = ['.oth-obj.on'], COINS = ['.oth-coins'], SPEED = ['#drive .spd']
-const DRIVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD']
-const GLANCE = (touch: boolean): Step => ({ word: 'Your screen', auto: 3.5, tags: [[RADAR, 'Map'], [COMPASS, 'Heading'], [QUEST, 'Quest'], [COINS, '◆ Money'], [SPEED, 'Speed'], ...(touch ? [[['.oth-menubtn'], 'Menu'] as [string[], string]] : [])] })
-const FOLLOW: Step = { at: QUEST, word: 'Follow ♜', hint: 'to the first tower', auto: 3 }
-
-const DESK: Step[] = [
-  GLANCE(false),
-  { word: 'Drive', hint: 'mouse: look around', keys: ['KeyW'], caps: ['KeyW|W'], hold: [['KeyW'], 1.0] },
-  { word: 'Steer', keys: ['KeyW', 'KeyA', 'KeyD'], caps: ['KeyA|A', 'KeyD|D'], all: ['KeyA', 'KeyD'] },
-  { word: 'Brake · reverse', keys: DRIVE, caps: ['KeyS|S'], hold: [['KeyS'], 0.6] },
-  { at: RADAR, word: 'Map', keys: ['Tab'], caps: ['Tab|Tab'], until: (h) => h.mapOpen() },
-  { word: 'Close map', keys: ['Tab'], caps: ['Tab|Tab'], until: (h) => !h.mapOpen() },
-  { at: QUEST, word: 'Quests', keys: ['KeyJ'], caps: ['KeyJ|J'], until: (h) => h.questOpen() },
-  { word: 'Close', hint: 'Track one to head there', keys: ['KeyJ', 'ArrowUp', 'ArrowDown', 'Enter'], caps: ['KeyJ|J'], until: (h) => !h.questOpen() },
-  FOLLOW,
-]
-const TOUCH: Step[] = [
-  GLANCE(true),
-  { at: ['.oth-touch [data-k="gas"]'], word: 'Hold gas', hint: 'drag: look around', pads: ['gas'], hold: [['pad:gas'], 1.0] },
-  { at: ['.oth-touch [data-k="left"]'], word: 'Steer ◀ ▶', pads: ['left', 'right'], all: ['pad:left', 'pad:right'] },
-  { at: ['.oth-touch [data-k="brake"]'], word: 'Brake · reverse', pads: ['brake'], hold: [['pad:brake'], 0.6] },
-  { at: QUEST, word: 'Tap: quests', pads: ['quest'], until: (h) => h.questOpen() },
-  { at: ['.oth-quest .q-close'], word: 'Close', hint: 'Track one to head there', pads: ['close'], until: (h) => !h.questOpen() },
-  FOLLOW,
-]
+// ---- THE SCRIPT: Hank's words, the lists (a phone's are its pads and fingers)
+function script(touch: boolean, tower: string): Beat[] {
+  const PX = 90
+  const look: Item[] = touch
+    ? [
+      { caps: ['Drag ◀'], label: 'Look left', done: (w) => w.m.left > PX },
+      { caps: ['Drag ▶'], label: 'Look right', done: (w) => w.m.right > PX },
+      { caps: ['Drag ▲'], label: 'Look up', done: (w) => w.m.up > PX * 0.6 },
+      { caps: ['Drag ▼'], label: 'Look down', done: (w) => w.m.down > PX * 0.6 },
+      { caps: ['Pinch'], label: 'Zoom in', done: (w) => w.m.zin > 0 },
+      { caps: ['Pinch'], label: 'Zoom out', done: (w) => w.m.zout > 0 },
+    ]
+    : [
+      { caps: ['Mouse ◀'], label: 'Look left', done: (w) => w.m.left > PX },
+      { caps: ['Mouse ▶'], label: 'Look right', done: (w) => w.m.right > PX },
+      { caps: ['Mouse ▲'], label: 'Look up', done: (w) => w.m.up > PX * 0.6 },
+      { caps: ['Mouse ▼'], label: 'Look down', done: (w) => w.m.down > PX * 0.6 },
+      { caps: ['Wheel'], label: 'Zoom in', done: (w) => w.m.zin > 0 },
+      { caps: ['Wheel'], label: 'Zoom out', done: (w) => w.m.zout > 0 },
+    ]
+  const drive: Item[] = touch
+    ? [
+      { caps: ['Gas'], label: 'Hold to drive', done: (w) => w.held('pad:gas') > 1 || w.speed > 5 },
+      { caps: ['◀', '▶'], label: 'Steer', done: (w) => w.hit('pad:left') && w.hit('pad:right') },
+      { caps: ['Brake'], label: 'Brake · reverse', done: (w) => w.held('pad:brake') > 0.5 },
+    ]
+    : [
+      { caps: ['W'], label: 'Drive', done: (w) => w.held('KeyW') > 1 || w.held('ArrowUp') > 1 || w.speed > 5 },
+      { caps: ['A', 'D'], label: 'Steer', done: (w) => (w.hit('KeyA') || w.hit('ArrowLeft')) && (w.hit('KeyD') || w.hit('ArrowRight')) },
+      { caps: ['S'], label: 'Brake · reverse', done: (w) => w.held('KeyS') > 0.5 || w.held('ArrowDown') > 0.5 },
+    ]
+  const map: Item[] = [
+    { caps: [touch ? 'Tap the minimap' : 'Tab'], label: 'Open the map', done: (w) => w.map || w.mapWas },
+    { caps: [touch ? '✕' : 'Tab'], label: 'Close it', done: (w) => w.mapWas && !w.map },
+  ]
+  return [
+    { say: 'Morning. You made it up the ridge in one piece.' },
+    { say: "I'm Hank — I keep the garages running down in this valley." },
+    { say: 'Before you set off, have a good look around.', list: look, nudge: touch ? 'Drag a finger across the screen to look about. Pinch to zoom.' : 'Move the mouse to look about — the wheel zooms.' },
+    { say: "Not a bad view. Most of what's out there, nobody's mapped in years." },
+    { say: "Let's see you drive, then.", list: drive, nudge: touch ? 'Hold GAS to get her rolling — the arrows steer.' : 'Hold W to get her rolling — A and D steer.' },
+    { say: "The fog's still down over the map. Climb a lookout tower and it lifts." },
+    { say: `${tower} is the nearest. Open your map and find it.`, list: map, nudge: touch ? 'Tap the minimap — top left.' : 'Tab opens the map.' },
+    { say: `Off you go — follow the marker to ${tower}. I'll be on the radio.`, quest: true },
+  ]
+}

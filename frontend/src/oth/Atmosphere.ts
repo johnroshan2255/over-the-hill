@@ -1,6 +1,10 @@
 import * as GFX from './gfx'
 import { gameParams } from '../settings'
 
+/** THE CLOUD LAYER's cover (Cloud.ts, deckAmount): where a puff starts in the paint noise — higher, fewer and smaller
+ *  puffs (0.86 till 2026-12-10, the user's frame of a thick white blanket: "less thick") */
+export const DECK_COVER = 0.93
+
 /**
  * SUN, SKY AND AIR — one set of uniforms shared by every material of the world (same objects, so one write per frame
  * reaches all of them) and one GLSL chunk (`ATMOS_GLSL`) with the sky colour, the aerial perspective and the surface
@@ -387,7 +391,10 @@ export class Atmosphere {
     u.uSunGlow.value.multiplyScalar(1 - 0.45 * lk * (1 - GFX.MathUtils.smoothstep(s, 0.1, 0.4)))
     u.uHaze.value.set(HAZE_SIGMA * HAZE_K * (1 + 0.8 * u.uRain.value) * lk, HAZE_BASE, HAZE_H, this.mistFloor)
     // (the ground mist: whole from the sun ~7° up down through the dusk, a third by night, none from ~25° up; more in rain)
-    { const lowSun = 1 - GFX.MathUtils.smoothstep(s, 0.12, 0.42); u.uHazeLow.value.set(MIST_SIGMA * HAZE_K * lk * Math.min(1, Math.max(lowSun * (1 - 0.65 * night), 0.33 * night) + 0.4 * u.uRain.value), MIST_H, this.mistFloorLow) }   // (none by day: the shaders skip the layer — its two exps — on a uniform)
+    // (and thinner seen from high over it — 2026-12-10, the user: "the white thick fog you see on top, less thick": from a
+    //  tower or the air every ray grazes kilometres of the shallow layer and the whole valley floor went under; on the
+    //  ground as it was, a third of it from ~260 m up)
+    { const lowSun = 1 - GFX.MathUtils.smoothstep(s, 0.12, 0.42), aloft = 1 - 0.65 * GFX.MathUtils.smoothstep(u.uCamPos.value.y - Math.min(this.mistFloorLow, this.mistFloor), 40, 260); u.uHazeLow.value.set(MIST_SIGMA * HAZE_K * lk * aloft * Math.min(1, Math.max(lowSun * (1 - 0.65 * night), 0.33 * night) + 0.4 * u.uRain.value), MIST_H, this.mistFloorLow) }   // (none by day: the shaders skip the layer — its two exps — on a uniform)
     if (lk > 0) {
       // (the far / cool haze: the old lavender pulled to the horizon's warmth — a peach-lilac, as the frames' far hills)
       const fl = 0.2126 * u.uFogColor.value.r + 0.7152 * u.uFogColor.value.g + 0.0722 * u.uFogColor.value.b
@@ -621,7 +628,9 @@ float hazeAmountL(vec3 wpos, out float low) {
     float camY = uCamPos.y + v.y * min(uFogRange.x / max(L, 1e-3), 1.0);
     float a2 = clamp((camY - uHazeLow.z) / uHazeLow.y, -1.0, 30.0), b2 = clamp((wpos.y - uHazeLow.z) / uHazeLow.y, -1.0, 30.0);
     float m2 = abs(b2 - a2) > 1e-3 ? (exp(-a2) - exp(-b2)) / (b2 - a2) : exp(-a2);
-    float tl = uHazeLow.x * d * m2 * (2.0 * k - 1.0);
+    // (capped — 2026-12-10: from up on a ridge the rays down into a valley 100 m under the mist's floor met it at e×
+    //  its density for a kilometre, ~90 % white; on the ground 150 m into it is ~0.5, as before)
+    float tl = min(uHazeLow.x * d * m2 * (2.0 * k - 1.0), 1.0);
     low = tl / max(tau + tl, 1e-4);
     tau += tl;
   }
@@ -657,6 +666,7 @@ float fogAmount(vec3 wpos) { float low; return fogAmountL(wpos, low); }
 // level), past DECK_FAR m a thin mean. So the puffs stand in the air round you, at their own distance, and hills
 // rise out of it — not a pattern on the ground. Skipped on a uniform when it's off (on the ground: always).
 const int DECK_N = ${DK_N};
+const float DECK_COVER = ${DECK_COVER.toFixed(3)};   // (Cloud.ts: where a puff starts in the noise)
 const float DECK_FAR = 4000.0;
 // the layer's shape by height h (0 its floor … 1 its top): flat floors, domed tops — thick cloud stands tall, thin
 // only low; at the height you fly a puff's top here and there; at the layer's top none at all (the tallest cut flat
@@ -690,7 +700,9 @@ vec3 deckAmount(vec3 wpos, vec3 v, float L) {
     float h = clamp(h0 + dh * t, 0.0, 1.0);
     // (far off its edges softer: a step there stands for hundreds of metres — sharp, a puff was a cut-out)
     float s = t * 0.00012;
-    float e = clamp((n - 0.86 + 0.4 * deckShape(h) + s) / (0.12 + 2.0 * s), 0.0, 1.0) * w;
+    float sh = deckShape(h);
+    // (none where the layer's shape is none — its top: the far steps' softness put cloud there, a ruled line along it)
+    float e = clamp((n - DECK_COVER + 0.4 * sh + s) / (0.12 + 2.0 * s), 0.0, 1.0) * smoothstep(0.0, 0.2, sh) * w;
     // (its light: the height of what's seen first — what's behind it weighed by what gets through)
     float k = e * max(1.0 - uDeck.x * tau, 0.0);
     lit += k * h; wsum += k;
@@ -699,8 +711,11 @@ vec3 deckAmount(vec3 wpos, vec3 v, float L) {
   // (beyond: the cover's mean at the height the ray is at by then — none at its top: no sharp edge where the far rays
   //  leave it)
   float rest = min(t1 - t0 - DECK_FAR, 2500.0);
-  if (rest > 0.0) tau += smoothstep(-0.15, 0.15, 0.4 * deckShape(clamp(h0 + dh * (t0 + DECK_FAR + 0.5 * rest), 0.0, 1.0)) - 0.36) * rest;
-  return vec3(1.0 - exp(-uDeck.x * tau), wsum > 1e-4 ? lit / wsum : 0.7, 0.0);
+  if (rest > 0.0) tau += 0.3 * smoothstep(-0.15, 0.15, 0.4 * deckShape(clamp(h0 + dh * (t0 + DECK_FAR + 0.5 * rest), 0.0, 1.0)) - 0.36 - (DECK_COVER - 0.86)) * rest;
+  // (never a blanket: the land always shows a little through it — 2026-12-10, the user: "less thick")
+  // (and thinner with distance: a grazing ray crosses kilometres of it — a white wall over the far land, the user's
+  //  frame: wisps and the haze out there, the layer itself round you)
+  return vec3(0.6 * (1.0 - 0.65 * smoothstep(500.0, 2600.0, L)) * (1.0 - exp(-uDeck.x * tau)), wsum > 1e-4 ? lit / wsum : 0.7, 0.0);
 }
 vec3 deckOver(vec3 fc, vec3 d3) { return mix(mix(fc, uDeckColor * 0.74, 0.55), uDeckColor, smoothstep(0.15, 0.95, d3.y)); }
 vec3 applyAtmos(vec3 col, vec3 wpos) {

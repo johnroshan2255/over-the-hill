@@ -113,19 +113,24 @@ float dotsAt(vec2 xz, float cellM, float fill, float rad, float soft) {
 
 // The grass colour of a field (its sunlit mid-blade albedo): dry 0 sage green … 1 golden straw. No olive in between:
 // the field is green OR golden, the edge between them a short painted blend.
+// (NO STROKES IN THE FIELD'S COLOUR — 2026-12-10, the user's frame from above: "like a repeated pattern", lines drawn
+//  along it: the paint's B is brush strokes, fbm stretched 1 : 6 and all one way — the field's tones (389 m: bands two
+//  kilometres long), its green-to-gold line and its patches (13 m: streaks 80 m long) read it, every meadow combed the
+//  same way. They read the round fbm (R, G) now; the rock's, the scree's and the woods' shapes keep theirs — the CPU's
+//  copy of the ground places by them, MapData.outlandMaskAt)
 vec3 grassPaint(float dry, Paint p) {
   float d = clamp(dry + (p.big.r - 0.5) * 0.35 + (p.mid.g - 0.5) * 0.12, 0.0, 1.0);
-  vec3 green = mix(GREEN_DEEP, GREEN, 0.7 + (p.big.b - 0.5) * 0.5);
-  vec3 straw = mix(STRAW_DEEP, STRAW, 0.78 + (p.big.b - 0.5) * 0.4);
+  vec3 green = mix(GREEN_DEEP, GREEN, 0.7 + (p.big.g - 0.5) * 0.5);
+  vec3 straw = mix(STRAW_DEEP, STRAW, 0.78 + (p.big.g - 0.5) * 0.4);
   straw = mix(straw, STRAW_PALE, clamp((p.big.g - 0.55) * 2.0, 0.0, 1.0) * 0.45);
 #ifdef OTH_LOOK
   // THE LOOK'S FIELD (2026-11-13, round 5 — the user's Moth Stones / Lanterns frames: the meadow a MIX — olive and
   // green low growth, dry straw over it in drifts — never one mustard carpet): the dryness broken by patches tens of
   // metres and a few metres across, a wide blend through a dry OLIVE, the straw a duller tan-gold (less orange) and a
   // step darker. The blades take it (Grass.ts), so the carpet and the paint beyond it agree.
-  float dl = clamp(d * 0.72 + 0.1 + (p.mid.r - 0.5) * 0.7 + (p.fine.b - 0.5) * 0.4, 0.0, 1.0);
+  float dl = clamp(d * 0.72 + 0.1 + (p.mid.r - 0.5) * 0.7 + (p.fine.r - 0.5) * 0.28 + (p.grain.r - 0.5) * 0.18, 0.0, 1.0);
   vec3 olive = mix(vec3(0.1, 0.155, 0.04), vec3(0.19, 0.2, 0.055), p.fine.g) * PLANT_VALUE;
-  vec3 strawL = mix(vec3(0.5, 0.33, 0.12), vec3(0.6, 0.43, 0.19), 0.5 + (p.big.b - 0.5) * 0.6 + (p.fine.r - 0.5) * 0.5) * PLANT_VALUE * GOLD_VALUE * 0.86;
+  vec3 strawL = mix(vec3(0.5, 0.33, 0.12), vec3(0.6, 0.43, 0.19), 0.5 + (p.big.g - 0.5) * 0.6 + (p.fine.r - 0.5) * 0.5) * PLANT_VALUE * GOLD_VALUE * 0.86;
   vec3 c = mix(green, olive, smoothstep(0.2, 0.46, dl));
   return mix(c, strawL, smoothstep(0.44, 0.74, dl));
 #else
@@ -217,7 +222,7 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
 #ifndef NO_FIELDPAINT
     float lawnK = (1.0 - earth) * (1.0 - g.scree);
     if (lawnK > 0.01) {
-      float patchV = smoothstep(0.25, 0.75, p.fine.b + (p.mid.g - 0.5) * 0.4);
+      float patchV = smoothstep(0.25, 0.75, p.fine.r + (p.mid.g - 0.5) * 0.4);
       // (the TUSSOCKS — dark clumps ~1.5 m round — gone, 2026-11-07, the user: "these dark circles in the whole terrain, I
       //  don't want that"; the patches kept, their mean as it was with them: 0.88 + 0.24 · ½ = 1)
       col *= mix(1.0, 0.88 + 0.24 * patchV, lawnK);

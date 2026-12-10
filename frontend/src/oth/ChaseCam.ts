@@ -37,6 +37,10 @@ export class ChaseCam {
   private readonly touches = new Map<number, { x: number; y: number }>()
   private pinch = 0
   enabled = true
+  /** THE PLAYER'S OWN TURNS of the camera so far — px each way (the mouse's, a finger's drag), the zoom's steps in and
+   *  out (the wheel, a pinch, + / −). Never the camera's own easing back behind the car: the first game's checklist
+   *  (Tour.ts) ticks "look left" … "zoom out" off these. */
+  readonly moved = { left: 0, right: 0, up: 0, down: 0, zin: 0, zout: 0 }
   private readonly look = new GFX.Vector3()
   /** The first solid thing (a slab stack, a formation) on the line from the look point out to the camera: its distance
    *  (m), or null — main.ts gives it the physics. The camera stops in front of it (2026-11-04: in among the desert's
@@ -82,6 +86,7 @@ export class ChaseCam {
       }
       if (!this.drag) return
       this.held = false
+      this.count(e.clientX - this.lx, e.clientY - this.ly)
       this.orbit -= (e.clientX - this.lx) * 0.006
       this.pitch = GFX.MathUtils.clamp(this.pitch + (e.clientY - this.ly) * 0.004, PITCH_MIN, 1.2)
       this.lx = e.clientX; this.ly = e.clientY
@@ -97,12 +102,19 @@ export class ChaseCam {
 
   /** The mouse's turn (px) — mouseLook.ts calls it; a harness too. */
   turn(dx: number, dy: number): void {
+    this.count(dx, dy)
     // (kept within ±π: round and round, the ease back behind the car takes the short way)
     const o = this.orbit - dx * 0.005
     this.orbit = Math.atan2(Math.sin(o), Math.cos(o))
     this.held = false
     this.pitch = GFX.MathUtils.clamp(this.pitch + dy * 0.0035, PITCH_MIN, 1.2)
     this.idle = 0
+  }
+
+  private count(dx: number, dy: number): void {
+    const m = this.moved
+    if (dx < 0) m.left -= dx; else m.right += dx
+    if (dy < 0) m.up -= dy; else m.down += dy
   }
 
   /** How far back it is (m, eased) — PerfMarks keeps it. */
@@ -115,11 +127,14 @@ export class ChaseCam {
 
   /** Zoom: the distance × k (< 1 closer), 3.5–40 m; the camera eases there. */
   zoom(k: number): void {
+    this.heldDist = NaN // (zoomed by hand: kept)
+    if (k < 1) this.moved.zin++; else if (k > 1) this.moved.zout++
     this.distTo = GFX.MathUtils.clamp(this.distTo * k, 3.5, 40)
   }
 
   /** Framed for another vehicle: its distance (m) and look height — eased there. */
   frame(dist: number, lookH: number): void {
+    this.heldDist = NaN
     this.distTo = dist
     this.lookH = lookH
   }
@@ -134,13 +149,18 @@ export class ChaseCam {
   }
   /** A VIEW HELD (a new game's first — start.ts spawn): behind the car's heading turned by `orbit`, at `pitch`, kept
    *  there — not eased back behind the car — till the player drives off (> 1.5 m/s) or turns the camera. */
-  hold(orbit: number, pitch: number): void {
+  hold(orbit: number, pitch: number, dist?: number): void {
     this.snap()
     this.orbit = Math.atan2(Math.sin(orbit), Math.cos(orbit))
     this.pitch = GFX.MathUtils.clamp(pitch, PITCH_MIN, 1.2)
     this.held = true
+    // (… and farther off — 2026-12-09, the user: "zoom out a bit more": the car small on its knoll, the country round
+    //  it — at once, not eased out; back to the distance it had once the car drives off, unless the wheel moved it)
+    if (dist !== undefined && Number.isFinite(dist)) { this.heldDist = this.distTo; this.distTo = this.dist = GFX.MathUtils.clamp(dist, 3.5, 40) }
   }
   private held = false
+  /** The distance to go back to once the car drives off (NaN: none held — or zoomed by hand since). */
+  private heldDist = NaN
   /** OVER THE SHOULDER (a gun aimed — Weapons.ts): the look point this far to the right of what's followed (m);
    *  eased there (`sideNow`). */
   side = 0
@@ -196,7 +216,10 @@ export class ChaseCam {
       const sp = Math.abs(this.car.sim.speed)
       if (sp > 0.8 && this.idle > 0.6 && Math.abs(d) < 1.2) this.yaw += d * Math.min(1, dt * 0.9 * Math.min(1, sp / 4))
     } else this.yaw += d * Math.min(1, dt * 3.2)
-    if (this.held && Math.abs(this.car.sim.speed) > 1.5) this.held = false
+    if (Math.abs(this.car.sim.speed) > 1.5) {
+      this.held = false
+      if (!Number.isNaN(this.heldDist)) { this.distTo = this.heldDist; this.heldDist = NaN }
+    }
     if (!this.drag) {
       this.idle += dt // (the mouse look zeroes it as it turns)
       if (this.idle > 1.5 && !this.held) this.orbit *= Math.max(0, 1 - dt * 1.8)

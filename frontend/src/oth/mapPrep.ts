@@ -1468,8 +1468,10 @@ export function outcropRock(meta: MapMeta, farH: Float32Array, rock: Uint8Array,
   const pts: [number, number, number][] = []
   const half = -meta.inner.origin
   for (const L of meta.landmarks ?? []) if (Math.max(Math.abs(L.x), Math.abs(L.z)) > half - 400) pts.push([L.x, L.z, (L.r || 10) + 8])
-  for (const p of meta.outland?.places ?? []) pts.push([p.x, p.z, (p.r || 20) + 8])
+  // (the World Tree's: its roots' ring alone — past them its own ROCK FIELD, below)
+  for (const p of meta.outland?.places ?? []) pts.push([p.x, p.z, p.kind === 'worldtree' ? worldTreeHold(p) : (p.r || 20) + 8])
   pts.push(...stripKeep(8))
+  const wtrees = (meta.outland?.places ?? []).filter((p) => p.kind === 'worldtree')
   for (const v of vales) pts.push([v.x, v.z, v.r + 30])
   for (const c of courts) pts.push([c.x, c.z, 40])
   for (const L of meta.outland?.lakes ?? []) { const x1 = L.x1 ?? L.x, z1 = L.z1 ?? L.z; for (let t = 0; t <= 1.0001; t += 0.125) pts.push([L.x + (x1 - L.x) * t, L.z + (z1 - L.z) * t, L.r + 20]) }
@@ -1498,6 +1500,17 @@ export function outcropRock(meta: MapMeta, farH: Float32Array, rock: Uint8Array,
     const sl = hyp(H(i + 1, j) - H(i - 1, j), H(i, j + 1) - H(i, j - 1)) / (2 * st), steep = 1 - 1 / Math.sqrt(1 + sl * sl)
     const sr = sm(0.1, 0.24, steep) * (1 - sm(0.26, 0.36, steep)) * sm(half - 300, half - 80, m)
     let b = Math.max(rock[q], Math.round(sr * 255))
+    // THE WORLD TREE'S ROCK FIELD (2026-12-10 — the user: "it feels empty there … a lot of rock near the World Tree"):
+    // past its roots, out to ~470 m, the ground broken by bare rock in patches 10–40 m across (the knolls' caps'
+    // noise), denser toward its foot — the outcrops rise there (ocrop.ts) and the paint shows the rock; the road to it
+    // kept clear below as every road
+    for (const p of wtrees) {
+      const d = hyp(x - p.x, z - p.z), in0 = worldTreeHold(p)
+      if (d < in0 || d > 480) continue
+      const ring = sm(in0, in0 + 40, d) * (1 - sm(400, 480, d)) * (0.75 + 0.25 * (1 - sm(in0 + 40, 420, d)))
+      const patch = sm(0.5, 0.66, vn2(x / 31 + 4.4, z / 31 - 2.9) * 0.6 + vn2(x / 12 - 7.1, z / 12 + 5.3) * 0.4)
+      b = Math.max(b, Math.round(Math.min(1, patch * ring * 1.05) * 255))
+    }
     if (b <= WAY) { rock[q] = b; continue }
     const ck = Math.floor(x / 64) * 8192 + Math.floor(z / 64)
     // (the places: held at OCROP_LO — their ground flat, its paint as it was)
@@ -1514,6 +1527,8 @@ export function outcropRock(meta: MapMeta, farH: Float32Array, rock: Uint8Array,
     rock[q] = Math.round(kw < 1 ? WAY + (b - WAY) * Math.max(0, kw) : b)
   }
 }
+/** How far round the World Tree its ground is held as it is (m): its roots (56 m × its scale) and a margin. */
+export function worldTreeHold(p: { h?: number }): number { return 56 * ((p.h ?? 150) / 150) + 28 }
 /** RG normals (normalsOf) + B the outland's rock → RGBA8. */
 function withRock(nrg: Uint8Array, rock: Uint8Array, dry?: Uint8Array): Uint8Array {
   const n = rock.length, out = new Uint8Array(n * 4)

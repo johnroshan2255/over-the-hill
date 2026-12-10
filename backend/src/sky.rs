@@ -39,10 +39,10 @@ pub struct Sky {
 }
 
 impl Sky {
-    /// A new room's sky: 06:33, the low morning sun (2026-12-09 — as a new game's, the client's start.ts spawn.hour: the
+    /// A new room's sky: 06:57, the low morning sun (2026-12-09 — 06:33 at first — as a new game's, the client's start.ts spawn.hour: the
     /// user's screenshot; 17:00 golden hour from 12-05, noon from 12-04), clear.
     pub fn new(seed: u32) -> Self {
-        Sky { hour: 6.55, weather: Weather::Auto, spell: Weather::Clear, left: 240.0, cloud: 0.25, rain: 0.0, wet: 0.0, seed: seed | 1, rain_left: f32::INFINITY }
+        Sky { hour: 6.95, weather: Weather::Auto, spell: Weather::Clear, left: 240.0, cloud: 0.25, rain: 0.0, wet: 0.0, seed: seed | 1, rain_left: f32::INFINITY }
     }
 
     /// The clock and the weather on by `dt` s; true if a new spell began (told at once).

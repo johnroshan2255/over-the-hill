@@ -28,7 +28,7 @@ export function mouseLocked(): boolean { return !!canvas && document.pointerLock
 /** Something over the game wants the cursor: a menu, the map, the action wheel, BUILD mode (its brush follows it). */
 export function lookBlocked(): boolean {
   const c = document.body.classList
-  return !!document.querySelector('.oh-front, .oth-map.on') || c.contains('oth-wheel-open') || c.contains('oth-build') || c.contains('oth-cursor') || c.contains('oth-quest-open') || c.contains('oth-touring')
+  return !!document.querySelector('.oh-front, .oth-map.on') || c.contains('oth-wheel-open') || c.contains('oth-build') || c.contains('oth-cursor') || c.contains('oth-quest-open')
 }
 
 /** ALT held: the cursor free (see above). */

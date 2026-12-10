@@ -454,3 +454,24 @@ earth one even darker sheet.
   - Cut on the way: the stone tint and the wet earth's mix ran on every terrain pixel (+0.02 ms, now only where the
     relief was read). The rim, rings and edge noise ran on the mires' pools in the dry (now only in rain).
   - Tried, no saving: the relief's reach pulled in further; the rings taken out.
+
+## 2026-12-10 — the land from above, the falls, the World Tree's ground
+- **No strokes in the field's colour** (the user's aerial frame, lines drawn along "a repeated pattern"): the meadows'
+  tones, their green-to-gold line and their patches read the paint's B — brush strokes, fbm stretched 1 : 6, all one
+  way: bands kilometres long, every field combed the same way. They read the round fbm (R, G) now (`paint.ts
+  grassPaint`, the field's patches). The rock's, scree's and woods' shapes keep B: the CPU's copy of the ground
+  (`MapData.outlandMaskAt`) places the trees and rocks by them.
+- **Clumps past the blades** ("from the top it looks filled with grass and things — ours a random green colour"):
+  `Terrain.ts OTH_TUFTS` (`?tufts=0`) — tufts ~0.5 m, clumps ~1.5 m, tussock patches ~4 m, each shown while it's bigger
+  than a pixel or two and gone (its mean, 1) as it shrinks: dark at the foot, light at the rim, a shadow cast away from
+  the sun; seed heads and small yellow flowers. From the paint texture's cell channel (A: the distance to the nearest
+  of 16² points) — no new texture (the terrain's shader is at WebGPU's 16 a stage). Live, by the true distance past the
+  blades' reach. Cost: none measurable.
+- **The falls** (`Falls.ts`, `?whitewater=0`, `?fallfoot=0`): the sheet keeps the pond's water; over it WHITE WATER —
+  streaks racing down (the time fallen, as its ripples), more the further it's fallen, its torn edges white, a bright
+  roll over the lip — lit as the clouds are. The foot's foam disc, rings and three spray puffs ON (they were off),
+  lit (not glowing), rising and swaying. +0.008 ms.
+- **The World Tree's ground** ("a different vibe and lots of rock near the World Tree — it feels empty"): rock in
+  patches from its hold (~147 m) to 480 m (`mapPrep.ts wtrees`, the outland's rock map: outcrops rise, nothing grows),
+  roads kept clear; the woods to ~260 m (was 448); a ring of eleven dark standing stones ~175 m out, some fallen
+  (`Wonders.ts stoneRing`, `?wtstones=0`); its crown of leaves (`crown`, `?wtcrown=0`) and darker bark.

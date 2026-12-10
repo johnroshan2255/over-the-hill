@@ -1,5 +1,5 @@
 import * as GFX from './gfx'
-import type { Atmosphere } from './Atmosphere'
+import { DECK_COVER, type Atmosphere } from './Atmosphere'
 import type { MapData } from './MapData'
 import { gameParams } from '../settings'
 import { samplePaint } from './noiseTex'
@@ -26,8 +26,10 @@ const BELOW = 100, ABOVE = 50
 const FLOOR = 60
 const FOLLOW = 12
 const ON_LO = 90, ON_HI = 150
-/** density inside a puff (1/m): ~20 m to be half hidden */
-const DENSITY = 0.035
+/** density inside a puff (1/m): ~60 m to be half hidden (2026-12-10 — the user's frame, a thick white blanket: "the
+ *  white thick fog needs to be less thick" — 0.035 then, ~20 m) */
+const DENSITY = 0.011
+
 const ALOFT_ON = 150, ALOFT_OFF = 140
 const DECK = gameParams().get('deck') !== '0'
 const ALOFT = gameParams().get('aloft') !== '0'
@@ -69,7 +71,9 @@ export class Cloud {
     const lo = Math.max(this.H - BELOW, this.ref + FLOOR), hi = Math.max(this.H + ABOVE, lo + 130)
     this.lo = lo; this.hi = hi
     // forms as you climb past ON_LO … ON_HI, clears as you come down
-    const kTo = this.agl < 12 ? 0 : GFX.MathUtils.smoothstep(cam.y - this.ref, ON_LO, ON_HI)
+    // (and only well up over the ground under you too — 2026-12-10: a camera 45 m over a high ridge stood 150 m over
+    //  the land's mean and flew in a white-out)
+    const kTo = this.agl < 12 ? 0 : GFX.MathUtils.smoothstep(cam.y - this.ref, ON_LO, ON_HI) * GFX.MathUtils.smoothstep(this.agl, 60, 120)
     this.k += (kTo - this.k) * Math.min(1, dt * (kTo > this.k ? 0.5 : 0.4))
     if (this.k < 0.002 && kTo === 0) this.k = 0
     u.uDeck.value.set(DENSITY * this.k, lo, hi, 0)
@@ -78,10 +82,11 @@ export class Cloud {
     const n = samplePaint(qx / 3200, qz / 3200, this.px)[0] * 0.65 + samplePaint((0.8 * qx + 0.6 * qz) / 1250 + 0.37, (-0.6 * qx + 0.8 * qz) / 1250 + 0.37, this.px)[1] * 0.35
     const h = GFX.MathUtils.clamp((cam.y - lo) / (hi - lo), 0, 1)
     const shape = GFX.MathUtils.smoothstep(h, 0, 0.3) * (1 - (Math.max(h - 0.25, 0) / 0.75) ** 2)
-    const d = cam.y < lo || cam.y > hi ? 0 : GFX.MathUtils.smoothstep(n - 0.46 - 0.4 * (1 - shape), 0, 0.12)
+    const d = cam.y < lo || cam.y > hi ? 0 : GFX.MathUtils.smoothstep(n - DECK_COVER + 0.4 * shape, 0, 0.12)
     // (eased a little: a wisp's edge passed at 50 m/s is a breath of white, not a flash)
     this.inside += (this.k * d - this.inside) * Math.min(1, dt * 4)
-    if (this.inside > u.uMist.value) u.uMist.value = this.inside * 0.8
+    // (a puff's white-out lighter — 2026-12-10, the user: "the white thick fog … less thicker": 0.8 before)
+    if (this.inside * 0.45 > u.uMist.value) u.uMist.value = this.inside * 0.45
     // its tops lit: the sun's light and the sky's on a white cloud, the night's dim grey (as the mist's)
     const c = u.uDeckColor.value
     c.copy(u.uMistColor.value).multiplyScalar(0.6)

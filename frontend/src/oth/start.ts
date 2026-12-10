@@ -46,7 +46,7 @@ export interface StartSpot {
    *  here … the exact view, the sunlight and all"), over `car`: the car, the hour, and the chase camera's view held
    *  round the car (orbit and pitch, rad — ChaseCam.hold) till the player drives or turns it. The lake's outpost, its
    *  road and bays stay in the world as they were. */
-  spawn?: { x: number; z: number; heading: number; hour: number; orbit: number; pitch: number }
+  spawn?: { x: number; z: number; heading: number; hour: number; orbit: number; pitch: number; dist?: number }
 }
 
 /** THE FRAME everything here is given in: the first spot the car stood (along the shore, facing ENE) */
@@ -67,7 +67,10 @@ export const START_SPOTS: Record<string, StartSpot> = {
     // (the knoll on the ridge west of the lake — rock, ~170 m up, 790 m WNW of the Lakeside Shack: the car broadside
     //  facing WSW, the camera off its right side looking SE over the haze to the far peaks, the lake to the left —
     //  at 06:33, the low sun from the left; found from the user's screenshot by its compass and the shack's distance)
-    spawn: { x: -1084, z: -1476, heading: 2.09, hour: 6.55, orbit: 1.73, pitch: 0.2 },
+    // (… that night, the user's second picture — "zoom out a bit more, show like this": 26 m off (the normal 9 m once
+    //  it drives off), from a little higher, the view ~15° further east — the sun up to its left, the lake past the
+    //  knoll's left shoulder; 06:57 — matched by its compass, the car's size and place on the screen)
+    spawn: { x: -1084, z: -1476, heading: 2.23, hour: 6.95, orbit: 1.85, pitch: 0.18, dist: 26 },
     car: BAYS[0],
     // (2026-12-04, round 3 — the user: "put me and the others near the tower and camp, in the grass, facing the lake":
     //  a row of four on the flat turf between the shore road and the camp, 4.5 m apart, their noses 2 m short of the

@@ -28,6 +28,7 @@ import type { Bike } from './Bike'
  * The DESERT (2026-11-02): wind over the open sand (day and night), the leaves, birds and most crickets only at the
  * oasis, no owls; frogs only by the lagoon (as by any water). A SANDSTORM howls everywhere, a hiss of sand with it.
  */
+import { IntroScore } from './IntroScore'
 const BASE = asset('oth/audio/')
 /** What the announcer says (public/oth/audio/voice/{m,f}_<line>.mp3). */
 export const VOICE_LINES = ['3', '2', '1', 'go', 'gogogo', 'hurry_up', 'you_win', 'congratulations', 'its_a_tie', 'time_over', 'objective_achieved'] as const
@@ -35,6 +36,8 @@ export type VoiceLine = (typeof VOICE_LINES)[number]
 /** (the announcer's level: its clips are normalised to −15 LUFS — a touch under, so it sits on the world, not over it) */
 const ANN = 0.85
 const MUSIC = ['music_etirwer.ogg', 'music_middle_of_nowhere.mp3']
+/** the music's level under the world */
+const MUSIC_LEVEL = 0.234
 /** The calls' clips (CC0, docs/ASSETS.md): a few of each, one picked at random, its pitch varied a little. */
 const CALLS = {
   bird: ['bird_1.mp3', 'bird_2.mp3', 'bird_3.mp3', 'bird_4.mp3'],
@@ -306,6 +309,51 @@ export class OthAudio {
       o.connect(g).connect(this.out); o.start(t0); o.stop(t0 + 0.1)
     }
   }
+  private musicGain: GainNode | null = null
+  /** THE OPENING FILM's SCORE (IntroScore.ts — played here, nothing loaded), the game's own music held under it; null:
+   *  no sound yet (no gesture has woken the audio — asked again next frame) or the sound off */
+  score(): IntroScore | null {
+    const ctx = this.ctx
+    if (!ctx || this.muted || ctx.state !== 'running') return null
+    this.musicHold(true)
+    return new IntroScore(ctx, this.out)
+  }
+  private musicHeld = false
+  private musicWanted = false
+  private musicNext: (() => void) | null = null
+  /** The game's music may begin (main.ts — once it's known whether a film plays first: PLAY's sound starts before
+   *  that, and the track's 2 MB fetched under a film was the load's for nothing) */
+  musicStart(): void {
+    this.musicWanted = true
+    if (this.musicNext && !this.musicHeld && !this.music?.src) this.musicNext()
+  }
+  /** The game's music held (faded out — the film's score) or back (faded in over 6 s). */
+  musicHold(on: boolean): void {
+    this.musicHeld = on
+    // (held from the start — a new game's film — the track isn't even fetched till the hold lifts: 2 MB off the load)
+    if (!on) this.musicStart()
+    const g = this.musicGain, ctx = this.ctx
+    if (!g || !ctx) return
+    const now = ctx.currentTime
+    g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(on ? 0 : MUSIC_LEVEL, now + (on ? 1.5 : 6))
+  }
+  /** THE RADIO's click as Hank speaks (Tour.ts): a squelch of filtered noise and a soft low blip — ~0.12 s, nothing
+   *  loaded. */
+  radio(): void {
+    const ctx = this.ctx
+    if (!ctx || this.muted) return
+    if (!this.noise) { const n = (this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 }
+    const t = ctx.currentTime
+    const s = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain()
+    s.buffer = this.noise; s.loop = true
+    bp.type = 'bandpass'; bp.Q.value = 0.9; bp.frequency.value = 1900
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.035, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.11)
+    s.connect(bp).connect(g).connect(this.out); s.start(t); s.stop(t + 0.12)
+    const o = ctx.createOscillator(), og = ctx.createGain()
+    o.type = 'sine'; o.frequency.setValueAtTime(880, t + 0.02); o.frequency.linearRampToValueAtTime(740, t + 0.1)
+    og.gain.setValueAtTime(0, t + 0.02); og.gain.linearRampToValueAtTime(0.03, t + 0.03); og.gain.exponentialRampToValueAtTime(0.0005, t + 0.12)
+    o.connect(og).connect(this.out); o.start(t + 0.02); o.stop(t + 0.13)
+  }
   /** A PENCIL'S TICK on the survey note (SurveyNote): two quick scratches, a little different each time. */
   scribble(): void {
     const ctx = this.ctx
@@ -531,12 +579,13 @@ export class OthAudio {
     // the MUSIC: the two tracks one after the other, quietly under the world
     const music = (this.music = new Audio())
     music.preload = 'auto'
-    const mg = ctx.createGain()
-    mg.gain.value = 0.234 // (0.26 under the world's 0.9 before 2026-12-04 — the music no longer goes through it)
+    const mg = (this.musicGain = ctx.createGain())
+    mg.gain.value = MUSIC_LEVEL // (0.26 under the world's 0.9 before 2026-12-04 — the music no longer goes through it)
     ctx.createMediaElementSource(music).connect(mg).connect(this.out)
-    const next = () => { music.src = BASE + MUSIC[this.musicIndex++ % MUSIC.length]; void music.play().catch(() => {}) }
+    const next = (this.musicNext = () => { music.src = BASE + MUSIC[this.musicIndex++ % MUSIC.length]; void music.play().catch(() => {}) })
     music.addEventListener('ended', next)
-    next()
+    if (this.musicHeld) mg.gain.value = 0
+    if (this.musicWanted && !this.musicHeld) next()
     // the ENGINE: the synth on the audio thread (its code from a Blob: no file to fetch); the TYRES: fetched now, in
     // the background (a few hundred kB each)
     this.engineTone = ctx.createBiquadFilter()

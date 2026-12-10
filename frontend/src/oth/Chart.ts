@@ -87,9 +87,11 @@ export class Chart {
       }
       // (A YIELD EVERY ROW — 2026-12-06, the frame drops on a phone's CPU in the first minutes: a step was 8–16 rows,
       //  10–25 thousand pixels, 30–60 ms at ×4, and step() checks its 2.5 ms only between steps. The same picture.)
+      // (and put on the canvas a band at a time as it's done — 2026-12-10: the whole image put at the end was one native
+      //  call of ~40 ms, a frame dropped in the opening film; putImageData's dirty rectangle, ≤ 32 rows a step)
+      if ((j & 31) === 31 || j === S - 1) { const y0 = j & ~31; g.putImageData(img, 0, 0, 0, y0, S, j + 1 - y0) }
       yield
     }
-    g.putImageData(img, 0, 0)
     // (the box's chart is drawn from here on; the outland's waits for `farGo`)
     if (this.far) { this.ready = true; yield; yield* this.paintFar(map, this.far) }
   }
@@ -116,9 +118,9 @@ export class Chart {
         img.data[o + 2] = Math.min(255, (b * k * 0.86 + 0.78 * 0.14) * 255)
         img.data[o + 3] = 255
       }
+      if ((j & 31) === 31 || j === S - 1) { const y0 = j & ~31; g.putImageData(img, 0, 0, 0, y0, S, j + 1 - y0) }   // (a band at a time, as above)
       yield   // (every row, as above)
     }
-    g.putImageData(img, 0, 0)
   }
 }
 /** The outland chart's side: 1536 (8 m a pixel over ±6144 — the world grid's own: a gorge 50–70 m across was 3–4

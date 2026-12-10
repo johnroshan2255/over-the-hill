@@ -158,10 +158,12 @@ export class Terrain {
     }
     // (the places' paving — PAVE_GLSL: the valley's only; the full look on PCs, the texture alone on phones)
     const pave: Record<string, string> = gameParams().get('pave') === '0' ? {} : { OTH_PAVE: '', ...(tier.paveHi ? { OTH_PAVE_HI: '' } : {}) }
+    // (THE FIELD SEEN FROM ABOVE — OTH_TUFTS in FRAG; ?tufts=0: without, the A/B)
+    const tufts: Record<string, string> = gameParams().get('tufts') === '0' ? {} : { OTH_TUFTS: '' }
     const mat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: this.uniforms,
-      defines: { ...defines, ...(this.cache?.defines ?? {}), ...tcut(), ...pave },
+      defines: { ...defines, ...(this.cache?.defines ?? {}), ...tcut(), ...pave, ...tufts },
       vertexShader: VERT,
       fragmentShader: FRAG,
     })
@@ -1173,6 +1175,47 @@ void main() {
     }
   }
   col = mix(col, SHRUB, s.dots);
+#ifdef OTH_TUFTS
+  // THE FIELD SEEN FROM ABOVE (2026-12-10 — the user, a frame of another game's land from the air: "from the top the
+  // terrain looks filled with grass and things, ours a random green colour"): past the blades' reach, on the grassy
+  // ground — CLUMPS at three sizes, each shown while it is bigger than a pixel or two and gone (its mean, 1) as it
+  // shrinks, so from any height something at the pixel's own scale: TUFTS ~0.5 m round (near the grass's edge), CLUMPS
+  // ~1.5 m (from a hill, the plane low), TUSSOCK PATCHES ~4 m (the plane up high). Each a clump round one of the paint
+  // texture's cell points (its A: the distance to the nearest of 16² random points a tile — no texture more: the
+  // terrain's shader holds the 16 a stage WebGPU allows): dark at its foot, light at its rim, its SHADOW cast on the
+  // ground away from the sun (the same read a little toward it); here and there a seed head or a yellow flower. The
+  // mean held at the ground's own colour: the far ground as it was. Live (the cache's texels are coarser than them)
+  {
+    // (past the blades by the true distance — from above, none are drawn under the camera)
+    float tk = s.grassy * smoothstep(uGrassR * 0.55, uGrassR * 0.9, length(vWorld - uLodPos)) * (1.0 - s.rock) * (1.0 - s.trail);
+    if (tk > 0.01 && foot < 2.2) {
+      vec2 sd = normalize(uSunDir.xz + vec2(1e-4)) * (1.0 - smoothstep(0.35, 0.95, uSunDir.y)) * 0.6;
+      float tone = 1.0;
+      // (one scale: cell C m, the clump's radius r, its strength k)
+      #define OTH_CLUMP(C, R, K, O) { \
+        float d = texture(uNoise, (xz + O) * (1.0 / (C * 16.0))).a * C; \
+        float ds = texture(uNoise, (xz + O + sd * R) * (1.0 / (C * 16.0))).a * C; \
+        float inT = 1.0 - smoothstep(R * 0.8, R * 1.15, d); \
+        float t = mix(0.94, 0.8 + 0.36 * smoothstep(0.0, R, d), inT); \
+        t *= 1.0 - 0.22 * (1.0 - smoothstep(R * 0.8, R * 1.15, ds)) * (1.0 - inT); \
+        tone *= mix(1.0, t, K); }
+      float k1 = 1.0 - smoothstep(0.08, 0.3, foot), k2 = 1.0 - smoothstep(0.3, 0.9, foot), k3 = smoothstep(0.15, 0.4, foot) * (1.0 - smoothstep(0.9, 2.2, foot));
+      if (k1 > 0.0) OTH_CLUMP(0.8, 0.27, k1, vec2(0.0))
+      if (k2 > 0.0) OTH_CLUMP(2.4, 0.75, k2 * 0.85, vec2(3.7, 1.9))
+      if (k3 > 0.0) OTH_CLUMP(5.6, 1.7, k3 * 0.7, vec2(-11.3, 6.1))
+      #undef OTH_CLUMP
+      // (renormalised: a clump's mean over its cell ~1.02 … the ground's colour unchanged on average)
+      col *= mix(1.0, tone * 0.985, tk);
+      // (a seed head pale, a flower yellow — fewer and duller on the dry gold; only while they show)
+      if (k1 > 0.0) {
+        float gold = smoothstep(1.1, 0.75, col.g / max(col.r, 1e-3));
+        float fl = dotsAt(xz + 7.3, 1.9, 0.1, 0.075, 0.03);
+        vec3 fc = mix(vec3(0.62, 0.6, 0.5), vec3(0.75, 0.6, 0.12), step(0.5, fract((xz.x + xz.y) * 0.37))) * mix(1.0, 0.75, gold);
+        col = mix(col, fc, fl * tk * k1 * mix(0.85, 0.4, gold));
+      }
+    }
+  }
+#endif
   float cav = 1.0;
   // THE ROCK'S RELIEF, LIVE on every rock pixel — cached ground or not, as before the ground cache (2026-11-06, the
   // user: "all should have the same … the same as 2 days before"; GroundCache's bake says why)

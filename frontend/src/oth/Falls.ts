@@ -14,7 +14,10 @@ import { gameParams } from '../settings'
  * draw, only when it's in view and not behind the hills; the paint noise the only texture. (Its foot's foam disc and
  * mist — white, glowing, a look of their own — are off; ?fallfoot=1 draws them, the A/B.)
  */
-const FOOT = gameParams().get('fallfoot') === '1'
+// (2026-12-10 — the user: "make the waterfall look more good, use any tricks you want": the sheet's WHITE WATER and
+//  the foot's foam, rings and spray mist on again, lit as the clouds are; ?fallfoot=0 / ?whitewater=0 the A/Bs)
+const FOOT = gameParams().get('fallfoot') !== '0'
+const WHITE = gameParams().get('whitewater') !== '0'
 /** A fall's sheet in rows: at least this many (a tall one more — one every ~5 m of its drop). */
 const MIN_ROWS = 12
 
@@ -78,7 +81,7 @@ export class Falls {
     if (!F.length) return
     const sheetMat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3, uniforms: { ...atmos.uniforms }, vertexShader: SHEET_VERT, fragmentShader: SHEET_FRAG,
-      transparent: true, depthWrite: false, side: GFX.DoubleSide,
+      transparent: true, depthWrite: false, side: GFX.DoubleSide, defines: WHITE ? { OTH_WHITEWATER: '' } : {},
     })
     const footMat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3, uniforms: { ...atmos.uniforms }, vertexShader: FOOT_VERT, fragmentShader: FOOT_FRAG,
@@ -142,6 +145,7 @@ export class Falls {
         const ms = f.hw * 1.8 + H * 0.4
         quad(f.by + ms * 0.45, ms, 1)
         quad(f.by + ms * 0.8, ms * 0.8, 1.5)
+        quad(f.by + ms * 1.15, ms * 0.65, 1.8)
         // (the box: the sheet, and the mist rising round its foot)
         box.expandByPoint(new GFX.Vector3(cx - ms, f.by + ms * 1.6, cz - ms)).expandByPoint(new GFX.Vector3(cx + ms, f.by, cz + ms))
       }
@@ -218,6 +222,20 @@ void main() {
   float n = texture(uNoise, vec2(across / 1.1, (tau - uTime) * 0.55)).r;
   float edge = 1.0 - smoothstep(0.6, 1.0, abs(vUV.x) + (n - 0.5) * 0.35);
   float alpha = edge * (0.9 + 0.08 * F) * smoothstep(0.0, 0.03, t) * (1.0 - smoothstep(0.88, 1.0, t) * (0.6 + 0.4 * n));
+#ifdef OTH_WHITEWATER
+  // WHITE WATER: the fall takes in air as it drops — streaks of white racing down it (carried by the time fallen, as
+  // the ripples), few over the lip, most of it white by the foot; its torn edges white; over the lip a bright roll.
+  // Lit as the clouds are: the sky's light and the sun's on white, a little more on the sunny side.
+  float w1 = texture(uNoise, vec2(across * 0.55 + 0.13, (tau * 1.25 - uTime * 1.05) * 0.8)).r;
+  float w2 = texture(uNoise, vec2(across * 1.6 + 0.71, (tau * 1.7 - uTime * 1.6) * 1.3)).g;
+  float drop01 = clamp(down / max(vDrop, 1.0), 0.0, 1.0);
+  float aer = smoothstep(0.62, 0.86, w1 * 0.62 + w2 * 0.38 + 0.36 * sqrt(drop01) - 0.06 + 0.25 * smoothstep(0.55, 1.0, abs(vUV.x)));
+  aer = max(aer, smoothstep(0.35, 0.95, drop01) * (0.35 + 0.4 * w2));
+  float lipRoll = (1.0 - smoothstep(0.0, 0.07, t)) * (0.55 + 0.45 * w2);
+  vec3 foam = vec3(0.9, 0.94, 0.97) * (ambient(Ns) * 1.1 + uSunColor * (0.3 + 0.5 * max(dot(Ns, uSunDir), 0.0)));
+  c = mix(c, foam, clamp(aer * 0.92 + lipRoll * 0.5, 0.0, 0.95));
+  alpha = max(alpha, edge * smoothstep(0.0, 0.03, t) * aer * (1.0 - smoothstep(0.93, 1.0, t)));
+#endif
   if (alpha < 0.02) discard;
   gl_FragColor = vec4(applyAtmos(c, vWorld), alpha);
   #include <tonemapping_fragment>
@@ -226,6 +244,7 @@ void main() {
 `
 
 const FOOT_VERT = /* glsl */ `
+uniform float uTime;
 in vec2 aCorner;
 in float aSize;
 in float aKind;
@@ -242,6 +261,8 @@ void main() {
     // the mist: a billboard facing the camera
     vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    // (rising and swaying, each its own way — the spray lifting off the pool)
+    p += vec3(sin(uTime * 0.23 + aKind * 4.0), 0.0, cos(uTime * 0.19 + aKind * 3.0)) * aSize * 0.08 + vec3(0.0, sin(uTime * 0.31 + aKind * 2.0) * aSize * 0.06, 0.0);
     p += (right * aCorner.x + up * aCorner.y) * aSize;
   }
   vWorld = p;
@@ -257,7 +278,8 @@ in vec3 vWorld;
 void main() {
   float r = length(vCorner);
   if (r > 1.0) discard;
-  vec3 light = ambient(vec3(0.0, 1.0, 0.0)) * 1.15 + uSunColor * 0.5;
+  // (lit as the clouds are — the sky's light and the sun's on white; at night it goes dim with them)
+  vec3 light = ambient(vec3(0.0, 1.0, 0.0)) * 1.05 + uSunColor * 0.45;
   float alpha;
   if (vKind < 0.5) {
     // FOAM: churning, spreading out from where the sheet lands, a ragged edge
@@ -270,7 +292,7 @@ void main() {
     // MIST: a soft white cloud of spray, churning (a painted puff, not a fog)
     float n = texture(uNoise, vCorner * 0.35 + vec2(uTime * 0.03, -uTime * 0.05) + vKind).r;
     float n2 = texture(uNoise, vCorner * 0.9 - vec2(uTime * 0.07, uTime * 0.11) + vKind * 0.3).g;
-    alpha = (1.0 - smoothstep(0.15 + 0.25 * n2, 1.0, r)) * (0.16 + 0.2 * n) * (vKind > 1.2 ? 0.8 : 1.0);
+    alpha = (1.0 - smoothstep(0.15 + 0.25 * n2, 1.0, r)) * (0.12 + 0.2 * n) * (vKind > 1.6 ? 0.55 : vKind > 1.2 ? 0.75 : 1.0);
   }
   gl_FragColor = vec4(applyAtmos(vec3(0.88, 0.92, 0.95) * light, vWorld), alpha);
   #include <tonemapping_fragment>

@@ -61,6 +61,7 @@ import { startShadowWorker, TerrainShadow } from './TerrainShadow'
 import { TREE_STRIDE } from './Trees'
 import { TyreTracks } from './TyreTracks'
 import { factoryPaint, RemoteCar, Vehicle } from './Vehicle'
+import { Intro, type IntroHost } from './Intro'
 import { type TowCar, Winch } from './Winch'
 import { ActionWheel, ICONS } from './Wheel'
 import { Say } from './Say'
@@ -195,7 +196,7 @@ async function boot() {
   //  time where we have god rays, like evening or near evening" (it was noon since 12-04): the sun ~16° up in the west —
   //  long warm light; its shafts (Glow.ts: a low sun in front, among the trees) as soon as you turn west — the start
   //  faces the lake, north. CONTINUE puts back the journey's own hour, below; ?hour= over both)
-  // (since 2026-12-09 — the user's screenshot: a new game at 06:33, the low morning sun over the haze — start.ts
+  // (since 2026-12-09 — the user's screenshot: a new game at 06:57 (06:33 at first), the low morning sun over the haze — start.ts
   //  spawn.hour)
   atmos.hour = num('hour', START_SPOTS[startId]?.spawn?.hour ?? 17)
   // ?time=0 stops the clock (the shot harness); [ / ] an hour back / on, T stops / starts it
@@ -1865,6 +1866,10 @@ async function boot() {
       objWp = guide.waypoint
     },
     openQuests: () => questLog.open(),
+    // (HANK says what's next as the first game's tips move on — Tour.say)
+    tip: (stage, at) => tour.say(stage === 'notes' ? `This is ${at.region}. Find the places marked ? on your way — they fill in your survey notes.`
+      : stage === 'climb' ? (isMobileDevice() ? `Notes are done. Get out and climb ${at.tower}.` : `Notes are done. Get out — F — and climb ${at.tower}.`)
+      : `There — the fog's lifting off ${at.region}. Pick the next tower on your map.`),
   }, saving || q.get('tips') === '1')
   /** THE QUESTS (QuestLog.ts — Genshin's quest menu): J, the objective line clicked (Alt: the cursor) or tapped */
   const questLog = new QuestLog({
@@ -1874,9 +1879,16 @@ async function boot() {
     onOpen: () => { releaseMouse(); note.close() },
     onClose: () => {},
   })
-  /** THE TOUR (Tour.ts): the first game's tutorial — what's on screen, then W A S D … with nothing else working */
+  /** THE FIRST GAME's HELPER (Tour.ts — 2026-12-09): Hank on the radio, a checklist ticked as it's done — the game
+   *  never held back */
   const tour = new Tour({
-    touch: isMobileDevice(), mapOpen: () => mapView.isOpen, questOpen: () => questLog.isOpen, paused: () => !!pause,
+    touch: isMobileDevice(), mapOpen: () => mapView.isOpen, paused: () => !!pause,
+    busy: () => !!garage || !!cut || !!film || behindTitle || howTo.isOpen || questLog.isOpen,
+    moved: () => chase.moved,
+    speed: () => Math.abs(ride.sim?.speed ?? 0),
+    tower: () => objectives.firstTower(),
+    quest: () => objectives.flash(),
+    sound: (k) => { if (k === 'tick') audio.tick(); else audio.radio() },
     onEnd: (completed) => { if (completed) objectives.taught() },
   })
   keyGate = (e) => tour.gate(e)
@@ -1898,7 +1910,7 @@ async function boot() {
     },
     left: () => (soloWp && guide.waypoint === soloWp && guide.route ? guide.remaining : null),
   })
-  const startTour = () => { releaseMouse(); note.close(); tour.start() }
+  const startTour = () => { note.close(); tour.start() }
   /** THE NOTE'S MOMENTS (twice a second): the tracker for the region you're in while its note's open; a locked region's
    *  tower reached — however you came, car, bike or on foot — its note shown, the first time each visit (40 m). */
   const noteShownAt = new Set<number>()
@@ -1988,6 +2000,18 @@ async function boot() {
   // ============================================================================ THE EXPLORER'S VALLEY (docs/PLAN_explore.md)
   /** The camera held by a cut scene (the sweep round a tower, a repair shop's door) — the chase camera put back after. */
   let camHold: ((dt: number) => void) | null = null
+  /** THE OPENING FILM playing (Intro.ts) — null: none; the outland planted first round */
+  let film: Intro | null = null
+  let filmFocus: { x: number; z: number } | null = null
+  /** (the harness) the film's clock held — seek draws a second of it */
+  let filmPaused = false
+  /** the film made, held on its first (black) frame till the valley's ready */
+  let filmHeld = true
+  /** THE DRIVE HOME's car (Intro.ts — the player's own, drawn as another's is) and which car is drawn: the film's
+   *  (filmCarOn) or the real one (filmReal — hidden through the film till the drive ends on its place) */
+  let filmCar: RemoteCar | null = null
+  let filmCarOn = false
+  let filmReal = false
   /** The climb under way (Climb.ts) — null on the ground. */
   let climb: Climb | null = null
   /** (the catwalk's camera: where it looks, eased) */
@@ -3140,7 +3164,8 @@ async function boot() {
         onRestart: () => { save(); requestContinue(true); location.reload() },
         onQuit: () => { save(); requestContinue(false); requestCoop(null); location.href = location.pathname },
         onHowTo: () => howTo.open(),
-        onTutorial: () => { setPaused(false); startTour() },
+        onTutorial: () => { setPaused(false); if (tour.isOpen) tour.skip(); else startTour() },
+        tutorialOn: () => tour.isOpen,
         // (the car chosen: swapped as the menu closes, behind a fade — 2026-11-28: built while the menu was open, a new car
         //  froze it ~600 ms)
         onVehicle: (r, carId) => { rideAfterMenu = { r, carId } },
@@ -3355,6 +3380,7 @@ async function boot() {
     drawn: () => ({ draws: renderer.info.render.calls, tris: renderer.info.render.triangles, patches: world.terrain.patches, blades: world.grass.blades, trees: world.trees.drawn.slice(), bushes: world.bushes.drawn.slice(), rocks: world.rocks.count, dpr: +(baseDpr * dprScale).toFixed(2), fsr: fsr?.scale ?? 1 }),
   })
 
+  let rawDrop = false
   const frame = () => {
     // (the menus' garage up — over the title or the pause menu: its scene drawn, nothing of the world run)
     renderer.drawing = !pause || !!menuStage || stageShut
@@ -3395,7 +3421,9 @@ async function boot() {
     last = now
     const dt = Math.min(clock.getDelta(), 0.1)
     // (PlayCanvas's idle uniform buffers let go — renderer.trimPools: a few seconds in, then now and then)
-    if ((poolT -= dt) <= 0) { poolT = 20; if (q.get('trim') !== '0') { renderer.trimPools(); world.map.inner.dropRaw() } }
+    if ((poolT -= dt) <= 0) { poolT = 20; if (q.get('trim') !== '0') { renderer.trimPools(); rawDrop = true } }
+    // (the box's 16-bit heights let go a slice a frame — MapData.dropRawStep: read whole it was a 39 ms frame)
+    if (rawDrop && world.map.inner.dropRawStep(500_000)) rawDrop = false
     car.wet = dust.wet = atmos.uniforms.uWet.value
     moto.wet = car.wet
     cut?.(dt)
@@ -3413,7 +3441,7 @@ async function boot() {
     if (coop && companion) { companion.dispose(); companion = null }
     companion?.update(dt)
     // (in the garage the physics runs only while the car settles onto its wheels — then nothing needs it)
-    if (garage && !garage.leaving && garage.settle <= 0) { /* paused */ } else physics.pw.advance(dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); plane.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); trailer?.fixed(fdt) })
+    if ((garage && !garage.leaving && garage.settle <= 0) || (film && !filmHeld)) { /* paused (the film: the car and the companion stand — once it runs: held, the car settles on its wheels) */ } else physics.pw.advance(dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); plane.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); trailer?.fixed(fdt) })
     car.update(physics.pw.alpha)
     moto.update(physics.pw.alpha, dt)
     plane.update(physics.pw.alpha, dt)
@@ -3673,7 +3701,10 @@ async function boot() {
     // (what's out of view or behind the hills isn't drawn: 2026-11-02)
     viewPV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     view.setFromProjectionMatrix(viewPV, GFX.WebGLCoordinateSystem, camera.reversedDepth)
+    // (the opening film: the real car hidden till its drive ends on its place; the film's car drawn in the drive)
+    car.hidden = !!film && !!filmCar && !filmReal
     car.cull(view, world.horizon)
+    if (filmCar) filmCar.cull(view, world.horizon, !!film && filmCarOn)
     moto.cull(view, world.horizon)
     if (!(flying && fpp)) plane.cull(view)
     hero.cull(view, world.horizon)
@@ -4068,6 +4099,7 @@ async function boot() {
   // placed HERE, behind the loading, 40 ms a frame (`?obudget0=`) — none in most of the valley, a few out there — the
   // rest after PLAY a few ms a frame, nearest first (and what's in view before what's behind).
   const outlandFocus = () => {
+    if (filmFocus) return { x: filmFocus.x, z: filmFocus.z, dx: 0, dz: 0 }
     const p = ride.pos, d = camera.getWorldDirection(outlandDir)
     return { x: p.x, z: p.z, dx: d.x, dz: d.z }
   }
@@ -4086,6 +4118,88 @@ async function boot() {
       performance.measure('oth:outland-early', { start: t0 })
     }
   }
+  // THE OPENING FILM made the moment a new game's start is known (2026-12-10 — the user: "start the video just after the
+  // loading — it showed the car, then 2 s later the video"): its black first frame over the world from PLAY on, held
+  // there (and the dawn shot's ground streaming in) while the valley gets ready below; its clock from then
+  function beginFilm(sp: NonNullable<(typeof START_SPOTS)[string]['spawn']>): void {
+    if (saving) try { localStorage.setItem('oth.intro', 'seen') } catch { /* (not kept) */ }
+    // (the game's music held through it — the film has its own score — and not fetched till then: Audio.musicHold)
+    audio.musicHold(true)
+    film = new Intro({
+      camera, scene, atmos, map: world.map,
+      setHour: (h) => { atmos.hour = h },
+      hourTo: q.has('hour') ? atmos.hour : sp.hour,
+      setFov: (f) => { cineFov = f },
+      cine: (on) => { document.body.classList.toggle('oth-cine-on', on); document.body.classList.toggle('oth-film', on) },
+      handoff: () => {
+        // (play's first frame: the held view as the chase camera will draw it)
+        chase.hold(sp.orbit, sp.pitch, sp.dist)
+        chase.update(1 / 60)
+        const pos = camera.position.clone(), dir = camera.getWorldDirection(new GFX.Vector3())
+        return { pos, look: pos.clone().addScaledVector(dir, pos.distanceTo(car.pos)) }
+      },
+      focus: (p) => { filmFocus = p },
+      drive: filmDrive(),
+      score: () => audio.score(),
+      done: () => {
+        audio.musicHold(false)
+        if (filmCar) { scene.remove(filmCar.root, filmCar.shadow); filmCar.dispose(); filmCar = null }
+        filmCarOn = false
+        film = null
+        camHold = null
+        chase.hold(sp.orbit, sp.pitch, sp.dist)
+        if (tourDue()) startTour()
+        gameplayStart()
+      },
+    })
+    const f = film
+    // (HELD on its first frame — black — till the valley is ready: then its clock runs)
+    camHold = (dt) => { if (filmPaused) f.seek(f.t); else if (filmHeld) f.seek(0); else f.update(dt) }
+  }
+  /** THE DRIVE HOME's way (Intro.ts): up to the car's place from ~110–140 m off, along a curve that arrives on its
+   *  heading — of 64 tried (32 ways in, two lengths) the one that keeps 3.6 m from every trunk and clear of the
+   *  boulders and the water, with the gentlest grade and roll; its car the player's own, posed by the film. None found
+   *  (or ?introdrive=0): the film glides in instead. */
+  function filmDrive(): IntroHost['drive'] {
+    if (!car.sim || !car.id || q.get('introdrive') === '0') return undefined
+    const map = world.map, E0 = car.root.position.clone(), hd = car.sim.heading, fx = -Math.sin(hd), fz = -Math.cos(hd)
+    const near: [number, number, number][] = [], d = world.trees.data
+    for (let i = 0; i < world.trees.count; i++) { const o = i * TREE_STRIDE, x = d[o], z = d[o + 2]; if ((x - E0.x) ** 2 + (z - E0.z) ** 2 < 330 * 330) near.push([x, z, 3.6]) }
+    for (const r of world.rocks.all) if ((r.x - E0.x) ** 2 + (r.z - E0.z) ** 2 < 330 * 330) near.push([r.x, r.z, r.s * 1.1 + 1.8])
+    let best: GFX.Vector3[] | null = null, bestScore = Infinity
+    for (const L of [110, 140]) for (let k = 0; k < 32; k++) {
+      const a = (k / 32) * Math.PI * 2, sx = E0.x + Math.cos(a) * L, sz = E0.z + Math.sin(a) * L
+      const ex = E0.x - sx, ez = E0.z - sz, el = Math.hypot(ex, ez)
+      const p1 = [sx + (ex / el) * L * 0.3, sz + (ez / el) * L * 0.3], p2 = [E0.x - fx * L * 0.4, E0.z - fz * L * 0.4]
+      const n = Math.ceil(L / 2), pts: GFX.Vector3[] = []
+      let ok = true, grade = 0, roll = 0
+      for (let i = 0; i <= n && ok; i++) {
+        const u = i / n, w0 = (1 - u) ** 3, w1 = 3 * u * (1 - u) ** 2, w2 = 3 * u * u * (1 - u), w3 = u ** 3
+        const x = w0 * sx + w1 * p1[0] + w2 * p2[0] + w3 * E0.x, z = w0 * sz + w1 * p1[1] + w2 * p2[1] + w3 * E0.z
+        if (map.waterAt(x, z) !== null || Math.max(Math.abs(x), Math.abs(z)) > map.play - 100) { ok = false; break }
+        for (const [ox, oz, r] of near) if ((ox - x) ** 2 + (oz - z) ** 2 < r * r) { ok = false; break }
+        const p = new GFX.Vector3(x, map.height(x, z), z)
+        // (the grade over 8 m and the roll across the car — the outcrops' ledges, 0.45 m each, aren't the hill's slope)
+        if (pts.length >= 4) {
+          const b = pts[pts.length - 4], s = Math.hypot(p.x - b.x, p.z - b.z) || 1, tx = (p.x - b.x) / s, tz = (p.z - b.z) / s
+          grade = Math.max(grade, Math.abs(p.y - b.y) / s)
+          roll = Math.max(roll, Math.abs(map.height(x - tz * 2, z + tx * 2) - map.height(x + tz * 2, z - tx * 2)) / 4)
+        }
+        pts.push(p)
+      }
+      // (a hill climb — the knoll is steep: up to ~32° over 8 m, ~23° across the car)
+      if (!ok || grade > 0.62 || roll > 0.42) continue
+      const score = grade + 0.8 * roll
+      if (score < bestScore) { bestScore = score; best = pts }
+    }
+    if (!best) return undefined
+    const rc = new RemoteCar(map, atmos, shadow, env.farGrid)
+    filmCar = rc
+    scene.add(rc.root, rc.shadow)
+    void rc.setCar(car.id, car.paint ?? factoryPaint(car.id))
+    // (the real car's pose read as the drive starts — settled on its wheels by then)
+    return { path: best, car: rc, end: () => ({ p: car.root.position.clone(), q: car.root.quaternion.clone(), lift: car.root.position.y - map.height(car.root.position.x, car.root.position.z) }), show: (on) => { filmCarOn = on; filmReal = !on } }
+  }
   // A NEW GAME's FIRST VIEW (start.ts spawn — 2026-12-09, the user's screenshot: "the exact view, the sunlight and
   // all"): the car on the ridge's knoll, the hour put back to the spawn's (the clock ran under the title), the chase
   // camera off the car's side as in the picture — held there till the player drives or turns it (ChaseCam.hold)
@@ -4093,9 +4207,17 @@ async function boot() {
     const sp = START_SPOTS[world.map.meta.id]?.spawn
     if (sp && !saved && !coopWorld && !q.has('x') && !q.has('at') && car.sim && !onFoot && !flying && Math.hypot(car.pos.x - sp.x, car.pos.z - sp.z) < 6) {
       if (!q.has('hour')) { atmos.hour = sp.hour; if (shadow.baking) shadowReady = false }
-      chase.hold(sp.orbit, sp.pitch)
+      chase.hold(sp.orbit, sp.pitch, sp.dist)
+      // (THE OPENING FILM first — Intro.ts: a new solo game's, once — kept as seen the moment it starts, so a game left
+      //  before its first save doesn't play it again; a NEW GAME erases the mark (save.ts); not a harness's ?save=0
+      //  run unless ?intro=1)
+      let seen = false
+      try { seen = localStorage.getItem('oth.intro') === 'seen' } catch { /* (none) */ }
+      if (((saving && !seen) || q.get('intro') === '1') && q.get('intro') !== '0') beginFilm(sp)
     }
   }
+  // (the game's music now — after a film, held till its end: Audio.musicStart)
+  audio.musicStart()
   status.textContent = 'Getting the valley ready…'
   performance.mark('oth:overlays-done')
   await new Promise<void>((res) => {
@@ -4139,14 +4261,25 @@ async function boot() {
     else outlandPlaced = true }
   // THE TOUR the first time a game starts (Tour.ts — kept once played or skipped; not over a harness's ?save=0 run
   //  unless ?tour=1). How to play stays in the title's and the pause menu's.
-  if ((saving || q.get('tour') === '1') && q.get('tour') !== '0' && Tour.due && regions.unlocked.size === 0) startTour()
-  // (CrazyGames: the player's in control — the initial download is measured to here)
-  loadingStop()
-  gameplayStart()
+  const tourDue = () => (saving || q.get('tour') === '1') && q.get('tour') !== '0' && Tour.due && regions.unlocked.size === 0
+  // THE OPENING FILM (Intro.ts — docs/PLAN_intro.md): a new solo game's ~46 s before play, ending in play's first view;
+  // the tour and CrazyGames' gameplayStart after it (the player's in control then — loadingStop now: they're watching)
+  if (film) {
+    // (its clock from now — the player's watching: the load is over)
+    filmHeld = false
+    loadingStop()
+  } else {
+    if (tourDue()) startTour()
+    // (CrazyGames: the player's in control — the initial download is measured to here)
+    loadingStop()
+    gameplayStart()
+  }
 
   // the shot harness
   ;(window as unknown as { __oth: unknown }).__oth = {
     get ready() { return shadowReady },
+    /** (introshots.mjs, introcheck.mjs) the opening film: on, its clock, a second of it drawn (seek), held (pause) */
+    intro: { get on() { return !!film }, get t() { return film?.t ?? -1 }, seek: (t: number) => film?.seek(t), set paused(v: boolean) { filmPaused = v } },
     /** (edgecheck.mjs) the map's edge — its line, what it shows now (Edge.state); the free camera */
     edge, fly,
     /** (behindtest.mjs) the hour, and the sound — off / suspended / running */

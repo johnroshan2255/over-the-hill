@@ -4,7 +4,7 @@
 //     join AT THE SAME MOMENT: each one's car within 30 m of the host's, facing about the host's way, none overlapping
 //     another box to box (each tried its own place first — the server's `bay`), every car standing on the ground
 //   2 PUBLIC (find a public session): the room's host as the server says; a newcomer set down by them
-//   3 SOLO: a new game on the ridge's knoll (start.ts spawn), 06:33, the camera held off the car's side
+//   3 SOLO: a new game on the ridge's knoll (start.ts spawn), 06:57, the camera held off the car's side
 // Needs the server (cd backend && cargo run) and the dev server.   env: BASE (http://localhost:5200)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
@@ -103,7 +103,7 @@ const solo = await open(null, null, 'solo', [1522, 717])
 await sleep(6000)
 const s = await solo.evaluate(() => { const o = window.__oth; return { x: o.car.pos.x, z: o.car.pos.z, hour: o.hour } })
 check(Math.hypot(s.x + 1084, s.z + 1476) < 3, `the car on the knoll (${s.x.toFixed(1)}, ${s.z.toFixed(1)})`)
-check(Math.abs(s.hour - 6.55) < 0.2, `at 06:33 (${s.hour.toFixed(2)})`)
+check(Math.abs(s.hour - 6.95) < 0.2, `at 06:57 (${s.hour.toFixed(2)})`)
 await solo.screenshot({ path: `${out}/3_solo.png` })
 for (const b of browsers) await b.close()
 

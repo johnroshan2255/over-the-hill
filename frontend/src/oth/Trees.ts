@@ -1339,8 +1339,9 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
       ...(map.meta.bridges ?? []).flatMap((b) => (Math.abs(b.x0) > map.half || Math.abs(b.z0) > map.half ? [[b.x0, b.z0, 12], [b.x1, b.z1, 12]] as [number, number, number][] : [])),
       // (… the boulder field and the bog are open ground)
       ...(map.meta.outland?.zones ?? []).flatMap((Z) => (Z.kind === 'rocks' ? [[Z.x, Z.z, Z.r * 1.1]] : Z.kind === 'bog' ? [[Z.x, Z.z, Z.r * 0.85]] : []) as [number, number, number][]),
-      // (… and of the wilds' places: the World Tree stands alone on its hill, the crater's floor is a meadow, the arch's feet are bare)
-      ...(map.meta.outland?.places ?? []).flatMap((q) => (q.kind === 'worldtree' ? [[q.x, q.z, 1.4 * (q.h ?? 150)]] : q.kind === 'crater' ? [[q.x, q.z, (q.floor ?? 170) + 20]] : q.kind === 'arch' ? [[q.x, q.z, 42]] : q.kind === 'view' ? [[q.x, q.z, 22]] : []) as [number, number, number][])]
+      // (… and of the wilds' places: the World Tree stands alone on its hill — 260 m clear since 2026-12-10, the woods
+      //  and its rock field closer: "it feels empty there" —, the crater's floor is a meadow, the arch's feet are bare)
+      ...(map.meta.outland?.places ?? []).flatMap((q) => (q.kind === 'worldtree' ? [[q.x, q.z, 0.82 * (q.h ?? 150)]] : q.kind === 'crater' ? [[q.x, q.z, (q.floor ?? 170) + 20]] : q.kind === 'arch' ? [[q.x, q.z, 42]] : q.kind === 'view' ? [[q.x, q.z, 22]] : []) as [number, number, number][])]
     // (… in a grid of 64 m cells, each disc in every cell it reaches — 2026-12-06: every tree tested against all of them
     //  was the most of the outland's placing, on a phone's CPU minutes of it. The same test, the same trees)
     const KC = 64, kGrid = new Map<number, [number, number, number][]>()

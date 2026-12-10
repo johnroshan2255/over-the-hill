@@ -1,4 +1,82 @@
-# A new game on the ridge's knoll, a new player's; co-op by the host; the striped road (2026-12-09, night)
+# The film's drive and score, the World Tree, the land from above, the falls, the clouds, the stalls (2026-12-10 — not committed)
+
+START HERE. The user, on the film: *"the video does not include any driving, and the World Tree is just a big blob, not
+a tree"*; *"from the top the terrain looks filled with grass and things [in another game's video] — ours a random green
+colour"*; *"start the video just after the loading — it showed the car, then 2 s later the video"*; *"make the
+waterfall look more good, use any tricks"*; *"the white thick fog on top — less thick"* (a frame from the air); *"see the
+terrain texture — in a circle it's good, elsewhere a repeated pattern"* (a frame with lines drawn on it); then *"add
+music in the initial video; add a different vibe and lots of rock texture near the World Tree — it feels empty"*; and
+*"check and fix any fps drop in any place — we need 1000+ fps in ultra on this laptop"*.
+- **THE FILM** (`Intro.ts` — `docs/PLAN_intro.md` «Built», its 2026-12-10 part): 52 s now. Its last 11 s are THE DRIVE
+  HOME: your own car (a `RemoteCar` posed by the film, `main.ts filmDrive`) climbing the knoll's slope along a way
+  picked from 64 (clear of every trunk and boulder, no water, the gentlest grade and roll), the camera tracking beside
+  it and closing in, ending exactly on play's first view (0.000 m) with the real car under it. Its MUSIC
+  (`IntroScore.ts`): a score of its own written in code on the film's clock (Web Audio — pads, plucks, bells, a pulse for
+  the drive, a swell and a hit on the title; no file, nothing downloaded); the game's music held under it and not even
+  fetched till it ends (`Audio.musicHold` / `musicStart`). It STARTS AT PLAY: black from the first frame, held till the
+  valley is ready, never the car first.
+- **THE WORLD TREE** (`Wonders.ts crown`, `?wtcrown=0` the old): a crown of LEAVES — round leafy cores (closed
+  icospheres, smooth) and ~2 700 leaf cards over them (the leaves' texture, swaying), oak green with gold, lit as the
+  trees are; one draw, 35 480 triangles. The bark a step darker. Round it: a RING OF STANDING STONES (11, ~175 m out,
+  some fallen — `stoneRing`, `?wtstones=0`); ROCK from the hold out to 480 m in patches (`mapPrep.ts wtrees` — the
+  outland's rock map, so its outcrops rise and the ground paints it, and nothing grows there), the woods let in to
+  ~260 m (`Trees.ts`: 0.82 h, was 1.4 h). Costs 0.12 ms at its own view (`abq.mjs wtree`), nothing elsewhere.
+- **THE LAND FROM ABOVE**: the field's tones no longer read the paint's BRUSH STROKES (B: fbm stretched 1 : 6, all one way
+  — bands kilometres long, every meadow combed the same way: the user's lines) — the round noise now (`paint.ts
+  grassPaint`, the patches); the rock's, scree's and woods' shapes keep theirs (the CPU's copy places by them). And
+  CLUMPS past the blades (`Terrain.ts OTH_TUFTS`, `?tufts=0`): three sizes (0.5 m tufts, 1.5 m clumps, 4 m tussock
+  patches), each shown while bigger than a pixel, dark at the foot, light at the rim, its shadow away from the sun;
+  seed heads and yellow flowers — from the paint texture's own cell channel (the terrain's shader holds the 16 textures
+  WebGPU allows a stage: a 17th broke it). Cost: none measurable (`abq.mjs` spawn, hill, air150, omeadow).
+- **THE FALLS** (`Falls.ts`, `?whitewater=0`, `?fallfoot=0`): WHITE WATER racing down the sheet (more of it the
+  further it has fallen, its torn edges white, a bright roll over the lip), lit as cloud; the foot's foam, rings and
+  spray mist on (they were off), rising and drifting. Cost +0.008 ms.
+- **THE CLOUDS AND THE MIST, LESS THICK**: the deck thinner (`Cloud.ts` DENSITY 0.035 → 0.011, `DECK_COVER` 0.93, the
+  cover capped 0.6, thinner with distance — no white wall on the far land, no ruled line at its top), formed only
+  when you're well up over the ground under you too (60–120 m — a camera on a high ridge flew in a white-out), a
+  puff's white-out 0.8 → 0.45; the dawn GROUND MIST thinner seen from high over it and its depth capped (`Atmosphere.ts`
+  — from a tower the whole valley floor went under). `docs/CLOUD.md`.
+- **THE STALLS FOUND AND FIXED** (a Chrome trace of the film; `scripts/harness/introshots.mjs PLAY=1`):
+  - `MapData.dropRaw` — the box's heights read whole (9 M cells) a few seconds into EVERY game: 39 ms → a slice a frame
+    (`dropRawStep`);
+  - the map chart put on its canvas whole at the end of its paint (`putImageData` of 1536²): ~40 ms → a band of 32 rows
+    at a time (`Chart.ts`);
+  - the film's cards: Chrome's compositor compiling its shaders the first time a card showed and again when it reached
+    full opacity (`FinishPaintRenderPass`, 38–50 ms) → kept within 0.002 … 0.996 (`Intro.showCards`).
+  The film now: every shot p99 ≤ 8.6 ms but the dawn's first second (under the black); its worst frames are the cuts
+  (21–31 ms, the ground cache rebaked — under the black dip).
+- **THE LOAD**: 22.18 MB to PLAY (was 24.15 before the music's deferral) — `download.mjs` on the production build.
+- **THE FRAME RATE — honestly**: at ULTRA, 1920 × 1080, uncapped, this laptop measures 280–500 fps (spawn driving 292,
+  a hill 398, a meadow 498; `abq.mjs`). Nothing added today costs a measurable frame. The frame is the CPU's: the GPU's
+  whole frame is 1.2–1.3 ms, the JS 1–2 ms (`scripts/harness` profiles: PlayCanvas's per-draw setup ~1.4 ms for 226
+  draws, our scene sync ~1.1 ms over 873 nodes). 1000+ needs both halves under 1 ms: fewer draws (merging the static
+  kit), WebGPU render bundles for the static draws, the sync skipping what didn't change — a renderer project of its
+  own, NOT DONE: the user's go-ahead first (it touches `src/oth/gfx` throughout).
+- **Checked:** `introcheck.mjs` ALL PASS; `newgame.mjs` ALL PASS; `introshots.mjs` (the sheet and PLAY=1, hand-off
+  0.000 m); the music measured at the speakers' side (−33 dB at dawn, −20 dB at the title, −27 dB in the drive; the
+  game's music in after); `npm test`; `events.mjs --check` up to date; `cargo test` (67 passed); `zfightbuilt.mjs`
+  (0.50 m², as before); `sheets.mjs` (the crown's cores closed); the production build.
+
+# (before it) The opening film and Hank's helper (2026-12-09, late)
+
+START HERE. The user: *"build the intro film, ending at the zoomed-out place we have for the start"*; then, with a
+screen capture of another off-road game's opening: *"make the helper like that, and the quest like that, and the video
+— simple and elegant; we are complicating everything"*; *"don't make mistakes, don't stop until all is done"*.
+- **THE FILM** (`Intro.ts`, `IntroFlock.ts` — all in `docs/PLAN_intro.md` «Built»): ~46 s, six slow shots — dawn
+  on the ridge with geese over, Lookout Peak out of white, its tower, Hidden Falls under the title, the World Tree,
+  home to the knoll — ending exactly on play's first view (0.000 m). A new solo game's, once (`oth.intro`, erased by
+  NEW GAME); HOLD Space / a finger to skip; the pause menu stops it. The geese 39 triangles each, no face over another
+  (the ring and the wing's hand ear-clipped). Every card high on the screen (a low one stalled the GPU 45–120 ms).
+- **THE HELPER** (`Tour.ts` rewritten): Hank on the radio — a small card under the compass, his line typed — and a
+  checklist ticked as it's done (look, zoom, drive, steer, brake, the map); nothing held back; the quest in his words,
+  and his lines as the first tips move on (`Objectives.tip`). The pause menu: TUTORIAL / SKIP TUTORIAL.
+- **Checked:** `introcheck.mjs` ALL PASS; `newgame.mjs` ALL PASS; `hudshots.mjs SOLO=1` desk and phone (every list
+  done, 0 page errors); `introshots.mjs PLAY=1` (no frame over 70 ms but the first, under the black); `npm test`, the
+  production build.
+- **Left:** the film on a real phone; the hero flock from Blender (the plan's §4) if the code's geese aren't enough;
+  the striped road (still not found — waiting on the user's spot).
+
+# (before it) A new game on the ridge's knoll, a new player's; co-op by the host; the striped road (2026-12-09, night)
 
 START HERE. The user's screenshots: "when the player starts a new game I want him to be here in the image — the exact
 view, the sunlight and all. In multiplayer he will spawn near the host in public or in private. Then fix the road issue
@@ -15,6 +93,12 @@ gone — like a new player starts a game".
     it drives off (> 1.5 m/s) or the mouse / a finger turns it.
   - The server's new room starts at 06:33 too (`sky.rs Sky::new`).
   - The lake's outpost, its road and its bays stay in the world as they were.
+- **THE FIRST VIEW AGAIN** (that night — the user's second picture: "zoom out a bit more, show like this"): 26 m off, a
+  little higher (pitch 0.18), the view ~15° further east, the car turned to match (heading 2.23, orbit 1.85), at 06:57
+  — the sun up to its left, the lake past the knoll's left shoulder (sky.rs too). `spawn.dist` → `ChaseCam.hold(…,
+  dist)`: set at once, back to the distance it had (9 m) when the car drives off — unless zoomed by hand meanwhile.
+  Matched against the picture by its compass, the car's size and place; a real new game shot, then driven off: 26 m
+  held, then 9 m behind the car.
 - **A NEW GAME IS A NEW PLAYER'S** (`save.ts eraseProgress`; the user, later: "when I start a new game it's not showing
   the helpers — make sure all data of the user gets deleted"): every key the game keeps (`overhill.*`, `oth.*`) is
   erased now, but the co-op account (name, id), the device's own facts (a shader fallback, the tab slots), the perf

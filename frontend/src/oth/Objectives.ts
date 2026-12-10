@@ -31,6 +31,9 @@ export interface ObjectiveHost {
   gps(t: { x: number; z: number; name: string } | null): void
   /** the line clicked or tapped: the quest's details (QuestLog.ts) */
   openQuests(): void
+  /** THE TIPS MOVED ON (Hank says what's next — Tour.say, main.ts): at the first tower's region, its notes done, its fog
+   *  lifted */
+  tip?(stage: 'notes' | 'climb' | 'next', at: { region: string; tower: string }): void
 }
 
 type Stage = 'goto' | 'notes' | 'climb' | 'next' | 'off'
@@ -104,6 +107,23 @@ export class Objectives {
   }
   /** The tour played through (Tour.ts): driving's been taught — the tips start at the tower. */
   taught(): void { /* (2026-12-03: the tips start on the way, tour or not) */ }
+  /** The first tower the tips are for — the nearest region's still under fog (its name: Hank's quest — Tour.ts). */
+  firstTower(): string {
+    const R = this.h.regions, p = this.h.pos()
+    let id = this.tr
+    if (id === null) {
+      let bd = Infinity
+      for (const r of R.list) { if (R.unlocked.has(r.id)) continue; const t = R.towerAt(r), d = Math.hypot(t.x - p.x, t.z - p.z); if (d < bd) { bd = d; id = r.id } }
+    }
+    if (id === null) return 'the nearest tower'
+    return this.h.places().find((l) => l.id === R.list[id!].tower)?.name ?? R.list[id].fresh?.name ?? 'the nearest tower'
+  }
+  /** The line shown fresh: its detail out again, a pop (Hank has just given the quest). */
+  flash(): void {
+    this.freshT = FRESH_S
+    this.line.classList.add('fresh')
+    this.line.classList.remove('pop'); void this.line.offsetWidth; this.line.classList.add('pop')
+  }
   /** ✕ — no more tips (the line stays: what's next) */
   skip(): void { this.end() }
   private end(): void {
@@ -225,7 +245,15 @@ export class Objectives {
     const all = h.places(), found = all.filter((l) => h.isFound(l)).length
     return { head: 'Objective', text: 'The valley is mapped', sub: `${found}/${all.length} places found — the rest are out there` }
   }
-  private go(s: Stage): void { this.stage = s; this.stageT = 0 }
+  private go(s: Stage): void {
+    this.stage = s
+    this.stageT = 0
+    const id = this.tr
+    if (id !== null && s !== 'off' && s !== 'goto') {
+      const R = this.h.regions
+      this.h.tip?.(s, { region: R.list[id].name, tower: this.h.places().find((l) => l.id === R.list[id].tower)?.name ?? 'the tower' })
+    }
+  }
 
   /** Each frame: the marker over the target — on the screen's edge (an arrow pointing round) when it's out of view. */
   private placeMark(hidden: boolean): void {

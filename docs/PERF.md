@@ -1041,3 +1041,29 @@ the rest under 40 m, skipped), the player's settings as above:
   the cabin's cut (`underCabin.ts`) indexed the body; fixed (docs/ZFIGHT.md, 2026-12-07).
 
 A real window (`HEADFUL=1`) not measured; the shadow's worker never rests while the clock runs (by night it bakes the MOON's shadows — Atmosphere puts the moon in uSunDir, so they are drawn): a core a phone could use, not changed.
+
+## 2026-12-10 — three stalls in every game's first seconds, and where 1000 fps stands (the user: "check and fix any fps drop in any places — we need 1000+ fps in ultra on this laptop")
+Found by a Chrome trace of the opening film (`Tracing` with `devtools.timeline`, `gpu`, `viz`; then the long events by
+thread) and timing laps in the frame — the JS profiler sampled only a sixth of the 46 ms frame (native code):
+- **`MapData.dropRaw`** (the box's 16-bit heights let go once on the GPU — `main.ts` with `trimPools`, a few seconds into
+  EVERY game and every 20 s): its scan read all 9 M cells in one frame — **39 ms**. Now `dropRawStep(500 000)` a frame,
+  begun again if the heights are written meanwhile (the texture's version).
+- **The map chart** (`Chart.ts`): its paint yielded every row, then put the whole 1536² image on its canvas in one
+  `putImageData` — **~40 ms** of native time. Now each band of 32 rows put as it's finished (the dirty rectangle).
+- **The film's cards** (`Intro.showCards`): Chrome's compositor compiled its shaders the first time a card showed and
+  again when its opacity reached 1 (GPU process, `SkiaOutputSurfaceImplOnGpu::FinishPaintRenderPass` **38–50 ms**, the
+  page's thread idle). Kept within 0.002 … 0.996: one way from the first frame.
+- Not the cause (each measured): pipelines (all ready by 1.3 s — logged on `GPUDevice.prototype`), the ground cache's
+  small bakes (~1 ms for 2.3 M texels), the outland's woods (its longest step 6.3 ms).
+- The film after: every shot p99 ≤ 8.6 ms but its first second, under the black (`introshots.mjs PLAY=1`).
+
+**The frame rate at ULTRA, 1920 × 1080, uncapped (`abq.mjs`, interleaved):** spawn driving 280–292 fps, a hill 355–398,
+150 m up 393, the meadow 434–498, the World Tree 444, a waterfall 356. What was added today costs nothing measurable
+(the clumps: −0.2 … +0.3 ms across four views, noise either way; the falls' white water +0.008; the World Tree's crown
+and stones 0.12 ms at its own view). **1000+ is not reached.** The frame is the CPU's: the GPU's whole frame is
+1.2–1.3 ms (`?perfgpu=1`), the page's JS 1–2 ms — PlayCanvas's per-draw setup ~1.4 ms for 226 draws
+(`setupMeshUniformBuffers` 0.53), our `Scene.sync` ~1.1 ms over 873 nodes (its walk 0.9, `updateMatrixWorld` 0.27;
+465 of 723 meshes hidden yet walked, to be marked seen). Both halves must fall under 1 ms: fewer draws (the static kit
+merged), WebGPU render bundles for what doesn't change, a sync that skips hidden subtrees (the layer's "gone" sweep
+reworked), the GPU's 1.2 ms cut without changing a pixel. A renderer project across `src/oth/gfx` — waiting on the
+user's go-ahead.

@@ -7,6 +7,8 @@ import { lakeOff, type MapData, type OutPlace } from './MapData'
 import type { Tier } from './quality'
 import type { TerrainShadow } from './TerrainShadow'
 import { gameParams } from '../settings'
+import { createLeafTexture, LEAF_GLSL } from './leafTexture'
+import { PLANT_VALUE_GLSL } from './paint'
 
 /**
  * THE WILDS' WONDERS (2026-11-11, the user: "a world tree … natural beautiful places … adventure and natural beauty
@@ -209,10 +211,11 @@ export class Wonders {
     const map = this.map, K = (p.h ?? 150) / 150, ox = p.x, oz = p.z, oy = map.height(p.x, p.z) - 1.5
     const P = (x: number, y: number, z: number) => v3(ox + x * K, oy + y * K, oz + z * K)
     const R = () => b.rnd()
-    const BARK: RGB = [0.2, 0.15, 0.11], BARK_D: RGB = [0.11, 0.08, 0.06], BARK_L: RGB = [0.3, 0.24, 0.17], MOSS: RGB = [0.17, 0.24, 0.09]
+    // (a step darker — 2026-12-10: in the far haze the trunk read pale, as boards)
+    const BARK: RGB = [0.155, 0.115, 0.085], BARK_D: RGB = [0.085, 0.062, 0.047], BARK_L: RGB = [0.22, 0.17, 0.12], MOSS: RGB = [0.17, 0.24, 0.09]
     const bark = (t: number, a: number): RGB => {
       const k = 0.5 + 0.5 * Math.sin(a * 9 + t * 7) * Math.sin(a * 4 - t * 3)
-      return mul(mix(mix(BARK_D, BARK, k), BARK_L, Math.max(0, Math.sin(a * 2 + 1)) * 0.5), 0.85 + 0.3 * R())
+      return mul(mix(mix(BARK_D, BARK, k), BARK_L, Math.max(0, Math.sin(a * 2 + 1)) * 0.5), 0.95 + 0.1 * R())
     }
     // (the buttresses stand where the land's seven root ridges leave the trunk — wilds.py: cos(7a + 2 sin(d / 70) + 0.6))
     const rootAngle = (k: number, d: number) => (2 * Math.PI * k - 0.6 - 2 * Math.sin(d / (70 * K))) / 7
@@ -278,9 +281,20 @@ export class Wonders {
       const a = R() * Math.PI * 2, d = Math.sqrt(R()) * 58 * K, y = (112 + 30 * (1 - d / (58 * K)) + 8 * R()) * K
       masses.push({ c: v3(top.x + Math.cos(a) * d, oy + y, top.z + Math.sin(a) * d), r: (16 + 10 * R()) * K })
     }
-    // (… and at night the crown holds a little of the day: its gold masses glow, the green ones faintly)
-    for (const [i, m] of masses.entries()) { const gold = R() < 0.3; b.setGlow(gold ? 0.16 : 0.04); lump(b, m.c, m.r, m.r * (0.58 + 0.16 * R()), 0.16, i + 1, leaf(gold ? 0.9 : 0.25)) }
+    // THE CROWN (2026-12-10 — the user: "the World Tree is just a big blob, not a tree"): each leaf mass a DARK CORE (a
+    // faceted ball at 0.78 of its size, the crown's shaded inside — no sky through its middle) clad in LEAF CARDS of the
+    // valley's own leaf texture (Wonders.crown: tiny separate leaves, the sky between them, a ragged leafy outline),
+    // lit as the crown's volume; at night its gold masses glow a little, the green ones faintly
+    const gilt: boolean[] = []
+    for (const [i, m] of masses.entries()) {
+      const gold = R() < 0.3, flat = 0.58 + 0.16 * R()
+      gilt.push(gold)
+      ;(m as { flat?: number }).flat = flat
+      // (?wtcrown=0, the A/B: the old faceted lumps)
+      if (gameParams().get('wtcrown') === '0') { b.setGlow(gold ? 0.16 : 0.04); lump(b, m.c, m.r, m.r * flat, 0.16, i + 1, leaf(gold ? 0.9 : 0.25)) }
+    }
     b.setGlow(0)
+    this.crown(masses as { c: V3; r: number; flat: number }[], gilt, v3(top.x, oy + 100 * K, top.z), K)
     // … and the LIGHTS in it: small pale lamps under the leaf masses, a few down among the boughs (they glow by day
     // too: the landmarks' lamp surface)
     b.setSurf(SURF.lamp)
@@ -293,6 +307,133 @@ export class Wonders {
     }
     b.setSurf(SURF.wood)
     this.fallingLeaves(masses, v3(top.x, oy + 90 * K, top.z), 110 * K)
+    if (gameParams().get('wtstones') !== '0') this.stoneRing(b, p, K)               // (?wtstones=0: none — the A/B)
+  }
+
+  /** THE OLD STONES round the World Tree (2026-12-10 — the user: "it feels empty there … a different vibe"): a ring of
+   *  eleven standing stones out past its roots (~175 m), weathered grey, a little lichen, each leaning its own way, a
+   *  few fallen in the grass beside it — none on the road. Ground to nothing; each a box the car runs into. */
+  private stoneRing(b: Builder, p: OutPlace, K: number): void {
+    const map = this.map, R = () => b.rnd()
+    const ST: RGB = [0.27, 0.265, 0.25], ST_D: RGB = [0.15, 0.15, 0.16], LICHEN: RGB = [0.24, 0.27, 0.13]
+    const stone = (seed: number) => (t: number, an: number): RGB => {
+      const k = 0.5 + 0.5 * Math.sin(an * 2 + seed * 1.7 + t * 3)
+      return mul(mix(mix(ST_D, ST, 0.35 + 0.65 * k), LICHEN, t < 0.35 && Math.sin(an * 3 + seed) > 0.4 ? 0.45 : 0), 0.95 + 0.1 * R())
+    }
+    b.setSurf(SURF.stone)
+    const N = 11, RAD = 82 * K
+    for (let k = 0; k < N; k++) {
+      const a = (k / N) * Math.PI * 2 + 0.2 + (R() - 0.5) * 0.12, d = RAD + (R() - 0.5) * 8
+      const x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d
+      if (map.roadEdge(x, z) < 5) continue   // (roadEdge: 8 and over — no road near)
+      const y0 = map.height(x, z) - 1.2, h = 10 + 7 * R(), w = 2.8 + 1.1 * R(), fallen = R() < 0.18
+      if (fallen) {
+        // (lying in the grass, half sunk)
+        const yaw = R() * Math.PI, ux = Math.cos(yaw), uz = Math.sin(yaw), L = h * 0.85
+        const path = [v3(x - ux * L / 2, y0 + 1.6, z - uz * L / 2), v3(x, y0 + 1.9, z), v3(x + ux * L / 2, y0 + 1.5, z + uz * L / 2)]
+        limb(b, path, [w * 0.8, w, w * 0.7], 6, stone(k), (i, an) => 1 + 0.12 * Math.sin(an * 2 + i + k))
+        this.box(x, y0 + 1.6, z, L / 2, w * 0.7, w * 0.8, -yaw, false)
+        continue
+      }
+      const lx = (R() - 0.5) * 0.12, lz = (R() - 0.5) * 0.12, path: V3[] = [], rad: number[] = []
+      for (let i = 0; i <= 4; i++) { const t = i / 4; path.push(v3(x + lx * h * t, y0 + (h + 1.2) * t, z + lz * h * t)); rad.push(w * (1 - 0.35 * t ** 1.5) + 0.2) }
+      // (a slab, not a post: flattened across the ring's line)
+      limb(b, path, rad, 6, stone(k), (i, an) => (0.62 + 0.38 * Math.abs(Math.cos(an - a))) * (1 + 0.08 * Math.sin(an * 3 + i * 1.3 + k)))
+      this.box(x, y0 + h * 0.45, z, w * 0.75, h * 0.5, w * 0.75, -a, false)
+      // (a stone or two at its foot)
+      for (let j = 0; j < 2; j++) { const o = R() * Math.PI * 2, r = 0.5 + 0.6 * R(), sx = x + Math.cos(o) * (w + 1.2), sz = z + Math.sin(o) * (w + 1.2); lump(b, v3(sx, map.height(sx, sz) + r * 0.25, sz), r, r * 0.7, 0.25, k * 7 + j, (up, q) => mul(mix(ST_D, ST, 0.5 + 0.5 * up), 0.85 + 0.3 * q)) }
+    }
+    b.setSurf(SURF.wood)
+  }
+
+  /** THE WORLD TREE'S CROWN as leaves: over each leaf mass (its centre c, radius r, squashed to flat × r upward)
+   *  LEAF CARDS — octagons showing a cluster of the leaf texture's tiny leaves (leafTexture.ts), ~6 m across here (each
+   *  leaf ~1 m: a giant's tree) — spread over the mass's skin on a golden spiral, every one a little in or out, turned
+   *  any way. Lit as the whole crown's volume (its normal out from the crown's centre, tilted up, a tenth the card's
+   *  own); AO deeper in a mass and lower in the crown. One draw (~3 900 cards — 31 k vertices, 23 k triangles),
+   *  culled with the tree. */
+  private crown(masses: { c: V3; r: number; flat: number }[], gold: boolean[], centre: V3, K: number): void {
+    if (gameParams().get('wtcrown') === '0') return                                // (?wtcrown=0: the old lumps alone — the A/B)
+    let sd = 0x7ee5
+    const rnd = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
+    const pos: number[] = [], nor: number[] = [], lf: number[] = [], tone: number[] = [], idx: number[] = []
+    const OCT = 0.96 / Math.cos(Math.PI / 8), H = 6.5 * K
+    const lo = centre.y - 70 * K, hi = centre.y + 50 * K
+    const box = new GFX.Box3()
+    // each mass's CORE: a round ball at 0.8 of it (an icosphere subdivided twice, its corners pushed in or out a little —
+    // the same for a corner shared: no cracks), its normals smooth and the crown's volume's — leafy in the shader (the
+    // leaf noise's cells), never a facet
+    const core: [V3, V3, V3][] = []
+    for (const [A, B, C] of ICO) {
+      const ab = A.clone().add(B).normalize(), bc = B.clone().add(C).normalize(), ca = C.clone().add(A).normalize()
+      core.push([A, ab, ca], [B, bc, ab], [C, ca, bc], [ab, bc, ca])
+    }
+    const volN = (p: V3) => { const vn = new GFX.Vector3().subVectors(p, centre); vn.y = vn.y * 1.4 + 0.45 * vn.length(); return vn.normalize() }
+    for (const [mi, m] of masses.entries()) {
+      const at = (u: V3) => { const hh = Math.sin(u.x * 127.1 + u.y * 311.7 + u.z * 74.7 + mi * 13.37) * 43758.5453, q = 0.8 * (1 + (hh - Math.floor(hh) - 0.5) * 0.22); return v3(m.c.x + u.x * m.r * q, m.c.y + u.y * m.r * m.flat * q, m.c.z + u.z * m.r * q) }
+      const g0 = gold[mi] ? 0.6 : 0
+      // (a corner shared by its faces: one vertex — 162 a ball)
+      const ids = new Map<string, number>()
+      const vid = (u: V3) => {
+        const key = `${u.x.toFixed(5)},${u.y.toFixed(5)},${u.z.toFixed(5)}`
+        let i = ids.get(key)
+        if (i === undefined) {
+          const p = at(u), sn = volN(p).multiplyScalar(0.7).addScaledVector(u, 0.3).normalize()
+          const ao = (0.45 + 0.4 * Math.max(0, u.y * 0.5 + 0.5)) * (0.72 + 0.38 * Math.min(1, Math.max(0, (p.y - lo) / (hi - lo))))
+          i = pos.length / 3
+          pos.push(p.x, p.y, p.z); nor.push(sn.x, sn.y, sn.z); lf.push(u.x, u.z, 0); tone.push(ao, g0, (p.y - lo) / (hi - lo))
+          box.expandByPoint(p)
+          ids.set(key, i)
+        }
+        return i
+      }
+      for (const tri of core) {
+        const [i0, i1, i2] = tri.map(vid)
+        // (wound outward)
+        const p0 = v3(pos[i0 * 3], pos[i0 * 3 + 1], pos[i0 * 3 + 2]), p1 = v3(pos[i1 * 3], pos[i1 * 3 + 1], pos[i1 * 3 + 2]), p2 = v3(pos[i2 * 3], pos[i2 * 3 + 1], pos[i2 * 3 + 2])
+        const fn = new GFX.Vector3().subVectors(p1, p0).cross(new GFX.Vector3().subVectors(p2, p0))
+        if (fn.dot(new GFX.Vector3().subVectors(p0, m.c)) >= 0) idx.push(i0, i1, i2); else idx.push(i0, i2, i1)
+      }
+    }
+    for (const [mi, m] of masses.entries()) {
+      // (as many cards as the mass's skin wants: ~1.6 layers of them)
+      const n = Math.max(24, Math.round((4 * Math.PI * m.r * m.r * (0.4 + 0.6 * m.flat)) / (2.6 * H * H * 2.2) * 3.2))
+      for (let k = 0; k < n; k++) {
+        const zz = 1 - (2 * (k + 0.5)) / n, rr = Math.sqrt(1 - zz * zz), ph = k * 2.39996 + rnd() * 0.5
+        const d = v3(Math.cos(ph) * rr, zz, Math.sin(ph) * rr)
+        const depth = 0.82 + 0.26 * rnd()
+        const c = v3(m.c.x + d.x * m.r * depth, m.c.y + d.y * m.r * m.flat * depth, m.c.z + d.z * m.r * depth)
+        // its face: outward with a good deal of turn (never flat to the sky: edge-on from below it's a streak)
+        const fn = v3(d.x + (rnd() - 0.5) * 1.4, d.y * 0.6 + (rnd() - 0.5) * 1.2, d.z + (rnd() - 0.5) * 1.4).normalize()
+        if (Math.abs(fn.y) > 0.62) { fn.y = Math.sign(fn.y) * 0.62; const l = Math.hypot(fn.x, fn.z) || 1, q = Math.sqrt(1 - 0.62 * 0.62) / l; fn.x *= q; fn.z *= q; if (l < 1e-3) fn.x = 0.78 }
+        const uu = new GFX.Vector3().crossVectors(fn, Math.abs(fn.y) < 0.95 ? v3(0, 1, 0) : v3(1, 0, 0)).normalize(), vv = new GFX.Vector3().crossVectors(fn, uu)
+        const sp = rnd() * Math.PI * 2, a1 = uu.clone().multiplyScalar(Math.cos(sp)).addScaledVector(vv, Math.sin(sp)), a2 = uu.clone().multiplyScalar(-Math.sin(sp)).addScaledVector(vv, Math.cos(sp))
+        // (the crown's volume: out from its centre, up a little — its lower side faces the sky too, only its very bottom down)
+        const vn = new GFX.Vector3().subVectors(c, centre); vn.y = vn.y * 1.4 + 0.45 * vn.length(); vn.normalize()
+        const sn = vn.multiplyScalar(0.88).addScaledVector(d, 0.12).normalize()
+        const h = H * (0.8 + 0.45 * rnd())
+        const ao = Math.min(1.1, (0.55 + 0.45 * (depth - 0.82) / 0.26 + 0.2 * Math.max(0, d.y)) * (0.72 + 0.38 * Math.min(1, Math.max(0, (c.y - lo) / (hi - lo)))))
+        const lz = 1 + Math.floor(rnd() * 4) + rnd() * 0.9, g = gold[mi] ? 0.55 + 0.45 * rnd() : rnd() < 0.08 ? 0.35 : 0
+        const base = pos.length / 3
+        for (let q = 0; q < 8; q++) {
+          const an = (q + 0.5) * (Math.PI / 4), ua = Math.cos(an) * OCT, vb = Math.sin(an) * OCT
+          const x = c.x + (a1.x * ua + a2.x * vb) * h, y = c.y + (a1.y * ua + a2.y * vb) * h, z = c.z + (a1.z * ua + a2.z * vb) * h
+          pos.push(x, y, z); nor.push(sn.x, sn.y, sn.z); lf.push(ua, vb, lz); tone.push(ao, g, (c.y - lo) / (hi - lo))
+          box.expandByPoint(v3(x, y, z))
+        }
+        for (let q = 1; q < 7; q++) idx.push(base, base + q, base + q + 1)
+      }
+    }
+    const g = new GFX.BufferGeometry()
+    g.setAttribute('position', new GFX.Float32BufferAttribute(pos, 3))
+    g.setAttribute('normal', new GFX.Float32BufferAttribute(nor, 3))
+    g.setAttribute('aLeaf', new GFX.Float32BufferAttribute(lf, 3))
+    g.setAttribute('aTone', new GFX.Float32BufferAttribute(tone, 3))
+    g.setIndex(idx); g.computeBoundingBox(); g.computeBoundingSphere()
+    const mat = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: { ...this.atmos.uniforms, uLeafTex: { value: createLeafTexture() } }, side: GFX.DoubleSide, vertexShader: CROWN_VERT, fragmentShader: CROWN_FRAG })
+    const mesh = new GFX.Mesh(g, mat)
+    this.group.add(mesh)
+    this.parts.push({ obj: mesh, box })
   }
 
   /** THE LEAVES that fall from it, always: each from under a leaf mass down to the ground below, swaying wider as it
@@ -365,6 +506,72 @@ export class Wonders {
     b.setSurf(SURF.wood)
   }
 }
+
+/** The World Tree's leaf cards: swaying a little (more toward the crown's top and edge), lit as the crown's volume. */
+const CROWN_VERT = /* glsl */ `
+${ATMOS_GLSL}
+in vec3 aLeaf;    // the card's u, v (−1…1) and 1 + its texture tile + its tint × 0.9
+in vec3 aTone;    // AO, gold (0…1), height in the crown (0…1)
+out vec3 vWorld;
+out vec3 vN;
+out vec3 vLeaf;
+out vec3 vTone;
+void main() {
+  vec3 p = position;
+  float k = 0.25 + aTone.z;
+  p.x += (sin(uTime * 0.5 + p.z * 0.021 + p.y * 0.013) * 0.55 + sin(uTime * 1.7 + p.x * 0.11) * 0.12) * k;
+  p.z += (cos(uTime * 0.43 + p.x * 0.019) * 0.45 + cos(uTime * 1.9 + p.z * 0.13) * 0.1) * k;
+  p.y += sin(uTime * 1.3 + p.x * 0.07 + p.z * 0.05) * 0.12 * k;
+  vWorld = p;
+  vN = normal;
+  vLeaf = aLeaf;
+  vTone = aTone;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`
+
+const CROWN_FRAG = /* glsl */ `
+${FRAG_OUT}
+${ATMOS_GLSL}
+${PLANT_VALUE_GLSL}
+${LEAF_GLSL}
+in vec3 vWorld;
+in vec3 vN;
+in vec3 vLeaf;
+in vec3 vTone;
+void main() {
+  vec3 N = normalize(vN);
+  vec4 lt;
+  if (vLeaf.z > 0.5) {
+    lt = leafCard(vLeaf.xy, vLeaf.z);
+    // (the rim dithered — interleaved gradient noise — as the valley's trees on one pass)
+    if (lt.a < 0.5 - 0.12 * (fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5)) discard;
+  } else {
+    // a CORE: leaves as the valley's leaf masses (Trees.ts leafMass) — the noise's cells, triplanar, ~1.2 m a leaf; the
+    // gaps between them dark
+    vec3 w = pow(abs(N), vec3(4.0)); w /= w.x + w.y + w.z;
+    vec3 q = vWorld / 18.0;
+    float f1 = texture(uNoise, q.zy).a * w.x + texture(uNoise, q.xz + 0.37).a * w.y + texture(uNoise, q.xy + 0.71).a * w.z;
+    float tn = texture(uNoise, q.xz * 0.5 + q.y * 0.3).g;
+    lt = vec4(0.35 + 0.65 * tn, smoothstep(0.62, 0.3, f1), 0.0, 1.0);
+  }
+  vec3 V = normalize(uCamPos - vWorld);
+  float tint = fract(vLeaf.z) / 0.9;
+  // the oak's lush green (Trees.ts), each card its own shade; gold where the crown is gilt
+  vec3 green = mix(vec3(0.07, 0.19, 0.035), vec3(0.2, 0.36, 0.06), 0.35 + 0.6 * tint);
+  vec3 gilt = mix(vec3(0.5, 0.36, 0.05), vec3(0.78, 0.6, 0.12), tint);
+  vec3 albedo = mix(green, gilt, vTone.y) * PLANT_VALUE;
+  albedo *= (0.8 + 0.28 * lt.r) * (0.78 + 0.22 * lt.g) * mix(0.84, 1.04, smoothstep(-0.5, 0.8, N.y));
+  float ao = vTone.x;
+  albedo *= mix(0.4, 1.12, clamp(ao, 0.0, 1.1));
+  vec3 c = shade(albedo, N, V, 0.85, 0.03, mix(0.55, 1.0, clamp(ao, 0.0, 1.0)), 1.0, 0.3);
+  // back-lit by a low sun the leaves glow; at night the gilt ones hold a little of the day
+  float back = pow(max(dot(-V, uSunDir), 0.0), 3.0);
+  c += albedo * uSunColor * back * 0.45 * clamp(ao, 0.0, 1.0);
+  c += vec3(1.0, 0.66, 0.3) * (0.015 + 0.09 * vTone.y) * uLamps * (0.6 + 0.4 * lt.r);
+  gl_FragColor = vec4(applyAtmos(c, vWorld), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`
 
 const LEAF_VERT = /* glsl */ `
 ${ATMOS_GLSL}

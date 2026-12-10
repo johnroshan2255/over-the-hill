@@ -628,10 +628,12 @@ export class Vehicle {
   /** Out of the view or behind the hills, the car isn't drawn (2026-11-02: every part skipped three's cull — the body
    *  pieces, glass, wheels, lamps, beams and the shadow cost ~0.2 ms a frame with the car off-screen): one test a frame
    *  for all of them, a sphere of 15 m (the beams reach 12 m ahead). Its light on the world (`lights`) stays. */
+  /** not drawn at all (the opening film — Intro.ts: the car's drive home is its own copy's till it stops here) */
+  hidden = false
   cull(view: GFX.Frustum, horizon: Horizon): void {
     const p = this.root.position
     this.viewSphere.center.copy(p)
-    this.root.visible = view.intersectsSphere(this.viewSphere) && !horizon.hidden(p.x - 15, p.z - 15, p.x + 15, p.z + 15, p.y + 4)
+    this.root.visible = !this.hidden && view.intersectsSphere(this.viewSphere) && !horizon.hidden(p.x - 15, p.z - 15, p.x + 15, p.z + 15, p.y + 4)
     this.shadow.visible &&= this.root.visible // (update() already hid it in the air)
   }
 

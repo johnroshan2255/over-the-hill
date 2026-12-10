@@ -3,7 +3,7 @@
 // in its own paint), upgrades, kits, regions, today's crate taken, the reveal seen — NEW GAME (save.ts requestErase,
 // then the page) — and in the game: the Offroader in its own colour, 0 ◆, no car bought, no upgrade, no kit, nothing
 // unlocked; the crate's mark and the reveal's gone; the HELPERS' marks gone (that night: they show again); the screen's
-// settings kept (the quality), the game's back to the defaults (the gearbox); the co-op account kept. Then the start: the ridge's knoll, 06:33.  (a dev server — PORT, 5200)
+// settings kept (the quality), the game's back to the defaults (the gearbox); the co-op account kept. Then the start: the ridge's knoll, 06:57.  (a dev server — PORT, 5200)
 import puppeteer from 'puppeteer-core'
 const PORT = process.env.PORT || 5200
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -26,15 +26,21 @@ await p.evaluateOnNewDocument(() => {
   localStorage.setItem('oth.tutorial', 'done')
   localStorage.setItem('oth.tour', '1')
   localStorage.setItem('oth.howto', '1')
+  localStorage.setItem('oth.intro', 'seen')
   localStorage.setItem('overhill.player.v1', JSON.stringify({ id: 'p_test', name: 'Tester', token: 't' }))
   sessionStorage.setItem('overhill.erase', '1')   // (NEW GAME pressed on the title: save.ts requestErase)
 })
 await p.goto(`http://localhost:${PORT}/?sound=0&solorace=0`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 600000, polling: 500 })
-await sleep(3000)
+// (a new game opens with THE FILM — its mark erased with the rest: it plays; held Space skips it — Intro.ts)
+const film = await p.evaluate(() => window.__oth.intro.on)
+await sleep(1500)
+await p.keyboard.down('Space'); await sleep(900); await p.keyboard.up('Space')
+await p.waitForFunction(() => !window.__oth.intro.on, { timeout: 8000, polling: 100 }).catch(() => {})
+await sleep(2500)
 const s = await p.evaluate(() => {
   const o = window.__oth, j = JSON.parse(localStorage.getItem('overhill.journal.v1') || 'null'), st = JSON.parse(localStorage.getItem('overhill.settings.v1') || '{}')
-  return { car: o.car.id, paint: o.car.paint ?? null, coins: o.coins, jcars: j?.cars ?? [], up: j?.upgrades ?? {}, kits: j?.kits ?? 0, regions: localStorage.getItem('oth.regions.valley'), crate: localStorage.getItem('overhill.crate.v1'), reveal: localStorage.getItem('oth.revealSeen'), tut: localStorage.getItem('oth.tutorial'), tour: localStorage.getItem('oth.tour'), howto: localStorage.getItem('oth.howto'), acct: localStorage.getItem('overhill.player.v1'), touring: document.body.classList.contains('oth-touring'), tips: !!document.querySelector('.oth-tip.on, .oth-objective.on, [class*=objective][class~=on]'), st: { car: st.car, paints: st.paints, quality: st.quality, gearbox: st.gearbox }, x: o.car.pos.x, z: o.car.pos.z, hour: o.hour }
+  return { car: o.car.id, paint: o.car.paint ?? null, coins: o.coins, jcars: j?.cars ?? [], up: j?.upgrades ?? {}, kits: j?.kits ?? 0, regions: localStorage.getItem('oth.regions.valley'), crate: localStorage.getItem('overhill.crate.v1'), reveal: localStorage.getItem('oth.revealSeen'), tut: localStorage.getItem('oth.tutorial'), tour: localStorage.getItem('oth.tour'), howto: localStorage.getItem('oth.howto'), acct: localStorage.getItem('overhill.player.v1'), touring: window.__oth.tour.isOpen && !!document.querySelector('.oth-hank.on'), intro: localStorage.getItem('oth.intro'), tips: !!document.querySelector('.oth-tip.on, .oth-objective.on, [class*=objective][class~=on]'), st: { car: st.car, paints: st.paints, quality: st.quality, gearbox: st.gearbox }, x: o.car.pos.x, z: o.car.pos.z, hour: o.hour }
 })
 console.log('  ', JSON.stringify(s))
 check(s.car === 'offroader', `in the Offroader (${s.car})`)
@@ -46,9 +52,10 @@ check(s.crate === null && s.reveal === null, "the crate's mark and the reveal's 
 check(s.st.car === 'offroader' && !Object.keys(s.st.paints ?? {}).length, 'the settings: the car picked back to the Offroader, no paints')
 check(s.st.quality === 'low' && s.st.gearbox === 'auto', 'the screen\'s settings kept (quality), the game\'s back to the defaults (gearbox)')
 check(!!s.acct, 'the co-op account kept')
-check(s.touring, 'the TOUR is on the screen (its mark erased — shown again, marked as it starts)')
+check(film && s.intro === 'seen', "THE FILM played (its mark erased — and kept again as it started)")
+check(s.touring, 'the HELPER on the screen after it — Hank on the radio (its mark erased — shown again, marked as it starts)')
 check(s.howto === null, "How to play's mark erased")
-check(Math.hypot(s.x + 1084, s.z + 1476) < 3 && Math.abs(s.hour - 6.55) < 0.25, `the start: the knoll at 06:33 (${s.x.toFixed(0)}, ${s.z.toFixed(0)}, ${s.hour.toFixed(2)})`)
+check(Math.hypot(s.x + 1084, s.z + 1476) < 3 && Math.abs(s.hour - 6.95) < 0.25, `the start: the knoll at 06:57 (${s.x.toFixed(0)}, ${s.z.toFixed(0)}, ${s.hour.toFixed(2)})`)
 check(errs.length === 0, `no page errors${errs.length ? ': ' + errs[0] : ''}`)
 await b.close()
 console.log(ok ? 'ALL PASS' : 'SOME FAILED')

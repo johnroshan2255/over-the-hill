@@ -62,6 +62,22 @@ Views `air150` (`['valley', false, -1180, -645, 150, 0.5, -0.12]`) and `air400`,
 - Before the steps (commit 1b9cede, analytic, sines, one cover a ray): −0.06 … +0.01 ms in the air — free, but the
   lines on the ground.
 
+## Less thick (2026-12-10)
+The user, with a frame from the air — a white blanket over everything: "the white thick fog you see on top needs to be
+less thick". Now:
+- **Thinner:** `Cloud.ts` DENSITY 0.035 → 0.011; a puff starts higher in the noise (`DECK_COVER` 0.86 → 0.93 —
+  fewer, smaller; `Atmosphere.ts`, shared with `Cloud.ts`'s in-a-puff test); the far "rest" term ×0.3 (was 1), the
+  cover never over 0.6 (the land always shows through), and thinner with distance (×0.35 past ~2.6 km): a grazing ray
+  crossed kilometres of it — a white wall over the far land. None where the layer's shape is none (its top): the far
+  steps' softness put cloud there, a ruled line along it.
+- **Only when you're well up:** it forms over the land's mean by 90–150 m AND over the ground under you by 60–120 m —
+  a camera 45 m over a high ridge stood 150 m over the mean and flew in a white-out.
+- **A puff's white-out** `uMist` × 0.45 (was 0.8).
+- (The dawn GROUND MIST — `Atmosphere.ts uHazeLow`, not the deck — thinner seen from high over it (a third of it from
+  ~260 m up) and its depth capped at 1: from a tower every ray grazed kilometres of the shallow layer and the valley
+  floor went under. On the ground as it was.)
+- Cost: as before (the same steps; a few ALU).
+
 ## Check
 - `node scripts/harness/farshots.mjs <dir>` with `PORT=5210 HOUR=11 OFFBASE=0 QOFF=deck=0` and
   `ONLY=layer150-fork-ahead,layer150-fork-up,layer250-heron-down,layer400-lookout-ahead,plane150-fork-down,plane400-heron-ahead`

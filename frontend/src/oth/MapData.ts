@@ -235,16 +235,26 @@ class HeightGrid {
   /** (dropRaw: the cells whose drawn height isn't their height's rounding — index, 16-bit value) */
   private rawOwn: { k: Uint32Array; v: Uint16Array } | null = null
   /** The box's 16-bit copy let go (8 MB) once it's on the GPU — WebGPU only (gfx Texture.canRelease); true: gone. */
-  dropRaw(): boolean {
+  dropRaw(): boolean { this.dropRawStep(Infinity); return !(this.tex.image as { data: unknown }).data }
+  /** dropRaw A SLICE AT A TIME (2026-12-10: the whole grid's 9 million cells read in one frame was a 39 ms stall a few
+   *  seconds into the game — the opening film's): n cells a call; true when there's nothing more to do this round
+   *  (let go, or it can't be now). Begun again from the start if the heights are written to meanwhile (the texture's
+   *  version moves on). */
+  dropRawStep(n: number): boolean {
     const img = this.tex.image as { data: Uint16Array | null }, h = this.h
-    if (!h) return false
-    if (!img.data) return true
-    if (!this.tex.canRelease()) return false
-    const raw = img.data, min = this.g.min, k16 = 65535 / this.g.range, ks: number[] = [], vs: number[] = []
-    for (let k = 0; k < h.length; k++) if (Math.max(0, Math.min(65535, Math.round((h[k] - min) * k16))) !== raw[k]) { ks.push(k); vs.push(raw[k]) }
-    this.rawOwn = { k: Uint32Array.from(ks), v: Uint16Array.from(vs) }
-    return this.tex.releaseData()
+    if (!h || !img.data || !this.tex.canRelease()) { this.dropping = null; return true }
+    let d = this.dropping
+    if (!d || d.ver !== this.tex.version || d.data !== img.data) d = this.dropping = { at: 0, ver: this.tex.version, data: img.data, ks: [], vs: [] }
+    const raw = img.data, min = this.g.min, k16 = 65535 / this.g.range, end = Math.min(h.length, d.at + n)
+    for (let k = d.at; k < end; k++) if (Math.max(0, Math.min(65535, Math.round((h[k] - min) * k16))) !== raw[k]) { d.ks.push(k); d.vs.push(raw[k]) }
+    d.at = end
+    if (end < h.length) return false
+    this.rawOwn = { k: Uint32Array.from(d.ks), v: Uint16Array.from(d.vs) }
+    this.dropping = null
+    this.tex.releaseData()
+    return true
   }
+  private dropping: { at: number; ver: number; data: Uint16Array; ks: number[]; vs: number[] } | null = null
   readonly normalTex: GFX.DataTexture
   /** channels a normal (2: RG; 4: RGBA — the world grid's, B the outland's rock) */
   readonly ch: number

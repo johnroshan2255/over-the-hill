@@ -1,4 +1,4 @@
-# PLAN — the opening film: a new solo game starts with a film, not a menu (2026-12-04, a plan — nothing built)
+# The opening film: a new solo game starts with a film, not a menu (2026-12-04, a plan — BUILT 2026-12-09, simpler: see «Built»)
 
 The user: *"when a new game is started in Far Cry or any other game, first they show an animated video-like thing —
 first the birds in the sky, our camera beneath the birds, moving to the nature's beauty, and a car driving, and cut
@@ -17,6 +17,88 @@ ends by coming down over the lake to the player's own car at the outpost. There 
 camera and play begins with no cut.
 
 ---
+
+## Built (2026-12-09) — and the first game's helper with it
+
+The user, the evening it was built: *"build the intro film, ending at the zoomed-out place we have for the start"* — then,
+with a screen capture of a calm, slow opening from another off-road game for reference: *"make the helper like that,
+and the quest like that, and the video — simple and elegant; we are complicating everything."* So the film is far
+simpler than this plan: **places, not action** — no cars, convoy, events or plane in it — and the old tour went with it.
+
+**The film** (`src/oth/Intro.ts`, ~46 s, every NEW solo game, once — `oth.intro` kept as it starts, erased by NEW GAME):
+
+| | s | the shot |
+|---|---|---|
+| A | 0–8 | black, then dawn on the ridge behind the knoll — the pines dark against the low sun, a skein of geese going over (`IntroFlock.ts`: 9 geese, one instanced draw, 39 triangles a bird) |
+| B | 8–15.5 | out of WHITE: Lookout Peak and its tower over the morning's fog sea — the card *THE VALLEY / LOOKOUT PEAK* |
+| C | 15.5–23 | a slow round of the lookout tower on its top |
+| D | 23–31.5 | Hidden Falls from downstream (its real drop: `map.meta.water.falls`, 25 m, not the place's mark) — **BEYOND THE RIDGE** |
+| E | 31.5–38.5 | the World Tree from 900 m east, over its plain — *THE FAR COUNTRY / THE WORLD TREE* |
+| F | 38.5–46 | home: a glide in over the woods to the knoll, round to the car — ending ON play's first view |
+
+- **The hand-off:** the film's last key is play's first frame — `handoff()` holds the chase camera on the start's view
+  (`start.ts spawn`: orbit, pitch, 26 m), updates it once and takes its place and look; the lens ends at play's 55°.
+  Measured: the camera moves **0.000 m** from the film's last frame to play's first six.
+- Black between the shots (0.45 s each way), one slow move a shot, eased; the hour from 06:24 to the start's 06:57.
+  The physics stands still meanwhile; the outland's woods are planted round the World Tree first (`filmFocus`).
+- **Skip:** HOLD Space (or a finger) 0.6 s — a tap doesn't; any key or touch shows *Hold Space to skip*. The pause menu
+  pauses it. The HUD and the top-right buttons are away meanwhile (`oth-cine-on`, `oth-film`), no letterbox (the
+  reference has none).
+- **Every card HIGH on the screen:** the first card shown low (the title over the falls, then the World Tree's)
+  stalled the GPU 45–120 ms — Chrome's compositor compiling six new pipelines in one frame (a trace:
+  `SkiaOutputSurfaceImplOnGpu::FinishPaintRenderPass` 38 ms). Not the glyphs, the shadow or the overlay (each tried);
+  high, nothing. Now every shot's worst frame is at its cut, under the black.
+- **Cost:** none in play — the film's flock and cards are disposed as it ends. During it: the world's own frame
+  (p50 6.9–7.6 ms on this PC, ULTRA, 1280×640).
+
+**2026-12-10 — the drive, the score, the start at PLAY** (the user: *"the video does not include any driving … the
+World Tree is just a big blob … start the video just after the loading … add music in the initial video"*):
+- **52 s.** F is now THE DRIVE HOME (38.5–52): from 38.5 to 49.5 your own car (`RemoteCar`, the player's car and paint
+  — `main.ts filmDrive`, `IntroHost.drive`) climbs to the knoll along a cubic way chosen from 64 (32 ways in × 110 /
+  140 m, ending on the car's heading): every point 3.6 m clear of each trunk and clear of the boulders, no water, the
+  grade over 8 m ≤ 0.62 and the roll across ≤ 0.42 (the outcrops' 0.45 m ledges aren't the hill), the gentlest kept.
+  Posed by the film each frame (`Intro.drivePose`: steady, braking over the last 3 s, its up from the ground ahead and
+  across, the last 1.2 s eased onto the real car's pose). The camera tracks beside it (8 → 13 m off, ahead → behind,
+  rising), and from 3.5 s before the end eases onto the hand-off. The real car hidden while the film's is shown.
+  None found (`?introdrive=0`): the old glide. Hand-off still **0.000 m**.
+- **The World Tree's shot:** its new crown (leaves, not lumps — `Wonders.ts crown`), framed lower and closer (900 → 820
+  m, looking at its crown).
+- **THE SCORE** (`src/oth/IntroScore.ts`): written in code on the film's clock, played by Web Audio — no file. D major,
+  ~96 bpm: a dawn pad; the peak's progression (D – Bm – G – A) and a plucked melody; a noise swell into a HIT on the
+  title (24.8 s); the tree's (G – D/F♯ – Em – A) with bells; a kick-and-shaker PULSE through the drive; the resolve on D
+  as play begins, left to ring. A generated 2.8 s reverb. Scheduled 1.2 s ahead; a seek or a stall lets the past go;
+  skipped: faded out in 0.9 s. Measured at the speakers: −33 dB at dawn, −20 dB at the title, −27 dB in the drive.
+  The game's music HELD under it and not even fetched till it ends (`Audio.musicHold`, `musicStart` — 2 MB off the load).
+- **IT STARTS AT PLAY**: the film is made the moment a new game's start is known (`beginFilm`) and held on its black
+  first frame while the valley gets ready (`filmHeld`); its clock runs from the moment the loading's over. The car is
+  never seen first.
+- **The cards** kept within opacity 0.002 … 0.996 the whole film: Chrome's compositor compiled its shaders when a card
+  first showed and again when it reached 1 (`FinishPaintRenderPass`, 38–50 ms); one way from the first frame now.
+- **Measured** (`introshots.mjs PLAY=1`, ULTRA 1280×720): every shot p50 6.9–7.2 ms, p99 ≤ 8.6 ms but the dawn's first
+  second (17 ms, under the black); the worst frames at the cuts (21–31 ms, the ground cache rebaked, under the dip).
+
+**The helper** (`src/oth/Tour.ts`, rewritten — the old cover, the held-back keys and the HUD's outlines gone):
+- **Hank on the radio** (the valley's garages are his) — a small card high in the middle, under the compass: his face
+  (drawn in the code — no image), his name, the line typed out; a click or Enter moves on; a soft radio click
+  (`Audio.radio`, oscillators — nothing loaded). On the map it moves to the free column on the left.
+- **A checklist on the left**, under the quest line — each thing with its key, ticked (amber, struck through) as it's
+  DONE: LOOK left / right / up / down, ZOOM in / out (counted from the player's own input — `ChaseCam.moved` —, never
+  the camera's own easing); DRIVE (W), STEER (A D), BRAKE · REVERSE (S); OPEN THE MAP, CLOSE IT (Tab). A phone: DRAG,
+  PINCH, its pads, the minimap; two items a row there (clear of the steering pads). Slow? Hank says how, once.
+  **Nothing is held back** — the game plays as ever all along.
+- **The quest in his words:** *"Off you go — follow the marker to Lookout Peak. I'll be on the radio."* — the quest
+  line shown fresh; and as the first game's tips move on (`Objectives.tip`: the tower's region reached, its notes
+  done, its fog lifted) he says what's next.
+- Kept as seen as it starts (`oth.tour`); the pause menu's TUTORIAL plays it again, or SKIP TUTORIAL while it runs.
+
+**The checks:** `scripts/harness/introcheck.mjs` (a new game: the film, the skip, the hand-off, every list done by mouse,
+wheel and keys, the game never held back, the quest, a continued game with neither), `introshots.mjs` (a contact
+sheet of any seconds; `PLAY=1`: frame times per shot and the hand-off), `hudshots.mjs` (`SOLO=1`: the first game on
+a desk and a phone, the film skipped and the helper done), `newgame.mjs` (the film's mark erased by NEW GAME).
+
+**Not done (this plan's, left):** the hero flock from Blender (§4) — the code's geese are what's seen; `?intro=edit` and
+`intro.json` (§3) — the shots are in the code; the cars and co-op's events (§2, §5) — left out at the user's word; a
+phone's own run of the film (its frame times) — on the PC's phone profile only so far.
 
 ## 1 · The choice: drawn live by the game, not a video file
 

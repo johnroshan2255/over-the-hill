@@ -193,47 +193,33 @@
       @media (max-width: 760px), (max-height: 520px) { .oth-quest .q-box { width: 100vw; height: 100vh; } .oth-quest header { padding: 8px 12px 6px; } .oth-quest .q-body { grid-template-columns: minmax(170px, 36%) 1fr; } .oth-quest .q-row { padding: 6px 8px; } .oth-quest .q-row b { font-size: 15px; } .oth-quest .q-row small { font-size: 12px; } .oth-quest .q-detail { padding: 10px 14px; } .oth-quest p { font-size: 14px; margin-top: 8px; } .oth-quest h4 { margin: 10px 0 4px; } .oth-quest .q-step { font-size: 15px; padding: 2px 0; } .oth-quest .q-hints { font-size: 13px; } .oth-quest footer { padding: 7px 12px; } .oth-quest footer button { padding: 7px 16px 6px; font-size: 15px; } }
       @media (orientation: portrait) and (max-width: 760px) { .oth-quest .q-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .oth-quest .q-list { display: flex; gap: 4px; overflow-x: auto; border-right: 0; border-bottom: 1px solid rgba(244, 239, 230, .1); } .oth-quest .q-list > small { display: none; } .oth-quest .q-row { flex: none; width: auto; margin: 0; } .oth-quest .q-row small { display: none; } }
       /* THE TOUR (Tour.ts): the cover, the light on one part, the card — Genshin's prompt for a DO step */
-      .oth-tour { position: fixed; inset: 0; z-index: 18; display: none; pointer-events: none; font-family: 'Barlow Condensed', system-ui; color: #f4efe6; }
-      .oth-tour.on { display: block; }
-      .oth-tour .tr-block { position: fixed; pointer-events: auto; }
-      .oth-tour.dim .tr-block { background: rgba(6, 6, 8, .58); }
-      .oth-tour.half .tr-block { background: transparent; } /* (2026-12-03: the game seen as it is — the ring says where; the gate holds the keys) */
-      .oth-tour .tr-ring { position: fixed; display: none; border: 2px solid #f2a93b; box-sizing: border-box; animation: oth-tr-pulse 1.4s ease-in-out infinite; }
-      @keyframes oth-tr-pulse { 50% { border-color: rgba(242, 169, 59, .35); } }
-      /* the prompt (2026-12-03 — learned by doing: big keys, one word, a hint, dots; nothing to read) */
-      .oth-tour .tr-card { position: fixed; left: 0; top: 0; min-width: 200px; max-width: min(300px, 86vw); padding: 10px 14px 8px; background: rgba(10, 10, 12, .84); border-top: 3px solid #f2a93b; pointer-events: auto; box-sizing: border-box; text-align: center; }
-      .oth-tour .tr-card.glance { background: rgba(10, 10, 12, .7); }
-      /* a DO step: the keys on the left, the word and its hint beside them — one low strip, under the car */
-      .oth-tour .tr-card.do { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; text-align: left; padding: 9px 12px 6px; }
-      .oth-tour .tr-card.do .tr-caps { grid-row: 1 / span 2; margin: 0; }
-      .oth-tour .tr-card.do b, .oth-tour .tr-card.do p { grid-column: 2; }
-      .oth-tour .tr-card.do .tr-bar, .oth-tour .tr-card.do .tr-foot { grid-column: 1 / span 2; }
-      .oth-tour .tr-card.do .tr-bar { margin: 7px 0 0; }
-      .oth-tour .tr-card.do .tr-foot { margin-top: 5px; }
-      .oth-tour .tr-card.shake { animation: oth-tr-shake .32s ease-in-out; }
-      @keyframes oth-tr-shake { 25% { margin-left: -7px; } 75% { margin-left: 7px; } }
-      .oth-tour .tr-card b { display: block; font: 400 26px/1.1 'Anton', 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: .04em; color: #f4efe6; }
-      .oth-tour .tr-card.do b { color: #f2a93b; }
-      .oth-tour .tr-card p { margin: 2px 0 0; font: 600 13px/1.2 'Barlow Condensed', system-ui; letter-spacing: .1em; text-transform: uppercase; color: rgba(244, 239, 230, .6); }
-      .oth-tour .tr-caps { display: flex; justify-content: center; gap: 10px; margin: 2px 0 8px; }
-      .oth-tour .tr-caps kbd { min-width: 52px; height: 52px; padding: 0 10px; border: 2px solid rgba(244, 239, 230, .75); border-bottom-width: 5px; background: rgba(244, 239, 230, .08); color: #f4efe6; font: 700 24px/45px 'Barlow Condensed', system-ui; transition: background .1s, color .1s, transform .1s; box-sizing: border-box; }
-      .oth-tour .tr-caps kbd.on { background: #f2a93b; border-color: #f2a93b; color: #0b0b0d; transform: translateY(3px); border-bottom-width: 2px; }
-      .oth-tour .tr-bar { height: 4px; margin: 8px 10px 0; background: rgba(244, 239, 230, .16); }
-      .oth-tour .tr-bar i { display: block; height: 100%; width: 0; background: #f2a93b; }
-      .oth-tour .tr-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 8px; }
-      .oth-tour .tr-dots { display: flex; gap: 4px; }
-      .oth-tour .tr-dots i { width: 7px; height: 7px; background: rgba(244, 239, 230, .22); }
-      .oth-tour .tr-dots i.done { background: rgba(242, 169, 59, .55); }
-      .oth-tour .tr-dots i.on { background: #f2a93b; }
-      .oth-tour .tr-skip { padding: 4px 8px 3px; border: 0; border-radius: 0; background: transparent; color: rgba(244, 239, 230, .6); font: 700 12px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-transform: uppercase; cursor: pointer; }
-      .oth-tour .tr-skip:hover { color: #f4efe6; }
-      /* the glance: each HUD part outlined, its word on its edge */
-      .oth-tour .tr-tag { position: fixed; display: none; border: 2px solid #f2a93b; box-sizing: border-box; pointer-events: none; animation: oth-tr-pulse 1.4s ease-in-out infinite; }
-      .oth-tour .tr-tag b { position: absolute; left: -2px; top: 100%; padding: 2px 7px 1px; background: #f2a93b; color: #0b0b0d; font: 700 13px/1.2 'Barlow Condensed', system-ui; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
-      .oth-tour .tr-tag.low b { top: auto; bottom: 100%; }
-      body.touch .oth-tour .tr-card b { font-size: 22px; }
-      body.touch .oth-tour .tr-caps kbd { min-width: 44px; height: 44px; line-height: 37px; font-size: 20px; }
-      body.oth-touring .oth-howto { display: none; }
+      /* THE FIRST GAME's HELPER (Tour.ts — 2026-12-09): HANK on the radio, a card high in the middle under the compass
+         (his face, his name, the line typed out); the CHECKLIST on the left under the quest line, each thing to do with
+         its key, ticked as it's done. Over the map (z 8): "close it" is seen there. Nothing covers the game. */
+      .oth-hank { position: fixed; left: 50%; top: 66px; z-index: 9; display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(540px, 92vw); padding: 9px 16px 9px 9px; box-sizing: border-box; background: rgba(10, 10, 12, .84); border-left: 3px solid #f2a93b; color: #f4efe6; opacity: 0; transform: translate(-50%, -6px); transition: opacity .3s, transform .3s; pointer-events: none; }
+      .oth-hank.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; cursor: pointer; }
+      .oth-hank.away { visibility: hidden; }
+      .oth-hank.side { left: calc(16px + env(safe-area-inset-left)); max-width: max(220px, min(300px, calc(50vw - 330px))); transform: none; }
+      .oth-hank.side.on { transform: none; }
+      .oth-hank i { flex: none; width: 46px; height: 46px; border: 2px solid #f2a93b; box-sizing: border-box; }
+      .oth-hank i svg { display: block; width: 100%; height: 100%; }
+      .oth-hank small { display: block; font: 700 11px/1.2 'Barlow Condensed', system-ui; letter-spacing: .16em; text-transform: uppercase; color: #f2a93b; }
+      .oth-hank p { margin: 2px 0 0; min-height: 1.25em; font: 500 18px/1.25 'Barlow Condensed', system-ui; letter-spacing: .02em; }
+      .oth-todo { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: 170px; z-index: 9; display: grid; gap: 4px; justify-items: start; pointer-events: none; opacity: 0; transform: translateX(-10px); transition: opacity .35s, transform .35s; }
+      .oth-todo.on { opacity: 1; transform: none; }
+      .oth-todo.away { visibility: hidden; }
+      .oth-todo .it { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 7px; background: rgba(10, 10, 12, .72); font: 700 14px/1 'Barlow Condensed', system-ui; letter-spacing: .1em; text-transform: uppercase; color: #f4efe6; transition: color .25s, background .25s; }
+      .oth-todo .it em { flex: none; width: 13px; height: 13px; border: 2px solid rgba(244, 239, 230, .7); box-sizing: border-box; display: grid; place-content: center; transition: background .2s, border-color .2s; }
+      .oth-todo .it kbd { min-width: 24px; padding: 3px 6px 2px; border: 1.5px solid rgba(244, 239, 230, .6); box-sizing: border-box; font: inherit; font-size: 12px; letter-spacing: .06em; text-align: center; color: #f4efe6; }
+      .oth-todo .it.done { color: rgba(244, 239, 230, .5); background: rgba(10, 10, 12, .5); }
+      .oth-todo .it.done em { background: #f2a93b; border-color: #f2a93b; }
+      .oth-todo .it.done em::after { content: ''; width: 3px; height: 7px; margin-top: -2px; border: solid #0b0b0d; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+      .oth-todo .it.done kbd { border-color: rgba(244, 239, 230, .3); color: rgba(244, 239, 230, .5); }
+      .oth-todo .it.done span { text-decoration: line-through; text-decoration-color: rgba(242, 169, 59, .8); }
+      body.touch .oth-hank p { font-size: 16px; }
+      body.touch .oth-todo { grid-template-columns: auto auto; justify-items: stretch; } /* (two a row: clear of the steering pads) */
+      body.touch .oth-todo .it { font-size: 13px; padding: 3px 10px 3px 6px; }
+      body.oth-guide .oth-howto { display: none; }
       /* THE REVEAL'S BEAM (2026-11-29 — main.ts reveal3d): an amber column rising at a place, its name at the top */
       .oth-beam { position: fixed; left: 0; top: 0; z-index: 9; display: block; opacity: 0; visibility: hidden; pointer-events: none; will-change: transform, opacity; transition: opacity .4s ease-out; }
       .oth-beam.on { opacity: 1; visibility: visible; }
@@ -282,7 +268,7 @@
       body.touch .oth-gears kbd { display: none; }
       #drive .help { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 660px); padding: 3px 10px; background: rgba(8, 8, 10, .5); font-size: 12px; font-weight: 600; letter-spacing: .1em; line-height: 1.4; text-align: center; text-transform: uppercase; opacity: 0; transition: opacity .6s; pointer-events: none; }
       #drive .help.on { opacity: .85; }
-      body.oth-touring #drive .help { opacity: 0; } /* (the tour teaches them — its prompt where the strip is) */
+      body.oth-guide #drive .help { opacity: 0; } /* (the helper's checklist teaches them) */
       @media (max-width: 1080px) { #drive .help { display: none; } }
       /* the CONTROLS: round, light, see-through — easy to hit, easy to see past (the menus stay square) */
       .oth-fs, .oth-menubtn, .oth-touch button {
@@ -502,6 +488,18 @@
       .oth-cine div { position: absolute; left: 0; right: 0; bottom: 15vh; text-align: center; color: #f4efe6; font: 700 15px 'Barlow Condensed', system-ui; letter-spacing: .3em; text-transform: uppercase; opacity: 0; transition: opacity 1s; text-shadow: 0 2px 12px rgba(0, 0, 0, .7); }
       .oth-cine div b { display: block; font-size: 52px; letter-spacing: .1em; line-height: 1.05; }
       .oth-cine.title div { opacity: 1; }
+      /* THE OPENING FILM (Intro.ts): its veil (black, or white into a shot) over the world; a place's card — a small line
+         over its big name, warm yellow, high in the middle; the game's name, plain white, on the same line; the skip's hint */
+      .oth-intro-veil { position: fixed; inset: 0; z-index: 6; background: #000; pointer-events: none; }
+      .oth-intro-card { position: fixed; left: 0; right: 0; z-index: 7; text-align: center; pointer-events: none; opacity: 0; will-change: opacity, transform; }
+      .oth-intro-card.place { top: 15vh; color: #f6cf62; text-shadow: 0 1px 14px rgba(70, 40, 0, .35); }
+      .oth-intro-card.place small { display: block; font: 700 clamp(13px, 1.5vw, 22px) 'Barlow Condensed', system-ui; letter-spacing: .32em; text-transform: uppercase; }
+      .oth-intro-card.place b { display: block; margin-top: .2em; font: 400 clamp(30px, 4.6vw, 70px)/1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+      .oth-intro-card.title { top: calc(15vh + 1.6em); color: #fbf8f1; text-shadow: 0 2px 18px rgba(0, 0, 0, .45); }
+      .oth-intro-card.title b { font: 400 clamp(30px, 4.4vw, 66px)/1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase; }
+      .oth-intro-skip { position: fixed; right: calc(22px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 8; padding: 4px 10px; background: rgba(8, 8, 10, .55); color: rgba(244, 239, 230, .85); font: 700 13px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-transform: uppercase; opacity: 0; transition: opacity .3s; pointer-events: none; }
+      .oth-intro-skip.on { opacity: 1; }
+      body.oth-film .oth-fs, body.oth-film .oth-menubtn { visibility: hidden; }
       body.oth-cine-on #drive, body.oth-cine-on .oth-sign, body.oth-cine-on .oth-prompt, body.oth-cine-on .oth-compass, body.oth-cine-on .oth-coins, body.oth-cine-on .oth-radar, body.oth-cine-on .oth-wheel-btn, body.oth-cine-on .oth-coop, body.oth-cine-on .oth-touch, body.oth-cine-on .oth-door, body.oth-cine-on .oth-wheel { visibility: hidden; }
       body.oth-map-open #drive, body.oth-map-open .oth-sign, body.oth-map-open .oth-prompt, body.oth-map-open .oth-compass, body.oth-map-open .oth-coins { visibility: hidden; }
       body.touch .oth-map-bar, body.touch .oth-map-foot { font-size: 13px; }
