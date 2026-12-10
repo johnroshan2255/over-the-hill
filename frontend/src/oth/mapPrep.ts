@@ -1910,7 +1910,7 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; rgrade?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; rgrade?: boolean; grove?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
   const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
   if (useKept) warmKept()
   const metaText = await (await fetch(`${base}/meta.json`)).text()
@@ -1981,6 +1981,7 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   }
   lap('paths')
   carveTarns(meta, farRaw)
+  if (o.grove !== false && whole) grovePools(meta, farRaw)   // (the World Tree's root pools — after every placer of the load: nothing else moves)
   if (o.rgrade !== false) gradeOutlandRoads(meta, farRaw, innerRaw)   // (the roads held to 17 % — after every cut; ?rgrade=0 the A/B)
   lap('rgrade')
   const innerH = heightsOf(innerRaw, meta.inner), farH = heightsOf(farRaw, meta.far)
@@ -2186,6 +2187,54 @@ export function carveTarns(meta: MapMeta, raw: Uint16Array): number {
       const k = j * n + i, h = raw[k] * q + g.min
       if (want < h) { raw[k] = Math.max(0, Math.round((want - g.min) / q)); moved++ }
     }
+  }
+  return moved
+}
+
+/**
+ * THE WORLD TREE'S ROOT POOLS (2026-12-10 — the user, of the World Tree's place: "some water and all … make it
+ * amazing"): the tree's seven roots run out as ridges; in one of the seven hollows between them lay The Root Spring
+ * (wilds.py). Each of the other SIX gets a small spring POOL of its own — a bowl dug here at load on the 8 m grid (only
+ * ever lowered, an uneven shore; `far.bin` as it was), its water an outland lake's (pushed onto meta.outland.lakes
+ * AFTER the load's placers have run — nothing they place sees it, nothing else in the country moves; they lie well
+ * inside the ground the World Tree already keeps clear): Wonders.addLakes draws its sheet, `lakeAt` / the wet wheels
+ * know it. Its LEVEL: just under the lowest ground round its rim — the hollow slopes away from the tree, so the pool
+ * sits cut into the hill on its upper side and brim-full on its lower. Past the ground shader's nine lake slots
+ * (Terrain.ts): no bed paint or wet shore of its own — a spring pool in the grass. ?grove=0: none.
+ */
+export const GROVE_POOLS: readonly [number, number, number, number][] = [   // (the gap's angle °, m from the trunk, its reach, its depth)
+  [10.7, 104, 13, 1.8], [62, 112, 11, 1.9], [165, 100, 15, 1.9], [216, 110, 12, 1.8], [268, 102, 14, 1.8], [319, 114, 11, 1.9],
+]
+export function grovePools(meta: MapMeta, raw: Uint16Array): number {
+  const O = meta.outland, g = meta.far, n = g.n, q = g.range / 65535
+  if (!O) return 0
+  const H = (x: number, z: number) => {
+    const fx = Math.min(n - 1.001, Math.max(0, (x - g.origin) / g.step)), fz = Math.min(n - 1.001, Math.max(0, (z - g.origin) / g.step))
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * n + i
+    return ((raw[k] * (1 - u) + raw[k + 1] * u) * (1 - v) + (raw[k + n] * (1 - u) + raw[k + n + 1] * u) * v) * q + g.min
+  }
+  let moved = 0
+  for (const p of O.places ?? []) {
+    if (p.kind !== 'worldtree') continue
+    const K = (p.h ?? 150) / 320
+    GROVE_POOLS.forEach(([deg, dist, r0, depth], pi) => {
+      const a = (deg * Math.PI) / 180, x = p.x + Math.cos(a) * dist * K, z = p.z + Math.sin(a) * dist * K, r = r0 * K
+      // (its level: 0.2 m under the lowest ground on its rim — one cell out, where nothing is dug)
+      let low = Infinity
+      for (let k = 0; k < 24; k++) { const b = (k / 24) * Math.PI * 2; low = Math.min(low, H(x + Math.cos(b) * (r + g.step), z + Math.sin(b) * (r + g.step)), H(x + Math.cos(b) * (r + 4), z + Math.sin(b) * (r + 4))) }
+      const level = +(low - 0.2).toFixed(2)
+      const reach = r + g.step, i0 = Math.max(0, Math.floor((x - reach - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((x + reach - g.origin) / g.step))
+      const j0 = Math.max(0, Math.floor((z - reach - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((z + reach - g.origin) / g.step))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const ox = g.origin + i * g.step - x, oz = g.origin + j * g.step - z, b = Math.atan2(oz, ox)
+        const d = Math.hypot(ox, oz) / (r * (0.84 + 0.1 * Math.sin(3 * b + pi * 1.7) + 0.06 * Math.sin(5 * b + pi * 0.9)))
+        // (a bowl, 0.4 m under the water at its edge; beyond, the bank's slope up to the ground as it was)
+        const want = d < 1 ? level - 0.4 - (depth - 0.4) * (1 - d * d) : level + (d - 1) * r * 0.35
+        const k = j * n + i, h = raw[k] * q + g.min
+        if (want < h) { raw[k] = Math.max(0, Math.round((want - g.min) / q)); moved++ }
+      }
+      ;(O.lakes ??= []).push({ name: 'Root Pool', x: +x.toFixed(1), z: +z.toFixed(1), r: +(r + 4).toFixed(1), level, depth, small: true, grove: true } as OutLake)   // (its reach past its bowl: the shore is the ground's, not a ring's)
+    })
   }
   return moved
 }

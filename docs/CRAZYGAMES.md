@@ -1,0 +1,124 @@
+# Going live on CrazyGames — the check (2026-12-10)
+
+The user: *"if we are going to make it live for CrazyGames, check all the things we need to do"*. Their rules read
+that day (docs.crazygames.com — requirements: intro, technical, gameplay, quality, multiplayer, ads, account
+integration, game covers; the SDK's game / data / user pages; sitelock; Basic Launch metrics) against the game as it
+stands, measured where it could be. CrazyGames launches in two steps: **BASIC LAUNCH** (no ads, the SDK optional, 7–21
+days, ≥ 500 plays, judged on play time, day-1 retention, conversion and — from 23 Nov 2026 — the cover's click-through)
+and, if the numbers are good, **FULL LAUNCH** (the SDK in full, ads, accounts, cloud saves).
+
+Measured: `scripts/harness/cgdownload.mjs` (the production build, a fresh browser, a stand-in SDK recording the calls —
+what they measure), `scripts/harness/cgsizes.mjs` (their frame sizes at DPR 1: title, HUD, pause).
+
+## Where it stands
+
+| rule | where we are |
+|---|---|
+| initial download ≤ 50 MB (to the first `gameplayStart`) | **24.8 MB** ✓ (the title 19.9, PLAY → the film 23.0, the film's end — `gameplayStart` — 24.8) |
+| ≤ 20 MB for the MOBILE HOMEPAGE | **✗ 4.8 MB over** — not eligible there till cut |
+| total ≤ 250 MB, ≤ 1500 files | 120 MB, 295 files ✓ (26 MB of it the raw `valley/*.bin` the game never fetches — the `.pk` are read; leave them out of the upload) |
+| relative paths | ✓ (`base: './'`, `paths.ts`) |
+| SDK: loadingStart / Stop, gameplayStart / Stop | ✓ (`platform.ts`; `gameplayStart` after the film for a new game, at 93 s) |
+| their mute setting | ✓ |
+| their device detection, not touch | ✓ for the controls (`DeviceProfile.ts` reads `platform.device` first); ✗ three hints still read `(pointer: coarse)`: the film's "Hold to skip", the garage's "Swipe to rotate", Weapons (off) |
+| no fullscreen button of ours | ✓ hidden on CrazyGames (`oth-fs-none`) |
+| `user-select: none` on the body | ✓ |
+| iOS audio resumed on a touch | ✓ (`Audio.ts`: touchend / pointerup / keydown) |
+| the app's safe areas | ✓ the menus and HUD panels pad by `env(safe-area-inset-*)` — not seen in their app |
+| physics the same at 144 / 165 Hz | ✓ by design (the physics a fixed 60 Hz step) — not run at 144 Hz |
+| English | ✓ (no translations; their locale not needed) |
+| PEGI 12 | ✓ the guns are OFF (`features.ts WEAPONS_ON`); left: fists (J / U) on foot, cars crashing and burning — fine for 12 |
+| no cross-promotion, no external links or logins | ✓ none |
+| original name and art | "Beyond the Ridge" — not searched against existing games yet; the key art is ours; every bought / free asset in `ASSETS.md` — its licences to be read once for commercial use |
+| text legible at DPR 1 in 821×462 … 1080×607 | mostly; the smallest text 10–11 px ("OBJECTIVE", "HANK · ON THE RADIO", "THE VALLEY", "WITH FRIENDS", "0 ◆"); on 800×450 Hank's line runs off its card and the radio card covers the objective's |
+| land in gameplay at once (full launch; ≤ 1 click) | ✗ **the risk**: PLAY (one click), then the 85.75 s opening film before the player drives — skippable only by HOLDING Space / a long press, its hint shown 3 s |
+| the multiplayer flows (room, invite link, instant multiplayer, join listener, usernames shown, `disableChat`, a chat filter) | ✓ built (`platform.ts`, `filter.rs`) — never run against their real SDK or their preview |
+| lobby size | 4 (`MAX_ROOM`) — to be said when the build is uploaded |
+| ads | none — right for Basic Launch ("no external ads") |
+| progress saved to the account (full launch) | ✗ localStorage only |
+| CrazyGames account → our co-op account (full launch) | ✗ the co-op account is a name we make; their username shown, their userId / token not used |
+| privacy notice (we keep names, chat, reports, IPs for the rate limits) | ✗ none |
+| covers: 1920×1080, 800×1200, 800×800, a preview video | ✗ to make (the title's key art the start — no words but the title, no borders, no logos) |
+
+## What to do, in order
+
+### Before BASIC LAUNCH (must)
+1. **The server live** — co-op needs the box (`docs/NEXT_coop.md` §1: rent it, `backend/deploy/`, `OVERHILL_ORIGINS=https://*.crazygames.com`
+   (their files come from `<game>.game-files.crazygames.com`; the iOS app embeds them, the game's own origin stays https),
+   UDP 5290 open, an hour of load) and the build made with `VITE_SERVER=https://<the box>`. Without it: co-op hidden on
+   CrazyGames, or it fails on every click.
+2. **The film and "land in gameplay"** — the user's call: keep it (a new game's alone), cut it to ~20 s, make its skip a
+   plain click / tap with a SKIP button always shown, or play it only after the first drive. A short skippable one is
+   the safe way; play time and retention are what Basic Launch is judged on, and 85 s before the wheel is long.
+3. **Legible at 800×450** — no text under 12 px; Hank's card and the objective's not on top of each other on a phone.
+4. **The upload**: the production build without the `.bin` files; a check of the zip in **their Preview tool** (the SDK
+   for real: `loadingStart` → `gameplayStart`, mute, the room / invite on their bar, `disableChat`).
+5. **The covers and a 15–20 s preview video** (the film's best shots are most of it); the description and the controls
+   for the form; the orientation: landscape.
+6. **Licences** — read `docs/ASSETS.md` once for anything not free for commercial use; search the name.
+7. **A privacy notice** — a line on the title / CO-OP screen with a link (what the server keeps: the name, the chat,
+   reports, the IP for limits), as their user-consent rule asks of a game that keeps more than their SDK does.
+
+### Should, for the numbers (play time, retention, conversion, click-through)
+8. The **phone** — nothing has run on one (`docs/PLAN_phone_test.md`); their mobile players are most of the traffic.
+9. **≤ 20 MB** to `gameplayStart` for the mobile homepage: 4.8 MB to find — what loads behind the title (19.9 MB:
+   the map's grids, the car, the shaders, the music) looked through with `download.mjs`; `amb_pond.mp3` is fetched three
+   times during the film (1.1 MB for one 0.46 MB file).
+10. **Chromebooks with 4 GB** and **Safari** — CrazyGames turns a game off on either if it runs badly: a Safari run on
+    the Mac (WebGPU there), the memory after an hour (`leakprof.mjs`).
+11. Their device type for the three `(pointer: coarse)` hints; WASD shown as ZQSD on an AZERTY keyboard (the keys
+    already work — the game reads physical keys).
+
+### For FULL LAUNCH (after Basic Launch's numbers)
+12. **The SDK's Data module** (or their Automatic Progress Save, allowed — no purchases) for the journey, the journal,
+    the regions, the cars' damage, the day's crates — the same keys `save.ts` writes.
+13. **Their accounts**: `getUserToken()` checked on our server, the co-op account made from their userId, their
+    username and avatar; guests still play; no logging out.
+14. **Ads** through their SDK only: midgame at natural breaks (out of a garage, after an event's results — never while
+    driving or in a count), rewarded for a bonus with a ◆ alternative (double a crate's pay, a free repair, a tow
+    truck), the sound muted while one plays, the game going on when none comes or an ad-blocker is on.
+15. Esc is fullscreen's own key on their page — a second pause key (P is the wipers: another) so no one is thrown out
+    of fullscreen to pause.
+
+## Done (2026-12-10, later — the user: "apart from the server do all the other things, make the images and videos, and
+make a zip; the video must be eye-catching, all the unique things")
+
+The upload is in `release/crazygames/` (committed; the combined zip not — over 100 MB): `beyond-the-ridge-game.zip`, `covers/`,
+`video/`, `SUBMISSION.md` (the form's text, the controls), and all of it in `beyond-the-ridge-crazygames.zip`.
+
+- **The film's SKIP** — a button always there from 1.2 s, one click or tap ends it; Space, Enter or Esc too (`Intro.ts`).
+  No pointer lock while the film plays (a key took it and hid the cursor — `mouseLook.ts lookBlocked`, `oth-film`).
+  `introcheck.mjs` clicks it.
+- **Text ≥ 12 px** at every one of their frames (font sizes under 12 raised in `index.html`, `menu.css`,
+  `garage.css`; `.oh-item small` `max(12px, .5em)`); on a phone Hank's card goes under the quest line, never over it
+  (`Tour.place`). `cgsizes.mjs`.
+- **Their device, not the pointer** — `body.touch` from `isMobileDevice()` at boot (`src/main.ts`); the film's skip,
+  the garage's rotate hint and its CSS read it.
+- **No CO-OP without a server** — `api.ts COOP_ON`: on `*.crazygames.com` with no `VITE_SERVER`, the title has no
+  CO-OP, invites and instant multiplayer are ignored (`?coop=1` forces it). A build with the server brings it back.
+- **Privacy & credits** — on the title (bottom left) and in How to play (`HowTo.about`): what is kept where, the CC BY
+  recordings' authors (their licence), the rest credited.
+- **A second pause key** — `` ` `` or Pause (Esc is the browser's own in their full screen).
+- **The night bed** 320 → 128 kbps (11.7 → 4.6 MB). (The Ogg beds made MP3 too were put back: Chrome fetches a whole
+  MP3 for a media element and only the part played of an Ogg — 30.5 MB to `gameplayStart` against 26.)
+- **The name**: no other "Beyond the Ridge" found; CrazyGames has **Ridgebound** (off-road, "beyond the next ridge") —
+  near enough to mention.
+- **The covers** — the key art's own painted title cut out (keyed on its orange and cream, `title_lockup.png`) and set
+  over crops of the art: landscape (the art itself), portrait, square.
+- **The videos** — `scripts/harness/promo.mjs`: the game drawn on a VIRTUAL CLOCK (rAF, `performance.now`, `Date.now`
+  the harness's: each frame exactly 1/30 s, smooth however slow headless Chrome is), the film whole at 1080p and
+  extra scenes (a car burning and blowing up, the garage's turntable; the World Tree at night tried — too dark, the
+  film's daytime shot used); `scripts/harness/promocut.py` cuts them: the cover 0.5 s, a 0.3 s dissolve, then the
+  convoy, the rain from the driver's seat, the plane, the fire and the blast, the hilltop at sunset, the tow, the
+  garage, the falls, the World Tree, the drive home — 16.9 s, landscape and a 2:3 portrait (the 16:9 frames' strip,
+  placed per clip).
+- **The zip checked as they serve it** — `scripts/harness/cgzip.mjs`: unpacked under a folder of a static server at a
+  `*.crazygames.com` name, their SDK stood in for: the title with no CO-OP, PRIVACY & CREDITS, PLAY → the film → one
+  click on SKIP → play and `gameplayStart`, no request to a server, nothing missing, no error — ALL PASS.
+
+**Still open**: the server (then rebuild and re-zip with `VITE_SERVER`), a phone, ≤ 20 MB for the mobile homepage
+(25–26 MB now; the stream and wind beds streamed under the film are ~3.6 MB of it — playing the film without the
+world's beds would bring it near, the user's call), Safari / a 4 GB Chromebook, the crash itself on video (the run-up
+stalled on a boulder: only the fire and the blast are in), their Preview tool with the real SDK, and FULL LAUNCH's
+Data module, accounts and ads.
+

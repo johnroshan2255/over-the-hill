@@ -184,6 +184,16 @@ export class OthPhysics {
     }
   }
 
+  /** A SMALL FIXED BOX put down while the game runs (Crates.ts: a crate by the road) — turned `rot` about y; what it
+   *  returns takes it away again. */
+  solidBox(x: number, y: number, z: number, rot: number, hx: number, hy: number, hz: number): () => void {
+    const W = this.pw.world
+    const c = W.createCollider(this.R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setRotation({ x: 0, y: Math.sin(rot / 2), z: 0, w: Math.cos(rot / 2) })
+      .setCollisionGroups(group(Groups.Static, 0xffff)).setFriction(0.8), this.rockBody)
+    let on = true
+    return () => { if (on) { on = false; try { W.removeCollider(c, false) } catch { /* (the world was made again: gone with it) */ } } }
+  }
+
   /** The props' boxes (Props.ts): streamed in round the car with the rocks (follow). */
   addPropColliders(list: PropCollider[]): void {
     this.props = list

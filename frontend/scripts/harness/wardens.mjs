@@ -9,7 +9,7 @@
 // STONE=<n> [SEEN=<k>]: the car set beside the n-th writing with k stones read before — its card shot (stone.png).
 // BEACON=1: the car set under the first beacon tower — the crystal before / after (beacon_0.png, beacon_1.png).
 // STAIR=1: the car at the foot of the gentlest stair, W held — does it climb (stair_0..2.png, the y trace).
-// VAULT=1 [VAULT_N=n]: the car before a sealed vault, the winch on its keystone, the brake held — the door falls, the car drives in.
+// VAULT=1 [VAULT_N=n]: the car before a sealed vault, the winch's pointer on its keystone, a click, the handbrake held, E — the door falls, the car drives in.
 // COURT=1 [COURT_N=n]: the car down a sunken court's stair (W) and back out (S) — the y traces.
 // MIRE=1 [MIRE_N=n]: the car along the road through a mire (MapData.mires), W held — its speed and the mud under it.
 // Needs `npm run dev` (PORT 5200).
@@ -86,25 +86,27 @@ if (process.env.VAULT) {
   const fx = Math.sin(v.face), fz = Math.cos(v.face), cx = v.kx + fx * 13, cz = v.kz + fz * 13
   await p.evaluate((cx, cz, yaw) => { const o = window.__oth; o.drive(true); o.car.sim.place(cx, o.world.map.height(cx, cz) + 0.8, cz, yaw) }, cx, cz, Math.atan2(fx, fz))
   await sleep(3000); await p.screenshot({ path: `${out}/vault_0.png` })
-  // (2026-11-25: the hook goes on BY HAND — E in the car: out, the hook taken off the bumper; carried to the
-  //  keystone, E: clipped on; E again: the winch pulls)
+  // (2026-12-10: from the seat — E: the pointer out; a click on the keystone: hooked; the handbrake held, E: the
+  //  winch pulls — Winch.ts; before it, 2026-11-25, the hook went on by hand)
   await p.keyboard.press('KeyE')
-  await p.waitForFunction(() => window.__oth.winch.state === 'hand' && !window.__oth.winch.busy, { timeout: 25000, polling: 200 })
-  await p.evaluate((v) => { const o = window.__oth; o.hero.appear(v.kx + Math.sin(v.face) * 1.6, v.kz + Math.cos(v.face) * 1.6, v.face) }, v)
-  await sleep(700)
-  console.log('vault prompt:', JSON.stringify(await p.evaluate(() => window.__oth.winch.prompt())))
+  await p.waitForFunction(() => window.__oth.winch.aiming, { timeout: 5000, polling: 100 })
+  const ks = await p.evaluate((v) => { const o = window.__oth, k = o.world.wardens.keystones().find((q) => Math.hypot(q.x - v.kx, q.z - v.kz) < 1), c = o.camera, M = c.matrixWorldInverse.elements, P = c.projectionMatrix.elements
+    const x = k.x, y = k.y, z = k.z, vx = M[0] * x + M[4] * y + M[8] * z + M[12], vy = M[1] * x + M[5] * y + M[9] * z + M[13], vz = M[2] * x + M[6] * y + M[10] * z + M[14], w = -vz
+    return { x: (P[0] * vx + P[8] * vz) / w * 0.5 * innerWidth + innerWidth / 2, y: -(P[5] * vy + P[9] * vz) / w * 0.5 * innerHeight + innerHeight / 2 } }, v)
+  await p.mouse.move(ks.x, ks.y, { steps: 5 }); await sleep(450)
+  console.log('the pointer on:', JSON.stringify(await p.evaluate(() => window.__oth.winch.pointed)))
+  await p.mouse.down(); await sleep(40); await p.mouse.up()
+  await p.waitForFunction(() => window.__oth.winch.state === 'hooked', { timeout: 5000, polling: 100 })
+  await sleep(600)
+  await p.keyboard.down('Space')
   await p.keyboard.press('KeyE')
-  await p.waitForFunction(() => window.__oth.winch.state === 'hooked' && !window.__oth.winch.busy, { timeout: 15000, polling: 200 })
-  // (stepped back off the hook — E there would take it off — then E: the winch)
-  await p.evaluate((v) => { const o = window.__oth; o.hero.appear(v.kx + Math.sin(v.face) * 6, v.kz + Math.cos(v.face) * 6, v.face) }, v)
-  await sleep(500)
-  await p.keyboard.press('KeyE')
+  await sleep(200)
   console.log('vault', v.name, '| hooked:', await p.evaluate(() => window.__oth.winch.attached), '| reel:', await p.evaluate(() => window.__oth.winch.reel), '| toast:', await p.evaluate(() => [...document.querySelectorAll('[class*=toast]')].map((e) => e.textContent).join(' / ')))
   for (let k = 0; k < 24; k++) { await sleep(500); if (k === 3) await p.screenshot({ path: `${out}/vault_1.png` }); if (await p.evaluate(() => window.__oth.world.wardens.vaultCount[0]) > 0) { console.log('opened after', (k + 1) * 0.5, 's'); break } }
   await sleep(600); await p.screenshot({ path: `${out}/vault_2.png` }); await sleep(1500)
   console.log('open:', JSON.stringify(await p.evaluate(() => window.__oth.world.wardens.vaultCount)), '| toast:', await p.evaluate(() => [...document.querySelectorAll('[class*=toast]')].map((e) => e.textContent).join(' / ')))
   await p.screenshot({ path: `${out}/vault_3.png` })
-  await p.evaluate(() => window.__oth.foot()); await sleep(5000)
+  await p.keyboard.up('Space'); await sleep(800)
   await p.keyboard.down('KeyW'); await sleep(4200); await p.keyboard.up('KeyW'); await sleep(1500)
   const c = await p.evaluate(() => { const P = window.__oth.car.root.position; return [P.x, P.y, P.z] })
   console.log('car after W:', c.map((q) => q.toFixed(1)).join(' '), '| from the door:', Math.hypot(c[0] - v.kx, c[2] - v.kz).toFixed(1), 'm, inside:', ((c[0] - v.kx) * fx + (c[2] - v.kz) * fz < 0))

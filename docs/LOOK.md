@@ -475,3 +475,23 @@ earth one even darker sheet.
   patches from its hold (~147 m) to 480 m (`mapPrep.ts wtrees`, the outland's rock map: outcrops rise, nothing grows),
   roads kept clear; the woods to ~260 m (was 448); a ring of eleven dark standing stones ~175 m out, some fallen
   (`Wonders.ts stoneRing`, `?wtstones=0`); its crown of leaves (`crown`, `?wtcrown=0`) and darker bark.
+
+## 2026-12-10, later — the World Tree as a tree
+
+The user: *"make the World Tree look more realistic, like the other trees … like the big tree in Genshin Impact"*.
+`WorldTree.ts` (`?wtree=old` the one before): the wood one smooth mesh — a fluted trunk, seven buttresses running on
+as the roots along the land's ridges, twelve gnarled limbs forking into branches and a twig for every leaf mass, bark
+ridges in the shader (laid without stretch), moss, the crown's shade on it under a high sun; the crown twelve lobes of
+leaf masses (217, each a leaf-textured core under ~6 leaf cards), every mass lit by its own roundness — a light top, a
+shaded underside. Two draws, ~39 k triangles (the tree before: ~42 k); the cost level with it (`abq.mjs wtree`,
+`wtfar`, `wtair` — docs/REST.md). Not done: its shadow on the ground.
+
+## 2026-12-10, evening — the World Tree's leaves, its grove
+
+The user: *"leaves are just a blob and some normal leaves on it — I need it exactly like leaves … fireflies at night
+and different music, some water — make it amazing"*. The crown is leaf SPRAYS all through: its own texture of big
+pointed leaves lying over one another (`createGreatLeafTexture`), 13 shingles and 7 fins of it on every mass, a small
+dark leafy heart inside; lit and hazed per vertex (level in cost with the tree before). Round it THE GROVE
+(`?grove=0`): six spring pools between the roots beside The Root Spring (`mapPrep.grovePools` — dug at load), and at
+night fireflies over the glade and the water, gold motes rising round the trunk, each pool's water lit from within
+(`Grove.ts` — two additive draws, none by day); the place's own music (`GroveScore.ts`). All of it in docs/REST.md.

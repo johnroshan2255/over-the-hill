@@ -161,6 +161,14 @@ export function isleRoads(I: IsleSpec, level: number): { lines: [number, number]
   }
 }
 
+/** THE WAY UP (the opening film's drive — Intro.ts): from the fork by the landing along the east road, then the climb
+ *  to Lookout Peak's plate — world points; none if the bake has no such roads. */
+export function isleWayUp(I: IsleSpec): [number, number][] {
+  const R = (n: string) => ISLE_ROADS.find((r) => r.name === n)?.pts ?? []
+  const e = R('east'), c = R('climb')
+  return e.length && c.length ? [...e, ...c.slice(1)].map(([u, v]) => [I.x + u, I.z + v] as [number, number]) : []
+}
+
 /** The distance from (x, z) to a polyline. */
 function lineDist(L: [number, number][], x: number, z: number): number {
   let b = 1e9

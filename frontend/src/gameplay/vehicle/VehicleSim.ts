@@ -33,6 +33,9 @@ const SLOPE_EFF = 0.45
 export interface Controls {
   /** Nobody at the controls (parked): the brakes are locked and it never creeps or rolls away. */
   parked?: boolean
+  /** UNDER TOW (Winch.ts — a line on it, taut): out of gear with no pedal down — it rolls where the line takes it
+   *  instead of standing on its brake hold (the brake or the handbrake still holds it: an anchor). */
+  towed?: boolean
   /** −1 … 1 (W/S or stick). */
   throttle: number
   /** −1 … 1 (D = +1 = right). */
@@ -635,7 +638,7 @@ export class TruckSim extends VehicleBase {
     const A = (6 + 3 * (T.force / 12)) * Math.pow(1750 / m, 0.35) * (this.nitroOn ? 1.7 : 1)
     let a = 0
     const thr = this.nitroOn ? Math.max(1, c.throttle) : c.throttle
-    if (c.parked || (Math.abs(thr) < 0.01 && Math.abs(vf) < 1.2 && !drifting)) {
+    if (c.parked || (Math.abs(thr) < 0.01 && Math.abs(vf) < 1.2 && !drifting && !c.towed)) {
       this.hold()
     } else if (thr > 0.01) {
       a = vf < -1 ? 22 * thr : A * thr * (1 - Math.min(1.2, (vf / top) ** 2))
@@ -662,7 +665,7 @@ export class TruckSim extends VehicleBase {
     for (let i = 0; i < 4; i++) {
       const front = i < 2
       vc.setWheelEngineForce(i, 0)
-      vc.setWheelBrake(i, c.parked || (Math.abs(thr) < 0.01 && Math.abs(vf) < 1.2 && !drifting) ? (m * 20 * 0.5 * dt) / 4 : 0)
+      vc.setWheelBrake(i, c.parked || (Math.abs(thr) < 0.01 && Math.abs(vf) < 1.2 && !drifting && !c.towed) ? (m * 20 * 0.5 * dt) / 4 : 0)
       // Side grip is applied by afterWheels (velocity alignment); the tyres keep almost none of their own (0.12
       // per step killed every slide: time constant 0.14 s) — none at all in a drift.
       vc.setWheelSideFrictionStiffness(i, drifting ? 0 : 0.02)
@@ -774,7 +777,7 @@ export class TruckSim extends VehicleBase {
   private surfI = 0
   private readonly wIn: WheelIn[] = []
   private readonly chIn: ChassisIn = { speed: 0, yawRate: 0, latAccel: 0, pitch: 0, g: G_REAL, rearVy: 0 }
-  private readonly din: DriverInput = { throttle: 0, steer: 0, handbrake: false, boost: false, parked: false, brake: 0 }
+  private readonly din: DriverInput = { throttle: 0, steer: 0, handbrake: false, boost: false, parked: false, brake: 0, towed: false }
   private readonly arb: number[] = []
   private readonly travelW: number[] = []
   /** Rapier's own travel limit per wheel (m of compression): past it the wheel's length reads clamped. */
@@ -1239,7 +1242,9 @@ export class TruckSim extends VehicleBase {
     D.steepHold = this.offroadAssist
     D.steepClimb = steep > 0.3
     // 4WD for the climb: a part-time 4×4 into 4H, a permanent one locks its centre (what its driver would do).
-    if (D.steepClimb && R.drive.lockers.includes('centre')) D.locks.add('centre')
+    // (…and ON A TOW LINE — Winch.ts: hauling another car in two-wheel drive, floored, its driven axle spun and it
+    //  stood at 2 km/h on 19° of grass — towtest.mjs)
+    if ((D.steepClimb || this.controls.towed) && R.drive.lockers.includes('centre')) D.locks.add('centre')
     // Chassis state for steering, shift logic and aids.
     const ch = this.chIn
     ch.speed = lv.x * f[0] + lv.y * f[1] + lv.z * f[2]
@@ -1253,7 +1258,7 @@ export class TruckSim extends VehicleBase {
     const c = this.controls
     D.nitro = c.boost
     const din = this.din
-    din.throttle = c.throttle; din.steer = c.steer; din.handbrake = c.handbrake; din.boost = c.boost; din.parked = !!c.parked
+    din.throttle = c.throttle; din.steer = c.steer; din.handbrake = c.handbrake; din.boost = c.boost; din.parked = !!c.parked; din.towed = !!c.towed
     din.brake = c.footBrake ?? 0
     D.assistYaw = D.aids === 'full' && contacts >= 3 && u[1] > 0.6 && !c.handbrake ? -this.assistTarget(f, rt) : 0
     D.step(dt, din, ch, this.wIn)
@@ -1680,7 +1685,7 @@ export class TruckSim extends VehicleBase {
     } else if (av < 0.6) brake = 0.6 // holding still (parking)
     // HILL HOLD: parked, or idle at a crawl, the brakes lock and the chassis is held — a truck left on a slope
     // used to creep backwards (~0.25 m/s) through the raycast tyres' low-speed drift.
-    if (c.parked || (Math.abs(c.throttle) < 0.01 && av < 1.2)) {
+    if (c.parked || (Math.abs(c.throttle) < 0.01 && av < 1.2 && !c.towed)) {
       brake = 1
       this.hold()
     }

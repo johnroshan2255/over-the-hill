@@ -75,7 +75,7 @@ Played by `src/oth/Audio.ts`. The rain and the ridge wind are synthesized; the c
 | Music "In the middle of nowhere" | `music_middle_of_nowhere.mp3` | https://opengameart.org/content/in-the-middle-of-nowhere | Centurion_of_war | as downloaded |
 | Forest by day (birds, wind) | `amb_forest.ogg` | https://bigsoundbank.com/forest-4-s2749.html | Joseph Sardin (BigSoundBank) | as downloaded |
 | Wind in tall grass | `amb_wind_grass.ogg` | https://bigsoundbank.com/wind-in-tall-grass-s0908.html | Joseph Sardin | as downloaded |
-| Night meadow (crickets, frogs) | `amb_night.mp3` | https://bigsoundbank.com/campaign-at-night-4-s1880.html | Joseph Sardin | as downloaded |
+| Night meadow (crickets, frogs) | `amb_night.mp3` | https://bigsoundbank.com/campaign-at-night-4-s1880.html | Joseph Sardin | 128 kbps (2026-12-10 — downloaded at 320: 11.7 → 4.6 MB) |
 | Mountain stream | `amb_stream.ogg` | https://bigsoundbank.com/mountain-stream-7-s3222.html | Joseph Sardin | as downloaded |
 | Small waterfall | `amb_waterfall.ogg` | https://bigsoundbank.com/small-waterfall-2-s0219.html | Joseph Sardin | as downloaded |
 | Tyre squeal | `tyre_squeal.wav` | https://bigsoundbank.com/screeching-tires-4-s2371.html | Joseph Sardin | 1.2 s loop from 4.65 s |

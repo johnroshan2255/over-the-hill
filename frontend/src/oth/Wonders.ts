@@ -9,6 +9,8 @@ import type { TerrainShadow } from './TerrainShadow'
 import { gameParams } from '../settings'
 import { createLeafTexture, LEAF_GLSL } from './leafTexture'
 import { PLANT_VALUE_GLSL } from './paint'
+import { buildWorldTree } from './WorldTree'
+import { buildGrove, type Grove } from './Grove'
 
 /**
  * THE WILDS' WONDERS (2026-11-11, the user: "a world tree … natural beautiful places … adventure and natural beauty
@@ -18,6 +20,8 @@ import { PLANT_VALUE_GLSL } from './paint'
  *                    ROOTS that lie along the ridges the land was given for them (a car can climb over them: they are
  *                    ground to its wheels), a ring of great boughs and a leader, a crown of leaf masses 190 m across
  *                    — green, gold where the light takes it — and small pale lights in it that never go out.
+ *                    (2026-12-10: drawn as a TREE — WorldTree.ts: a smooth fluted trunk, limbs forking into
+ *                    every leaf mass, a crown of lobes; what's below in `worldTree` is the one before, ?wtree=old)
  *   THE GIANT'S GATE a stone arch standing over a road (the road runs through it), a few needles of the same rock
  *                    beside it.
  *
@@ -94,6 +98,9 @@ function lump(b: Builder, c: V3, rx: number, ry: number, rough: number, seed: nu
   }
 }
 
+/** how many times the old World Tree threw the builder's dice (worldTree, ?wtree=old — counted there) */
+const WT_OLD_THROWS = 2994
+
 export class Wonders {
   readonly group = new GFX.Group()
   /** What a car runs into / over (boxes; `ground`: the wheels climb it) — joined to the landmarks' (World.ts). */
@@ -103,6 +110,10 @@ export class Wonders {
   private readonly mat: GFX.ShaderMaterial | null = null
   /** The World Tree's falling leaves (one draw, moved in the vertex shader): shown from within `r` of it. */
   private leaves: { mesh: GFX.Mesh; c: V3; r: number } | null = null
+  /** The World Tree's grove at night (Grove.ts: fireflies, motes, the pools' light): shown near it, in the lamps' hours. */
+  private grove: Grove | null = null
+  /** Where the World Tree stands (its foot) and how tall — the place's own music is heard round it (Audio `grove`). */
+  tree: { x: number; y: number; z: number; h: number } | null = null
 
   constructor(private readonly map: MapData, private readonly atmos: Atmosphere, shadow: TerrainShadow, private readonly tier: Tier, farGrid: GFX.Vector4) {
     const places = gameParams().get('wonders') === '0' || map.play <= map.half + 100 ? [] : map.meta.outland?.places ?? []   // (?wonders=0: none — the A/B; the map shrunk to the valley: none)
@@ -123,21 +134,9 @@ export class Wonders {
   addLakes(mat: GFX.ShaderMaterial): void {
     const map = this.map
     if (gameParams().get('wonders') === '0' || gameParams().get('lakes') === '0') return   // (?lakes=0: dry bowls)
-    for (const L of map.meta.outland?.lakes ?? []) {
-      // (a long lake — the canyon's: the box round its line; a coarser sheet: its shore is a cliff's foot)
-      const xa = Math.min(L.x, L.x1 ?? L.x) - L.r, za = Math.min(L.z, L.z1 ?? L.z) - L.r, xb = Math.max(L.x, L.x1 ?? L.x) + L.r, zb = Math.max(L.z, L.z1 ?? L.z) + L.r
-      const S = L.x1 === undefined ? 6 : 8, nx = Math.ceil((xb - xa) / S) + 1, nz = Math.ceil((zb - za) / S) + 1, n = nx, x0 = xa, z0 = za
-      const dep = new Float32Array(nx * nz), id = new Int32Array(nx * nz).fill(-1)
-      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + i * S, z = z0 + j * S; dep[j * n + i] = lakeOff(L, x, z) < L.r ? L.level - map.height(x, z) : -3 }
-      const pos: number[] = [], uv: number[] = [], idx: number[] = []
-      const vert = (i: number, j: number) => { const k = j * n + i; if (id[k] < 0) { id[k] = pos.length / 3; pos.push(x0 + i * S, L.level, z0 + j * S); uv.push(dep[k], 0, 0, 0) } return id[k] }
-      for (let j = 0; j + 1 < nz; j++) for (let i = 0; i + 1 < nx; i++) {
-        // (a cell with any corner near the water: the shore runs through it — the shader fades it out where there's none)
-        if (Math.max(dep[j * n + i], dep[j * n + i + 1], dep[(j + 1) * n + i], dep[(j + 1) * n + i + 1]) < -0.25) continue
-        const a = vert(i, j), c = vert(i + 1, j), d = vert(i + 1, j + 1), e = vert(i, j + 1)
-        idx.push(a, e, d, a, d, c)
-      }
-      if (!idx.length) continue
+    // (the World Tree's six root pools — mapPrep.grovePools: ONE sheet between them, one draw)
+    const gp: number[] = [], guv: number[] = [], gidx: number[] = []
+    const sheet = (pos: number[], uv: number[], idx: number[]) => {
       const g = new GFX.BufferGeometry(), nv = pos.length / 3
       g.setAttribute('position', new GFX.Float32BufferAttribute(pos, 3))
       g.setAttribute('aFlow', new GFX.BufferAttribute(new Float32Array(nv * 2), 2))
@@ -146,11 +145,33 @@ export class Wonders {
       const m = new GFX.Mesh(g, mat); m.renderOrder = 20
       this.group.add(m); this.parts.push({ obj: m, box: g.boundingBox! })
     }
+    for (const L of map.meta.outland?.lakes ?? []) {
+      // (a long lake — the canyon's: the box round its line; a coarser sheet: its shore is a cliff's foot)
+      const xa = Math.min(L.x, L.x1 ?? L.x) - L.r, za = Math.min(L.z, L.z1 ?? L.z) - L.r, xb = Math.max(L.x, L.x1 ?? L.x) + L.r, zb = Math.max(L.z, L.z1 ?? L.z) + L.r
+      const S = L.x1 === undefined ? (L.r < 20 ? 3 : 6) : 8, nx = Math.ceil((xb - xa) / S) + 1, nz = Math.ceil((zb - za) / S) + 1, n = nx, x0 = xa, z0 = za
+      const dep = new Float32Array(nx * nz), id = new Int32Array(nx * nz).fill(-1)
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + i * S, z = z0 + j * S; dep[j * n + i] = lakeOff(L, x, z) < L.r ? L.level - map.height(x, z) : -3 }
+      const own = !L.grove, pos: number[] = own ? [] : gp, uv: number[] = own ? [] : guv, idx: number[] = own ? [] : gidx
+      const vert = (i: number, j: number) => { const k = j * n + i; if (id[k] < 0) { id[k] = pos.length / 3; pos.push(x0 + i * S, L.level, z0 + j * S); uv.push(dep[k], 0, 0, 0) } return id[k] }
+      for (let j = 0; j + 1 < nz; j++) for (let i = 0; i + 1 < nx; i++) {
+        // (a cell with any corner near the water: the shore runs through it — the shader fades it out where there's none)
+        if (Math.max(dep[j * n + i], dep[j * n + i + 1], dep[(j + 1) * n + i], dep[(j + 1) * n + i + 1]) < -0.25) continue
+        const a = vert(i, j), c = vert(i + 1, j), d = vert(i + 1, j + 1), e = vert(i, j + 1)
+        idx.push(a, e, d, a, d, c)
+      }
+      if (own && idx.length) sheet(pos, uv, idx)
+    }
+    if (gidx.length) sheet(gp, guv, gidx)
   }
 
   cull(cam?: GFX.Vector3): void {
     cullHidden(this.parts, this.horizon)
     if (this.leaves && cam) this.leaves.mesh.visible = cam.distanceTo(this.leaves.c) < this.leaves.r
+    if (this.grove && cam) {
+      const on = this.atmos.uniforms.uLamps.value > 0.004 && cam.distanceTo(this.grove.c) < this.grove.r
+      this.grove.flies.visible = on
+      if (this.grove.pools) this.grove.pools.visible = on
+    }
   }
 
   // ------------------------------------------------------------------------------------------------ THE LOOKOUTS
@@ -207,7 +228,52 @@ export class Wonders {
   }
 
   // ------------------------------------------------------------------------------------------------ THE WORLD TREE
+  /** THE WORLD TREE AS A TREE (2026-12-10 — WorldTree.ts: a smooth fluted trunk, limbs that curve and fork into every
+   *  leaf mass, a crown of lobes): its wood and its crown a draw each, built there; here what a car meets (the trunk's
+   *  post, the roots' boxes — as they were), the lamps under its leaves, its falling leaves, the old stones. */
+  private worldTree2(b: Builder, p: OutPlace): void {
+    const map = this.map, K = (p.h ?? 150) / 150, ox = p.x, oz = p.z, oy = map.height(p.x, p.z) - 1.5
+    const rootAngle = (k: number, d: number) => (2 * Math.PI * k - 0.6 - 2 * Math.sin(d / (70 * K))) / 7
+    // (what the wheels feel of each root: two boxes along it, ground — where they have always been)
+    for (let k = 0; k < 7; k++) {
+      const D = [12, 20, 30, 42, 56], RR = [4.6, 3.6, 2.6, 1.7, 0.6], path: V3[] = []
+      for (let i = 0; i < D.length; i++) {
+        const a = rootAngle(k, D[i] * K), x = ox + Math.cos(a) * D[i] * K, z = oz + Math.sin(a) * D[i] * K
+        path.push(v3(x, map.height(x, z) + (i === 0 ? 3.2 : 0.55 - i * 0.28) * RR[i] * K, z))
+      }
+      for (let i = 1; i + 1 < D.length; i += 2) {
+        const A = path[i], C = path[i + 1], L = Math.hypot(C.x - A.x, C.z - A.z), yaw = Math.atan2(-(C.z - A.z), C.x - A.x), r = 0.5 * (RR[i] + RR[i + 1]) * K
+        this.box((A.x + C.x) / 2, (A.y + C.y) / 2 - 0.25 * r, (A.z + C.z) / 2, L / 2, r * 0.8, r * 0.8, yaw, true)
+      }
+    }
+    for (const yaw of [0, Math.PI / 4]) this.box(ox, oy + 30 * K, oz, 11.2 * K, 32 * K, 11.2 * K, yaw, false)
+    const T = buildWorldTree(map, this.atmos, p)
+    this.group.add(T.wood, T.crown)
+    this.parts.push({ obj: T.wood, box: T.woodBox }, { obj: T.crown, box: T.crownBox })
+    // (the builder's dice thrown as the old tree threw them: the stones here and every wonder built after it stand
+    //  exactly where they stood)
+    for (let i = 0; i < WT_OLD_THROWS; i++) b.rnd()
+    // the LIGHTS in it: small pale lamps under the leaf masses (they glow by day too: the landmarks' lamp surface)
+    let sd = 0x1a3b
+    const R = () => ((sd = (Math.imul(sd ^ (sd >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
+    b.setSurf(SURF.lamp)
+    const LIGHT: RGB = [0.5, 0.46, 0.26]
+    for (let k = 0; k < 170; k++) {
+      const m = T.pads[Math.floor(R() * T.pads.length)], a = R() * Math.PI * 2, d = Math.sqrt(R()) * m.r * 0.8, s = (0.35 + 0.5 * R()) * K
+      const c = v3(m.c.x + Math.cos(a) * d, m.c.y - m.r * m.flat * (0.85 + 0.35 * R()), m.c.z + Math.sin(a) * d)
+      b.tri(v3(c.x - s, c.y, c.z), v3(c.x + s, c.y, c.z), v3(c.x, c.y + 1.7 * s, c.z), LIGHT); b.tri(v3(c.x + s, c.y, c.z), v3(c.x - s, c.y, c.z), v3(c.x, c.y - 1.7 * s, c.z), LIGHT)
+      b.tri(v3(c.x, c.y, c.z - s), v3(c.x, c.y, c.z + s), v3(c.x, c.y + 1.7 * s, c.z), LIGHT); b.tri(v3(c.x, c.y, c.z + s), v3(c.x, c.y, c.z - s), v3(c.x, c.y - 1.7 * s, c.z), LIGHT)
+    }
+    b.setSurf(SURF.wood)
+    this.fallingLeaves(T.pads, v3(T.top.x, oy + 90 * K, T.top.z), 110 * K)
+    if (gameParams().get('wtstones') !== '0') this.stoneRing(b, p, K)               // (?wtstones=0: none — the A/B)
+    this.tree = { x: p.x, y: oy, z: p.z, h: p.h ?? 150 }
+    this.grove = buildGrove(map, this.atmos, this.tier, p, K)
+    if (this.grove) { this.group.add(this.grove.flies); if (this.grove.pools) this.group.add(this.grove.pools) }
+  }
+
   private worldTree(b: Builder, p: OutPlace): void {
+    if (gameParams().get('wtree') !== 'old') { this.worldTree2(b, p); return }       // (?wtree=old: the tree before — the A/B)
     const map = this.map, K = (p.h ?? 150) / 150, ox = p.x, oz = p.z, oy = map.height(p.x, p.z) - 1.5
     const P = (x: number, y: number, z: number) => v3(ox + x * K, oy + y * K, oz + z * K)
     const R = () => b.rnd()

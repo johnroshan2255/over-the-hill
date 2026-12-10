@@ -2,7 +2,7 @@ import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
 import { Builder, type CullPart, cullHidden, splitMeshes, SURF, woodMaterial } from './Bridges'
 import type { Horizon } from './Horizon'
-import { barrel, C, crate, dock, fence, pickup, rbox, rowboat, tentA, woodpile } from './Kit'
+import { barrel, C, crate, dock, fence, lootCrate, pickup, rbox, rowboat, tentA, woodpile } from './Kit'
 import { cabin, type Ctx, deadTree } from './Locations'
 import type { MapData } from './MapData'
 import type { Tier } from './quality'
@@ -18,7 +18,7 @@ type Col = { c: GFX.Vector3; h: GFX.Vector3; q: GFX.Quaternion; ground: boolean 
  * places, a rusted pickup on flat tyres with its load spilled, a broken dock and a beached rowboat, a collapsed tent,
  * two dead trees, a woodpile, crates and barrels — all of it ONE mesh (one draw, the landmarks' material), its
  * colliders the landmarks' kind (Physics.addLandmarks), the grass kept off the hut's floor. And THE DAILY CRATE
- * (docs/CRATE.md): a mesh of its own — a green supply crate banded in amber, an amber lamp on a post beside it
+ * (docs/CRATE.md): a mesh of its own — a boarded shipping crate (Kit.lootCrate), an amber lamp on a post beside it
  * burning day and night — shown while it's there to be taken (`showCrate`). No rock models: the island's rock is
  * the ground's own paint (the user, 2026-12-04). ?isle=0: none of it.
  * Culled as the landmarks are: by the hills (the horizon) and past the tier's reach.
@@ -120,22 +120,16 @@ export class Isle {
     const cb = new Builder(0xc4a7e)
     const K = DAILY_CRATE, ky = map.height(K.x, K.z) - 0.04
     {
-      const green: [number, number, number] = [0.1, 0.15, 0.08], amber: [number, number, number] = [0.6, 0.34, 0.05]
-      cb.setSurf(SURF.wood)
-      rbox(cb, 0, 0.36, 0, 0, 0.52, 0.36, 0.36, green)                                    // the body
-      rbox(cb, 0, 0.75, 0, 0, 0.54, 0.035, 0.38, [0.08, 0.12, 0.065])                      // the lid
-      cb.setSurf(SURF.plain)
-      rbox(cb, 0, 0.42, 0, 0, 0.535, 0.06, 0.375, amber)                                    // the amber band round it
-      cb.setSurf(SURF.metal)
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) rbox(cb, sx * 0.5, 0.39, sz * 0.34, 0, 0.045, 0.39, 0.045, C.steel)   // the corners
-      for (const sx of [-1, 1]) rbox(cb, sx * 0.565, 0.6, 0, 0, 0.02, 0.03, 0.14, C.steel)  // the handles
+      // (2026-12-10 — the user: "make the crate look like a crate, not like the one we have now": it was a green box
+      //  with an amber band — now the roads' crate, Kit.lootCrate, half as big again, its lamp post for a pennant)
+      lootCrate(cb, 1.5, false)
       // the lamp on its post: amber, burning day and night — seen from the shore
       cb.setSurf(SURF.wood)
-      cb.log(V(0.95, -0.4, -0.3), V(0.95, 1.55, -0.3), 0.045, cb.wood(0.7))
+      cb.log(V(1.15, -0.4, -0.3), V(1.15, 1.55, -0.3), 0.045, cb.wood(0.7))
       cb.setSurf(SURF.lamp)
-      rbox(cb, 0.95, 1.68, -0.3, 0, 0.09, 0.13, 0.09, [1.0, 0.62, 0.15])
+      rbox(cb, 1.15, 1.68, -0.3, 0, 0.09, 0.13, 0.09, [1.0, 0.62, 0.15])
       cb.setSurf(SURF.metal)
-      rbox(cb, 0.95, 1.83, -0.3, 0, 0.12, 0.02, 0.12, C.steel)
+      rbox(cb, 1.15, 1.83, -0.3, 0, 0.12, 0.02, 0.12, C.steel)
     }
     cb.transform(0, new GFX.Matrix4().compose(V(K.x, ky, K.z), new GFX.Quaternion().setFromAxisAngle(Y, K.rot), V(1, 1, 1)))
     const cp = splitMeshes(cb, [[0, cb.count]], woodMaterial(atmos, shadow, tier, farGrid), this.group)

@@ -1,6 +1,273 @@
-# The film's drive and score, the World Tree, the land from above, the falls, the clouds, the stalls (2026-12-10 — committed e5c5430, pushed, branch `outland-handbaked`)
+# THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE. The user, on the film: *"the video does not include any driving, and the World Tree is just a big blob, not
+START HERE. Everything through 2026-12-10 is committed on `outland-handbaked`, with the CrazyGames upload in
+`release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
+git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
+its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 1 · The server (the user's: rent the box) — co-op depends on it
+- docs/NEXT_coop.md §1: the 4-core box, `backend/deploy/`, `OVERHILL_ORIGINS=https://*.crazygames.com`, UDP 5290 open,
+  an hour of load (`backend/examples/load.rs`), a real stranger from another network.
+- Then the game built for it: `VITE_SERVER=https://<the box> npx vite build`, the zip again (leave out
+  `oth/valley/*.bin`, `assets/bmw_e30*`, `assets/mercedes_g500*`), `cgzip.mjs` — CO-OP back on the title (`api.ts COOP_ON`).
+
+## 2 · Upload to CrazyGames
+- Their **Preview tool** with the real SDK: `loadingStart` → `gameplayStart`, mute, the room / invite on their bar,
+  `disableChat` — none of it run against the real SDK yet (only a stand-in).
+- The form from `release/crazygames/SUBMISSION.md`; landscape; the lobby size 4 once co-op is in.
+- **The name**: CrazyGames already has "Ridgebound" (off-road, "beyond the next ridge") — the user's call.
+
+## 3 · Phones (nothing has run on one)
+- docs/PLAN_phone_test.md: the controls, 60 fps on a ₹15k phone, the text and cards at 800×450 on a real screen, the
+  film's SKIP by touch, the crate's button, iOS audio after a call.
+
+## 4 · The mobile homepage: ≤ 20 MB to `gameplayStart` (25–26 MB now)
+- The world's ambient beds streamed under the film (stream + wind ≈ 3.6 MB) — the film without them (its own score
+  only) would bring it near; the user's call (it changes the film's sound).
+- Then: the film's three friends' cars as the phones' `.m.glb` (~0.3 MB), `places.glb` (2.9 MB) split so only the
+  start's places load before play. Measure with `cgdownload.mjs` (`TOP=40`).
+- Not MP3 for the streamed beds: Chrome fetches a whole MP3 for a media element, only the part played of an Ogg.
+
+## 5 · Safari and a 4 GB Chromebook (CrazyGames turns a game off on either if it runs badly)
+- Safari on the Mac (WebGPU / WebGL2, the Ogg beds — fall back to MP3 there if they don't play), the memory after an
+  hour (`leakprof.mjs`).
+
+## 6 · The video, better
+- The crash itself: `promo.mjs crash` stalled on a boulder in the run-up (only the fire and the blast are in) — another
+  spot (`crashprobe`: a flat run-up, a lone tree, nothing between), the car's nose is −z (heading = atan2 + π).
+- The World Tree at night: too dark at 20:00–22:30 — brighter grade for the shot or dusk ~19:30, closer to the pools.
+- Then `promocut.py` with `edit.json` again; covers unchanged.
+
+## 7 · Decisions still open (the user's)
+- The grove's night lights: +0.03–0.06 ms (keep or thin) — docs/REST.md below, the grove's section.
+- Crates on the minimap / map (now: finds, no markers).
+- The opening film's 85.75 s: CrazyGames' FULL LAUNCH wants new players in play at once (≤ 1 click) — SKIP is one
+  click now; a shorter film or the film after the first drive would be safer.
+- The clouds' cost in the air (docs/CLOUD.md).
+
+## 8 · FULL LAUNCH (after Basic Launch's numbers: play time, day-1 retention, conversion, the cover's clicks)
+- The SDK's **Data module** (or their Automatic Progress Save) for every key `save.ts` / `settings.ts` write.
+- **Their accounts**: `getUserToken()` checked on our server, the co-op account made from their userId, their
+  username and avatar; guests still play; no logging out.
+- **Ads** through their SDK only: a midgame at natural breaks (out of a garage, an event's results — never driving),
+  rewarded for a bonus with a ◆ alternative (double a crate, a free repair), the sound muted while one plays.
+
+## 9 · The rest, from the sections below
+- 1000+ fps at ULTRA: a renderer project (per-draw setup, the scene sync) — the user's go-ahead first.
+- The film's friends have no drivers; the outland's claims; the Wardens' rewards; the roof racks and lights on more
+  cars; the events played by real people.
+
+# The film's start, its friends' cars, the damage kept, the crates by the roads (2026-12-10, late — NOT committed, branch `outland-handbaked`)
+
+START HERE. On top of the section below (the winch, co-op in the film). The user: *"all okay, but it blinks the game
+first then starts the video — fix that. Also if the car has broken, when we continue the next day the issues still
+need to persist for that user. Also now you are showing multiple users but need to show them with different vehicles"*;
+then *"add crates at random places that give some money, 20 to 60 … like a crate … within 4 m a button above it: a key
+or the mouse on PC, a tap on mobile"*; and *"always use headless Chrome"* (a harness had been run headful once).
+
+1. **No blink before the film** — the loading's black cover now stays up till the film's veil is (`main.ts warmCover`);
+   `filmstart.mjs` records every presented frame and the page's state, three ways in, twice each: ALL PASS.
+2. **The damage kept for the player**, solo and co-op (`save.ts saveDamage`, docs/DAMAGE.md §5b) — `damagenextday.mjs`.
+3. **The film's friends in other vehicles** — Forty-Five, Bronc, Seventy, each its factory colour, on its own wheels
+   (docs/PLAN_intro.md, its end).
+4. **The crates by the roads** — `Crates.ts`, `Kit.lootCrate`, ◆ 20–60, a button within 4 m (E / click / tap), ~111 a
+   day, kept for the day; the island's daily crate the same model (docs/CRATE.md, its end) — `cratecheck.mjs`.
+
+Checked after all of it: `tsc`, `npm test`, `vite build`, `introcheck.mjs`, `introshots.mjs PLAY=1` (no frame over
+70 ms), `winchtest.mjs`, `keepdamage.mjs`, `coopkeepdamage.mjs`, `filmstart.mjs`, `damagenextday.mjs`, `cratecheck.mjs`.
+**Open:** the crates' GPU draw not A/B-measured (one 700-triangle mesh when in view); the friends' film cars fetched
+during the film (~1.8 MB, gzipped) — not before PLAY; no crate on the minimap (finds, not markers — the user's call).
+
+# The winch from the seat, the tow, co-op in the film (2026-12-10, late — NOT committed, branch `outland-handbaked`)
+
+START HERE. Two things the user asked for, both built and checked on the Mac, nothing committed.
+
+**1. The winch from the seat** (`Winch.ts` rewritten — `docs/MULTIPLAYER.md` §9, its top). The user: *"now the user
+needs to get out of the car to do that, so remove that: click a key and the mouse pointer becomes a small circle and
+we can point it at trees and tree stumps, so the rope ties a knot there, and we click the same button to pull. On
+cars: click a car and it gets attached to the other car's back; then that player can pull you to a garage so you can
+repair. High-power cars can help others climb hills."*
+
+- **E** at the wheel: the pointer (a small circle; amber and named on a tree, a stump, another player's car, a
+  keystone within 25 m; red past it). **A click**: hooked — round a trunk THE KNOT (a ring of the rope at the drawn
+  trunk's radius). **E**: winch in / stop. **Hold E**: unhook. Esc / the right button: the pointer away.
+- **The tow**: hooked onto a car's back, its driver drives and you follow — a kinetic rope between cars (9 kN/m, damped
+  by the ends' speed apart, the other end put where it is now), the towed car in NEUTRAL with its pedals up
+  (`Controls.towed`, `Drivetrain.pedals`), the hauling one's centre diff locked, 85 % of a hill's pull taken off the
+  car on the low end. The garage's circle opens for the car ON THE LINE, not the one towing.
+- The by-hand flow is gone whole: the walk and carry, the four clips, `rope.glb`, `ropeclips.mjs`, `towlook.mjs`,
+  `Character.RopeClip`, Remotes' rope clips. The wire is unchanged (`point` of a fixed hook says ring / tree / stump).
+- Checked: `winchtest.mjs` (solo, ALL PASS), `towtest.mjs` (three players, ALL PASS — the tow 0 → 59 km/h, the gap
+  10.2 m; the garage; the hill: 47 m hands off on an upgraded car's line, 81 m driving on it, 42–67 m alone),
+  `wardens.mjs VAULT=1`, `npm test`, `vite build`. Cost: none put away; 0.06 ms a frame while the pointer is out.
+- What bites: `towtest.mjs` needs the server (`cd backend && cargo run --release`, a scratch `OVERHILL_DB`); a
+  part-time 4×4 in two-wheel drive cannot haul — hence the lock under tow; the stiff line between cars hammers (kept
+  for trees and keystones only). Not done: throwing another's hook off your car (a wire change); a phone.
+
+**2. Co-op in the opening film** (`Intro.ts`, 85.75 s — `docs/PLAN_intro.md`, its last section). The user: *"we never
+show others, the co-op thing — add four players, show the events and all; all in 20–30 seconds; cut some section if
+you want … also add that in the video too, like helping others."* The island's three shots are FOUR cars now — the
+convoy, the HILL CLIMB, KING OF THE HILL on the top — and a new one, THE TOW (44–50.25: our car hauling a friend's up
+the hill on the line): 26.25 s of co-op. Cut for its room: the far push at the peak (the tower's drift kept).
+`introcheck.mjs` ALL PASS; played through on ULTRA and LOW with no frame over 70 ms.
+**The user's eye wanted on:** whether "20–30 seconds" meant the co-op part (taken so) or the whole film; the friends'
+cars without drivers; the new bars of music.
+
+# The opening film: the island, the rain drive, the plane (2026-12-10, night — NOT committed, branch `outland-handbaked`)
+
+(Its times are the 87 s cut's — since that night's later round the film is 85.75 s: the section above, `docs/PLAN_intro.md`.) The user: *"in the starting video show our small island too, and some driving on the island, up to its
+top … a first-person drive in the rain with the wipers on, on some hill, zoomed out and in, showing the far view … the
+plane flying — our aim is an initial video so good that people will love it"*. The film (`Intro.ts`) is 87 s now (was
+52): five new shots between Hidden Falls' title and the World Tree, the old ones as they were.
+
+| s | shot | what |
+|---|---|---|
+| 31.5–39 | **G the island** | low over the BROKEN BRIDGE toward it, out of the lake's morning mist; its card THE LAKE / THE ISLAND; the car small on its shore road |
+| 39–45.5 | **H the climb** | the car on the road up the island's peak, from the bank above — the lake behind (a tripod on the high side, turning with it) |
+| 45.5–51.5 | **I the top** | it comes out of the sunrise onto the peak's plate and stops by the flag; the camera rises round to its west side |
+| 51.5–57 | **J rain, from the driver's eyes** | the film's own shower; the wheel in his hands, the dials, the WIPERS going, drops on the glass; the lens held, then pushed in (62° → 47°) and lifted off the dials to the valley past the bonnet |
+| 57–60.25 | **J rain, outside** (a cut) | behind and above, pulling back and widening (44° → 54°): the car small on the hillside, its lamps lit, the far land in the rain |
+| 60.25–66.5 | **K the plane** | the Kestrel in a banked turn round the island's peak (R 330 m, 46 m/s, 33° of bank), the camera off its outer wing; it pulls ahead |
+
+- **THE FILM'S CAR** is one `RemoteCar` (the player's own car and paint) for all its drives — the island (26 km/h), the
+  hill (29), home (21, unchanged): `main.ts filmDrive` gives its three ways (`path` home, `isle` — `isle.ts isleWayUp`:
+  the east road then the climb —, `hill` — the track by `FILM_HILL`, downhill), `Intro.carAt` poses it on any of them
+  (heading for the way 7 m on: no step at a vertex — the driver's view turns with it). It's made even when no way
+  home is found (the glide in stays the fallback there).
+- **THE DRIVER** sits in it (`show(film, real)` — the hero `sitIn` the film's car while it's drawn, back in the real
+  one at the swap or a skip), posed AFTER the car each frame (`hero.update(0)`; he was a frame behind). From his eyes
+  (`drive.eye`): his head's place under the roof lining, play's own first-person tilt, his head not drawn, the near
+  plane a cabin's (`filmFpp`).
+- **`RemoteCar` WIPERS** (`Vehicle.ts`): `wipersOn` (set before its car is given) builds the model's blades on their
+  pivots; `wipers` sweeps them and wipes the drops' fans (`Drops.ts`, as ours); `lit` its lamps by day. Another
+  player's car is untouched — it builds none.
+- **THE SHOWER is the film's own**: its weather pinned CLEAR from PLAY (a new game's random spell could rain on the
+  whole film), `rain(true)` snapped in under the black before J and out before K (`settleWeather`), the game's own
+  weather given back at the end or a skip. `expose` opens the lens ×1.8 in the cabin, ×1.3 outside (a dim wet dawn
+  read as black) — `renderer.toneMappingExposure`, put back.
+- **THE PLANE** is `plane.copy()` (as another player's is drawn), made the first time it's asked for, removed after.
+- **THE SCORE** (`IntroScore.ts`) re-timed: +35 s after the title — an island theme (G – D – Em open and slow, then a
+  light pulse from 39 s as the car climbs), the rain with no pulse (low held Bm – G – Em, single high notes like drops,
+  a breath in), the plane wide open (D – Bm – A, the pulse back); the tree, the drive and home as they were, 35 s on.
+  **Never listened to** (headless) — the user's ear.
+- **Without a car** (`?introdrive=0`, `?isle=0`): H / I round the island's peak from the air, J the valley's peak in the
+  rain, K the same.
+
+**Checked**: `introcheck.mjs` ALL PASS — new: the car on the island's roads, stopped 5.0 m from the plate's middle
+35.8 m over the lake; the rain drive raining, from the driver's eyes (0.37 m from the car's middle), wipers on, lens
+×1.8; then outside; the plane on its circle 76 m over the lake, dry; the World Tree with no car / plane / rain; and
+SKIPPED OUT OF THE RAIN DRIVE: dry, weather `auto`, lens ×1, the driver in the real car. `introshots.mjs PLAY=1`
+(ULTRA and `TIER=low`): no frame over 70 ms in any shot (worst 40.9 ms, the shower's first frame, under the black),
+the hand-off 0.000 m; `SNAP=t,…` (new) takes pictures as the clock passes — the blades mid-sweep at 53.0 / 53.3 /
+55.5 s. The drive home 63 m at 21 km/h as before. `tsc`, `npm test`, `vite build` pass.
+
+**Cost**: none in play — the film's car, plane, weather and exposure are let go at its end; `RemoteCar` builds wipers
+only for the film. The drops on the glass are ULTRA's (`dropsFor`): on lower tiers the rain drive has the rain, the
+wipers and the hands, no beads.
+
+**Left**: the user's eye on it at full speed and with sound (the score's new 35 s first); a phone; the reveal's first
+second is thick with the dawn mist (it clears as the camera comes down — kept, but a call); the plane has no pilot
+(seen from 12 m — the glass is dark); the far ground under the plane is the far paint (soft).
+
+---
+
+# The World Tree's leaves and its grove (2026-12-10, evening — NOT committed, branch `outland-handbaked`)
+
+The user, on the tree below: *"trunk and body is real good, but leaves are just a blob and some normal
+leaves on it — I need it exactly like leaves, refer Genshin Impact, make perfect; and give a different vibe there:
+fireflies at night and different music and all, and some water and all — make it amazing"*.
+- **THE CROWN, LEAVES ALL THROUGH** (`WorldTree.ts`; the trunk, roots and limbs untouched): each leaf mass was a
+  leaf-patterned BALL under a few cards of tiny separate leaves — a blob with a sprinkle on it. Now:
+  - its own leaf texture (`leafTexture.ts createGreatLeafTexture`, made at boot, nothing downloaded): four SPRAYS of
+    ~110 pointed leaves lying over one another — the outer ones first and darker, a midrib and a paler tip on each, a
+    soft shadow on the leaves under it — solid through the middle, the edge the leaves' own points;
+  - a mass is cards of it: 13 SHINGLES over its skin (each tipped its own way; its underside always — that is what
+    you look up at) and 7 FINS standing out of it, so its outline from any side is whole sprays; none inside another
+    mass's heart or on the side facing into its lobe; ~2 300 cards, drawn the outermost first;
+  - what was the ball is a small dark HEART (0.56 of the mass, drawn last) carrying the same sprays in shadow — from
+    under the tree the crown's inside is leaves too, never the sky through a mass or a smooth ball;
+  - LIT AT THE CORNERS: a spray is lit as one piece anyway, so the light and the haze are worked out per vertex and
+    the pixel only reads the leaf texture — that paid for the cards (solid sprays shaded per pixel were +0.14 ms from
+    the side).
+- **THE GROVE** — the place's own vibe; `?grove=0` none of it (`?grovepools=0` / `?groveflies=0` / `?grovemusic=0`
+  each alone):
+  - WATER: the tree's seven roots run out as ridges; one of the seven hollows between them held The Root Spring. The
+    other SIX each get a spring POOL (`mapPrep.ts grovePools`, `GROVE_POOLS`): a bowl dug at load on the 8 m grid
+    (11–15 m, ~1.5 m deep, an uneven shore; `far.bin` as it was), its level just under the lowest ground on its rim,
+    100–114 m from the trunk. Outland lakes pushed AFTER the load's placers (`lakeAt`, the wheels, the chart know
+    them; one sheet for the six — `Wonders.addLakes`). Past the ground shader's nine lake slots: no bed paint — a
+    spring pool in the grass, the blades standing in its shallows.
+  - NIGHT (`Grove.ts`, on in the lamps' hours, within the tree's reach — nothing drawn by day or elsewhere):
+    FIREFLIES over the glade, thickest over the water, blue-green SPRITES low over each pool, gold MOTES rising round
+    the trunk into the crown (one additive draw, moved in the vertex shader: 760 / 480 / 260 by tier); each pool's
+    water LIT from within (one draw of flat discs, the paint noise drifting two ways).
+  - MUSIC (`GroveScore.ts`, `Audio.ts grove`): within 256 m of the tree the game's music gives way to the place's
+    own (gone by 480 m, the game's back as you leave): 16 bars in A♭ at 60 bpm — Fm9 – D♭maj7 – A♭ – E♭sus — a harp, a
+    far choir, a flute's line by day; at night the same piece on glass bells, sparser. Web Audio, written in code as
+    the film's score: nothing downloaded. Not under a film, in a garage or with the sound off.
+- **COST** (`abq.mjs`, ULTRA 1920 × 1080 uncapped, interleaved; the noise ±0.04 ms): 
+  - the crown: against the tree before it (`"wtree=old&grove=0|grove=0"`) from the side +0.002 / +0.036 ms (a run
+    where its twin differed by 0.056), from the air −0.15 / −0.24 ms (cheaper), by the trunk −0.012 / −0.024 ms;
+    LOW from the side −0.011 ms. Level.
+  - the grove by day (`"grove=0|"`): +0.032 / +0.014 / +0.030 ms by the trunk, from the side, from the air — inside
+    the noise (one more draw: the six pools' sheet; the lights are not drawn);
+  - the grove at night (`"grove=0&hour=22|hour=22"`), on the screen under the tree: +0.03–0.06 ms by the trunk,
+    +0.025 ms from the air; LOW from the side +0.023 ms. That is what the fireflies and the lit water cost, there
+    and then only — the user's call if it must be nothing (fewer lights; one fetch in the pools' light).
+- **Checked:** `scripts/harness/grovecheck.mjs` ALL PASS — six pools, each water inside a dry rim, off the roads;
+  fireflies at 22:00 and none at noon; the place's music heard and the game's at 0 by the tree; `?grove=0` none of
+  it; and NOTHING ELSE MOVED — the ground past 200 m of the tree, all 398 025 trees, the 5 868 rocks and the bushes
+  past 200 m identical with and without the pools (by the pools: 13 bushes gone where the water is, 33 on the dug
+  banks at their new height). Shots: far, mid, under, the air, noon; the pools by day; the glade, a pool and the
+  air at 22:30; dusk. `tsc`, `npm test`, `zfightbuilt.mjs` as before, `sheets.mjs` (it skips foliage cards now — the
+  crown's 2 300 were listed as paper; nothing of the tree inside out), `introcheck.mjs` ALL PASS, `vite build`.
+- **Left:** the user's eye and ear on it (the music most: it is a first take); the phone; a bed for the pools in the
+  ground's paint (needs lake slots the terrain's shader hasn't got — a cost); the tree's shadow on the ground, as
+  below.
+
+# The World Tree as a tree, the film's drive slower (2026-12-10, later — NOT committed, branch `outland-handbaked`)
+
+The user, on e5c5430: *"the whole video is okay, but the car driving in the last part is too fast, make it
+slow; make the World Tree look more realistic, like the other trees — now it looks bad — like the big tree in Genshin
+Impact"*.
+- **THE WORLD TREE** (`frontend/src/oth/WorldTree.ts`, built from `Wonders.ts worldTree2`; `?wtree=old` the one before):
+  what was wrong — a faceted post with buttresses like leaning boards, straight plank boughs meeting at one point, a
+  crown of ~57 separate balls dotted with pale leaves. Now:
+  - THE WOOD, one smooth mesh (~14 k triangles, round normals): a fluted TRUNK flaring into seven buttresses that stand
+    on the land's seven root ridges (the old trunk's didn't line up with them) and run on as the seven ROOTS; twelve
+    LIMBS leaving it at different heights, each curving out then up, gnarled, into the heart of its own lobe; each
+    forks into BRANCHES and those into a TWIG for every leaf mass. BARK in the shader: ridges along every limb (the
+    paint texture's strokes, laid a tile as long as it is wide at any girth — nothing stretched), dark furrows, a
+    relief from them near by, moss on what faces up and on the foot; in the crown's shade when the sun is high.
+  - THE CROWN, one draw (~25 k triangles): twelve LOBES (six round the rim, two low and hanging, three upper, one on
+    top) — a dome wider than tall with sky between the lobes; 217 leaf masses, each a closed core carrying the leaf
+    texture's own clusters (read three ways) and ~1 300 leaf cards over them, each mass lit by its own roundness, its
+    lobe's and the crown's: a light top and a shaded underside to each. Gold in slow patches on what faces the sky.
+  - Kept as they were: what a car meets (the trunk's post, the roots' boxes), the lamps (now under the new masses),
+    the falling leaves, the stone ring and every wonder built after it (the builder's dice thrown as the old tree
+    threw them — `WT_OLD_THROWS`).
+  - COST (`abq.mjs "wtree=old|" wtree,wtfar,wtair` — ULTRA 1920 × 1080 uncapped, interleaved; `wtfar` / `wtair` new
+    views: the whole crown from the side and from the air): by the trunk −0.014 ms, from the air +0.001 ms, from the
+    side +0.037 / +0.027 / −0.015 ms over three runs (two identical tabs in one run differed by 0.043 — the noise);
+    LOW: +0.044 / +0.002. Level. What cost was the leaf cards: 2 157 of them were +0.10–0.19 ms — the ones facing into
+    their own lobe dropped, the rest thinned to ~1 300.
+  - NOT done: its shadow on the ground (the forests' shade texture covers the valley's box only — the tree stands in
+    the outland; a blob in the terrain's shader would cost every frame: the user's call).
+- **THE FILM's DRIVE HOME, SLOWER** (`main.ts filmDrive`): the way in 55–65 m long, not 110–140 m, in the same 11 s —
+  63 m at 21 km/h, 25 at most (was 115 m at 38 km/h, 46 at most); a longer way only where no short one is clear.
+  `?introfast=1` the long way. `introshots.mjs` now prints the drive's length and pace.
+- **The harnesses on the Mac:** `introshots.mjs`, `introcheck.mjs`, `newgame.mjs`, `sheets.mjs` hard-wired Windows'
+  Chrome and `d3d11` (they hung here) — by platform now; `shot.mjs` adds `intro=0&tour=0` (a fresh profile is a new
+  player: the first shot was the film's black).
+- **Checked:** the tree shot from far, mid, under, the air, its roots, noon, dawn, night, LOW; the film's sheet (its
+  tree shot and the drive); `introcheck.mjs` ALL PASS; `introshots.mjs PLAY=1` (no frame over 70 ms, the hand-off
+  0.000 m); `npm test`; `zfightbuilt.mjs` 0.50 m² as before; `sheets.mjs` — nothing of the tree paper or inside out.
+- **Left:** the user's eye on both; the tree on the phone; from before — 1000+ fps (the renderer project, the user's
+  go-ahead), the striped road.
+
+# (before it) The film's drive and score, the World Tree, the land from above, the falls, the clouds, the stalls (2026-12-10 — committed e5c5430, pushed, branch `outland-handbaked`)
+
+The user, on the film: *"the video does not include any driving, and the World Tree is just a big blob, not
 a tree"*; *"from the top the terrain looks filled with grass and things [in another game's video] — ours a random green
 colour"*; *"start the video just after the loading — it showed the car, then 2 s later the video"*; *"make the
 waterfall look more good, use any tricks"*; *"the white thick fog on top — less thick"* (a frame from the air); *"see the

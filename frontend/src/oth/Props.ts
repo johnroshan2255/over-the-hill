@@ -536,7 +536,7 @@ const LANTERN = { x: -0.6, y: 1.72, z: 1.42 } as const
 const FIRE_HALO_Y = 0.7
 
 /** Camera-facing quads, one per instance of `attr` (its xyz the centre, w its own number) — one draw. */
-function quads(attr: GFX.InstancedBufferAttribute, name: string, mat: GFX.ShaderMaterial): GFX.Mesh {
+export function quads(attr: GFX.InstancedBufferAttribute, name: string, mat: GFX.ShaderMaterial): GFX.Mesh {
   const base = new GFX.PlaneGeometry(1, 1)
   const g = new GFX.InstancedBufferGeometry()
   g.index = base.index
@@ -551,7 +551,7 @@ function quads(attr: GFX.InstancedBufferAttribute, name: string, mat: GFX.Shader
 }
 
 /** An additive glow material; `body` = the vertex shader's main (the centre, the size, the strength vA). */
-function glowMaterial(atmos: Atmosphere, body: string): GFX.ShaderMaterial {
+export function glowMaterial(atmos: Atmosphere, body: string): GFX.ShaderMaterial {
   return new GFX.ShaderMaterial({
     glslVersion: GFX.GLSL3,
     uniforms: { ...atmos.uniforms },
@@ -585,7 +585,7 @@ void main() {
 /** A camera-facing quad of `size` m round c, its strength vA (0 → off the screen); `pull` (0–1) of its radius moved
  *  toward the camera at the same size on the screen, so what's close round it (the ground, a fire ring) can't cut it
  *  with a hard edge. */
-const BILLBOARD = /* glsl */ `
+export const BILLBOARD = /* glsl */ `
 void place(vec3 c, float size, float pull) {
   vec3 v = uCamPos - c;
   float d = length(v);

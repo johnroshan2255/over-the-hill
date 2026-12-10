@@ -415,6 +415,83 @@ export function crate(b: Builder, x: number, y: number, z: number, rot: number, 
   rbox(b, x, y + s, z, rot, s, s, s, b.wood(1.15))
   for (const k of [-1, 1]) rbox(b, x, y + s + k * s * 0.85, z, rot, s + 0.012, s * 0.12, s + 0.012, b.wood(0.85))
 }
+/** THE LOOT CRATE's sizes at s = 1 (m): half its length (x) and depth (z), its height — Crates.ts' collider and reach. */
+export const LOOT_CRATE = { hx: 0.48, hz: 0.35, h: 0.66 }
+/**
+ * A SHIPPING CRATE that reads as one (2026-12-10 — the user: "make the crate look like a crate, not like the one we
+ * have now": that was a plain green box with a band): pale pine boards with dark gaps between them over a dark inside,
+ * a frame of darker battens — corner posts, a rail top and bottom —, a DIAGONAL BRACE across each long side, a cleat
+ * and a ROPE HANDLE on each end, a lid of five boards under two cross battens, two skids under it; on the lid and the
+ * front an amber ◆ (what it holds), lit a little at night; `flag`: an amber pennant on a pole at its back corner.
+ * Built at the origin, its foot at y = 0, +z its front, `s`
+ * its scale; ~70 boxes (850 triangles). Every board stands proud of the one under it — nothing in one plane.
+ */
+export function lootCrate(b: Builder, s = 1, flag = true, mark: RGB = [0.85, 0.5, 0.06]): void {
+  const hx = LOOT_CRATE.hx * s, hz = LOOT_CRATE.hz * s, m = (v: number) => v * s
+  const y0 = m(0.05), y1 = m(0.63), yc = (y0 + y1) / 2, Hb = y1 - y0
+  // (warm mid-brown boards in a dark frame: pale pine was lost in the dry grass — cratecheck.mjs's first shots)
+  const pine = (k = 1): RGB => { const t = (0.86 + 0.24 * b.rnd()) * k; return [0.33 * t, 0.195 * t, 0.085 * t] }
+  const frame = (): RGB => { const t = 0.9 + 0.2 * b.rnd(); return [0.13 * t, 0.078 * t, 0.036 * t] }
+  // the dark inside, seen between the boards
+  b.setSurf(SURF.plain)
+  box(b, 0, yc, 0, hx - m(0.04), Hb / 2 - m(0.012), hz - m(0.04), [0.035, 0.028, 0.022])
+  b.setSurf(SURF.wood)
+  // two skids under it
+  for (const k of [-1, 1]) box(b, 0, m(0.027), k * hz * 0.62, hx - m(0.02), m(0.027), m(0.045), frame())
+  // the boards: four a side, a gap between each
+  const gap = m(0.014), ph = (Hb - 3 * gap) / 4
+  for (let i = 0; i < 4; i++) {
+    const y = y0 + ph / 2 + i * (ph + gap)
+    for (const k of [-1, 1]) {
+      box(b, 0, y, k * (hz - m(0.026)), hx - m(0.045), ph / 2, m(0.011), pine())
+      box(b, k * (hx - m(0.026)), y, 0, m(0.011), ph / 2, hz - m(0.045), pine())
+    }
+  }
+  // the frame: a post at each corner, a rail top and bottom on every side (a little shy of the posts' faces)
+  for (const kx of [-1, 1]) for (const kz of [-1, 1]) box(b, kx * (hx - m(0.03)), yc, kz * (hz - m(0.03)), m(0.036), Hb / 2 + m(0.004), m(0.036), frame())
+  const rh = m(0.034)
+  for (const y of [y0 + rh, y1 - rh]) for (const k of [-1, 1]) {
+    box(b, 0, y, k * (hz - m(0.011)), hx - m(0.066), rh, m(0.013), frame())
+    box(b, k * (hx - m(0.011)), y, 0, m(0.013), rh, hz - m(0.066), frame())
+  }
+  // the long sides' diagonal brace (each the other way), over the boards and under the rails
+  for (const k of [-1, 1]) {
+    const z = k * (hz - m(0.009)), x = hx - m(0.075)
+    beam(b, V(-x * k, y0 + m(0.05), z), V(x * k, y1 - m(0.05), z), m(0.07), m(0.012), frame(), V(0, 0, k))
+  }
+  // the ends: a cleat across the middle, a rope handle under it
+  for (const k of [-1, 1]) {
+    const x = k * (hx - m(0.009))
+    box(b, x, yc + m(0.05), 0, m(0.012), m(0.04), hz - m(0.066), frame())
+    b.setSurf(SURF.fabric)
+    const xr = k * (hx + m(0.03)), yr = yc - m(0.06)
+    b.log(V(xr, yr, -m(0.1)), V(xr, yr, m(0.1)), m(0.014), C.rope)
+    for (const e of [-1, 1]) b.log(V(k * (hx - m(0.02)), yr + m(0.05), e * m(0.115)), V(xr, yr, e * m(0.1)), m(0.014), C.rope)
+    b.setSurf(SURF.wood)
+  }
+  // the lid: five boards, two battens across them
+  const lg = m(0.012), lw = (2 * (hz + m(0.014)) - 4 * lg) / 5
+  for (let i = 0; i < 5; i++) box(b, 0, y1 + m(0.012), -(hz + m(0.014)) + lw / 2 + i * (lw + lg), hx + m(0.014), m(0.012), lw / 2, pine(1.05))
+  for (const k of [-1, 1]) box(b, k * (hx - m(0.15)), y1 + m(0.024) + m(0.013), 0, m(0.042), m(0.013), hz + m(0.014), frame())
+  // the mark: an amber ◆ on the lid and on the front's boards
+  b.setSurf(SURF.plain)
+  b.setGlow(0.35)
+  const d = Math.SQRT1_2
+  b.box(V(0, y1 + m(0.024) + m(0.003), 0), V(d, 0, d), Y, V(-d, 0, d), m(0.11), m(0.003), m(0.11), mark)
+  b.box(V(-hx * 0.52, yc + m(0.13), hz - m(0.015) + m(0.003)), V(d, d, 0), V(-d, d, 0), Z, m(0.06), m(0.06), m(0.003), mark)
+  b.setGlow(0)
+  // A PENNANT on a pole at its back corner — over the tall grass, seen from the road
+  if (flag) {
+    const px = -(hx - m(0.03)), pz = -(hz - m(0.03)), top = y1 + m(1.45)
+    b.setSurf(SURF.wood)
+    b.log(V(px, y1, pz), V(px, top, pz), m(0.016), frame())
+    b.setSurf(SURF.fabric)
+    b.setGlow(0.35)
+    panelTri(b, V(px + m(0.017), top - m(0.02), pz), V(px + m(0.017), top - m(0.42), pz), V(px + m(0.68), top - m(0.22), pz), mark, shade(mark, 0.8))
+    b.setGlow(0)
+  }
+  b.setSurf(SURF.wood)
+}
 /** A folding CAMP CHAIR: a fabric seat and back on a steel frame, turned rot. */
 export function campChair(b: Builder, x: number, y: number, z: number, rot: number, col: RGB): void {
   const u = V(Math.cos(rot), 0, -Math.sin(rot)), w = V(Math.sin(rot), 0, Math.cos(rot))

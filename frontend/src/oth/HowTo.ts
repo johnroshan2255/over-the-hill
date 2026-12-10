@@ -22,6 +22,16 @@ const CARDS: [string, string, string][] = [
   ['money', 'Earn & repair', 'Every find pays ◆. Fix the car at a shop or with a repair kit. Buy new cars.'],
 ]
 
+const PRIVACY = `<h3>Privacy</h3>
+<p>Your game — the journey, money, cars, settings — is saved in this browser only. Playing alone, nothing about you leaves your device.</p>
+<p>In <b>co-op</b> our game server keeps what it needs to run the sessions: the name you play under (your CrazyGames username when you're signed in), your sessions and what you earn in them, the quick phrases you send (filtered), reports players make, and your IP address for a short while to stop abuse. None of it is sold or shared, and nothing is used for advertising.</p>
+<p>NEW GAME erases this browser's save. CrazyGames' own privacy policy covers their site, their account and any ads they show.</p>`
+
+const CREDITS = `<h3>Credits</h3>
+<p><b>Engine recordings</b> (CC BY 4.0, freesound.org — cut, levelled and pitch-tracked): "Idle and Rev - Engine" by wikusv · "1951 Mercury — turnover and cold start" and "1953 Studebaker — starts, rev and idle" by lonemonk · "20050821.engine.VWGolf" by dobroide. The other engines (CC0): romanholtwick, Therancher01, inspire153, jodybruchon, craigsmith, kyles, TRP, Ears68, vumseplutten1709, dobrymolodec, Evilmikie, Alex_hears_things; gear levers: mtsmith89, conicity.</p>
+<p><b>Sound</b>: Joseph Sardin and Le tiroir du fond (BigSoundBank) · Kenney. <b>Music</b>: "Etirwer" by Kistol, "In the middle of nowhere" by Centurion_of_war (OpenGameArt); the film's and the World Tree's scores written in code.</p>
+<p><b>Textures</b>: ambientCG (CC0). <b>Character base</b>: Quaternius (CC0); moves from Mixamo and our own. <b>Fonts</b>: Anton, Barlow Condensed (SIL OFL). <b>Built with</b> PlayCanvas, Rapier, naga, Draco.</p>`
+
 export class HowTo {
   private readonly root: HTMLDivElement
   private onClose: (() => void) | null = null
@@ -54,7 +64,19 @@ export class HowTo {
     this.root.innerHTML = `<div class="hw-box"><h2>How to play</h2>
       <div class="hw-cards">${CARDS.map(([ic, title, text], i) => `<div class="hw-card"><i>${i + 1}</i><svg viewBox="0 0 24 24">${ICON[ic]}</svg><b>${title}</b><span>${text}</span></div>`).join('')}</div>
       <div class="hw-keys">${keys.map(([k, what]) => `<span><kbd>${k}</kbd>${what}</span>`).join('')}</div>
-      <div class="hw-go"><button class="hw-skip">Skip</button><button class="hw-start">Let's go</button></div></div>`
+      <div class="hw-go"><button class="hw-legal">Privacy &amp; credits</button><button class="hw-skip">Skip</button><button class="hw-start">Let's go</button></div></div>`
+    for (const b of this.root.querySelectorAll('button')) b.addEventListener('click', (e) => { e.stopPropagation(); if (b.classList.contains('hw-legal')) this.about(onClose); else this.close() })
+    this.root.classList.add('on')
+    document.body.classList.add('oth-howto-open')
+  }
+
+  /** PRIVACY & CREDITS (2026-12-10 — CrazyGames: a game that keeps more than their SDK does tells its players so; the
+   *  CC-BY recordings' authors shown to players, as their licence asks): from How to play and the title. */
+  about(onClose?: () => void): void {
+    this.onClose = onClose ?? this.onClose
+    this.root.innerHTML = `<div class="hw-box hw-about"><h2>Privacy &amp; credits</h2>
+      <div class="hw-cols"><div>${PRIVACY}</div><div>${CREDITS}</div></div>
+      <div class="hw-go"><button class="hw-start">Back</button></div></div>`
     for (const b of this.root.querySelectorAll('button')) b.addEventListener('click', (e) => { e.stopPropagation(); this.close() })
     this.root.classList.add('on')
     document.body.classList.add('oth-howto-open')

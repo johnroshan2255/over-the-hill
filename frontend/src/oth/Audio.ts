@@ -29,6 +29,7 @@ import type { Bike } from './Bike'
  * oasis, no owls; frogs only by the lagoon (as by any water). A SANDSTORM howls everywhere, a hiss of sand with it.
  */
 import { IntroScore } from './IntroScore'
+import { GroveScore } from './GroveScore'
 const BASE = asset('oth/audio/')
 /** What the announcer says (public/oth/audio/voice/{m,f}_<line>.mp3). */
 export const VOICE_LINES = ['3', '2', '1', 'go', 'gogogo', 'hurry_up', 'you_win', 'congratulations', 'its_a_tie', 'time_over', 'objective_achieved'] as const
@@ -335,7 +336,35 @@ export class OthAudio {
     const g = this.musicGain, ctx = this.ctx
     if (!g || !ctx) return
     const now = ctx.currentTime
-    g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(on ? 0 : MUSIC_LEVEL, now + (on ? 1.5 : 6))
+    g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(on ? 0 : MUSIC_LEVEL * (1 - this.groveK), now + (on ? 1.5 : 6))
+  }
+  /** THE WORLD TREE'S PLACE (main.ts: where it stands, how tall — null: none, ?grove=0 / ?grovemusic=0): within
+   *  0.8 of its height of it the place's OWN MUSIC (GroveScore.ts — played here, nothing loaded), gone by 1.5; the
+   *  game's music gives way to it by as much, and comes back as you leave. Not under a film's score, indoors or
+   *  with the sound off. */
+  groveAt: { x: number; z: number; h: number } | null = null
+  private groveScore: GroveScore | null = null
+  private groveK = 0
+  private groveIdle = 0
+  private grove(dt: number, camera: GFX.Camera): void {
+    const G = this.groveAt, ctx = this.ctx!
+    let k = 0
+    if (G && !this.mutedNow && !this.musicHeld && !this.indoorsNow && ctx.state === 'running') {
+      const d = Math.hypot(camera.position.x - G.x, camera.position.z - G.z)
+      k = 1 - GFX.MathUtils.smoothstep(d, G.h * 0.8, G.h * 1.5)
+    }
+    if (k > 0 && !this.groveScore) this.groveScore = new GroveScore(ctx, this.out)
+    const S = this.groveScore
+    if (S) {
+      S.tick(k, this.atmos.uniforms.uLamps.value > 0.5)
+      // (well away for a while: let go — made again on the way back)
+      if (k > 0) this.groveIdle = 0
+      else if ((this.groveIdle += dt) > 12) { S.stop(0.2); this.groveScore = null }
+    }
+    if (Math.abs(k - this.groveK) > 0.004 || (k === 0) !== (this.groveK === 0)) {
+      this.groveK = k
+      if (this.musicGain && !this.musicHeld) this.musicGain.gain.setTargetAtTime(MUSIC_LEVEL * (1 - k), ctx.currentTime, 0.9)
+    }
   }
   /** THE RADIO's click as Hank speaks (Tour.ts): a squelch of filtered noise and a soft low blip — ~0.12 s, nothing
    *  loaded. */
@@ -670,6 +699,7 @@ export class OthAudio {
   update(dt: number, camera: GFX.Camera): void {
     const ctx = this.ctx
     if (!ctx || !this.beds) return
+    this.grove(dt, camera)
     const t = ctx.currentTime, sim = this.car.sim, D = sim?.real ?? null
     // (the two-wheeler ridden: its tyres are heard — the motorbike's engine below, the bicycle's freewheel)
     const bk = this.moto?.sim ?? this.bike?.sim ?? null
@@ -948,6 +978,7 @@ export class OthAudio {
       engineBus: this.engineBus ? r(this.engineBus.gain.value) : 0, tone: this.engineTone ? Math.round(this.engineTone.frequency.value) : 0,
       squeal: this.squeal ? r(this.squeal.gain.gain.value) : null, gravel: this.gravel ? r(this.gravel.gain.gain.value) : null,
       beds: this.beds ? Object.fromEntries(Object.entries(this.beds).map(([k, b]) => [k, { target: r(b.target), level: r(b.gain.gain.value), playing: !b.el.paused }])) : null,
+      grove: { k: r(this.groveK), heard: this.groveScore ? r(this.groveScore.heard) : null, music: this.musicGain ? r(this.musicGain.gain.value) : null },
       music: this.music ? { src: this.music.src.split('/').pop(), playing: !this.music.paused, t: r(this.music.currentTime) } : null,
       near: { stream: Math.round(this.near.stream), fall: Math.round(this.near.fall), forest: r(this.near.forest), fire: Math.round(this.near.fire), pond: Math.round(this.near.pond), ridge: r(this.near.ridge) },
       voices: this.voices.map((v) => v.kind), clips: [...this.clips].filter(([, b]) => b).map(([f]) => f),

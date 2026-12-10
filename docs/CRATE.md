@@ -110,3 +110,33 @@ beside it. Drive or walk up to it (within `reach`, 3.2 m) and it opens: **+200 �
   the lake, never rolled, and no frame is over 50 ms (`PHONE=1`: a phone's CPU, 70 ms; run it on a production preview).
 - `frontend/scripts/harness/coophill.mjs`: three in a room at the bays call king of the hill — Island Lookout on
   every screen; king alone, contested, the winner paid.
+
+## The crates by the roads (2026-12-10)
+
+The user: *"add crates at random places that will give some money — 20, max 60 — but make the crate look like a crate,
+not like the one we have now; when we reach near, like in a 4 metre radius, show a button above the crate: on PC a key
+on the keyboard or the mouse gives it, on mobile just tap the button on the screen"*. Not the daily crate above — small
+finds, `src/oth/Crates.ts`, `?crates=0` the A/B.
+
+- **The crate** (`Kit.lootCrate`): pale-brown boards with dark gaps over a dark inside, a dark frame (corner posts, rails
+  top and bottom), a diagonal brace on each long side, a cleat and a rope handle each end, a five-board lid under two
+  battens, two skids, an amber ◆ on the lid and the front (lit a little at night), an AMBER PENNANT on a pole at its
+  back corner — seen over the dry grass from the road. 698 triangles; nothing in one plane, nothing inside out (checked
+  in `cratecheck.mjs`). The island's DAILY crate is the same crate now, half as big again, its lamp kept.
+- **Where**: a place every ~800 m along every valley track and outland road, a side of it each; each UTC day a hashed
+  55 % of them hold one — 111 today (25 in the valley, 86 out in the outland), different tomorrow, the same for every
+  player that day. Its exact spot is settled at 150 m (5–12 m off the track's edge, dry, not steep, off every way,
+  clear of trunks, boulders and buildings) and looked at again at 55 m (the small props' boxes: no crate in a woodpile);
+  nowhere good: none there today.
+- **What**: ◆ 20–60 in fives, hashed from the day and the place.
+- **How**: within 4 m (the car's middle or you on foot, 4 m of height) a button over it — `E  OPEN CRATE`; E, a left
+  click on the view, or a click / tap on the button. A phone: a bigger button, no key. E opens a crate before the
+  winch's pointer (it waits while one is in reach). Paid, a puff of dust, the crate and its box gone.
+- **Kept**: `overhill.crates.v1` — the day and the places taken (a new page the same day: still gone); a NEW GAME erases
+  it. Co-op: each player their own; nothing on the wire.
+- **The cost**: one geometry and one material for all; a mesh (and a small box in the physics) only within 260 m — a
+  draw when one is in view; the list looked through 4 times a second (0.002 ms), 0.0004 ms a frame otherwise; a spot
+  settled once, 2–5 ms (once every ~800 m of driving). The GPU's draw of one 700-triangle mesh was not A/B-measured.
+- **The check**: `scripts/harness/cratecheck.mjs` (today's crates, where one stands, 12 m no button / 3 m the button, E,
+  a click, a phone's tap, kept the same day, the model's rules, the cost, shots near / from the car / at night).
+

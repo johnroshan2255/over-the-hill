@@ -9,7 +9,7 @@ import keyArtSmallAvif from '../assets/ui/key-art-sm.avif'
 import { loadJournal, saveJournal, type Journal } from '../journal'
 import { loadProgress, type Progress } from '../save'
 import { DEFAULTS, loadSettings, saveSettings, type CarId, type RideId, type Settings } from '../settings'
-import { type Account, accountSlot, ApiError, createWorld, defaultName, enterWorld, findPublic, friendsSessions, joinWorld, listWorlds, loadAccount, type SessionKind, signIn, type WorldRow } from '../net/api'
+import { type Account, accountSlot, COOP_ON, ApiError, createWorld, defaultName, enterWorld, findPublic, friendsSessions, joinWorld, listWorlds, loadAccount, type SessionKind, signIn, type WorldRow } from '../net/api'
 import { Garage, type GarageHost } from './Garage'
 import './menu.css'
 
@@ -30,6 +30,8 @@ export interface MenuHandlers {
   onNewGame?: () => void
   /** HOW TO PLAY (the title's and the pause menu's — HowTo.ts) */
   onHowTo?: () => void
+  /** Privacy & credits (HowTo.about) */
+  onAbout?: () => void
   /** THE TUTORIAL played again (the pause menu's — Tour.ts) */
   onTutorial?: () => void
   /** the tutorial running now: the entry SKIPS it instead */
@@ -113,7 +115,7 @@ const COOP: Choice[] = [
 ] as Choice[]
 
 const KEYS: [string, string][] = [
-  ['W A S D', 'Drive and steer · on foot: move'], ['F', 'Get out / get in'], ['H', 'Companion: call him to you / into your car'], ['J / U', 'On foot — fists: punch / kick (pressed again as each lands: the next out of it) · a gun: fire (left mouse) / AIM while held (right mouse; the sniper: the scope, the wheel steps it)'], ['R', 'A gun: reload'], ['V', 'First person (a gun there is held as in CS:GO) / third person (as in GTA: carried till aimed)'], ['Q', 'The wheel — its second button: the weapons you have found'], ['Space', 'Handbrake · on foot: jump'], ['Shift', 'Boost · on foot: sprint'], ['X / Z', 'Gear up / down (manual)'], ['4', 'Low range in / out (4L — near a stop; the cars that have one)'], ['E', 'Winch: take the hook off your bumper (from the car you get out), carry it to another car and E at its tow point (two in front, the hitch behind — one hook each), then WINCH (E away from the hook, or in the car) to pull; E at the hook takes it off, E at your bumper hangs it back'], ['R', 'Reset the car'],
+  ['Esc / `', 'Pause'], ['W A S D', 'Drive and steer · on foot: move'], ['F', 'Get out / get in'], ['H', 'Companion: call him to you / into your car'], ['J / U', 'On foot — fists: punch / kick (pressed again as each lands: the next out of it) · a gun: fire (left mouse) / AIM while held (right mouse; the sniper: the scope, the wheel steps it)'], ['R', 'A gun: reload'], ['V', 'First person (a gun there is held as in CS:GO) / third person (as in GTA: carried till aimed)'], ['Q', 'The wheel — its second button: the weapons you have found'], ['Space', 'Handbrake · on foot: jump'], ['Shift', 'Boost · on foot: sprint'], ['X / Z', 'Gear up / down (manual)'], ['4', 'Low range in / out (4L — near a stop; the cars that have one)'], ['E', 'Winch, from the seat: E — the pointer is a small circle; click a tree, a stump or another player\'s car (its back when you\'re behind it) to hook on; E again winches in (E: stop); hold E unhooks. Hooked to a car: they drive, you\'re towed — to a garage, up a hill'], ['E / click', 'By a crate (within 4 m, its button over it): open it — ◆ 20–60; on a phone tap the button'], ['R', 'Reset the car'],
   ['C', 'Camp: pitch / rest'], ['B', 'Build (co-op): mark your land'], ['1 / 2', 'Overlander 4×4 / Sierra K'], ['L', 'Lights'], ['N', 'Minimap'], ['Tab', 'Map'], ['V', 'Free camera'], ['+ −', 'Zoom'], ['G', 'Time of day'], ['Shift + G', 'Weather'], ['M', 'Sound'], ['F3', 'Stats'], ['Q', 'Action wheel'], ['Esc', 'Pause'],
 ]
 
@@ -221,7 +223,7 @@ export class Menu {
   }
   private draw(): void {
     if (this.screen === 'main' && this.warn !== null) this.view.replaceChildren(this.warning(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Esc', 'Keep my game']))
-    else if (this.screen === 'main') this.view.replaceChildren(...(this.mode === 'title' ? [this.brand()] : this.mode === 'camp' ? [this.brand(this.h.heading ?? 'Camp', 'Camp')] : []), this.mainList(), this.hints(['Enter', 'Select'], ...(this.mode !== 'title' ? [['Esc', this.mode === 'camp' ? 'Leave' : 'Resume'] as [string, string]] : [])))
+    else if (this.screen === 'main') this.view.replaceChildren(...(this.mode === 'title' ? [this.brand(), ...this.legal()] : this.mode === 'camp' ? [this.brand(this.h.heading ?? 'Camp', 'Camp')] : []), this.mainList(), this.hints(['Enter', 'Select'], ...(this.mode !== 'title' ? [['Esc', this.mode === 'camp' ? 'Leave' : 'Resume'] as [string, string]] : [])))
     else if (this.screen === 'coop') this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Esc', 'Back']))
     else if (this.screen === 'online') this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Q E', 'Tabs'], ['Esc', 'Back']))
     else this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['← →', 'Change'], ['Q E', 'Tabs'], ['Esc', 'Back']))
@@ -255,7 +257,7 @@ export class Menu {
       { label: 'Garage', go: () => this.openGarage() },
       { label: 'Settings', go: () => this.open('settings') },
       { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
-      { label: 'Co-op', note: 'with friends', go: () => void this.openCoop() },
+      ...(COOP_ON ? [{ label: 'Co-op', note: 'with friends', go: () => void this.openCoop() }] : []),
       ...(this.h.onHowTo ? [{ label: 'How to play', go: () => this.h.onHowTo?.() }] : []),
     ]
   }
@@ -751,6 +753,14 @@ export class Menu {
     else return
     e.preventDefault()
     this.render()
+  }
+
+  /** (the title) PRIVACY & CREDITS — CrazyGames' notice to new players, never in the way: small, bottom left */
+  private legal(): HTMLElement[] {
+    if (!this.h.onAbout) return []
+    const b = el('button', 'oh-legal', ['Privacy & credits'])
+    b.addEventListener('click', (e) => { e.stopPropagation(); this.h.onAbout?.() })
+    return [b]
   }
 
   private hints(...h: [string, string][]): HTMLElement {

@@ -322,3 +322,76 @@ first game). Still open:
   against the props.
 - **CrazyGames' time to gameplay**: the film comes after PLAY, and `gameplayStart()` is not called until the player
   has control.
+
+## 2026-12-10, later — the drive home slower
+
+The user: *"the whole video is okay, but the car driving in the last part is too fast, make it slow"*. The way in is
+55–65 m now (it was 110–140 m) in the same 11 s: 63 m at 21 km/h, 25 at most — was 115 m at 38, 46 at most
+(`main.ts filmDrive`; a longer way only where no short one is clear; `?introfast=1` the long way). `introshots.mjs`
+prints the drive's length and pace. The World Tree's shot shows the new tree (`WorldTree.ts`).
+
+## 2026-12-10, night — the island, the rain drive, the plane (87 s)
+
+The user: *"show our small island too, and some driving on it, up to its top … a first-person drive in the rain with
+the wipers on, on some hill, zoomed out and in, showing the far view … the plane flying — so good that people will
+love it"*. Five shots went in between the title and the World Tree (the table and how each is made: `docs/REST.md`,
+top; `Intro.ts`'s header):
+
+    A 0–8 dawn · B –15.5 the peak · C –23 its tower · D –31.5 the falls, the title
+    G –39 the island over the broken bridge · H –45.5 the car on its climb · I –51.5 on its top, the sunrise
+    J –57 rain, from the driver's eyes (wipers, the lens in) · –60.25 rain, from behind, pulling back
+    K –66.5 the plane round the island's peak · E –73.5 the World Tree · F –87 the drive home
+
+- §5's "recorded, not driven live" stays as built on 12-10: the film's car is posed along a way (`carAt`), not
+  recorded — now three ways (the island's road up, a hillside track, home), one car, the driver in it.
+- The weather is the film's (clear; one shower, snapped in and out under the black); the lens is opened in the rain.
+- The hill for the rain drive was picked by measure — every track's every 44 m scored by how far a driver sees ahead
+  going down it, the open ones looked at: the hillside track north of Hidden Falls (`main.ts FILM_HILL`), golden
+  grass on its bank, the valley's river far below. The valley peak's own track sits in a gully; the high ridge road
+  is in cloud.
+- The checks: `introcheck.mjs` (its step 1b), `introshots.mjs` (the sheet's times, `PLAY=1` per shot, `SNAP=`).
+
+## 2026-12-10, late — co-op in the film: four cars, the events, the tow (85.75 s)
+
+The user: *"in our video we never show others, the co-op thing — add four players, show the events and all; make sure
+all will be in 20–30 seconds; you can cut some section off if you want"*, and of the winch: *"also add that in the
+video too, like helping others"*. Read as: the CO-OP PART in 20–30 s (it is 26.25 s), a section cut to make its room.
+
+| s | shot | what |
+|---|---|---|
+| 8–15.5 | **B the tower** | the drift round the lookout tower on the peak (the far push at the peak in the haze that came before it is the section CUT) |
+| 15.5–24 | D the falls, the title | as it was, 7.5 s sooner |
+| 24–31.5 | **G the island** | as before — now FOUR cars in convoy on its shore road |
+| 31.5–38 | **H the hill climb** | the four racing up the island's road toward the lens, one pulled out to pass — CO-OP · UP TO FOUR / HILL CLIMB |
+| 38–44 | **I king of the hill** | they come out of the sunrise onto the top by the flag and stop in a pack — CO-OP EVENTS / KING OF THE HILL |
+| 44–50.25 | **T the tow** | the player's car hauling a friend's up the hill on the winch line, 11 km/h, the lake behind — THE WINCH / NO ONE LEFT BEHIND |
+| 50.25–59 | J the rain | as it was (the cut to outside at 55.75) |
+| 59–65.25 | K the plane | |
+| 65.25–72.25 | E the World Tree | |
+| 72.25–85.75 | F the drive home | 63 m at 21 km/h, the hand-off 0.000 m |
+
+**How.** The friends are three more `RemoteCar`s of the PLAYER'S OWN model in other paints (`main.ts filmDrive`:
+navy, cream, yellow — nothing more downloaded; made with the film, disposed with it), posed by the film behind and
+beside ours on the same way (`Intro.friends`, `CONVOY` / `CLIMBERS` / `KINGS`: metres back, to the side, m/s faster).
+The tow's line is the winch's own rope and hook (`Winch.filmLine` — from the friend's fairlead to our rear hitch,
+drawn as the two are posed). The score (`IntroScore.ts`): the peak's second half cut with its shot, 2.5 new bars for
+the tow (Bm – G – A, the pulse kept), the rest moved (`o`).
+**Checked:** `introcheck.mjs` ALL PASS (three friends in G / H / I, one and 5.0 m of line in T, none after);
+`introshots.mjs PLAY=1` on ULTRA and LOW: no frame over 70 ms (worst 40.6 ms, under a cut).
+**Left:** the friends' cars have no drivers (seen through the glass in the climb's last second); the convoy is small
+in the island's first shot; the new bars never listened to; not on a phone.
+
+**Later that night — the friends' own cars, and no blink before it.** The user: *"it blinks the game first, then starts
+the video … you are showing multiple users but need to show them with different vehicles"*.
+- **The friends' cars are other vehicles** now, each in its factory colour: the Forty-Five (the long beige pickup — the
+  one towed), the Bronc (sky blue), the Seventy (white diesel); the Eighty-Eight if the player drives one of those
+  (`main.ts filmDrive`). Each stands on its own wheels (the film poses at our car's ride height: moved along its up by
+  the difference in hub height). Fetched as the film starts, ~0.6 MB each gzipped, first seen 24 s in; let go after.
+- **The blink**: the warm-up's black cover came down at the end of the shaders' warm-up and the film's black went up
+  ~0.1–0.4 s later — the game's first frames seen between (worst when the outland's tiles round the start were placed
+  in that gap). The cover is now taken down only AFTER the film is made (`main.ts warmCover`), so its veil is over the
+  world first. `scripts/harness/filmstart.mjs` records every frame Chrome presents (the screencast) beside what the
+  page had up each frame — NEW GAME straight in, PLAY on the title loaded, PLAY pressed at once —, each run twice in
+  one profile (the second, caches warm, judged): ALL PASS; before the fix the page itself showed frames with nothing
+  over the world.
+

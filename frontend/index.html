@@ -35,6 +35,16 @@
       #drive .spd .fix.bad { color: #ff5a3c; animation: oth-blink 1s steps(2, start) infinite; }
       @keyframes oth-blink { to { opacity: .35; } }
       body.touch #drive .spd .fix { left: -36px; top: 2px; }
+      /* THE BUTTON OVER A CRATE (Crates.ts): within 4 m — E, a click, a tap */
+      .oth-crate-btn { position: fixed; left: 0; top: 0; z-index: 5; display: none; align-items: center; gap: 8px; padding: 7px 14px 6px 10px; border: 0; border-radius: 0; background: rgba(8, 8, 10, .82); border-left: 4px solid #f2a93b; color: #f4efe6; font: 700 15px 'Barlow Condensed', system-ui; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; cursor: pointer; will-change: transform; touch-action: none; }
+      .oth-crate-btn.on { display: flex; }
+      .oth-crate-btn kbd { padding: 0 7px; background: #f2a93b; color: #0b0b0d; font: 700 14px/19px 'Barlow Condensed', system-ui; }
+      .oth-crate-btn::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top-color: rgba(8, 8, 10, .82); }
+      .oth-crate-btn:hover { background: rgba(242, 169, 59, .94); color: #0b0b0d; }
+      .oth-crate-btn:hover kbd { background: #0b0b0d; color: #f2a93b; }
+      .oth-crate-btn.touch { padding: 13px 20px 12px 16px; font-size: 17px; }
+      .oth-crate-btn.touch kbd { display: none; }
+      body.oth-cine-on .oth-crate-btn, body.oth-map-open .oth-crate-btn, body.oth-wheel-open .oth-crate-btn, body.oth-note-open .oth-crate-btn { visibility: hidden; }
       .oth-fixbtn { position: fixed; left: 0; top: 0; z-index: 5; display: none; align-items: center; gap: 6px; padding: 6px 12px 6px 8px; border: 0; border-radius: 0; background: rgba(8, 8, 10, .78); border-left: 4px solid #f2a93b; color: #f4efe6; font: 700 14px 'Barlow Condensed', system-ui; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; cursor: pointer; will-change: transform; }
       .oth-fixbtn svg { width: 22px; height: 22px; color: #f2a93b; flex: none; }
       .oth-fixbtn.on { display: flex; }
@@ -49,7 +59,7 @@
       .oth-notes header { display: flex; align-items: center; gap: 10px; padding: 9px 12px 8px; background: rgba(242, 169, 59, .1); border-bottom: 1px solid rgba(244, 239, 230, .14); }
       .oth-notes header .tw { font-style: normal; font-size: 22px; color: #f2a93b; }
       .oth-notes header div { flex: 1; min-width: 0; }
-      .oth-notes header small { display: block; font-size: 11px; letter-spacing: .18em; color: rgba(244, 239, 230, .6); }
+      .oth-notes header small { display: block; font-size: 12px; letter-spacing: .18em; color: rgba(244, 239, 230, .6); }
       .oth-notes header b { display: block; font: 400 22px/1.05 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .oth-notes header .ready { font-style: normal; padding: 3px 8px 2px; background: #f2a93b; color: #0b0b0d; font-weight: 700; font-size: 13px; letter-spacing: .14em; }
       .oth-notes header .ready.fresh { animation: oth-pop-in .45s cubic-bezier(.3, 1.7, .5, 1) .5s both; }
@@ -86,7 +96,7 @@
       .oth-obj.pop { animation: oth-obj-in .35s ease-out; }
       @keyframes oth-obj-in { from { opacity: .2; transform: translateX(-8px); } }
       /* one line (2026-12-03): the label inline, what to do; the detail only while fresh (Objectives FRESH_S) or hovered */
-      .oth-obj small { display: inline; margin-right: 7px; font-size: 11px; letter-spacing: .16em; color: #f2a93b; }
+      .oth-obj small { display: inline; margin-right: 7px; font-size: 12px; letter-spacing: .16em; color: #f2a93b; }
       .oth-obj b { display: inline; font-size: 16px; font-weight: 700; letter-spacing: .05em; line-height: 1.2; }
       .oth-obj span { display: block; max-height: 0; overflow: hidden; opacity: 0; font-size: 13px; color: rgba(244, 239, 230, .72); text-transform: none; letter-spacing: .03em; transition: max-height .3s, opacity .3s; }
       .oth-obj.fresh span, .oth-obj:hover span { max-height: 2.6em; opacity: 1; }
@@ -94,7 +104,7 @@
       .oth-obj.tips .skip { display: block; }
       body.touch .oth-obj { left: calc(12px + env(safe-area-inset-left)); max-width: min(300px, 70vw); font-size: 12px; }
       body.touch .oth-obj b { font-size: 14px; }
-      body.touch .oth-obj small { font-size: 10px; }
+      body.touch .oth-obj small { font-size: 12px; }
       body.oth-cine-on .oth-obj, body.oth-map-open .oth-obj, body.oth-howto-open .oth-obj { visibility: hidden; }
       .oth-goal { position: fixed; left: 0; top: 0; z-index: 3; display: none; pointer-events: none; will-change: transform; }
       .oth-goal.on { display: block; }
@@ -116,6 +126,12 @@
       .oth-howto .hw-card svg { width: 40px; height: 40px; fill: none; stroke: #f2a93b; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
       .oth-howto .hw-card b { font-size: 19px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
       .oth-howto .hw-card span { font-size: 15px; line-height: 1.3; color: rgba(244, 239, 230, .78); }
+      .oth-howto .hw-about .hw-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; font-size: 14px; line-height: 1.35; color: rgba(244, 239, 230, .82); }
+      .oth-howto .hw-about h3 { margin: 0 0 6px; font: 700 16px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-transform: uppercase; color: #f2a93b; }
+      .oth-howto .hw-about p { margin: 0 0 8px; }
+      .oth-howto .hw-about b { color: #f4efe6; }
+      .oth-howto .hw-legal { margin-right: auto !important; background: transparent !important; color: rgba(244, 239, 230, .7) !important; text-decoration: underline; text-underline-offset: 3px; }
+      @media (max-width: 700px) { .oth-howto .hw-about .hw-cols { grid-template-columns: 1fr; } }
       .oth-howto .hw-keys { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 14px 0 0; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: rgba(244, 239, 230, .78); }
       .oth-howto .hw-keys kbd { margin-right: 6px; padding: 1px 6px; background: #f4efe6; color: #0b0b0d; font: 700 13px 'Barlow Condensed', system-ui; }
       .oth-howto .hw-go { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
@@ -126,6 +142,19 @@
       /* ALT (mouseLook.ts): the cursor free — what can be clicked shows it */
       body.oth-cursor canvas { cursor: default; }
       body.oth-cursor .oth-obj { outline: 2px solid rgba(242, 169, 59, .75); outline-offset: 2px; }
+      /* THE WINCH'S POINTER (Winch.ts): a small circle where the mouse is — amber and closed on something the line can go on */
+      body.oth-winch-aiming canvas { cursor: none; }
+      .oth-winch-aim { position: fixed; left: 0; top: 0; z-index: 7; width: 0; height: 0; pointer-events: none; display: none; will-change: transform; }
+      .oth-winch-aim.on { display: block; }
+      .oth-winch-aim i { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; box-sizing: border-box; border: 2px solid rgba(244, 239, 230, .9); border-radius: 50%; box-shadow: 0 0 0 1px rgba(8, 8, 10, .55), inset 0 0 0 1px rgba(8, 8, 10, .55); transition: left .08s, top .08s, width .08s, height .08s, border-color .08s; }
+      .oth-winch-aim i::after { content: ''; position: absolute; left: 50%; top: 50%; width: 2px; height: 2px; margin: -1px; background: rgba(244, 239, 230, .9); }
+      .oth-winch-aim.ok i { left: -8px; top: -8px; width: 16px; height: 16px; border-color: #f2a93b; border-width: 3px; }
+      .oth-winch-aim.ok i::after { background: #f2a93b; }
+      .oth-winch-aim.far i { border-color: #d8483a; }
+      .oth-winch-aim span { position: absolute; left: 18px; top: -11px; padding: 3px 8px 2px; background: rgba(8, 8, 10, .68); color: #f4efe6; font: 700 13px 'Barlow Condensed', system-ui; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
+      .oth-winch-aim span:empty { display: none; }
+      .oth-winch-aim.ok span { border-left: 3px solid #f2a93b; }
+      .oth-winch-aim.far span { border-left: 3px solid #d8483a; }
       .oth-obj:hover { background: rgba(28, 22, 12, .82); }
       .oth-obj::after { content: '›'; position: absolute; right: 9px; bottom: 5px; color: #f2a93b; font: 700 18px/1 'Barlow Condensed', system-ui; }
       .oth-obj.tips::after { display: none; }
@@ -158,7 +187,7 @@
       .oth-quest .q-st.ready, .oth-quest .q-st.on { background: #f2a93b; color: #0b0b0d; }
       .oth-quest .q-st.done { background: rgba(127, 209, 139, .2); color: #a8e5b2; }
       .oth-quest .q-now { margin: 12px 0 0; padding: 8px 12px; background: rgba(242, 169, 59, .1); border-left: 3px solid #f2a93b; }
-      .oth-quest .q-now small { display: block; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: #f2a93b; }
+      .oth-quest .q-now small { display: block; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: #f2a93b; }
       .oth-quest .q-now b { display: block; font-size: 18px; letter-spacing: .05em; text-transform: uppercase; }
       .oth-quest .q-now span { font-size: 14px; color: rgba(244, 239, 230, .72); }
       .oth-quest p { margin: 12px 0 0; font: 500 16px/1.4 'Barlow Condensed', system-ui; color: rgba(244, 239, 230, .85); }
@@ -203,7 +232,7 @@
       .oth-hank.side.on { transform: none; }
       .oth-hank i { flex: none; width: 46px; height: 46px; border: 2px solid #f2a93b; box-sizing: border-box; }
       .oth-hank i svg { display: block; width: 100%; height: 100%; }
-      .oth-hank small { display: block; font: 700 11px/1.2 'Barlow Condensed', system-ui; letter-spacing: .16em; text-transform: uppercase; color: #f2a93b; }
+      .oth-hank small { display: block; font: 700 12px/1.2 'Barlow Condensed', system-ui; letter-spacing: .16em; text-transform: uppercase; color: #f2a93b; }
       .oth-hank p { margin: 2px 0 0; min-height: 1.25em; font: 500 18px/1.25 'Barlow Condensed', system-ui; letter-spacing: .02em; }
       .oth-todo { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: 170px; z-index: 9; display: grid; gap: 4px; justify-items: start; pointer-events: none; opacity: 0; transform: translateX(-10px); transition: opacity .35s, transform .35s; }
       .oth-todo.on { opacity: 1; transform: none; }
@@ -253,14 +282,14 @@
       body.touch .oth-ap { margin: 0 auto 6px; font-size: 14px; padding: 6px 14px; }
       body.touch .oth-ap kbd { display: none; }
       /* THE GEARS (Manual gearbox): a small plate left of the speed — ▲ up, the gear, ▼ down; clickable, its keys shown */
-      .oth-perftag { position: fixed; z-index: 6; left: 50%; top: 64px; transform: translateX(-50%); padding: 3px 8px; background: rgba(8, 8, 10, .7); color: #ff5a4a; font: 600 11px/1.2 var(--oh-ui, system-ui); letter-spacing: .08em; pointer-events: none; }
+      .oth-perftag { position: fixed; z-index: 6; left: 50%; top: 64px; transform: translateX(-50%); padding: 3px 8px; background: rgba(8, 8, 10, .7); color: #ff5a4a; font: 600 12px/1.2 var(--oh-ui, system-ui); letter-spacing: .08em; pointer-events: none; }
       .oth-gears { display: none; vertical-align: bottom; margin-right: 6px; pointer-events: auto; background: rgba(8, 8, 10, .55); text-align: center; }
       .oth-gears.on { display: inline-flex; flex-direction: column; align-items: stretch; }
       .oth-gears b { display: block; padding: 0 10px; font-size: 26px; font-weight: 700; line-height: 1.05; color: #f2a93b; }
       .oth-gears button { position: relative; width: 52px; height: 28px; padding: 0; border: 0; background: rgba(244, 239, 230, .1); color: #f4efe6; font: 700 15px 'Barlow Condensed', system-ui, sans-serif; cursor: pointer; }
       .oth-gears button:hover { background: rgba(244, 239, 230, .2); }
       .oth-gears button:active { background: #f2a93b; color: #120c04; }
-      .oth-gears kbd { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font: 600 10px 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .08em; opacity: .55; }
+      .oth-gears kbd { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font: 600 12px 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .08em; opacity: .55; }
       /* (touch: the gear box above the pedals, bigger thumbs, no key hints) */
       body.touch .oth-gears { position: fixed; z-index: 5; right: calc(118px + env(safe-area-inset-right)); bottom: calc(98px + env(safe-area-inset-bottom)); margin: 0; color: #f4efe6; background: rgba(8, 8, 10, .35); }
       body.touch .oth-gears button { width: 54px; height: 40px; font-size: 18px; }
@@ -284,7 +313,7 @@
       .oth-menubtn { right: calc(64px + env(safe-area-inset-right)); z-index: 12; }
       body.oth-fs-none .oth-menubtn { right: calc(14px + env(safe-area-inset-right)); }
       /* the API the game draws with: a small tag on the menu button's corner (amber WebGPU, grey WebGL2) */
-      .oth-menubtn[data-api]::after { content: attr(data-api); position: absolute; left: -7px; bottom: -6px; padding: 2px 3px 1px; border-radius: 3px; background: #f2a93b; color: #120c04; font: 700 8px/1 'Barlow Condensed', system-ui; letter-spacing: .06em; pointer-events: none; }
+      .oth-menubtn[data-api]::after { content: attr(data-api); position: absolute; left: -7px; bottom: -6px; padding: 2px 3px 1px; border-radius: 3px; background: #f2a93b; color: #120c04; font: 700 12px/1 'Barlow Condensed', system-ui; letter-spacing: .06em; pointer-events: none; }
       .oth-menubtn.gl2[data-api]::after { background: #9a9da3; }
       body.oh-panel-open .oth-fs { display: none; } /* (the garage / settings panels have their coins up there) */
       @media (hover: hover) { .oth-fs:hover, .oth-menubtn:hover { border-color: #f2a93b; } }
@@ -294,7 +323,7 @@
       .oth-wheel svg { width: min(86vmin, 460px); height: min(86vmin, 460px); overflow: visible; }
       .oth-wheel .bg { fill: rgba(10, 10, 12, .78); stroke: rgba(244, 239, 230, .2); stroke-width: .6; transition: fill .06s; }
       .oth-wheel .ic { fill: none; stroke: #f4efe6; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-      .oth-wheel .sec text { fill: #f4efe6; font: 700 8px 'Barlow Condensed', system-ui; letter-spacing: .1em; text-anchor: middle; }
+      .oth-wheel .sec text { fill: #f4efe6; font: 700 12px 'Barlow Condensed', system-ui; letter-spacing: .1em; text-anchor: middle; }
       .oth-wheel .sec.lit .ic { stroke: #f2a93b; }
       .oth-wheel .sec.lit text { fill: #f2a93b; }
       .oth-wheel .sec.sel .bg { fill: #f4efe6; stroke: #f2a93b; stroke-width: 1.4; }
@@ -302,7 +331,7 @@
       .oth-wheel .sec.sel text { fill: #0b0b0d; }
       .oth-wheel .hub { fill: rgba(8, 8, 10, .86); stroke: #f2a93b; stroke-width: 1.6; }
       .oth-wheel .hub-t { fill: #f4efe6; font: 400 12px 'Anton', 'Barlow Condensed', system-ui; letter-spacing: .05em; text-anchor: middle; }
-      .oth-wheel .hub-s { fill: rgba(244, 239, 230, .62); font: 700 6.5px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-anchor: middle; }
+      .oth-wheel .hub-s { fill: rgba(244, 239, 230, .62); font: 700 12px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-anchor: middle; }
       body.oth-wheel-open .oth-touch, body.oth-wheel-open .oth-campbtn { visibility: hidden; }
       body.oth-free .oth-touch, body.oth-free .oth-door, body.oth-free .oth-campbtn { display: none !important; }
       /* THE THUMB PADS (touch screens): only what you drive with — the rest is in the wheel. LANDSCAPE first: steering
@@ -339,7 +368,7 @@
       /* THE DOOR button (touch): out of / into what's nearest — only when there's something to do; above the right
          thumb's pads */
       .oth-door { display: none; position: fixed; z-index: 5; right: calc(24px + env(safe-area-inset-right)); bottom: calc(196px + env(safe-area-inset-bottom)); width: 58px; height: 58px; padding: 0; border-radius: 50%; border: 2px solid #f2a93b; background: rgba(242, 169, 59, .32); color: #fff; place-items: center; touch-action: none; -webkit-tap-highlight-color: transparent; }
-      .oth-door span { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 3px; white-space: nowrap; color: #f4efe6; font: 700 11px 'Barlow Condensed', system-ui; letter-spacing: .1em; text-transform: uppercase; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
+      .oth-door span { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 3px; white-space: nowrap; color: #f4efe6; font: 700 12px 'Barlow Condensed', system-ui; letter-spacing: .1em; text-transform: uppercase; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
       body.touch .oth-door.on { display: grid; }
       .oth-door:active { background: rgba(242, 169, 59, .85); color: #120c04; }
       body.oth-wheel-open .oth-door { visibility: hidden; }
@@ -469,7 +498,7 @@
       .oth-map-unlock em { font-style: normal; color: #f2a93b; font-size: 22px; letter-spacing: .1em; }
       .oth-map-unlock.out { opacity: 0; transition: opacity .6s; }
       /* (a phone: the map fills the screen — the banner small and up at its top edge, over the burn as little as can be) */
-      body.touch .oth-map-unlock { top: 2px; padding: 6px 30px 5px; font-size: 11px; }
+      body.touch .oth-map-unlock { top: 2px; padding: 6px 30px 5px; font-size: 12px; }
       body.touch .oth-map-unlock b { font-size: 22px; }
       body.touch .oth-map-unlock em { font-size: 14px; }
       @keyframes oth-unlock-in { from { opacity: 0; transform: translateX(-50%) scale(1.25); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
@@ -497,8 +526,12 @@
       .oth-intro-card.place b { display: block; margin-top: .2em; font: 400 clamp(30px, 4.6vw, 70px)/1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .08em; text-transform: uppercase; }
       .oth-intro-card.title { top: calc(15vh + 1.6em); color: #fbf8f1; text-shadow: 0 2px 18px rgba(0, 0, 0, .45); }
       .oth-intro-card.title b { font: 400 clamp(30px, 4.4vw, 66px)/1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .1em; text-transform: uppercase; }
-      .oth-intro-skip { position: fixed; right: calc(22px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 8; padding: 4px 10px; background: rgba(8, 8, 10, .55); color: rgba(244, 239, 230, .85); font: 700 13px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-transform: uppercase; opacity: 0; transition: opacity .3s; pointer-events: none; }
-      .oth-intro-skip.on { opacity: 1; }
+      .oth-intro-skip { position: fixed; right: calc(22px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 8; display: flex; align-items: center; gap: 8px; padding: 7px 14px 6px 10px; border: 0; border-left: 4px solid #f2a93b; background: rgba(8, 8, 10, .78); color: #f4efe6; font: 700 16px 'Barlow Condensed', system-ui; letter-spacing: .16em; text-transform: uppercase; cursor: pointer; opacity: 0; transition: opacity .4s; pointer-events: none; }
+      .oth-intro-skip.on { opacity: 1; pointer-events: auto; }
+      .oth-intro-skip:hover { background: rgba(8, 8, 10, .92); }
+      .oth-intro-skip kbd { padding: 1px 6px 0; background: #f2a93b; color: #111; font: 700 12px 'Barlow Condensed', system-ui; letter-spacing: .08em; }
+      .oth-intro-skip i { font-style: normal; color: #f2a93b; }
+      body.touch .oth-intro-skip { padding: 10px 18px 9px 14px; font-size: 18px; }
       body.oth-film .oth-fs, body.oth-film .oth-menubtn { visibility: hidden; }
       body.oth-cine-on #drive, body.oth-cine-on .oth-sign, body.oth-cine-on .oth-prompt, body.oth-cine-on .oth-compass, body.oth-cine-on .oth-coins, body.oth-cine-on .oth-radar, body.oth-cine-on .oth-wheel-btn, body.oth-cine-on .oth-coop, body.oth-cine-on .oth-touch, body.oth-cine-on .oth-door, body.oth-cine-on .oth-wheel { visibility: hidden; }
       body.oth-map-open #drive, body.oth-map-open .oth-sign, body.oth-map-open .oth-prompt, body.oth-map-open .oth-compass, body.oth-map-open .oth-coins { visibility: hidden; }
@@ -579,7 +612,7 @@
       .oth-tag small { margin-top: 2px; color: #f4efe6; font: 700 12px 'Barlow Condensed', system-ui; letter-spacing: .08em; text-shadow: 0 1px 2px rgba(0, 0, 0, .8); }
       .oth-tag small:empty { display: none; }
       /* (their ranger title, over the name — docs/events/REWARDS.md) */
-      .oth-tag u { margin-bottom: 1px; padding: 1px 7px 0; background: #f2a93b; color: #120c04; font: 700 11px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-decoration: none; text-transform: uppercase; white-space: nowrap; }
+      .oth-tag u { margin-bottom: 1px; padding: 1px 7px 0; background: #f2a93b; color: #120c04; font: 700 12px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-decoration: none; text-transform: uppercase; white-space: nowrap; }
       .oth-tag u:empty { display: none; }
       .oth-tag::after { content: ''; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 7px solid var(--c, #f2a93b); }
       .oth-coop i { font-style: normal; padding-left: 10px; border-left: 1px solid rgba(244, 239, 230, .25); color: #f2a93b; }
@@ -674,7 +707,7 @@
       body.touch .oth-event { top: calc(122px + env(safe-area-inset-top)); width: 230px; font-size: 12px; padding: 4px 8px 4px 9px; }
       body.touch .oth-event b { font-size: 15px; }
       body.touch .oth-event em { font-size: 22px; }
-      body.touch .oth-event small { font-size: 11px; }
+      body.touch .oth-event small { font-size: 12px; }
       body.touch .oth-event-stand { top: calc(190px + env(safe-area-inset-top)); font-size: 12px; width: 251px; }
       /* (a phone sideways — ~340 px tall with Chrome's bars: the door sits at 92–138 px on the right and the pads take the
          bottom 108, no room for an offer's card between them — the card BESIDE the door, its top with the door's, the

@@ -265,6 +265,13 @@ export class Tour {
       const r = e.getBoundingClientRect()
       if (r.height > 0 && r.top < innerHeight / 3) c = Math.max(c, r.bottom + 10)
     }
+    // (a small screen — CrazyGames' 800×450: the card, centred, would lie over the quest line's right end — under it then)
+    const o = document.querySelector('.oth-obj.on') as HTMLElement | null
+    if (o?.getClientRects().length) {
+      const r = o.getBoundingClientRect(), w = this.card.offsetWidth || 420, h = this.card.offsetHeight || 64
+      const left = innerWidth / 2 - w / 2
+      if (r.height > 0 && r.right > left && r.top < c + h && r.bottom > c && r.top < innerHeight / 2) c = Math.max(c, r.bottom + 8)
+    }
     this.card.style.top = `${Math.round(c)}px`
   }
 }

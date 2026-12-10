@@ -77,6 +77,84 @@ function makeLeafTexture(): GFX.DataTexture {
   return tex
 }
 
+/**
+ * THE GREAT TREE'S LEAVES (2026-12-10 — the World Tree, the user: "leaves are just a blob and some normal leaves on it;
+ * I need it exactly like leaves"): the same atlas (512², 4 clusters, R tone · G depth · A coverage — read by
+ * `leafCard`), but each cluster a FULL SPRAY of ~110 pointed leaves lying over one another — the outer ones first
+ * and darker, the ones nearer its middle over them and lighter, each with its midrib, its tip paler, a soft shadow
+ * under it on the leaves below — solid through its middle, its edge the leaves' own points. A card of it is a bough's
+ * end of leaves, not a sprinkle of dots: laid over a leaf mass like shingles the mass is leaves all through.
+ */
+export function createGreatLeafTexture(): GFX.DataTexture {
+  return (greatTex ??= shared(makeGreatLeafTexture()))
+}
+let greatTex: GFX.DataTexture | null = null
+
+function makeGreatLeafTexture(): GFX.DataTexture {
+  const N = 512, T = N / LEAF_TILES
+  const data = new Uint8Array(N * N * 4)
+  for (let i = 0; i < N * N; i++) { data[i * 4] = 150; data[i * 4 + 1] = 170; data[i * 4 + 2] = 0; data[i * 4 + 3] = 0 }
+  let s = 0x97ea71ea
+  const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
+  for (let tile = 0; tile < LEAF_TILES * LEAF_TILES; tile++) {
+    const ox = (tile % LEAF_TILES) * T, oy = Math.floor(tile / LEAF_TILES) * T, cx = T / 2, cy = T / 2
+    const ph = [rnd() * 6.28, rnd() * 6.28]
+    /** one leaf: its middle (x, y), pointing `ang`, long L, its tone and depth */
+    const leaf = (x: number, y: number, ang: number, L: number, tone: number, depth: number) => {
+      const W = L * (0.4 + 0.1 * rnd()), ca = Math.cos(ang), sa = Math.sin(ang), ext = L / 2 + 5, bend = (rnd() - 0.5) * 0.5
+      const x0 = Math.max(0, Math.floor(x - ext)), x1 = Math.min(T - 1, Math.ceil(x + ext)), y0 = Math.max(0, Math.floor(y - ext)), y1 = Math.min(T - 1, Math.ceil(y + ext))
+      // (pointed at both ends, widest two fifths along, its line a little bent)
+      const half = (u: number) => (u <= 0 || u >= 1 ? -1 : (W / 2) * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.8)), 0.8))
+      for (let pass = 0; pass < 2; pass++) for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
+        // (pass 0: its shadow on what lies under it — a little down and wider; pass 1: the leaf)
+        const dx = px + 0.5 - x - (pass ? 0 : 1), dy = py + 0.5 - y - (pass ? 0 : 1.8)
+        const lx = dx * ca + dy * sa, u = lx / L + 0.5, ly = -dx * sa + dy * ca - bend * W * Math.sin(Math.PI * Math.min(1, Math.max(0, u)))
+        const w = half(u)
+        if (w < 0) continue
+        const cov = Math.min(1, Math.max(0, w + (pass ? 0.5 : 1.8) - Math.abs(ly)))
+        if (cov <= 0) continue
+        const k = ((oy + py) * N + ox + px) * 4
+        if (!pass) { data[k] = Math.round(data[k] * (1 - 0.3 * cov * (data[k + 3] / 255))); continue }
+        // its tone: darker at its stalk, paler to its tip and its edge, the midrib a light line
+        const across = Math.abs(ly) / Math.max(0.5, w)
+        const shade = tone * (0.74 + 0.3 * u) * (0.92 + 0.12 * across) * (1 + 0.14 * Math.exp(-(ly * ly) / 1.6) * (u < 0.85 ? 1 : 0))
+        const old = data[k + 3] / 255
+        data[k] = Math.round(Math.min(1, Math.max(0, shade)) * 255 * cov + data[k] * (1 - cov))
+        data[k + 1] = Math.round(depth * 255 * cov + data[k + 1] * (1 - cov))
+        data[k + 3] = Math.round((cov + old * (1 - cov)) * 255)
+      }
+    }
+    // (its dark middle first: no sky through the spray's heart)
+    for (let py = 0; py < T; py++) for (let px = 0; px < T; px++) {
+      const d = Math.hypot(px + 0.5 - cx, py + 0.5 - cy), cov = Math.min(1, Math.max(0, T * 0.3 - d))
+      if (cov <= 0) continue
+      const k = ((oy + py) * N + ox + px) * 4
+      data[k] = 96; data[k + 1] = 90; data[k + 3] = Math.round(cov * 255)
+    }
+    // rings of leaves, the outer first: each pointing out from the middle, turned a little its own way
+    const rings: [number, number, number, number, number][] = [[0.405, 30, 0.118, 0.56, 0.45], [0.335, 27, 0.125, 0.66, 0.56], [0.26, 22, 0.13, 0.76, 0.68], [0.185, 16, 0.13, 0.86, 0.8], [0.11, 10, 0.125, 0.94, 0.9], [0.035, 5, 0.12, 1.0, 0.97]]   // (out, how many, long, tone, depth)
+    for (const [out, n, long, tone, depth] of rings) {
+      const a0 = rnd() * 6.28
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (i / n) * 6.28 + (rnd() - 0.5) * 0.5, r = T * out * (0.9 + 0.2 * rnd()) * (1 + 0.07 * Math.sin(3 * a + ph[0]) + 0.05 * Math.sin(5 * a + ph[1]))
+        const L = T * long * (0.82 + 0.3 * rnd()), ang = a + (rnd() - 0.5) * 1.1 + 0.25
+        // (never past the tile: a leaf cut by the card's edge is a straight line in the crown)
+        const rr = Math.min(r, T * 0.47 - L / 2)
+        leaf(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, ang, L, tone * (0.8 + 0.2 * rnd()), depth)
+      }
+    }
+  }
+  const tex = new GFX.DataTexture(data, N, N, GFX.RGBAFormat, GFX.UnsignedByteType)
+  tex.minFilter = GFX.LinearMipmapLinearFilter
+  tex.magFilter = GFX.LinearFilter
+  tex.generateMipmaps = true
+  tex.wrapS = tex.wrapT = GFX.ClampToEdgeWrapping
+  tex.anisotropy = 4
+  tex.colorSpace = GFX.NoColorSpace
+  tex.needsUpdate = true
+  return tex
+}
+
 /** A leaf card's texel (leafTexture.ts): tone (r), depth (g), coverage (a, mip-corrected). cardUv ∈ −1…1,
  *  lz = 1 + tile + tint × 0.9. Fragment shaders only (derivatives). */
 export const LEAF_GLSL = /* glsl */ `

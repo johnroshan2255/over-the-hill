@@ -35,6 +35,8 @@ export interface DriverInput {
    *  standstill a BRAKE-STAND BURNOUT: the brakes (front-biased) hold the fronts, the engine overpowers the rear
    *  brakes and spins the driven rears. */
   brake?: number
+  /** UNDER TOW (a line on it, taut — Winch.ts): no brake hold with the pedals up — it rolls where it's pulled. */
+  towed?: boolean
 }
 
 /**
@@ -585,7 +587,7 @@ export class Drivetrain {
     // (Off by default: a car that rolled off by itself when the brake or handbrake was let go felt broken — it waits
     // for the gas, like a modern automatic's brake hold.)
     const creep = this.idleCreep && (gb.kind === 'auto' || gb.kind === 'cvt') && (this.selector === 'D' || this.selector === 'R') && Math.abs(ch.pitch) < 0.07
-    const hold = this.selector === 'P' || this.brake > 0.05 || input.handbrake || (this.gas < 0.05 && this.selector !== 'N' && !creep)
+    const hold = this.selector === 'P' || this.brake > 0.05 || input.handbrake || (this.gas < 0.05 && this.selector !== 'N' && !creep && !input.towed)
     // Hill-start assist: pulling away (≤ 1.5 s after the hold, still slow) the tyres won't let the car roll BACK —
     // the static force only ever pushes the way it's driving, until the drive takes over.
     if (hold) this.hillStart = 0
@@ -797,6 +799,16 @@ export class Drivetrain {
       this.selector = 'P'
       this.gas = 0
       this.brake = 1
+      return
+    }
+    // UNDER TOW with the pedals up (Winch.ts): in NEUTRAL — it rolls where the line takes it (in D with no gas the
+    // engine braked through 1st: ~5 kN on the tow car's line, and a hill beat it)
+    if (c.towed && Math.abs(c.throttle) < 0.01 && !(c.brake && c.brake > 0) && !c.handbrake) {
+      this.selector = 'N'
+      this.gasIn = 0; this.revHold = 0
+      this.gas = Math.max(0, this.gas - dt / 0.12)
+      this.brake = Math.max(0, this.brake - dt / 0.15)
+      this.braking = false
       return
     }
     if (this.selector === 'P' || this.selector === 'N') {

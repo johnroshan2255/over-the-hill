@@ -316,6 +316,23 @@ export class Clutter {
     return c
   }
 
+  /** THE SAWN STUMPS within r of (x, z) — the winch's (Winch.ts: a line goes round one): x, y (the ground), z and its
+   *  size (× the model's) of each, 4 values, into `out`. The same on every screen of one tier (hashed by the cell). */
+  stumpsNear(x: number, z: number, r: number, out: number[]): number[] {
+    out.length = 0
+    const i0 = Math.floor((x - r) / CELL), i1 = Math.floor((x + r) / CELL), j0 = Math.floor((z - r) / CELL), j1 = Math.floor((z + r) / CELL)
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const c = this.cell(i, j)
+      for (let o = 0; o < c.length; o += 17) {
+        if (c[o] !== 0) continue
+        const sx = c[o + 13], sz = c[o + 15]
+        if ((sx - x) * (sx - x) + (sz - z) * (sz - z) > r * r) continue
+        out.push(sx, c[o + 14] + 0.04, sz, Math.hypot(c[o + 1], c[o + 2], c[o + 3]))
+      }
+    }
+    return out
+  }
+
   private readonly eye = new GFX.Vector3()
   /** Re-pick what's drawn when the camera has moved 8 m. */
   update(_camera: GFX.Camera): void {

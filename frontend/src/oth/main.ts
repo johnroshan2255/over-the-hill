@@ -1,10 +1,11 @@
 import * as GFX from './gfx'
 import { DailyCrate } from './dailyCrate'
+import { Crates } from './Crates'
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { gameplayStart, gameplayStop, happytime, initPlatform, inviteLink, loadingStop, platform } from '../platform'
 import { KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
 import { SECRET } from './Wardens'
-import { type Camp, continueRequested, loadProgress, requestContinue, saveProgress } from '../save'
+import { type Camp, continueRequested, loadDamage, loadProgress, requestContinue, saveDamage, saveProgress } from '../save'
 import { gameParams, loadSettings, saveSettings, type Settings } from '../settings'
 import { MapFog } from './MapFog'
 import { Survey } from './Survey'
@@ -20,14 +21,13 @@ import { GarageRoom, TABLE } from './GarageRoom'
 import { loadVehicle, releaseVehicles, vehiclesKept } from '../assets/loadModels'
 import { Atmosphere, LOOK } from './Atmosphere'
 import { Bike, MotoBike } from './Bike'
-import { Plane } from './Plane'
+import { Plane, type PlaneCopy } from './Plane'
 import motoUrl from '../assets/models/vehicles/moto.glb?url'
 import riderUrl from '../assets/models/human/rider.glb?url'
 import { MotoSim } from '../gameplay/vehicle/MotoSim'
 import { Character, type ClipName } from './Character'
 import charUrl from '../assets/models/human/character.glb?url'
 import fightUrl from '../assets/models/human/fight.glb?url'
-import ropeUrl from '../assets/models/human/rope.glb?url'
 import climbUrl from '../assets/models/human/climb.glb?url'
 import planeClipsUrl from '../assets/models/human/plane.glb?url'
 import { burnAt, Regions, type RegionDef } from './Regions'
@@ -61,6 +61,7 @@ import { startShadowWorker, TerrainShadow } from './TerrainShadow'
 import { TREE_STRIDE } from './Trees'
 import { TyreTracks } from './TyreTracks'
 import { factoryPaint, RemoteCar, Vehicle } from './Vehicle'
+import { isleOf, isleWayUp } from './isle'
 import { Intro, type IntroHost } from './Intro'
 import { type TowCar, Winch } from './Winch'
 import { ActionWheel, ICONS } from './Wheel'
@@ -81,7 +82,7 @@ import { Gather } from './Gather'
 import { GroundEdits } from './GroundEdits'
 import type { Trailer } from './Trailer'
 import { Bot } from './Bot'
-import { accountSlot, coopKind, coopRequested, defaultName, findPublic, joinWorld, loadAccount, myRewards, requestCoop, signIn } from '../net/api'
+import { accountSlot, COOP_ON, coopKind, coopRequested, defaultName, findPublic, joinWorld, loadAccount, myRewards, requestCoop, signIn } from '../net/api'
 import { DOOR_TIMES, doorStand, firstFree, headingOf, SeatMove, type SeatSpot, seatsOf, seatWorld, sitAt } from './Seats'
 import { colourOf } from '../net/Session'
 import type { OnlineInfo } from '../ui/Menu'
@@ -362,11 +363,15 @@ async function boot() {
     if (!q.has('hour')) atmos.hour = saved.hour
   }
   // ?x=&z= (and ?yaw=): THE CAR STARTS THERE when you drive (it moved only the free camera — the user, 2026-12-02: "it's
-  // not teleporting me there"); ?at=plane: beside the Kestrel on Stillwater Field. Over a save's spot.
+  // not teleporting me there"); ?at=plane: beside the Kestrel on Stillwater Field; ?at=tree: ~235 m from the World Tree,
+  // facing it (2026-12-10). Over a save's spot.
   if (q.get('at') === 'plane') car.spawnAt = { x: 5150, z: -1668, heading: (70 * Math.PI) / 180 + Math.PI }
+  else if (q.get('at') === 'tree') car.spawnAt = { x: 3830, z: 4810, heading: 2.26 }
   else if (q.get('drive') !== '0' && q.has('x') && q.has('z')) car.spawnAt = { x: num('x', 0), z: num('z', 0), heading: num('yaw', 0) }
-  // (the cars left damaged when the journey was saved: still damaged — a reload mends nothing)
-  if (saved) car.keepLogs(saved.damage)
+  // (the cars left damaged: still damaged — a reload mends nothing; since 2026-12-10 the player's, in solo and in
+  //  co-op alike — save.ts `loadDamage`; an older save's own list where none is kept yet)
+  //  (behind the title the car is built whole, as ever — its damage put on it at PLAY, below: once)
+  if (saving && !titleGate) car.keepLogs(loadDamage() ?? saved?.damage)
   await car.setCar(q.get('car') ?? DEFAULT_VEHICLE)
   performance.mark('oth:car')
   // (the cars cost ◆ now — docs/PLAN_explore.md §6: the one a journey was already in is kept, bought or not)
@@ -782,17 +787,19 @@ async function boot() {
   const damageFx = DAMAGE_ON ? new DamageFx(scene, map, atmos, shadow, env.farGrid, dust) : null
   const tyreTracks = new TyreTracks(map, tier, atmos)
   scene.add(tyreTracks.mesh)
-  // THE WINCH AND ITS TOW ROPE (Winch.ts — 2026-11-25: by hand, onto another player's car; no more onto trees)
-  let coopWinch: { carOf: (sid: number) => TowCar | null; walkerOf: (sid: number) => Character | null } | null = null
+  // THE WINCH AND ITS TOW ROPE (Winch.ts — 2026-12-10: from the seat — E, the pointer a circle, a click on a tree, a
+  // stump or another player's car; before it, 2026-11-25, carried by hand)
+  let coopWinch: { carOf: (sid: number) => TowCar | null } | null = null
+  let crates: Crates | null = null
   const winch = new Winch({
-    hero, car, map: () => world.map,
-    onFoot: () => onFoot && !riding && !cut && !pause && driving,
-    inCar: () => driving && !onFoot && !riding && !flying && !cut && !!car.sim,
-    getOut: (then) => getOut(then),
+    car, camera, canvas: renderer.domElement, map: () => world.map,
+    // (a crate in reach: E opens it — Crates.ts — the winch's pointer waits)
+    inCar: () => driving && !onFoot && !riding && !flying && !cut && !pause && !garage && !film && !mapView.isOpen && !!car.sim && !crates?.near,
     session: () => (coop && !coop.session.closed ? coop.session : null),
     carOf: (sid) => coopWinch?.carOf(sid) ?? null,
-    walkerOf: (sid) => coopWinch?.walkerOf(sid) ?? null,
-    toast: (m) => toast(m),
+    trees: () => world.trees,
+    stumps: (x, z, r, out) => world.clutter?.stumpsNear(x, z, r, out) ?? ((out.length = 0), out),
+    toast: (m, ms) => toast(m, ms),
     // THE SEALED VAULTS' KEYSTONES (Wardens.ts): what else the hook goes on — pulled out, the vault's door falls
     extra: () => (world.wardens?.keystones() ?? []).filter((k) => (k.x - car.root.position.x) ** 2 + (k.z - car.root.position.z) ** 2 < 60 * 60).map((k) => ({
     x: k.x, y: k.y, z: k.z, what: 'the keystone',
@@ -808,7 +815,22 @@ async function boot() {
       audio.chime()
     },
   })),
-  }, ropeUrl)
+  })
+  // THE CRATES BY THE ROADS (Crates.ts — 2026-12-10): today's small finds, ◆ 20–60 each — within 4 m a button over the
+  // crate: E, a click, or a tap. ?crates=0: none.
+  if (q.get('crates') !== '0') crates = new Crates({
+    scene, camera, map, atmos, shadow, tier, farGrid: env.farGrid, horizon: () => world.horizon, saving,
+    pos: () => ride.pos,
+    idle: () => behindTitle || !driving || !!pause || !!film || !!cut || !!garage || !!camHold || flying || !!passenger || mapView.isOpen || winch.attached || winch.aiming,
+    tree: (x, z, r) => !!world.trees.nearest(x, z, r),
+    rock: (x, z, r) => !!world.rocks.biggestNear(x, z, r),
+    boxFree: (x, z, rot, hx, hz, hy) => physics.boxFree(x, z, rot, hx, hz, hy),
+    solid: (x, y, z, rot, hx, hy, hz) => physics.solidBox(x, y, z, rot, hx, hy, hz),
+    pay: (n) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
+    toast: (m, ms) => toast(m, ms), chime: () => audio.chime(),
+    puff: (x, y, z) => dust.puff(x, y, z, 1.1, 14, [0.42, 0.33, 0.2]),
+    touch: () => document.body.classList.contains('touch'),
+  })
   winch.setLook(weaponMaterial(atmos, shadow, env.farGrid))
   scene.add(winch.group)
   // THE MAP, THE RADAR and THE GPS (Nav.ts: the waypoint and the fastest way there — it lasts across worlds; the
@@ -1082,7 +1104,6 @@ async function boot() {
     cut = null
     doorTo = car.doorOpen = 0
     clearFallen()
-    winch.letGo()
     const seated = () => {
       cut = null
       planeCut = false
@@ -1137,7 +1158,6 @@ async function boot() {
     cut = null
     exitWanted = false
     clearFallen()
-    winch.letGo()
     plane.takeOver(g.p, g.q, g.v, g.dmg)
     onFoot = false
     flying = true
@@ -1214,7 +1234,6 @@ async function boot() {
   /** F on foot: onto a parked bike close by, else INTO the car from its driver's door (walk up to it). */
   const getIn = () => {
     if (cut || !onFoot || hero.state !== 'move' || !car.sim) return
-    winch.letGo() // (the hook in your hand: let go, wound back in)
     const fb = fallenNear()
     if (fb) { pickUp(fb); return }
     if (plane.canBoard(hero.pos)) { boardPlane(); return }
@@ -1401,7 +1420,7 @@ async function boot() {
     for (const [p, st] of S.seats) if (st.to === sid && p !== S.me.sid) taken.add(st.seat)
     const spot = firstFree(host.seats, taken)
     if (!spot) { toast(`${name}'s ${what} is full`); return true }
-    winch.letGo(); clearFallen()
+    clearFallen()
     const at = doorStand(hero, host.car, spot)
     const fx = hero.pos.x, fz = hero.pos.z, fh = hero.heading
     // THE WAY TO THE DOOR (GTA's): straight to it on its own side; a door on the far side — round the end of the car
@@ -2007,11 +2026,23 @@ async function boot() {
   let filmPaused = false
   /** the film made, held on its first (black) frame till the valley's ready */
   let filmHeld = true
+  /** (the warm-up's black cover — kept up till the film's veil is: see where it's taken down) */
+  let warmCover: HTMLElement | null = null
   /** THE DRIVE HOME's car (Intro.ts — the player's own, drawn as another's is) and which car is drawn: the film's
    *  (filmCarOn) or the real one (filmReal — hidden through the film till the drive ends on its place) */
   let filmCar: RemoteCar | null = null
+  /** (the film's co-op shots: three friends' cars — the player's model in other paints —, which are drawn this frame) */
+  let filmFriends: RemoteCar[] = []
+  const filmFriendOn = [false, false, false]
   let filmCarOn = false
   let filmReal = false
+  /** (the film) the driver sits in the film's car (1 — his hands on its wheel, seen through its windows), else in the
+   *  real one; this frame drawn from his eyes (the rain drive: his head not drawn, the near plane a cabin's) */
+  let filmSeat = 0
+  let filmFpp = false
+  /** (the film) the plane it flies — a copy of ours, as another player's is drawn; the weather it took over */
+  let filmPlane: PlaneCopy | null = null
+  let filmWeather: typeof atmos.weather | null = null
   /** The climb under way (Climb.ts) — null on the ground. */
   let climb: Climb | null = null
   /** (the catwalk's camera: where it looks, eased) */
@@ -2384,6 +2415,8 @@ async function boot() {
     if (garageQuiet > 0) garageNear = s
     if (s === garageNear) return
     if (car.speedKmh > 25) { if (garageSlowT <= 0) { toast('Slow down to drive into the garage', 1800); garageSlowT = 3 } return }
+    // (TOWING someone in — Winch.ts, their line on our car: the circle is theirs; we drive on over it and it opens for them)
+    if (winch.towing) { if (garageSlowT <= 0) { toast('Towing — drive on over the circle: the garage opens for the car on your line', 3200); garageSlowT = 6 } return }
     garageNear = s
     void enterGarage(s)
   }
@@ -2551,6 +2584,7 @@ async function boot() {
     return base
   }
   const enterGarage = async (s: Shop) => {
+    winch.stow()   // (a line out — round a tree, on the car that towed us in: let go, back on its drum)
     holdCar('garage', true)
     cut = () => {}
     releaseMouse()
@@ -2960,6 +2994,8 @@ async function boot() {
   }
   // SOUND: the engine, the tyres, the music and the valley's ambience (starts on the first key / tap — Audio.ts)
   const audio = new OthAudio(map, car, atmos)
+  // (the World Tree's own music round it — GroveScore.ts; ?grove=0 / ?grovemusic=0: the game's, as everywhere)
+  { const wt = world.wonders?.tree; if (wt && q.get('grove') !== '0' && q.get('grovemusic') !== '0') audio.groveAt = { x: wt.x, z: wt.z, h: wt.h } }
   // THE MAP'S EDGE (Edge.ts — docs/EDGE.md): the red at the screen's edges, the banner, the chime, the barrier seen;
   // the free camera held inside it (the plane turns itself back — Plane.turnBack)
   const edge = new Edge(map, () => audio.edgeTing())
@@ -3017,7 +3053,10 @@ async function boot() {
   if (myCamp) world.props.pitch(myCamp)
   const lastPos = new GFX.Vector3().copy(ride.pos)
   const save = () => {
-    if (behindTitle || Number.isNaN(safe.x) || !saving || coop) return
+    if (behindTitle || !saving) return
+    // (THE CARS' DAMAGE first, and in co-op too — the journey below is solo's alone: save.ts `saveDamage`)
+    saveDamage(car.damageLogs())
+    if (Number.isNaN(safe.x) || coop) return
     saveProgress({ v: 1, map: map.meta.id, car: car.id, x: safe.x, z: safe.z, heading: safe.heading, hour: atmos.hour, travelled, playSeconds, savedAt: Date.now(), camp: myCamp, camps: { ...camps, [world.id]: myCamp }, damage: car.damageLogs() })
   }
   addEventListener('pagehide', save)
@@ -3081,6 +3120,7 @@ async function boot() {
   // code — saved, then the game again in it (as FIND A NEW PUBLIC SESSION does). Set once we're in play: under the
   // title, the title screen's own takes it (src/main.ts)
   const takeInvites = () => {
+    if (!COOP_ON) return
     platform.onInvite = (code) => {
       if (coop && coop.session.world.code === code) return
       toast('Joining your friend…', 4000)
@@ -3232,7 +3272,8 @@ async function boot() {
   // MOUSE LOOK (mouseLook.ts): the lock lost to Esc pauses — the browser keeps that Esc, the keydown below never sees it
   initMouseLook(renderer.domElement, () => { if (!pause) setPaused(true) })
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'Escape' || pause || document.querySelector('.oth-map.on')) return
+    // (Esc — and ` or Pause: on CrazyGames Esc is the browser's own, out of full screen, and may never reach us)
+    if ((e.code !== 'Escape' && e.code !== 'Backquote' && e.code !== 'Pause') || e.repeat || pause || document.querySelector('.oth-map.on')) return
     e.preventDefault()
     setPaused(true)
   })
@@ -3249,7 +3290,8 @@ async function boot() {
       { id: 'map', label: 'Map', icon: ICONS.map, key: 'Tab', run: () => mapView.toggle() },
       ...(radar ? [{ id: 'radar', label: 'Minimap', icon: ICONS.radar, key: 'N', run: toggleRadar, on: () => radarOn }] : []),
 
-      { id: 'winch', label: () => winch.label(), icon: ICONS.winch, key: 'E', run: () => winch.button(), show: () => driving && !riding && !cut },
+      { id: 'winch', label: () => winch.label(), icon: ICONS.winch, key: 'E', run: () => winch.button(), show: () => driving && !riding && !onFoot && !flying && !cut },
+      { id: 'unhook', label: 'Unhook', icon: ICONS.winch, key: 'hold E', run: () => winch.unhook(), show: () => winch.attached && driving && !riding && !onFoot && !cut },
       { id: 'callcar', label: 'Call vehicle', short: 'Call car', icon: ICONS.car, key: 'X', run: () => callVehicle(), show: () => callShown },
       { id: 'autopilot', label: () => (autopilot.on ? 'Autopilot off' : 'Autopilot'), icon: ICONS.pilot, key: 'O', run: toggleAutopilot, on: () => autopilot.on, show: () => driving && !riding && !onFoot },
       { id: 'reset', label: 'Reset', icon: ICONS.reset, key: 'R', run: () => { if (flying) plane.reset(); else if (riding) two.reset(); else car.reset() }, show: () => driving && !onFoot },
@@ -3480,7 +3522,6 @@ async function boot() {
     if (flying && plane.thrown) leavePlane(true)
     hero.update(dt, physics.pw.alpha)
     arsenal.update(dt)
-    winch.hands()
     pickups?.update(dt)
     weaponView()
     companion?.animate(dt)
@@ -3540,8 +3581,8 @@ async function boot() {
       //  the camp)
       // readouts.prompt(onFoot && act ? ['F', act] : gather?.prompt ?? (canCamp() ? ['C', c ? `Rest at ${c.name}` : 'Pitch camp'] : null))
       // (the rope's prompt TAPPABLE — a phone has no E: tapped, it does what it says)
-      const wp = onFoot && act ? null : winch.prompt()
-      readouts.prompt(onFoot && act ? ['F', act] : wp ?? gather?.prompt ?? null, wp ? () => winch.press() : null)
+      const wp = onFoot ? null : winch.prompt()
+      readouts.prompt(onFoot && act ? ['F', act] : wp ?? gather?.prompt ?? null, wp ? () => winch.button() : null)
       ui.action(act)
     }
     dust.update(dt, car)
@@ -3622,7 +3663,7 @@ async function boot() {
     if (mouseLocked() && lookBlocked()) releaseMouse()
     // (first person: the head out of the way, the near plane close — the cabin's insides at arm's length)
     const inFpp = fpp && driving && (!cut || cut === seatedCut)
-    hero.hideHead = inFpp && (onFoot || hero.seated || riding)
+    hero.hideHead = (inFpp && (onFoot || hero.seated || riding)) || filmFpp
     car.inside = inFpp && !onFoot && !riding && !flying
     if (car.inside !== fppClass) { fppClass = car.inside; document.body.classList.toggle('oth-fpp', fppClass) } // (the camp prompt off the dials)
     { const dc = camera.position.distanceTo(car.pos); car.near = car.inside || dc < 14; car.close = car.inside || dc < 6 }
@@ -3631,7 +3672,7 @@ async function boot() {
     //  4 mm apart, and with the near plane at 5 cm the depth buffer's step at 60 m IS 4 mm (z² / (near · 2²⁴)); at 15 cm
     //  it's 1.4. Nothing of a cabin is nearer the eye than that inside the view (the hero's own shoulders cut at 20 cm —
     //  Character.NEAR_CUT). On foot, armed, 5 cm: the gun at the cheek. ?fppnear= the A/B)
-    const nearWant = nearHeld ?? (!inFpp ? 0.3 : (!onFoot || seatedNow()) && !riding ? FPP_NEAR : 0.05)
+    const nearWant = nearHeld ?? (filmFpp ? FPP_NEAR : !inFpp ? 0.3 : (!onFoot || seatedNow()) && !riding ? FPP_NEAR : 0.05)
     // (on a bike in first person, a wider lens — 70° — as games give it: the bars and the hands in the bottom of the view)
     const fovWant = cineFov ?? arsenal.scopeFov ?? (inFpp && riding ? 70 : inFpp && (!onFoot || seatedNow()) ? FPP_FOV : inFpp && arsenal.current ? FPP_ARMED_FOV : 55)
     if (camera.near !== nearWant || camera.fov !== fovWant) { camera.near = nearWant; camera.fov = fovWant; camera.updateProjectionMatrix() }
@@ -3704,7 +3745,9 @@ async function boot() {
     // (the opening film: the real car hidden till its drive ends on its place; the film's car drawn in the drive)
     car.hidden = !!film && !!filmCar && !filmReal
     car.cull(view, world.horizon)
-    if (filmCar) filmCar.cull(view, world.horizon, !!film && filmCarOn)
+    crates?.update(dt, view)
+    if (filmCar) { const dc = camera.position.distanceTo(filmCar.root.position); filmCar.near = dc < 25; filmCar.close = dc < 7; filmCar.cull(view, world.horizon, !!film && filmCarOn) }
+    for (let i = 0; i < filmFriends.length; i++) { const f = filmFriends[i], dc = camera.position.distanceTo(f.root.position); f.near = dc < 25; f.close = dc < 7; f.cull(view, world.horizon, !!film && filmFriendOn[i]) }
     moto.cull(view, world.horizon)
     if (!(flying && fpp)) plane.cull(view)
     hero.cull(view, world.horizon)
@@ -3749,7 +3792,7 @@ async function boot() {
         coopWorld = w.id
         session = await Session.connect(acct, w.id)
       }
-      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, rope: ropeUrl, climb: climbUrl, plane: planeClipsUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
+      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, climb: climbUrl, plane: planeClipsUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
       // (another player's car in a garage's bay is in their garage: not drawn, not solid — anyone in any garage at once)
       coop.remotes.inBay = (x, z) => shops.inBay(x, z)
       coop.onChat = (l) => chat.push(l)
@@ -3774,7 +3817,7 @@ async function boot() {
       // (… but not a plane whose pilot has just left: it flies on, one of its passengers takes the controls — seatedCut)
       session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && passenger && passenger.phase === 'seated' && !(passenger.hostId === 'kestrel' && !session.remotes.has(passenger.to))) leaveSeat(true) })
       // (the tow ropes: the others' cars and walkers, ours told)
-      { const R = coop.remotes; coopWinch = { carOf: (sid) => R.towCar(sid), walkerOf: (sid) => R.walker(sid) } }
+      { const R = coop.remotes; coopWinch = { carOf: (sid) => R.towCar(sid) } }
       winch.joined(session)
       // THE SKY (sky.rs): the world's hour and weather, followed — told on joining, every 5 s, at once on a change
       if (session.sky) atmos.follow(session.sky, true)
@@ -3911,7 +3954,7 @@ async function boot() {
       coop.worldParts = () => ({ rocks: world.rocks, grass: world.grass })
       coop.build.obstacle = (x, z) => (world.trees.nearest(x, z, 4.5) ? 'Too close to a tree — its branches would hide your flag' : world.rocks.biggestNear(x, z, 1.5) ? 'Not on a boulder' : '')
       gather = new Gather(session, () => ({ id: world.id, map: world.map, trees: world.trees, rocks: world.rocks, grass: world.grass }), physics, hero, atmos, shadow, env.farGrid, toast,
-        () => onFoot && driving && !cut && !pause && !coop?.build.on && !winch.wantsE(), () => trailer)
+        () => onFoot && driving && !cut && !pause && !coop?.build.on, () => trailer)
       scene.add(gather.group)
       // THE CLAIMS' GROUND (GroundEdits.ts — step 5: shaped, paved, ponds)
       ground = new GroundEdits(session, () => world, physics)
@@ -3961,7 +4004,7 @@ async function boot() {
     // (body.oth-warming), behind the loading; taken down with it.
     // (under a black cover, the loading's words over it: each overlay drawn and animated as in play, unseen)
     const warmUi = q.get('warmui') !== '0'
-    const cover = Object.assign(document.createElement('div'), { className: 'oth-warm-cover' })
+    const cover = (warmCover = Object.assign(document.createElement('div'), { className: 'oth-warm-cover' }))
     document.body.appendChild(cover)
     status.classList.add('over-cover')
     if (warmUi && !mapView.isOpen) mapView.toggle()
@@ -4024,7 +4067,9 @@ async function boot() {
     if (mapView.isOpen) mapView.toggle()
     cineEl.classList.remove('on', 'in', 'title')
     warmBanner.remove()
-    cover.remove()
+    // (the cover itself stays up till the game's first view is decided — below, after the film's black is over the
+    //  world: taken down here, the game was SEEN for the frames between — 0.1 s of it, then the film; 2026-12-10, the
+    //  user: "it blinks the game first, then starts the video" — filmstart.mjs)
   }
   // PLAY PRESSED (behind the title): what was chosen on the title taken — where the journey starts, its car, its
   // settings, the co-op world — before the first frames below
@@ -4061,8 +4106,9 @@ async function boot() {
     }
     // (the cars left damaged when the journey was saved — the car built behind the title was built whole: its own
     //  damage put on it now, the others' when they're next driven)
-    if (saved) {
-      car.keepLogs(saved.damage)
+    //  (2026-12-10: the player's own list — a co-op game's too: a car wrecked yesterday is wrecked today)
+    if (saving) {
+      car.keepLogs(loadDamage() ?? saved?.damage)
       const mine = car.id ? car.dented.get(car.id) : undefined
       if (mine && car.damage && !('meshes' in mine)) { car.damage.replay(mine); car.dented.delete(car.id) }
     }
@@ -4125,6 +4171,9 @@ async function boot() {
     if (saving) try { localStorage.setItem('oth.intro', 'seen') } catch { /* (not kept) */ }
     // (the game's music held through it — the film has its own score — and not fetched till then: Audio.musicHold)
     audio.musicHold(true)
+    // (ITS WEATHER the film's own: clear — its one shower its own shot —, the game's given back after; a pinned
+    //  ?weather= kept)
+    if (!wq) { filmWeather = atmos.weather; atmos.weather = 'clear'; atmos.settleWeather() }
     film = new Intro({
       camera, scene, atmos, map: world.map,
       setHour: (h) => { atmos.hour = h },
@@ -4140,10 +4189,31 @@ async function boot() {
       },
       focus: (p) => { filmFocus = p },
       drive: filmDrive(),
+      expose: (k) => { renderer.toneMappingExposure = FILM_EXP * k },
+      // (the shower: at once, under the black between two shots — and gone the same way)
+      rain: (on) => { if (wq || (atmos.weather === 'rain') === on) return; atmos.weather = on ? 'rain' : 'clear'; atmos.settleWeather() },
+      // (THE PLANE: a copy of the Kestrel, made the first time it's asked for — once ours has loaded)
+      plane: {
+        pose: (pp, pq, dt) => {
+          if (!filmPlane) { filmPlane = plane.ready ? plane.copy() : null; if (!filmPlane) return false; scene.add(filmPlane.root); filmPlane.damage(0) }
+          const R = filmPlane.root
+          R.visible = true; R.position.copy(pp); R.quaternion.copy(pq); R.updateMatrixWorld(true)
+          filmPlane.flying(true, dt)
+          return true
+        },
+        hide: () => { if (filmPlane) filmPlane.root.visible = false },
+      },
       score: () => audio.score(),
       done: () => {
         audio.musicHold(false)
+        if (filmSeat === 1) { filmSeat = 0; seatDriver() }
+        filmFpp = false
         if (filmCar) { scene.remove(filmCar.root, filmCar.shadow); filmCar.dispose(); filmCar = null }
+        for (const f of filmFriends) { scene.remove(f.root, f.shadow); f.dispose() }
+        filmFriends = []; filmFriendOn.fill(false)
+        winch.filmLine(null)
+        if (filmPlane) { filmPlane.root.removeFromParent(); filmPlane.gone(); filmPlane = null }
+        if (filmWeather) { if (atmos.weather === 'rain') { atmos.weather = 'clear'; atmos.settleWeather() } atmos.weather = filmWeather; filmWeather = null }
         filmCarOn = false
         film = null
         camHold = null
@@ -4154,12 +4224,23 @@ async function boot() {
     })
     const f = film
     // (HELD on its first frame — black — till the valley is ready: then its clock runs)
-    camHold = (dt) => { if (filmPaused) f.seek(f.t); else if (filmHeld) f.seek(0); else f.update(dt) }
+    camHold = (dt) => {
+      filmFpp = false
+      if (filmPaused) f.seek(f.t); else if (filmHeld) f.seek(0); else f.update(dt)
+      // (the driver in the film's car, posed AFTER it — he was drawn where its seat stood a frame before; from his
+      //  eyes: done already, for the camera — `eye`)
+      if (filmCar && filmCarOn && filmSeat === 1 && !filmFpp) { filmCar.root.updateMatrixWorld(true); hero.update(0) }
+    }
   }
-  /** THE DRIVE HOME's way (Intro.ts): up to the car's place from ~110–140 m off, along a curve that arrives on its
-   *  heading — of 64 tried (32 ways in, two lengths) the one that keeps 3.6 m from every trunk and clear of the
-   *  boulders and the water, with the gentlest grade and roll; its car the player's own, posed by the film. None found
-   *  (or ?introdrive=0): the film glides in instead. */
+  /** THE DRIVE HOME's way (Intro.ts): up to the car's place from ~55–65 m off (2026-12-10 — the user: "the car driving
+   *  in the last part is too fast, make it slow": it was 110–140 m in the same seconds, 42–53 km/h up a hillside; now
+   *  21–25 km/h, a climb's pace — ?introfast=1 the long way), along a curve that arrives on its heading — of 64 tried
+   *  (32 ways in, two lengths) the one that keeps 3.6 m from every trunk and clear of the boulders and the water, with
+   *  the gentlest grade and roll; a longer way only if no short one is clear; its car the player's own, posed by the
+   *  film. None found (or ?introdrive=0): the film glides in instead. */
+  const FILM_HILL = [239, -653]
+  /** (the film opens the lens in its rain — Intro.ts `expose`: × the game's own exposure, put back after) */
+  const FILM_EXP = renderer.toneMappingExposure
   function filmDrive(): IntroHost['drive'] {
     if (!car.sim || !car.id || q.get('introdrive') === '0') return undefined
     const map = world.map, E0 = car.root.position.clone(), hd = car.sim.heading, fx = -Math.sin(hd), fz = -Math.cos(hd)
@@ -4167,7 +4248,7 @@ async function boot() {
     for (let i = 0; i < world.trees.count; i++) { const o = i * TREE_STRIDE, x = d[o], z = d[o + 2]; if ((x - E0.x) ** 2 + (z - E0.z) ** 2 < 330 * 330) near.push([x, z, 3.6]) }
     for (const r of world.rocks.all) if ((r.x - E0.x) ** 2 + (r.z - E0.z) ** 2 < 330 * 330) near.push([r.x, r.z, r.s * 1.1 + 1.8])
     let best: GFX.Vector3[] | null = null, bestScore = Infinity
-    for (const L of [110, 140]) for (let k = 0; k < 32; k++) {
+    for (const lens of q.get('introfast') === '1' ? [[110, 140]] : [[55, 65], [80, 95], [110, 140]]) { if (best) break; for (const L of lens) for (let k = 0; k < 32; k++) {
       const a = (k / 32) * Math.PI * 2, sx = E0.x + Math.cos(a) * L, sz = E0.z + Math.sin(a) * L
       const ex = E0.x - sx, ez = E0.z - sz, el = Math.hypot(ex, ez)
       const p1 = [sx + (ex / el) * L * 0.3, sz + (ez / el) * L * 0.3], p2 = [E0.x - fx * L * 0.4, E0.z - fz * L * 0.4]
@@ -4191,14 +4272,88 @@ async function boot() {
       if (!ok || grade > 0.62 || roll > 0.42) continue
       const score = grade + 0.8 * roll
       if (score < bestScore) { bestScore = score; best = pts }
+    } }
+    // THE ISLAND'S ROAD to its top (isle.ts — the east road, then the climb up Lookout Peak) and THE HILL ROAD of the
+    // rain drive: the ways of the film's other drives. The hill road: the track along the hillside north of Hidden
+    // Falls, from FILM_HILL on DOWN it — golden grass on the bank, the valley and its lake far below ahead (of every
+    // track's every 44 m, the open ones looked at: introshots.mjs)
+    const onGround = (L: readonly (readonly number[])[]) => L.map(([x, z]) => new GFX.Vector3(x, map.height(x, z), z))
+    const I = q.get('isle') !== '0' && map.meta.id === 'valley' ? isleOf(map.meta.id) : null
+    let isle: GFX.Vector3[] | null = null
+    if (I) { const W = isleWayUp(I); if (W.length > 20) isle = onGround(W) }
+    let hill: GFX.Vector3[] | null = null
+    if (map.meta.id === 'valley') {
+      let bd = 30 * 30, bl: number[][] | null = null, bi = 0
+      for (const L of map.meta.trails?.lines ?? []) L.forEach((v, i) => { const d = (v[0] - FILM_HILL[0]) ** 2 + (v[1] - FILM_HILL[1]) ** 2; if (d < bd) { bd = d; bl = L; bi = i } })
+      if (bl) {
+        const L = bl as number[][], at = (i: number) => { const v = L[Math.max(0, Math.min(L.length - 1, i))]; return map.height(v[0], v[1]) }
+        const W = at(bi + 12) <= at(bi - 12) ? L.slice(bi) : L.slice(0, bi + 1).reverse()
+        if (W.length > 30) hill = onGround(W.slice(0, 80))
+      }
     }
-    if (!best) return undefined
     const rc = new RemoteCar(map, atmos, shadow, env.farGrid)
+    rc.wipersOn = true
     filmCar = rc
     scene.add(rc.root, rc.shadow)
     void rc.setCar(car.id, car.paint ?? factoryPaint(car.id))
-    // (the real car's pose read as the drive starts — settled on its wheels by then)
-    return { path: best, car: rc, end: () => ({ p: car.root.position.clone(), q: car.root.quaternion.clone(), lift: car.root.position.y - map.height(car.root.position.x, car.root.position.z) }), show: (on) => { filmCarOn = on; filmReal = !on } }
+    // THE FRIENDS (the film's co-op shots — the convoy over to the island, the hill climb, the king of the hill, the
+    // tow): three OTHER vehicles, each in its factory colour (2026-12-10 — the user: "you are showing multiple users but
+    // need to show them with different vehicles"; they were the player's own car in other paints) — a long pickup (the
+    // one towed), a small V8, a white diesel; not the one the player drives. Fetched now, behind the film's first
+    // shots — they're first seen 24 s in —, ~0.6 MB each; let go with the film (`done`).
+    filmFriends = ['fortyfive', 'bronc', 'seventy', 'eightyeight'].filter((id) => id !== car.id).slice(0, 3).map((id) => {
+      const f = new RemoteCar(map, atmos, shadow, env.farGrid)
+      scene.add(f.root, f.shadow)
+      // (one that fails to load is simply not in the shots)
+      f.setCar(id, factoryPaint(id)).catch(() => {})
+      return f
+    })
+    const tip = new GFX.Quaternion(), lo = new GFX.Vector3(), inv = new GFX.Quaternion()
+    return {
+      path: best, isle, hill, car: rc,
+      others: {
+        n: filmFriends.length,
+        // (the film poses each at OUR car's height over the ground: another model stands on its own wheels — its
+        //  hubs and tyres not ours —, moved along its own up by the difference)
+        pose: (i, p, q4, speed, dt) => {
+          const f = filmFriends[i]
+          if (!f?.model || !rc.model) return
+          filmFriendOn[i] = true
+          const stand = (m: NonNullable<RemoteCar['model']>) => m.wheelRadius - m.wheelPos[0][1], d = stand(f.model) - stand(rc.model)
+          const [x, y, z, w] = q4
+          f.pose([p[0] + 2 * (x * y - w * z) * d, p[1] + (1 - 2 * (x * x + z * z)) * d, p[2] + 2 * (y * z + w * x) * d], q4, speed, dt)
+        },
+        none: () => { filmFriendOn.fill(false) },
+      },
+      // (the tow: friend i's line out to our rear hitch — drawn now, the two just posed)
+      rope: (i) => { const f = i >= 0 ? filmFriends[i] : null; winch.filmLine(f?.model && rc.model ? { root: f.root, dims: f.model, name: '' } : null, rc.model ? { root: rc.root, dims: rc.model, name: '' } : null) },
+      // (the real car's pose read as the drive starts — settled on its wheels by then)
+      end: () => ({ p: car.root.position.clone(), q: car.root.quaternion.clone(), lift: car.root.position.y - map.height(car.root.position.x, car.root.position.z) }),
+      // (which is drawn — and the driver with it: in the film's car while it shows, back in the real one after)
+      show: (on, real) => {
+        filmCarOn = on; filmReal = real
+        if (on && filmSeat !== 1) { const pl = rc.driverPlace(); if (pl) { hero.sitIn(rc.root, pl.hips, pl.hands); filmSeat = 1 } }
+        else if (!on && filmSeat === 1) { filmSeat = 0; seatDriver() }
+      },
+      // (FROM THE DRIVER'S EYES — as play's first person: his head's place under the roof lining, the view tipped down
+      //  to the wheel and the dials; he's posed here, after the car)
+      eye: (pos, quat) => {
+        if (filmSeat !== 1 || !rc.model) return false
+        rc.root.updateMatrixWorld(true)
+        hero.update(0)
+        hero.headWorld(pos)
+        if (!rc.model.body.boundingBox) rc.model.body.computeBoundingBox()
+        inv.copy(rc.root.quaternion).invert()
+        lo.copy(pos).sub(rc.root.position).applyQuaternion(inv)
+        lo.y = Math.min(lo.y, rc.model.body.boundingBox!.max.y - 0.2)
+        pos.copy(lo).applyQuaternion(rc.root.quaternion).add(rc.root.position)
+        quat.copy(rc.root.quaternion).multiply(tip.setFromAxisAngle(RIGHT, -FPP_TILT))
+        filmFpp = true
+        return true
+      },
+      // (the rain drive: wet through at once, the blades sweeping, its lamps lit)
+      wet: (on) => { rc.wipers = on; rc.lit = on; if (on) rc.rain.settle() },
+    }
   }
   // A NEW GAME's FIRST VIEW (start.ts spawn — 2026-12-09, the user's screenshot: "the exact view, the sunlight and
   // all"): the car on the ridge's knoll, the hour put back to the spawn's (the clock ran under the title), the chase
@@ -4216,6 +4371,9 @@ async function boot() {
       if (((saving && !seen) || q.get('intro') === '1') && q.get('intro') !== '0') beginFilm(sp)
     }
   }
+  // (the loading's black cover down only now: the film's own black is up, or there is none and the game is to be seen)
+  warmCover?.remove()
+  warmCover = null
   // (the game's music now — after a film, held till its end: Audio.musicStart)
   audio.musicStart()
   status.textContent = 'Getting the valley ready…'
@@ -4279,7 +4437,16 @@ async function boot() {
   ;(window as unknown as { __oth: unknown }).__oth = {
     get ready() { return shadowReady },
     /** (introshots.mjs, introcheck.mjs) the opening film: on, its clock, a second of it drawn (seek), held (pause) */
-    intro: { get on() { return !!film }, get t() { return film?.t ?? -1 }, seek: (t: number) => film?.seek(t), set paused(v: boolean) { filmPaused = v } },
+    intro: { get on() { return !!film }, get t() { return film?.t ?? -1 }, seek: (t: number) => film?.seek(t), set paused(v: boolean) { filmPaused = v },
+      /** the film's own car while it is the one drawn (the drive home) — where it is */
+      get car() { return filmCar && filmCarOn ? filmCar.root.position.toArray() : null },
+      /** (introcheck.mjs) its plane while it's drawn — where; its shower; from the driver's eyes; the blades sweeping */
+      get plane() { return filmPlane?.root.visible ? filmPlane.root.position.toArray() : null },
+      get rain() { return atmos.uniforms.uRain.value as number }, get fpp() { return filmFpp }, get wipers() { return !!filmCar?.wipers },
+      /** the friends' cars drawn now — where each is; the tow line out */
+      get friends() { return filmFriends.filter((_, i) => filmFriendOn[i]).map((f) => f.root.position.toArray()) }, get rope() { return winch.filmOut },
+      /** the lens's exposure × the game's own; the weather asked; the driver in the real car's seat */
+      get exp() { return renderer.toneMappingExposure / FILM_EXP }, get weather() { return atmos.weather }, get seated() { return hero.sittingIn(car.root) } },
     /** (edgecheck.mjs) the map's edge — its line, what it shows now (Edge.state); the free camera */
     edge, fly,
     /** (behindtest.mjs) the hour, and the sound — off / suspended / running */
@@ -4440,6 +4607,8 @@ async function boot() {
     car,
     rain,
     winch,
+    /** (the harness) the crates by the roads (Crates.ts) */
+    get crates() { return crates },
     tyreTracks,
     scene,
     camera,

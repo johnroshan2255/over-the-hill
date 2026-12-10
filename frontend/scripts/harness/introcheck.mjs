@@ -16,7 +16,7 @@ const PORT = process.env.PORT || 5200
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ok = true
 const check = (c, w) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${w}`); if (!c) ok = false; return c }
-const b = await puppeteer.launch({ executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 600000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio', '--disable-background-timer-throttling'], defaultViewport: { width: 1280, height: 720 } })
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 600000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--ignore-gpu-blocklist', '--mute-audio', '--disable-background-timer-throttling'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage()
 const errs = []
 p.on('pageerror', (e) => { if (!/AudioContext/.test(e.message)) errs.push(e.message) })
@@ -32,17 +32,50 @@ const f0 = await p.evaluate(() => ({ on: window.__oth.intro.on, t: window.__oth.
 check(f0.on && !f0.hud, `a new game: the film plays, the HUD away (t ${f0.t.toFixed(1)} s)`)
 await p.waitForFunction(() => window.__oth.intro.t > 11, { timeout: 60000, polling: 200 })
 await shot('1_film')
+// ---- 1b ITS NEW SHOTS (2026-12-10): the island and the car up to its top, the rain drive from the driver's eyes, the
+//      plane — each second asked for (the clock held), then the film let run from the rain: the skip below is from
+//      there, the hardest place to put the game back from (its shower, the lens, the driver in the film's car)
+{
+  const at = async (t) => { await p.evaluate((t) => { window.__oth.intro.paused = true; window.__oth.intro.seek(t) }, t); await sleep(500); return p.evaluate(() => { const i = window.__oth.intro, o = window.__oth; return { car: i.car, friends: i.friends, rope: i.rope, plane: i.plane, rain: i.rain, fpp: i.fpp, wipers: i.wipers, exp: i.exp, cam: o.camera.position.toArray(), lake: o.map.meta.water.lake } }) }
+  const isleD = (c) => Math.hypot(c[0] + 380, c[2] + 1528)
+  const a = await at(27.5), c = await at(34.5), e = await at(43.7)
+  check(!!a.car && isleD(a.car) < 190 && !!c.car && isleD(c.car) < 190, `the island: the car on its roads (${a.car ? isleD(a.car).toFixed(0) : '—'} m, ${c.car ? isleD(c.car).toFixed(0) : '—'} m from its middle)`)
+  check(!!e.car && Math.hypot(e.car[0] + 334, e.car[2] + 1587) < 9 && Math.abs(e.car[1] - (e.lake.level + 36)) < 1.5, `… and stopped on its top (${e.car ? Math.hypot(e.car[0] + 334, e.car[2] + 1587).toFixed(1) : '—'} m from the plate's middle, ${e.car ? (e.car[1] - e.lake.level).toFixed(1) : '—'} m over the lake)`)
+  await shot('1b_top')
+  // (co-op's shots: three friends' cars with ours — in convoy, on the climb, on the top; then the tow)
+  const near = (m, car) => m.friends.length === 3 && m.friends.every((f) => Math.hypot(f[0] - car[0], f[2] - car[2]) < 40)
+  check(near(a, a.car) && near(c, c.car) && near(e, e.car), `three friends' cars with ours: the convoy, the hill climb, the top (${[a, c, e].map((m) => m.friends.length).join(' / ')} drawn; on the top ${e.friends.map((f) => Math.hypot(f[0] - e.car[0], f[2] - e.car[2]).toFixed(0)).join(', ')} m from ours)`)
+  check(!a.rope && !c.rope && !e.rope, 'no tow line in them')
+  const tw = await at(47)
+  check(!!tw.car && tw.friends.length === 1 && tw.rope > 3 && tw.rope < 8 && Math.hypot(tw.friends[0][0] - tw.car[0], tw.friends[0][2] - tw.car[2]) < 11, `the tow: one friend's car behind ours on ${tw.rope.toFixed(1)} m of line (${tw.friends.length ? Math.hypot(tw.friends[0][0] - tw.car[0], tw.friends[0][2] - tw.car[2]).toFixed(1) : '—'} m back)`)
+  await shot('1b_tow')
+  const r = await at(52.75)
+  check(r.rain > 0.9 && r.fpp && r.wipers && r.exp > 1.5 && !!r.car && Math.hypot(r.cam[0] - r.car[0], r.cam[2] - r.car[2]) < 1.5, `the rain drive: raining (${r.rain.toFixed(2)}), from the driver's eyes (${r.car ? Math.hypot(r.cam[0] - r.car[0], r.cam[2] - r.car[2]).toFixed(2) : '—'} m from the car's middle), the wipers on, the lens opened ×${r.exp.toFixed(1)}`)
+  await shot('1b_rain')
+  const o = await at(57.25)
+  check(o.rain > 0.9 && !o.fpp && !!o.car && Math.hypot(o.cam[0] - o.car[0], o.cam[2] - o.car[2]) > 8, 'then from outside, behind and above it')
+  const f = await at(61.75)
+  check(f.rain < 0.05 && f.exp === 1 && !f.car && !f.friends.length && !f.rope && (f.plane ? Math.abs(Math.hypot(f.plane[0] + 334, f.plane[2] + 1587) - 330) < 2 && f.plane[1] > f.lake.level + 60 : false), `the plane: dry again, the Kestrel round the island's peak (${f.plane ? (f.plane[1] - f.lake.level).toFixed(0) + ' m over the lake' : 'not drawn'})`)
+  await shot('1b_plane')
+  const w = await at(67.75)
+  check(!w.plane && !w.car && w.rain < 0.05, 'the World Tree: no car, no plane, no rain')
+  await at(52.75)
+  await p.evaluate(() => { window.__oth.intro.paused = false })
+  await sleep(600)
+}
 await p.keyboard.press('ShiftLeft')
 await sleep(250)
-check(await p.evaluate(() => document.querySelector('.oth-intro-skip.on')?.textContent ?? null) === 'Hold Space to skip', 'a key: "Hold Space to skip"')
-await p.keyboard.down('Space'); await sleep(300); await p.keyboard.up('Space')
-await sleep(400)
-check(await p.evaluate(() => window.__oth.intro.on), 'a TAP of Space does not skip it')
-await p.keyboard.down('Space'); await sleep(900); await p.keyboard.up('Space')
+check(await p.evaluate(() => window.__oth.intro.on), 'another key does not skip it')
+{ const b = await p.evaluate(() => { const e = document.querySelector('.oth-intro-skip.on'); const r = e?.getBoundingClientRect(); return e ? { text: e.textContent, w: r.width, h: r.height, x: r.x + r.width / 2, y: r.y + r.height / 2 } : null })
+  check(!!b && /Space.*Skip/i.test(b.text) && b.w > 60, `a SKIP button always there (${JSON.stringify(b?.text)}, ${b?.w.toFixed(0)}×${b?.h.toFixed(0)} px)`)
+  // one click on it — CrazyGames' "one click"
+  await p.mouse.click(b.x, b.y) }
 await p.waitForFunction(() => !window.__oth.intro.on, { timeout: 5000, polling: 100 }).catch(() => {})
 await sleep(900)
 const f1 = await p.evaluate(() => ({ on: window.__oth.intro.on, hud: !document.body.classList.contains('oth-film') && !document.body.classList.contains('oth-cine-on'), veil: !!document.querySelector('.oth-intro-veil'), cam: window.__oth.camera.position.toArray(), car: window.__oth.car.pos.toArray(), hour: window.__oth.hour }))
-check(!f1.on && f1.hud && !f1.veil, 'HELD Space: skipped — the HUD back, the black gone')
+check(!f1.on && f1.hud && !f1.veil, 'ONE CLICK on SKIP: skipped — the HUD back, the black gone')
+{ const g = await p.evaluate(() => { const i = window.__oth.intro; return { rain: i.rain, exp: i.exp, weather: i.weather, seated: i.seated, plane: i.plane, car: i.car } })
+  check(g.rain < 0.05 && g.exp === 1 && g.weather === 'auto' && g.seated && !g.plane && !g.car, `skipped out of the rain drive: the game's own again — dry (${g.rain.toFixed(2)}), the weather '${g.weather}', the lens ×${g.exp}, the driver in the real car`) }
 const dCam = Math.hypot(f1.cam[0] - f1.car[0], f1.cam[2] - f1.car[2])
 check(dCam > 18 && dCam < 32 && Math.abs(f1.hour - 6.95) < 0.1, `play's first view: the knoll's held view (the camera ${dCam.toFixed(1)} m off the car, ${f1.hour.toFixed(2)} h)`)
 

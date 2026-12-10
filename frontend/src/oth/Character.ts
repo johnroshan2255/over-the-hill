@@ -38,14 +38,12 @@ const RIDE_LEAN = 0
 const FPP_SIT_UP = -0.4
 
 export type HandPose = 'open' | 'relaxed' | 'grip' | 'fist'
-/** THE TOW ROPE's clips (rope.glb — scripts/oth/fight.py SET=rope, made in Blender; Winch.ts). */
-export type RopeClip = 'hook_take' | 'hook_attach' | 'hook_detach' | 'hook_stow'
 /** THE LADDER's clips (climb.glb — scripts/oth/fight.py SET=climb, made in Blender; Climb.ts). */
 export type ClimbClip = 'ladder_up' | 'ladder_down' | 'ladder_top' | 'survey'
 /** THE KESTREL's door (plane.glb — scripts/oth/fight.py SET=plane, made in Blender; main.ts, Seats.ts): the _r ones
  *  mirrored here for the right door. */
 export type PlaneClip = 'plane_enter' | 'plane_exit' | 'plane_enter_r' | 'plane_exit_r'
-export type ClipName = RopeClip | ClimbClip | PlaneClip | 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'jump_run' | 'fall' | 'land' | 'pickup' | 'grab_ledge' | 'climb_ledge' | 'open_door' | 'car_enter' | 'car_exit' | 'car_enter_r' | 'car_exit_r' | 'sit_drive' | 'turn_left' | 'turn_right' | 'getup_back' | 'getup_front' | 'chop' | 'mine' | 'carry' | FightClip
+export type ClipName = ClimbClip | PlaneClip | 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'jump_run' | 'fall' | 'land' | 'pickup' | 'grab_ledge' | 'climb_ledge' | 'open_door' | 'car_enter' | 'car_exit' | 'car_enter_r' | 'car_exit_r' | 'sit_drive' | 'turn_left' | 'turn_right' | 'getup_back' | 'getup_front' | 'chop' | 'mine' | 'carry' | FightClip
 /** THE FIGHT's clips (fight.glb — scripts/oth/fight.py, made in Blender; Character.loadClips). */
 export type FightClip = 'guard' | 'jab' | 'cross' | 'hook' | 'uppercut' | 'body_hook' | 'knee' | 'kick_front' | 'kick_round' | 'kick_low'
   | 'block' | 'block_hit' | 'dodge' | 'duck' | 'hit_head' | 'hit_head_l' | 'hit_head_r' | 'hit_body' | 'hit_leg' | 'stagger'

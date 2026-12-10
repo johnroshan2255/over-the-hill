@@ -27,7 +27,7 @@ page.on('console', (m) => { const t = m.text(); if (/error|warn|GL_|WebGL/i.test
 
 let loaded = ''
 for (const s of shots) {
-  const url = `http://localhost:${process.env.PORT || 5200}/?tier=${s.tier ?? 'high'}&hour=${s.hour ?? 16.6}${s.drive ? '' : '&drive=0'}&dpr=fixed&time=0${s.tm ? `&tm=${s.tm}` : ''}${s.exp ? `&exp=${s.exp}` : ''}${s.q ? `&${s.q}` : ''}`
+  const url = `http://localhost:${process.env.PORT || 5200}/?tier=${s.tier ?? 'high'}&hour=${s.hour ?? 16.6}${s.drive ? '' : '&drive=0'}&dpr=fixed&time=0${s.tm ? `&tm=${s.tm}` : ''}${s.exp ? `&exp=${s.exp}` : ''}${s.q ? `&${s.q}` : ''}${/(^|&)intro=/.test(s.q ?? '') ? '' : '&intro=0'}${/(^|&)tour=/.test(s.q ?? '') ? '' : '&tour=0'}`   // (a fresh profile is a new player's: no opening film's black, no helper's cards in the picture)
   if (url !== loaded) {
     await page.goto(url, { waitUntil: 'load' })
     loaded = url

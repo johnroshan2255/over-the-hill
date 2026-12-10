@@ -1,3 +1,4 @@
+import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { PAINTS, VEHICLES, vehicleDef, type VehicleDef } from '../gameplay/vehicle/catalogue'
 import { bought, fitted, notFor, numbersOf, PART_STATS, PARTS, partDef, priceOf, upgradedCount, upgradedSpec, type CarNumbers, type Part, type Upgrades } from '../gameplay/vehicle/upgrades'
 import { carPrice, KIT, owns, PAINT_PRICE, type Journal } from '../journal'
@@ -315,7 +316,7 @@ export class Garage {
     const kids: HTMLElement[] = [this.stage]
     if (!this.live) kids.push(this.picture())
     else {
-      kids.push(el('div', 'gx-rotate' + (this.turned ? ' gone' : ''), [el('span', '', [matchMedia('(pointer: coarse)').matches ? 'Swipe to rotate' : 'Rotate model: left-click and drag'])]))
+      kids.push(el('div', 'gx-rotate' + (this.turned ? ' gone' : ''), [el('span', '', [isMobileDevice() ? 'Swipe to rotate' : 'Rotate model: left-click and drag'])]))
       if (this.loading) { const bar = el('i', 'gx-bringbar'); bar.style.setProperty('--p', String(this.progress)); kids.push(el('div', 'gx-bring', [el('div', 'gx-bringin', [el('span', '', ['Bringing it in']), bar])])) }
     }
     if (this.inspect) kids.push(this.inspectBar())

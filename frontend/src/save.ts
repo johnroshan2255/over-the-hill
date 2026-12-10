@@ -52,6 +52,31 @@ export function saveProgress(p: Progress): void {
 }
 
 /**
+ * THE CARS' DAMAGE, THE PLAYER'S — kept by itself (2026-12-10 — the user: "if the car has broken, then when we continue
+ * the next day the issues still need to persist for that user"). The journey's save keeps it (`Progress.damage`) but only
+ * a SOLO journey is saved: a car wrecked in co-op came back whole the next time its player joined — leaving and coming
+ * back mended it for nothing, when it wants a tow to a garage. Now every damaged car's blows are kept here in solo AND
+ * co-op, and put back on the car wherever its player next plays; a NEW GAME erases it with the rest (`overhill.*`).
+ * null: nothing kept yet (an older save's `damage` is used then).
+ */
+const DAMAGE_KEY = 'overhill.damage.v1'
+export function loadDamage(): Record<string, unknown> | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(DAMAGE_KEY) ?? 'null') as { v?: number; cars?: Record<string, unknown> } | null
+    return d && d.v === 1 && d.cars && typeof d.cars === 'object' ? d.cars : null
+  } catch {
+    return null
+  }
+}
+export function saveDamage(cars: Record<string, unknown>): void {
+  try {
+    localStorage.setItem(DAMAGE_KEY, JSON.stringify({ v: 1, savedAt: Date.now(), cars }))
+  } catch {
+    /* (not kept) */
+  }
+}
+
+/**
  * A NEW GAME ERASES THE PROGRESS (2026-11-29, the user: "if we start a new game it will delete all their progress —
  * show a warning before that: all the maps unlocked, all the money, all things"): the journey, the journal (money,
  * cars bought, repair kits), the weapons found and their pick-ups, the regions unlocked, the places found, the notes

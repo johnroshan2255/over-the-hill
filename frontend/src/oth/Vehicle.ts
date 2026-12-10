@@ -223,11 +223,14 @@ export class Vehicle {
     b.setBodyType(this.physics.pw.R.RigidBodyType.KinematicPositionBased, true)
     this.w0.on = false
   }
-  /** UNDER TOW (Winch.ts — another player's line on it, taut): a parked car is let off its brakes and rolls — live
-   *  while the line pulls, held again once it stands. Each step the line is taut. */
+  /** UNDER TOW (Winch.ts — a line on it, taut: another player's, or its own winch's): a parked car is let off its
+   *  brakes and rolls — live while the line pulls, held again once it stands; a DRIVEN one with no pedal down rolls
+   *  too (2026-12-10: towed behind another car — it stood on its brake hold, dragged with its tyres sliding; the brake
+   *  or the handbrake still holds it). Each step the line is taut. */
   tow(): void {
-    if (!this.sim || !this.parked) return
+    if (!this.sim) return
     this.towT = 0.4
+    if (!this.parked) return
     const b = this.sim.body, R = this.physics.pw.R
     if (b.bodyType() !== R.RigidBodyType.Dynamic) { this.knocked(); this.towT = 0.4 }
     this.settling = Math.max(this.settling, 0.5)
@@ -649,6 +652,7 @@ export class Vehicle {
       // (under tow: off the brakes — in neutral, rolling where the line takes it)
       const towed = (this.towT -= dt) > 0
       c.throttle = 0; c.steer = 0; c.brake = !towed; c.handbrake = !towed; c.boost = false; c.footBrake = 0; c.lift = 0; c.parked = !towed
+      c.towed = towed
       this.crashWatch(dt)
       this.readPose(this.prevP, this.prevQ)
       this.sim.step(dt)
@@ -694,6 +698,7 @@ export class Vehicle {
       c.lift = 0
       c.parked = false
     }
+    c.towed = (this.towT -= dt) > 0
     this.edge(dt, t, c)
     // (HELD — in a repair shop's bay while its door is down, Shops.ts: the brakes on, the controls let go)
     if (this.held) { c.throttle = 0; c.steer = 0; c.brake = true; c.handbrake = true; c.boost = false }
@@ -1949,6 +1954,15 @@ export class RemoteCar {
    *  drawn only while the camera is near (`near`, Remotes.cull: within 25 m) — one small draw. */
   private wheelPivot: GFX.Group | null = null
   near = false
+  /** ITS WIPERS (2026-12-10 — the opening film's car, Intro.ts: a first-person drive in the rain): the model's own
+   *  blades drawn on their pivots and swept while `wipers` — the drops wiped in their fans as ours (Drops.ts). Only
+   *  when asked for BEFORE its car is given (`wipersOn`): another player's car draws none — theirs aren't known. */
+  wipersOn = false
+  wipers = false
+  private wipeT = 0
+  private blades: { g: GFX.Group; axis: GFX.Vector3 }[] = []
+  /** (the film's car) its lamps lit by day too — a car in the rain */
+  lit = false
   /** ITS COCKPIT'S MOVING PARTS (2026-12-03 — it drew no dials: its passenger looked at dead needles): the needles,
    *  the dials' faces, the gear lever, the range and the handbrake levers, as ours (Cockpit.ts) — moved by what is seen
    *  of it: its speed, and the gear and revs its own box (resolveSpec) would be in at that speed. Drawn only `close`
@@ -2108,6 +2122,19 @@ export class RemoteCar {
       g.visible = false
       this.root.add(g)
     }
+    // (its wipers, asked for — the film's car)
+    this.blades = []
+    this.wipeT = 0
+    if (this.wipersOn) for (const c of truck.controls) {
+      if (!c.kind.startsWith('wiper')) continue
+      const g = new GFX.Group()
+      g.position.set(...c.pivot)
+      const m = new GFX.Mesh(c.geo, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(c.geo) })))
+      m.frustumCulled = false
+      g.add(m)
+      this.root.add(g)
+      this.blades.push({ g, axis: new GFX.Vector3(...c.axis).normalize() })
+    }
     // ITS COCKPIT (the wipers excepted — ours put them on the body; theirs aren't known): the levers and the needles
     // on their pivots, the dials' faces drawn for this car
     this.ckTex?.dispose()
@@ -2202,12 +2229,20 @@ export class RemoteCar {
       if (this.ck.visible && this.ckAnim && dt > 0) this.cockpitFrom(speed, Math.min(0.1, dt))
     }
     this.uniforms.uCarBase.value = this.map.height(p[0], p[2])
-    this.rain.update(Math.min(0.1, dt), this.atmos, speed, null, p[1])
+    // (its wipers, if it has them: the blades by Drops.ts's sum — a stroke begun is finished)
+    let wipeT: number | null = null
+    if (this.blades.length) {
+      if (this.wipers || this.wipeT % WIPE_PERIOD > 0.02) this.wipeT += Math.min(0.1, dt)
+      const sweep = wipeAngle(this.wipeT)
+      for (const b of this.blades) b.g.quaternion.setFromAxisAngle(b.axis, sweep)
+      wipeT = this.wipeT
+    }
+    this.rain.update(Math.min(0.1, dt), this.atmos, speed, wipeT, p[1])
     this.shellLook?.set(this.rain.wet, this.rain.washed)
     const night = this.atmos.uniforms.uNight.value
     if (this.lamps) {
       // (the head lamps on at night, the tail lamps dim with them — as ours; a broken one dark)
-      const lit = night > 0.25, out = dm ? dm.lamps : NO_LAMPS
+      const lit = night > 0.25 || this.lit, out = dm ? dm.lamps : NO_LAMPS
       this.lamps.set(lit && !out[0] ? 5.5 : 0, lit && !out[1] ? 5.5 : 0, lit && !out[2] ? 1.5 : 0, lit && !out[3] ? 1.5 : 0)
       this.worn.lit(lit ? 4.5 : 0)
     }

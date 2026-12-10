@@ -3,21 +3,21 @@ import { MOTO_ON } from './features'
 import EVENTS from '../../../proto/events.json'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
-import { Character, type RopeClip } from './Character'
+import { Character } from './Character'
 import type { Horizon } from './Horizon'
 import type { MapData } from './MapData'
 import type { OthPhysics } from './Physics'
 import { MotoBike } from './Bike'
 import type { TerrainShadow } from './TerrainShadow'
 import { carPaint, carSolid, RemoteCar } from './Vehicle'
-import { carryHold, type TowCar } from './Winch'
+import type { TowCar } from './Winch'
 import { type CarDamage, DAMAGE_ON } from './Damage'
 import { FLAG_AIM, FLAG_HITCHED, Kind, Slot } from '../net/pose'
 import { group, Groups } from '../physics/PhysicsWorld'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { Remote, Session } from '../net/Session'
 import { holdOther, isGun, type Model, standOther, type Target, type WeaponId, type Zone, weaponMaterial, weaponModel } from './Weapons'
-import type { DentKind, RopeState, WireWeapon } from '../net/wire'
+import type { DentKind, WireWeapon } from '../net/wire'
 import { type SeatCar, SeatMove, type SeatSpot, seatsOf, seatWorld, sitAt } from './Seats'
 import { vehicleDef } from '../gameplay/vehicle/catalogue'
 import { CYCLE } from './Climb'
@@ -99,10 +99,6 @@ interface Avatar {
   target: Target
   hpBar: HTMLElement
   hpShown: number
-  /** Their rope's state as last drawn (its moves played as it changes), their walker's rope clips loaded, the carry. */
-  ropeWas: RopeState
-  ropeClips: boolean
-  carry: () => void
   /** A PASSENGER (Seats.ts): the car and seat we've sat them in (the car's root: sat again if it changes); the getting
    *  in or out playing now. */
   seatAt: { to: number; seat: number; root: GFX.Object3D } | null
@@ -156,7 +152,7 @@ export class Remotes {
     private readonly atmos: Atmosphere,
     private readonly shadow: TerrainShadow,
     private readonly farGrid: GFX.Vector4,
-    private readonly urls: { char: string; moto: string; rider: string; fight: string; rope?: string; climb?: string; plane?: string },
+    private readonly urls: { char: string; moto: string; rider: string; fight: string; climb?: string; plane?: string },
   ) {
     this.layer = document.createElement('div')
     this.layer.className = 'oth-tags'
@@ -260,7 +256,7 @@ export class Remotes {
     const arms: Avatar['arms'] = { models: new Map(), w: null, recoil: 0, pitch: 0, shotAt: -1e9, k: 0, clips: false, posed: false, gunL: new GFX.Matrix4(), ik: () => {} }
     // (asked as their walker is posed: the gun's place in his space, his hands on it)
     arms.ik = () => { const h = this.avatars.get(r.sid)?.hero; if (h && arms.w) { holdOther(h, arms.w, arms.pitch, arms.k, arms.recoil, arms.gunL); arms.posed = true } }
-    return { plane: null, planeV: { v: 0, px: NaN, py: 0, pz: 0, vx: 0, vy: 0, vz: 0 }, solidPlane: null, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, ropeWas: 'none', ropeClips: false, carry: () => { const h = this.avatars.get(r.sid)?.hero; if (h) carryHold(h) }, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN } }
+    return { plane: null, planeV: { v: 0, px: NaN, py: 0, pz: 0, vx: 0, vy: 0, vz: 0 }, solidPlane: null, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN } }
   }
 
   /** Their car's damage — if what's built is the car they drive now (`ride`), else null: not built yet. */
@@ -491,21 +487,6 @@ export class Remotes {
     standOther(h, A.w, A.pitch, A.k)
     h.handIK = A.w ? A.ik : null
     if (!A.w) A.posed = false
-    // THEIR TOW ROPE (Winch.ts): its hook carried in the right hand; its moves played as its state changes — taken,
-    // hooked on, taken off, hung back
-    const rs = r.rope?.state ?? 'none'
-    if (rs !== a.ropeWas) {
-      const was = a.ropeWas
-      a.ropeWas = rs
-      // (put down — back on its drum — by their bumper: hung back; anywhere else it was let go: no move)
-      const atBumper = () => { const c = this.towCar(r.sid); if (!c) return false; const dx = h.pos.x - c.root.position.x, dz = h.pos.z - c.root.position.z; return Math.hypot(dx, dz) < Math.abs(c.dims.front) + 2.2 }
-      const clip: RopeClip | null = was === 'none' && rs === 'hand' ? 'hook_take' : was === 'hand' && rs === 'hooked' ? 'hook_attach' : was === 'hooked' && rs === 'hand' ? 'hook_detach' : was === 'hand' && rs === 'none' && atBumper() ? 'hook_stow' : null
-      if (clip && this.urls.rope && a.kind === Kind.Foot) {
-        const load = a.ropeClips ? Promise.resolve() : h.loadClips(this.urls.rope).then(() => { a.ropeClips = true })
-        void load.then(() => { if (a.hero && !a.hero.isDown) a.hero.puppetStrike(clip) })
-      }
-    }
-    if (!A.w && rs === 'hand' && a.kind === Kind.Foot && !h.striking) { h.handIK = a.carry; h.holdPose = 'grip' }
   }
   /** (after) the gun where his hands hold it: his matrix × its place in his space, as he was last posed. */
   private armAfter(a: Avatar): void {

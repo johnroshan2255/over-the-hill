@@ -98,6 +98,17 @@ export const SERVER: string = (() => {
   return /^https?:\/\/[^/]+/.test(s) ? s.replace(/\/+$/, '') : ''
 })()
 
+/** CO-OP OFFERED (2026-12-10 — a build for CrazyGames before the server is live): a server named (`VITE_SERVER`,
+ *  `?server=`), or a page served beside one (dev, preview, our own host). On CrazyGames' files with no server named
+ *  there is nothing to talk to: no CO-OP on the title, invites and "instant multiplayer" ignored. `?coop=1` forces it. */
+export const COOP_ON: boolean = (() => {
+  if (SERVER) return true
+  try {
+    if (new URLSearchParams(location.search).get('coop') === '1') return true
+    return !/(^|\.)crazygames\.com$/.test(location.hostname) && !new URLSearchParams(location.search).has('nocoop')
+  } catch { return true }
+})()
+
 async function call<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
   let res: Response
   try {

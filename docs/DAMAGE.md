@@ -246,6 +246,15 @@ damage stays with it:
   replay; a reload), `scripts/harness/coopkeepdamage.mjs` (the server and the dev server: the other player sees it
   dented again; a player joining after; a line dropped and back).
 
+**The player's, in co-op too (2026-12-10 — the user: "if the car has broken, then when we continue the next day the
+issues still need to persist for that user")**: the journey's save kept the damage but only a SOLO journey is saved —
+a car wrecked in a co-op room came back whole the next time its player joined. Now every damaged car's blows are kept
+apart (`save.ts saveDamage` / `loadDamage`, `overhill.damage.v1`), written with every save in solo AND co-op, read at
+every start (an older save's own list if none is kept yet), and told to the room as ever (`retell`). A NEW GAME erases
+it. `scripts/harness/damagenextday.mjs` (one browser profile, the browser closed between "days"): crashed in a room →
+the next day another room, the same damage, and the other player sees it dented → the day after, solo, the same →
+mended, then co-op: whole → crashed again, NEW GAME: whole — ALL PASS; `keepdamage.mjs`, `coopkeepdamage.mjs` still pass.
+
 ## 6. What's left
 
 **The hand-off, in order, with what bites: `docs/NEXT_damage.md`.** In short:

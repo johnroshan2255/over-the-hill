@@ -16,7 +16,9 @@
 #   (30 a second), its turn from the rest pose applied to the game's rest pose — so it does not matter how Blender
 #   orients its bones — and written as each bone's own rotation (+ the hips' place).
 #
-# SET=rope (2026-11-25): THE TOW ROPE's clips instead, to src/assets/models/human/rope.glb — standing, not the guard:
+# SET=rope (2026-11-25; NOT IN THE GAME since 2026-12-10 — the hook goes on from the seat, by the pointer: Winch.ts;
+#   rope.glb deleted, this set kept as the moves were written): THE TOW ROPE's clips instead, to
+#   src/assets/models/human/rope.glb — standing, not the guard:
 #   hook_take (the winch's hook taken off your own bumper and the line drawn out), hook_attach (down on a knee at another
 #   car's recovery point, the hook clipped on, a tug to try it, up again), hook_detach (the same, unclipped and taken
 #   back), hook_stow (hung back on your own winch). Each ends where the next begins: CARRY (the hook in the right

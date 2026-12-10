@@ -32,3 +32,6 @@ docs/ref
 
 # the local server's database (backend: cargo run)
 .play
+
+# the CrazyGames upload is committed (release/crazygames/) — but not its combined zip: over GitHub's 100 MB
+release/**/beyond-the-ridge-crazygames.zip

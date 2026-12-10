@@ -25,10 +25,12 @@ export function lookBy(dx: number, dy: number): void { for (const f of subs) f(d
 
 export function mouseLocked(): boolean { return !!canvas && document.pointerLockElement === canvas }
 
-/** Something over the game wants the cursor: a menu, the map, the action wheel, BUILD mode (its brush follows it). */
+/** Something over the game wants the cursor: a menu, the map, the action wheel, BUILD mode (its brush follows it), the
+ *  winch's pointer (Winch.ts). */
 export function lookBlocked(): boolean {
   const c = document.body.classList
-  return !!document.querySelector('.oh-front, .oth-map.on') || c.contains('oth-wheel-open') || c.contains('oth-build') || c.contains('oth-cursor') || c.contains('oth-quest-open')
+  return !!document.querySelector('.oh-front, .oth-map.on') || c.contains('oth-wheel-open') || c.contains('oth-build') || c.contains('oth-cursor') || c.contains('oth-quest-open') || c.contains('oth-winch-aiming')
+    || c.contains('oth-film') // (the opening film: the cursor kept for its SKIP button — CrazyGames' one click)
 }
 
 /** ALT held: the cursor free (see above). */

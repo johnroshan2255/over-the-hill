@@ -208,7 +208,47 @@ commented out at the user's word (`main.ts`, the HUD's slow parts); C still open
 Not shared: a blow while your own door stands open (it misses the door here, not on the others' copy). The sky is
 kept in memory only: a restarted server starts at 15:30, clear.
 
-## 9. The tow rope between players (2026-11-25)
+## 9. The tow rope between players (2026-11-25; FROM THE SEAT since 2026-12-10)
+
+**Since 2026-12-10 — from the seat** (the user: "now the user needs to get out of the car to do that, so remove that:
+click a key and the mouse pointer becomes a small circle, and we can point it at trees and tree stumps — the rope ties
+a knot there, and we click the same button to pull. On cars: click a car and it gets attached to the other car's back;
+then that player can pull you to a garage so you can repair. High-power cars can help others climb hills, like fully
+upgraded cars"). The by-hand flow below — the walk, the carry, the four Blender moves, `rope.glb` — is GONE from the
+game (`Winch.ts` rewritten; `fight.py SET=rope` kept as written, its file deleted). What it is now:
+
+| | |
+|---|---|
+| **E** (or the wheel's WINCH) at the wheel | the POINTER: the mouse let go of the camera, a small circle where it is (`.oth-winch-aim`; a phone: a tap is the pointing). Over something the line can go on, within its 25 m, it closes amber and names it — "Tree · 10 m"; past the line's length, red: "too far". E / Esc / the right button: put away |
+| a click | HOOKED. A **tree** or a **stump** (the woods' sawn ones — `Clutter.stumpsNear` —, a felled tree's): the line goes once round the trunk and hooks back on itself — THE KNOT, a ring of the rope hugging the bark at the drawn trunk's radius (`trunkR`: treeGeometry's own taper). Another player's **car**: the nearest free recovery point to your winch — its REAR HITCH when you're behind it. A vault's **keystone**: as ever (now: hold the handbrake and winch) |
+| **E** again | the drum pulls in (E: stop). On a tree: your car is pulled to it, out of gear — all in (2 m), it lets go by itself; stalled 2.5 s, the drum stops |
+| **hold E** 0.45 s (the wheel's UNHOOK) | unhooked, wound back in |
+
+**The tow.** Hooked onto a car, its driver just drives: the line comes taut and you follow. Between two cars the line is
+a KINETIC ROPE — 9 kN a metre of stretch (the winch's stiff 60 kN/m hammered: each end is pulled in its own player's
+game toward the other AS DRAWN THERE, a moment behind — at 5 km/h the front car was hauled back and let go, over and
+over), damped by the two ends' speed APART, the other end put where it is NOW (its speed × its drawn delay — `Winch.ahead`,
+`clock.delay` + 20 ms). A car on a taut line with its pedals up is in NEUTRAL (`towed` in the driver's input —
+`Drivetrain.pedals`: no brake hold, no engine braking through 1st; the brake or the handbrake still holds it: an anchor),
+and one hauling locks its centre diff as on a steep climb (in two-wheel drive, floored, it stood spinning). Hauled UPHILL
+85 % of the slope's pull is taken off the car on the low end (`TOW_LIFT` — the climb assist's kind of help: a wrecked
+car must come home over the hills).
+**To a garage:** the one towing drives on over the circle — it does not open for them (`winch.towing`) — and it opens
+for the car on the line; the line lets go as it goes in. **Up a hill** (`towtest.mjs`, 19° of grass, 9 s from a stand):
+a car alone 42–67 m; hands off on a fully upgraded car's line 47 m; driving on its line 81 m.
+
+**On the wire: nothing new.** `rope` as it was — `hand` is never sent now (still the server's word for "your hook was
+let go of": the line winds in); a tree or a stump is `to` 0 at x y z, which the server always took, `point` saying
+what (0 a ring, 1 a tree, 2 a stump — the others draw the knot round the tree or stump they find there).
+
+**Checked:** `winchtest.mjs` (solo: the pointer, a tree, the knot, winched to it, hold E, Esc, a stump), `towtest.mjs`
+(three players: the click onto a car's back, a taken point, the tow 0 → 59 km/h with the gap steady at 10.2 m, the
+winch between cars, the garage, the hill), `wardens.mjs VAULT=1` (the keystone from the seat). **Cost:** nothing when
+the winch is put away; the pointer out, 0.06 ms a frame (every tree's place read 4.5 times a second, 0.8 ms each).
+**Not done:** a car's owner can't throw another's hook off their car (the wire has no word for it); on a phone the
+pointing is a tap, never tried on one; the three friends' hooks are not drawn on parked cars any differently.
+
+**The one before (2026-11-25 – 12-10), by hand** — kept for what the pull, the points and the wire were:
 
 The user: "connect the grappling hook to other users' vehicles so that when any user is stuck we can pull them … how
 many hooks to a car like the real world … no more connect to a tree — connect to a car, manually: click the button, the

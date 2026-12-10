@@ -10,7 +10,7 @@
 //   node scripts/harness/sheets.mjs       env PORT (4174), TOP (40), AREA (m², 0.25), THICK (m, 0.03), Q
 import puppeteer from 'puppeteer-core'
 const PORT = process.env.PORT || 4174, TOP = Number(process.env.TOP || 40), AREA = Number(process.env.AREA || 0.25), THICK = Number(process.env.THICK || 0.03)
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 3600000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 3600000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage(), errs = []
 p.on('pageerror', (e) => errs.push(e.message))
 await p.goto(`http://localhost:${PORT}/?save=0&sound=0&tour=0&tips=0&hour=12&release=0&lean=0${process.env.Q ?? ''}`, { waitUntil: 'load' })
@@ -28,6 +28,8 @@ const res0 = await p.evaluate((AREA, THICK) => {
   const out = [], seen = new Set(), inout = []
   sc.traverse((m) => {
     if (!m.isMesh || !m.geometry?.attributes?.position || seen.has(m.geometry)) return
+    // (FOLIAGE: leaf cards — the World Tree's crown, in `wonders` — are two-sided sheets by design, as the trees' this skips by owner)
+    if (m.material?.uniforms?.uLeafTex) return
     const own = ownerOf(m)
     if (SKIP.test(own)) return
     seen.add(m.geometry)
