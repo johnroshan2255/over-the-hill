@@ -311,14 +311,14 @@ function script(touch: boolean, tower: string): Beat[] {
     { caps: [touch ? 'Tap the minimap' : 'Tab'], label: 'Open the map', done: (w) => w.map || w.mapWas },
     { caps: [touch ? '✕' : 'Tab'], label: 'Close it', done: (w) => w.mapWas && !w.map },
   ]
+  // (SHORT — 2026-12-10, the user: "shorten Hank's speech": four lines, not eight; no looking-about list — the camera
+  //  is learnt by using it; the first line points at the starter crates' circles down the hill — Crates.starter)
+  void look
   return [
-    { say: 'Morning. You made it up the ridge in one piece.' },
-    { say: "I'm Hank — I keep the garages running down in this valley." },
-    { say: 'Before you set off, have a good look around.', list: look, nudge: touch ? 'Drag a finger across the screen to look about. Pinch to zoom.' : 'Move the mouse to look about — the wheel zooms.' },
-    { say: "Not a bad view. Most of what's out there, nobody's mapped in years." },
-    { say: "Let's see you drive, then.", list: drive, nudge: touch ? 'Hold GAS to get her rolling — the arrows steer.' : 'Hold W to get her rolling — A and D steer.' },
-    { say: "The fog's still down over the map. Climb a lookout tower and it lifts." },
-    { say: `${tower} is the nearest. Open your map and find it.`, list: map, nudge: touch ? 'Tap the minimap — top left.' : 'Tab opens the map.' },
-    { say: `Off you go — follow the marker to ${tower}. I'll be on the radio.`, quest: true },
+    // (the first crate is straight ahead of the car — out of the first view's frame, in the chase camera's once you drive)
+    { say: touch ? "Morning, I'm Hank. Drive ahead into the yellow circle — tap OPEN for the crate." : "Morning, I'm Hank. Drive ahead into the yellow circle — E opens the crate.", list: drive, nudge: touch ? 'Hold GAS to get her rolling — the arrows steer.' : 'Hold W to get her rolling — A and D steer.' },
+    { say: 'Circles mark crates and places. Find places and they go in your notes.' },
+    { say: `Climb ${tower} to lift the fog. It's on your map.`, list: map, nudge: touch ? 'Tap the minimap — top left.' : 'Tab opens the map.' },
+    { say: "Follow the marker. I'll be on the radio.", quest: true },
   ]
 }

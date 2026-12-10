@@ -323,6 +323,17 @@ export class OthPhysics {
     const i0 = Math.floor((x - r) / CELL), i1 = Math.floor((x + r) / CELL), j0 = Math.floor((z - r) / CELL), j1 = Math.floor((z + r) / CELL)
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const a = G.get(cellKey(i, j)); if (a) for (let n = 0; n < a.length; n++) f(a[n]) }
   }
+  /** THE TRUNKS AND BOULDERS round (x, z): each standing within r (a square), its x, z pushed — from the 40 m grids
+   *  (PlaceMarks.ts settles a place's circle by them: a look over every tree of the map for each spot tried was 65 ms) */
+  near(x: number, z: number, r: number, trees: number[], rocks: number[]): void {
+    this.grids()
+    const t = this.trees
+    if (t && this.treeGrid) {
+      const d = t.data
+      this.around(this.treeGrid, x, z, r, (i) => { if (t.gone.has(i)) return; const tx = d[i * TREE_STRIDE], tz = d[i * TREE_STRIDE + 2]; if (Math.abs(tx - x) < r && Math.abs(tz - z) < r) trees.push(tx, tz) })
+    }
+    if (this.rockGrid) { const all = this.rockSet.all; this.around(this.rockGrid, x, z, r, (i) => { const k = all[i]; if (Math.abs(k.x - x) < r && Math.abs(k.z - z) < r) rocks.push(k.x, k.z) }) }
+  }
   private rockReach(i: number): number { return ROCK_REACH + this.rockSet.all[i].s * 0.5 }
 
   /** What's near (x, z) now: the new queued (nearest first), what's past its reach × KEEP gone. */

@@ -49,7 +49,7 @@ for (const way of WAYS) for (let visit = 1; visit <= VISITS; visit++) {
     cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {})
   })
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 480, maxHeight: 270, everyNthFrame: 1 })
-  await p.goto(`http://localhost:${PORT}/?sound=0&solorace=0${way === 'direct' && process.env.TIER ? `&tier=${process.env.TIER}` : ''}${process.env.Q ? '&' + process.env.Q : ''}`, { waitUntil: 'load' })
+  await p.goto(`http://localhost:${PORT}/?sound=0&solorace=0&intro=1${way === 'direct' && process.env.TIER ? `&tier=${process.env.TIER}` : ''}${process.env.Q ? '&' + process.env.Q : ''}`, { waitUntil: 'load' })
   if (way !== 'direct') {
     await p.waitForFunction(() => [...document.querySelectorAll('.oh-item')].some((e) => /^(Play|New game)/i.test(e.textContent)), { timeout: 120000, polling: 100 })
     if (way === 'title') await p.waitForFunction(() => performance.getEntriesByName('oth:warm-done').length > 0, { timeout: 600000, polling: 200 }).then(() => sleep(1500))

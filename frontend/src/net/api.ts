@@ -123,7 +123,7 @@ async function call<T>(method: string, path: string, body?: unknown, token?: str
   const text = await res.text()
   let data: unknown = null
   try { data = text ? JSON.parse(text) : null } catch { /* (not JSON: a proxy's error page) */ }
-  if (!res.ok) throw new ApiError(res.status, (data as { error?: string } | null)?.error ?? (res.status >= 500 ? "The server isn't running" : `Error ${res.status}`))
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string } | null)?.error ?? (res.status >= 500 ? "Can't reach the game server — try again in a minute" : `Error ${res.status}`))
   return data as T
 }
 

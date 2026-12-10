@@ -40,6 +40,8 @@ import { lockMouse, mouseLocked } from './mouseLook'
  * the old carried state, is still the server's word for "your hook was let go of": the line winds in.)
  */
 export const ROPE_MAX = 25
+/** THE COMPANION'S CAR on a line (solo — Companion.towed): the `sid` it goes by, as a co-op player's car goes by theirs */
+export const COMP_SID = -1
 const REEL = 0.9, MIN_LEN = 1.5
 /** The line as a spring (N/m), its damping (N·s/m), the most the winch pulls (N). */
 const K = 60000, C = 8000, TMAX = 42000
@@ -293,6 +295,9 @@ export interface WinchHost {
   carOf(sid: number): TowCar | null
   /** A vault's keystone near (Wardens.ts). */
   extra(): WinchAnchor[]
+  /** SOLO: the companion's car (null: none, or not a friend's) — a target as a player's car is (COMP_SID), and the line
+   *  dragging it (Companion.towed: the point where it is after; its speed) */
+  comp?(): { car: TowCar; towed(local: GFX.Vector3, from: GFX.Vector3, len: number, k: number, dt: number, out: GFX.Vector3): { x: number; y: number; z: number } } | null
   /** The trees: every one (TREE_STRIDE floats each), how many, the felled. */
   trees(): { data: Float32Array; count: number; gone: Set<number> } | null
   /** The woods' sawn stumps within r of (x, z): x, y (the ground), z, its size (× the model's 0.28 m radius) — 4 each. */
@@ -569,6 +574,14 @@ export class Winch {
         out.push({ t: { sid: o.sid, point: bk }, x: p.x, y: p.y + 0.3, z: p.z, h: 1.1, w: Math.max(c.dims.half.x, 0.9) + 0.5, run: bd, what: `${o.name}'s car — ${POINT_NAMES[bk]}` })
       }
     }
+    // THE COMPANION'S CAR (solo — Companion.towCar): as another player's, its nearest point
+    const cc = H.comp?.()
+    if (cc) {
+      const c = cc.car
+      let bk = -1, bd = far
+      for (let k = 0; k < 3; k++) { const d = toWorld(c, pointOf(c.dims, k, this.vb)).distanceTo(lead); if (d < bd) { bd = d; bk = k } }
+      if (bk >= 0) { const p = c.root.position; out.push({ t: { sid: COMP_SID, point: bk }, x: p.x, y: p.y + 0.3, z: p.z, h: 1.1, w: Math.max(c.dims.half.x, 0.9) + 0.5, run: bd, what: `${c.name} car — ${POINT_NAMES[bk]}` }) }
+    }
   }
   /** The pointer put on the nearest of them to it on the screen — the pointer's own size, or the thing's. */
   private point(): void {
@@ -608,7 +621,7 @@ export class Winch {
     const car = 'sid' in c.t
     // (a keystone comes out against a car that STANDS: the handbrake — with the pedals up the car would roll to it)
     const f = 'fixed' in c.t ? c.t.fixed : null
-    this.host.toast(car ? `Hooked onto ${c.what} — they drive, you're towed` : f?.anchor ? `Hooked onto ${f.what} — hold the handbrake and winch in` : `Hooked round ${f?.what ?? 'it'}`, f?.anchor ? 5000 : 3600)
+    this.host.toast(car && 'sid' in c.t && c.t.sid === COMP_SID ? `Hooked onto ${c.what} — drive off to tow it, or E to winch in` : car ? `Hooked onto ${c.what} — they drive, you're towed` : f?.anchor ? `Hooked onto ${f.what} — hold the handbrake and winch in` : `Hooked round ${f?.what ?? 'it'}`, f?.anchor ? 5000 : 3600)
   }
 
   /** Told to the server: on every change, and as the line runs in (5 a second). */
@@ -689,6 +702,7 @@ export class Winch {
     return this.vel
   }
   private readonly vel = { x: 0, y: 0, z: 0 }
+  private readonly vComp = new GFX.Vector3()
   /** (the harness) the line's tension as last worked out (N) */
   tension = 0
   /** ANOTHER PLAYER'S LINE IS ON OUR CAR — we're the one towing (main.ts: a garage's circle is theirs then). */
@@ -726,7 +740,10 @@ export class Winch {
           }
         }
         // (on a car: the kinetic rope, its end where their car is now)
-        const vto = 'sid' in tg ? this.ahead(tg.sid, at) : null, soft = 'sid' in tg
+        let vto = 'sid' in tg ? this.ahead(tg.sid, at) : null
+        const soft = 'sid' in tg
+        // (THE COMPANION'S CAR: dragged by the line — Companion.towed —, its point taken where it is after)
+        if ('sid' in tg && tg.sid === COMP_SID) { const cc = this.host.comp?.(); if (cc) vto = cc.towed(pointOf(cc.car.dims, tg.point, this.vComp), lead, this.len, K_TOW, dt, at) }
         const T = (this.tension = car.parked ? 0 : this.pull(sim.body, lead, at, this.len, dt, soft ? K_TOW : K, soft ? C_TOW : C, vto))
         // (the line pulling: out of gear with the pedals up — the car rolls to it, never dragged on its brake hold)
         if (T > 0) car.tow()

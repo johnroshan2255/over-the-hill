@@ -58,8 +58,11 @@ export function loadJournal(): Journal {
   } catch {
     /* (fresh) */
   }
-  return { v: 1, coins: 0, paints: [] }
+  // A NEW PLAYER'S (a first game, or a NEW GAME — save.ts erases the journal): ◆ 100 and two repair kits in the boot
+  // (2026-12-11, the user: "for the new game give them 2 repair kits and 100 money")
+  return { v: 1, coins: NEW_COINS, paints: [], kits: NEW_KITS }
 }
+export const NEW_COINS = 100, NEW_KITS = 2
 
 export function saveJournal(j: Journal): void {
   try {

@@ -23,11 +23,19 @@ export interface Settings {
   aids: 'off' | 'standard' | 'full'
   offroadAssist: boolean
   quality: Quality
-  antialias: 'auto' | 'off'
-  /** The rendering resolution: 'auto' = full (phones lower it when slow), or a fixed % of full. */
-  resolution: 'auto' | '100' | '75' | '50'
-  /** FSR 1 upscaling (oth/Fsr.ts): the world drawn at 77 / 67 / 50 % each way, upscaled and sharpened — 'off': none. */
-  upscale: 'off' | 'quality' | 'balanced' | 'performance'
+  /** MSAA: 'auto' (4× on a PC, 2× on a weak GPU, none on a phone), off, or the samples asked for (WebGPU: 1 or 4 only) */
+  antialias: 'auto' | 'off' | '2' | '4'
+  /** The rendering resolution, a FIXED % of full (2026-12-10, the user: "don't auto adjust it … add auto option there"):
+   *  it was 'auto' — full, lowered by the game itself when slow; nothing lowers it now. */
+  resolution: '100' | '90' | '75' | '67' | '50'
+  /** GRASS THINNING (2026-12-10 — the user: "only reduce some thickness of grass automatically"): while the game runs
+   *  under ~52 fps the grass is thinned (to 45 % of its tufts at most, the rest wider), thickened again when it's fast —
+   *  the ONLY thing the game changes by itself. Off: nothing changes by itself. (It was the resolution, lowered.) */
+  autoGrass: boolean
+  /** THE RENDERER: 'auto' (WebGPU on a desktop, WebGL 2 on phones and weak GPUs), or one forced. Taken at a restart. */
+  api: 'auto' | 'webgpu' | 'webgl2'
+  /** A FRAME-RATE LIMIT (fps; 'off': the screen's own rate) — a laptop's fan, a phone's heat. */
+  fpsCap: 'off' | '30' | '60' | '120'
   fpsOverlay: boolean
   /** THE RAIN ON THE CAR (oth/Drops.ts): the drops on its glass and its shell. 'auto': at ULTRA on a PC and a high-end
    *  phone; 'on' / 'off': wherever / nowhere. (The mud's wash is every device's, whatever this says.) */
@@ -62,8 +70,10 @@ export const DEFAULTS: Settings = {
   offroadAssist: true,
   quality: 'auto',
   antialias: 'auto',
-  resolution: 'auto',
-  upscale: 'off',
+  resolution: '100',
+  autoGrass: true,
+  api: 'auto',
+  fpsCap: 'off',
   fpsOverlay: false,
   rain: 'auto',
   sound: true,
@@ -90,6 +100,16 @@ export function loadSettings(): Settings {
     if (!s.paints || typeof s.paints !== 'object') s.paints = {}
     if (s.companion !== 'friend' && (s.companion !== 'enemy' || !WEAPONS_ON)) s.companion = 'off' // (no fights: features.ts)
     if (s.rain !== 'on' && s.rain !== 'off') s.rain = 'auto'
+    // (the GRAPHICS kept as set — 2026-12-10: an old 'auto' resolution is 100 %, the game no longer lowering it by itself)
+    if (!['100', '90', '75', '67', '50'].includes(s.resolution)) s.resolution = '100'
+    if (!['auto', 'off', '2', '4'].includes(s.antialias)) s.antialias = 'auto'
+    if (s.api !== 'webgpu' && s.api !== 'webgl2') s.api = 'auto'
+    if (!['off', '30', '60', '120'].includes(s.fpsCap)) s.fpsCap = 'off'
+    s.autoGrass = s.autoGrass !== false
+    // (UPSCALING (FSR) is gone from the settings — 2026-12-10, the user: "remove upscaling FSR, it must always be off";
+    //  a choice made before is dropped: never upscaled. ?fsr= stays a developer's A/B only)
+    delete (s as unknown as { upscale?: unknown }).upscale
+    delete (s as unknown as { dynamicRes?: unknown }).dynamicRes
     if (s.announcer !== 'female' && s.announcer !== 'off') s.announcer = 'male'
     if (s.flightAids !== 'standard' && s.flightAids !== 'off') s.flightAids = 'full'
     // (THE GRASS is the GLADE for everyone — 2026-12-03, the user: "remove the grass change in settings, our glade the
@@ -128,8 +148,11 @@ export function gameParams(): URLSearchParams {
   if (s.paints[s.car]) p.set('paint', s.paints[s.car].replace('#', ''))
   if (s.quality !== 'auto') p.set('tier', s.quality)
   if (s.antialias === 'off') p.set('aa', '0')
-  if (s.resolution !== 'auto') { p.set('dpr', 'fixed'); p.set('scale', s.resolution) }
-  if (s.upscale !== 'off') p.set('fsr', { quality: '0.77', balanced: '0.67', performance: '0.5' }[s.upscale])
+  else if (s.antialias !== 'auto') { p.set('aa', '1'); p.set('msaa', s.antialias) }
+  if (s.resolution !== '100') p.set('scale', s.resolution)
+  p.set('adaptive', s.autoGrass ? '1' : '0')
+  if (s.api !== 'auto') p.set('api', s.api)
+  if (s.fpsCap !== 'off') p.set('fpscap', s.fpsCap)
   if (s.fpsOverlay) p.set('stats', '1')
   if (s.rain !== 'auto') p.set('drops', s.rain === 'on' ? '1' : '0')
   p.set('gearbox', s.gearbox)

@@ -154,6 +154,20 @@ await b.close()
 const kept = await p.evaluate((ids) => ids.map((id) => window.__oth.crates.spots.find((s) => s.id === id)?.state), [A.id, B?.id].filter((v) => v !== undefined))
 check(kept.every((s) => s === 3), `a new page the same day: the ones taken are still gone (${kept.join(', ')})`)
 await b.close()
+// ---- 7b A NEW DAY while playing (the user, 2026-12-10: "make sure crates respawn every day"): the clock turned past
+//      UTC midnight — yesterday's crates put away, today's planned, one taken yesterday forgotten (a test drive's page)
+;({ b, p } = await open('&save=0'))
+const nd = await p.evaluate(async () => {
+  const K = window.__oth.crates, d0 = K.day, before = K.spots.map((s) => s.id + ':' + s.coins).join(',')
+  const s0 = K.spots[0]; s0.state = 3; K.taken.add(s0.id)
+  K.today = () => d0 + 1; K.dayT = 0
+  await new Promise((r) => setTimeout(r, 1500))
+  const after = K.spots.map((s) => s.id + ':' + s.coins).join(',')
+  return { d0, d1: K.day, n: K.spots.length, taken: K.taken.size, same: before === after, stuck: K.spots.filter((s) => s.state === 3).length, toast: document.querySelector('#oth-toast, .toast')?.textContent ?? '' }
+})
+console.log(`  a new day: ${nd.d0} → ${nd.d1}, ${nd.n} crates (another set: ${!nd.same}), taken today ${nd.taken}, any standing taken ${nd.stuck} — "${nd.toast.trim()}"`)
+check(nd.d1 === nd.d0 + 1 && nd.n >= 60 && !nd.same && nd.taken === 0 && nd.stuck === 0, 'a new day while playing: fresh crates, what was taken yesterday forgotten')
+await b.close()
 // ---- 9 the model by the rules: NOTHING IN ONE PLANE (scripts/oth/zfight.mjs over its triangles, 4 mm), NOTHING INSIDE
 //      OUT (every triangle wound the way its normal points; the whole a positive volume)
 ;({ b, p } = await open('&release=0&lean=0&save=0'))

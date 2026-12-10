@@ -14,4 +14,14 @@ export const WEAPONS_ON = false
  * taken out (a key, the wheel, a harness's ?ride=moto), its model never downloaded — ours or another player's avatar's
  * — and an old save that chose it starts in its car. Back on: true here (or ?moto=1 for a test).
  */
+/**
+ * THE OPENING FILM (2026-12-10, the user: "CrazyGames needs a player to start the game as soon as it loads, so showing
+ * the video is bad — comment it, don't load it too"): off, its code kept (Intro.ts, IntroScore.ts — docs/PLAN_intro.md).
+ * Off: a new game starts at once in play's first view (the knoll), Hank's helper after; the film's code is never
+ * downloaded (Intro and its score are imported only when it plays — main.ts beginFilm, Audio.score). Back on: true
+ * here. `?intro=1` plays it for a test — and the benchmark (Bench.ts), which measures through it.
+ */
+// (the benchmark's own switch read too: src/main.ts adds its intro=1 to the address after this is read)
+export const FILM_ON = false || (typeof location !== 'undefined' && (new URLSearchParams(location.search).get('intro') === '1' || new URLSearchParams(location.search).has('benchmark')))
+
 export const MOTO_ON = false || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('moto') === '1')

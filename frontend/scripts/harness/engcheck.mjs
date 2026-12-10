@@ -37,7 +37,7 @@ function load(car) {
   if (t.same) { f = t.same; t = JSON.parse(readFileSync(`public/oth/audio/engine/${f}.json`, 'utf8')) }
   const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', `public/oth/audio/engine/${f}.mp3`, '-ac', '1', '-ar', String(FS), '-f', 'f32le', '-'], { maxBuffer: 1 << 30 })
   const data = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length))
-  return { data, sr: FS, hop: t.hop, centre: t.centre, ratio: Float32Array.from(t.ratio), ok: Uint8Array.from(t.ok, (c) => +c), dir: Int8Array.from(t.dir, (c) => '-0+'.indexOf(c) - 1), level: Float32Array.from(t.level) }
+  return { data, sr: FS, hop: t.hop, centre: t.centre, f0: t.f0 ?? 30, ratio: Float32Array.from(t.ratio), ok: Uint8Array.from(t.ok, (c) => +c), dir: Int8Array.from(t.dir, (c) => '-0+'.indexOf(c) - 1), level: Float32Array.from(t.level) }
 }
 // the drive: [t, rpm (× of idle … redline), load, throttle, event]
 function drive(idle, red) {

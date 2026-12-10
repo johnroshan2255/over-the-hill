@@ -64,7 +64,7 @@ const before = await p.evaluate(() => {
   const at = o.shops.local(s, 0, 0, 17.5)
   c.physics.follow(at.x, at.z); c.sim.place(at.x, o.height(at.x, at.z) + 0.6, at.z, s.l.rot)
   c.damage.hit(0, 0.6, -2.1, 0, 0, 1, 12, 'crash'); c.damage.hit(0.8, 0.7, -1.5, -1, 0, 0.3, 9, 'crash')
-  return { cost: c.damage.cost, whole: c.damage.whole, kids: o.scene.children.length, coins: o.coins }
+  return { cost: c.damage.cost, whole: c.damage.whole, kids: o.scene.children.filter((c) => !c.userData.marker).length /* (the yellow circles of crates and places come and go as you move — Marker.ts) */, coins: o.coins }
 })
 check(!before.whole && before.cost > 0, `the car crashed: a ${before.cost} ◆ repair`)
 await sleep(2500)
@@ -152,7 +152,7 @@ console.log('\n— 5 · out of the garage —')
 await p.keyboard.press('Escape')
 await p.waitForFunction(() => !window.__oth.garage, { timeout: 20000, polling: 200 }).catch(() => {})
 await sleep(2000)
-const after = await p.evaluate(() => { const o = window.__oth, s = o.shops.list.find((q) => q.l.name === 'Summit Repairs'); return { kids: o.scene.children.length, grass: o.parts().grass.visible, terrain: !!o.parts().terrain.visible, busy: s.busy, door: s.door, held: o.car.held, focused: o.world?.focused } })
+const after = await p.evaluate(() => { const o = window.__oth, s = o.shops.list.find((q) => q.l.name === 'Summit Repairs'); return { kids: o.scene.children.filter((c) => !c.userData.marker).length /* (the yellow circles of crates and places come and go as you move — Marker.ts) */, grass: o.parts().grass.visible, terrain: !!o.parts().terrain.visible, busy: s.busy, door: s.door, held: o.car.held, focused: o.world?.focused } })
 check(after.kids === before.kids && after.grass && after.terrain, `the world drawn again: ${after.kids} scene children (${before.kids} before), the grass and the ground shown`)
 check(after.busy === 'free' && after.door === 0 && !after.held, `out on the apron: the door up, the circle free, the car ours (${JSON.stringify(after)})`)
 { const a = await p.evaluate(() => window.__oth.audio()); check(a.indoors === false, `the world heard again (indoors ${a.indoors})`) }

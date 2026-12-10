@@ -201,16 +201,24 @@ export class Landmarks {
   /** (read by scripts/harness/placecost.mjs) */
   buildings: Map<number, GFX.Group> | null = null
 
-  /** Discover what the car (x, z) has reached (checked twice a second). */
+  /** THE PLACES FOUND BY THEIR CIRCLE (PlaceMarks.ts — 2026-12-10, the user: "to discover, you need to go into that
+   *  circle"): true for a place found only so — not by coming near; null: every place by coming near (`?placemarks=0`). */
+  byCircle: ((l: Landmark) => boolean) | null = null
+  /** Discover what the car (x, z) has reached (checked twice a second) — the places without a circle. */
   update(dt: number, x: number, z: number): void {
     if ((this.checkT -= dt) > 0) return
     this.checkT = 0.5
     for (const l of this.list) {
-      if (this.found.has(l.id) || (l.x - x) ** 2 + (l.z - z) ** 2 > (l.r + 40) ** 2 || this.noFind?.(l)) continue
-      this.found.add(l.id)
-      try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.found])) } catch { /* (not kept) */ }
-      this.onDiscover?.(l, this.found.size, this.list.length)
+      if (this.found.has(l.id) || (l.x - x) ** 2 + (l.z - z) ** 2 > (l.r + 40) ** 2 || this.noFind?.(l) || this.byCircle?.(l)) continue
+      this.discover(l)
     }
+  }
+  /** `l` found here and now: kept, paid and told (onDiscover). */
+  discover(l: Landmark): void {
+    if (this.found.has(l.id)) return
+    this.found.add(l.id)
+    try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.found])) } catch { /* (not kept) */ }
+    this.onDiscover?.(l, this.found.size, this.list.length)
   }
 }
 

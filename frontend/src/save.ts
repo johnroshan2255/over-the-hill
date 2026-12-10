@@ -93,10 +93,10 @@ export function saveDamage(cars: Record<string, unknown>): void {
 // developer's perf marks, the players muted in chat. THE HELPERS SHOW AGAIN: the tour's, the tips' and How to play's
 // marks erased (kept "once a player" from 12-09 noon till now). THE SETTINGS: the game's own back to the defaults —
 // the car picked and its paints (a new game started in the last bought car and the start gave it free), the gearbox,
-// the aids, the companion…; the screen's and the sound's kept (quality, resolution, upscale, anti-aliasing, the fps
+// the aids, the companion…; the screen's and the sound's kept (quality, resolution, the grass thinning, the frame limit, the renderer, anti-aliasing, the fps
 // overlay, the rain's drops, sound, the announcer).
 const KEEP = ['overhill.player.v1', 'overhill.bot.v1', 'overhill.slot.', 'overhill.perfmarks.', 'overhill.settings.v1', 'oth.wgslFallback', 'oth.muted']
-const DEVICE: (keyof Settings)[] = ['quality', 'antialias', 'resolution', 'upscale', 'fpsOverlay', 'rain', 'sound', 'announcer']
+const DEVICE: (keyof Settings)[] = ['quality', 'antialias', 'resolution', 'autoGrass', 'fpsCap', 'api', 'fpsOverlay', 'rain', 'sound', 'announcer']
 export function eraseProgress(): void {
   try {
     // (the keys listed FIRST, then removed: an index walked while removing skips some — the order isn't kept)

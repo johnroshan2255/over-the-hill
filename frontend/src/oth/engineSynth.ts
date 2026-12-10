@@ -76,8 +76,10 @@ class EngineCore {
     this.dc1 = 0; this.dcY = 0; this.lpA = 0; this.lpB = 0; this.hp1 = 0; this.whine = 0
     this.setVoice(null)
     // the RECORDING (setRec): its grains, the share it has (0 cranking → 1 running), the synth's share above its revs
-    this.rec = null; this.recIn = 0; this.mixS = 0; this.gNext = 0; this.lastEnd = -1
-    this.grains = [0, 1, 2, 3].map(() => ({ on: false, pos: 0, t: 0, len: 0 }))
+    this.rec = null; this.recIn = 0; this.mixS = 0; this.gNext = 0; this.cur = null
+    // the LOOP BANK (setBank): loops at fixed revs, on and off the throttle — over the recording when it has one
+    this.bank = null; this.onK = 0
+    this.grains = [0, 1, 2, 3].map(() => ({ on: false, pos: 0, t: 0, len: 0, rate: 1, coh: false }))
   }
   rand() { let s = this.seed; s ^= s << 13; s ^= s >>> 17; s ^= s << 5; this.seed = s >>> 0; return this.seed / 4294967296 }
   noise() { return this.rand() * 2 - 1 }
@@ -120,15 +122,48 @@ class EngineCore {
     const sorted = okIdx.map((i) => r.ratio[i])
     this.rec = { ...r, n, okIdx, sorted, run, lv, top: sorted.length ? sorted[Math.floor(sorted.length * 0.98)] : 1 }
     for (const g of this.grains) g.on = false
-    this.gNext = 0; this.lastEnd = -1
+    this.gNext = 0; this.cur = null
+  }
+  /** THE LOOP BANK (2026-12-10 — the user: "the engine sound is real shit … buy a loop pack"): the way a driving game
+   *  plays an engine — seamless LOOPS each recorded at one steady rpm, ON the throttle (under load) and OFF it (the
+   *  overrun); the two loops either side of the sim's rpm crossfaded (equal power, by the rpm's log between theirs),
+   *  each read at the rate that puts its rpm on the sim's (0.5 … 2), the on and off sets blended by the load. Nothing
+   *  jumps: a loop plays on round itself, its place kept while it's out of the mix. b: { loops: [{ rpm, on, off }]
+   *  (Float32Array; off may be null — then on stands for both), sr, gain } */
+  setBank(b) {
+    if (!b || !b.loops || !b.loops.length) { this.bank = null; return }
+    const loops = b.loops.slice().sort((x, y) => x.rpm - y.rpm).map((l) => ({ rpm: l.rpm, on: l.on, off: l.off || l.on, pOn: 0, pOff: 0 }))
+    this.bank = { loops, sr: b.sr, gain: b.gain || 1 }
+  }
+  loopRead(l, which, rate) {
+    const d = which ? l.on : l.off, n = d.length
+    let p = which ? l.pOn : l.pOff
+    const i = Math.floor(p), t = p - i, a = d[i % n], c = d[(i + 1) % n]
+    p += rate; if (p >= n) p -= n
+    if (which) l.pOn = p; else l.pOff = p
+    return a + (c - a) * t
+  }
+  bankSample(rpm, load) {
+    const B = this.bank, L = B.loops, k = B.sr / this.fs
+    // (on / off the throttle, eased: a lift or a change of gear is heard as the overrun, then the pull again)
+    this.onK += ((load > 0.05 ? Math.min(1, 0.35 + load) : 0) - this.onK) * 0.0015
+    let j = 0
+    while (j < L.length - 1 && L[j + 1].rpm <= rpm) j++
+    const lo = L[j], hi = L[Math.min(L.length - 1, j + 1)]
+    const t = hi === lo ? 0 : Math.max(0, Math.min(1, Math.log(Math.max(rpm, 1) / lo.rpm) / Math.log(hi.rpm / lo.rpm)))
+    let y = 0
+    for (const [l, w] of [[lo, Math.cos(1.5707963 * t)], [hi, Math.sin(1.5707963 * t)]]) {
+      if (w < 0.001) continue
+      const rate = Math.max(0.5, Math.min(2, rpm / l.rpm)) * k
+      const on = this.onK > 0.001 ? this.loopRead(l, 1, rate) : 0, off = this.onK < 0.999 ? this.loopRead(l, 0, rate) : 0
+      y += w * (on * Math.sin(1.5707963 * this.onK) + off * Math.cos(1.5707963 * this.onK))
+    }
+    return y * B.gain
   }
   /** the frame for a grain at the ratio rr, the revs' way wanted (want: +1 / −1 / 0) */
   pickFrame(rr, want, need) {
     const R = this.rec, S = R.sorted, I = R.okIdx
     if (!S.length) return -1
-    // carried on: the frame the last grain ended at, if it still fits (±4 %, its way, room ahead)
-    const j = this.lastEnd
-    if (j >= 0 && j < R.n && R.ok[j] && R.run[j] >= need && Math.abs(Math.log(R.ratio[j] / rr)) < 0.04 && (!want || R.dir[j] === want || R.dir[j] === 0)) return j
     let lo = 0, hi = S.length
     while (lo < hi) { const m = (lo + hi) >> 1; if (S[m] < rr) lo = m + 1; else hi = m }
     let best = -1, bs = Infinity
@@ -140,25 +175,64 @@ class EngineCore {
     }
     return best
   }
+  /** the recording's frame under a grain now */
+  frameOf(g) { const R = this.rec; return Math.max(0, Math.min(R.n - 1, Math.round((g.pos / R.sr - R.centre) / R.hop))) }
+  /** the recording read between its samples */
+  at(x) { const d = this.rec.data, p = Math.floor(x); if (p < 0 || p + 1 >= d.length) return 0; return d[p] + (d[p + 1] - d[p]) * (x - p) }
+  /** the playback rate that puts frame f's pitch on the rpm */
+  rateAt(f, rpm) { return Math.max(0.45, Math.min(2.6, rpm / Math.max(60, this.rec.ratio[f] * this.idle))) }
+  /** WHERE A JUMP LANDS (2026-12-10 — the user: "the cars' sound is really bad … on any PC"): a new grain crossfaded
+   *  over the one playing must be IN STEP with it, or the two cancel and reinforce by turns — the comb filter's warble,
+   *  nine times a second. As WSOLA does: from the frame picked, the start within one engine cycle either way whose next
+   *  12 ms look most like what the playing grain is about to play (normalized correlation, every 4th sample). Returns
+   *  the start (samples) and how alike the two are (−1 … 1). */
+  align(cur, p0, rate, f) {
+    const R = this.rec, sr = R.sr, M = 96, step = (0.012 / M) * sr
+    const ref = this.ref ??= new Float32Array(M)
+    let er = 0
+    for (let k = 0; k < M; k++) { const v = this.at(cur.pos + k * step * cur.rate); ref[k] = v; er += v * v }
+    if (er < 1e-9) return [p0, 0]
+    const P = Math.min(0.04 * sr, sr / Math.max(8, (R.f0 || 30) * R.ratio[f])), dstep = Math.max(1, P / 160)
+    let best = p0, bc = -2
+    for (let dl = -P; dl <= P; dl += dstep) {
+      const q = p0 + dl
+      if (q < 0 || q + M * step * rate + 2 >= R.data.length) continue
+      let xy = 0, yy = 0
+      for (let k = 0; k < M; k++) { const v = this.at(q + k * step * rate); xy += ref[k] * v; yy += v * v }
+      const c = yy > 1e-9 ? xy / Math.sqrt(er * yy) : -1
+      if (c > bc) (bc = c), (best = q)
+    }
+    return [best, bc]
+  }
   recSample(rpm, on, dt) {
     const R = this.rec, fs = this.fs, X = 0.03
     const rr0 = rpm / Math.max(200, this.idle), rr = Math.min(rr0, R.top)
     this.mixS = Math.max(0, Math.min(0.5, (rr0 / R.top - 1.3) / 0.8)) // (its own top pitched up to ×1.3 first)
-    // a new grain when the last is into its fade
+    // the next grain due (the one playing into its fade)
     this.gNext -= dt
     if (this.gNext <= 0) {
-      const g = this.grains.find((x) => !x.on)
-      if (g) {
-        const len = 0.11 + 0.05 * this.rand(), need = Math.ceil(len / R.hop)
-        const want = this.load > 0.25 && this.thr > 0.2 ? 1 : this.thr < 0.05 && rr0 > 1.3 ? -1 : 0
-        const i = this.pickFrame(rr, want, need)
-        if (i >= 0) {
-          g.on = true; g.t = 0; g.len = len
-          g.pos = (i * R.hop + R.centre) * R.sr
-          this.lastEnd = -1
-        }
+      const len = 0.11 + 0.05 * this.rand(), need = Math.ceil(len / R.hop)
+      const want = this.load > 0.25 && this.thr > 0.2 ? 1 : this.thr < 0.05 && rr0 > 1.3 ? -1 : 0
+      const cur = this.cur && this.cur.on ? this.cur : null, j = cur ? this.frameOf(cur) : -1
+      if (cur && R.ok[j] && R.run[j] >= need && Math.abs(Math.log(R.ratio[j] / rr)) < 0.04 && (!want || R.dir[j] === want || R.dir[j] === 0)) {
+        // CARRIED ON: the recording where it is still fits the revs — it plays on; nothing crossfaded, nothing to warble
+        cur.len += len - X
         this.gNext = len - X
-      } else this.gNext = 0.005
+      } else {
+        const g = this.grains.find((x) => !x.on)
+        const i = g ? this.pickFrame(rr, want, need) : -1
+        if (g && i >= 0) {
+          const rate = this.rateAt(i, rpm)
+          let pos = (i * R.hop + R.centre) * R.sr, c = 0
+          if (cur) [pos, c] = this.align(cur, pos, rate, i)
+          // (in step: the two summed in amplitude — sin² / cos², a steady level; not alike: in power — sin / cos)
+          const coh = !!cur && c > 0.5
+          if (cur) cur.coh = coh
+          g.on = true; g.t = 0; g.len = len; g.pos = pos; g.rate = rate; g.coh = coh
+          this.cur = g
+          this.gNext = len - X
+        } else this.gNext = 0.005
+      }
     }
     // the sim's loudness: up with the revs, up under load (1 = the idle's, as the recording was levelled)
     const span = Math.max(1, (this.red - this.idle)), lvT = (1 + 2.2 * Math.min(1.2, Math.max(0, rpm - this.idle) / span)) * (0.7 + 0.6 * on)
@@ -167,15 +241,16 @@ class EngineCore {
       if (!g.on) continue
       const fi = (g.pos / R.sr - R.centre) / R.hop, f = Math.max(0, Math.min(R.n - 1, Math.floor(fi))), f1 = Math.min(R.n - 1, f + 1), ft = Math.max(0, Math.min(1, fi - f))
       const ratio = R.ratio[f] + (R.ratio[f1] - R.ratio[f]) * ft, lev = R.lv[f] + (R.lv[f1] - R.lv[f]) * ft
-      const rate = Math.max(0.45, Math.min(2.6, rpm / Math.max(60, ratio * this.idle)))
+      g.rate = Math.max(0.45, Math.min(2.6, rpm / Math.max(60, ratio * this.idle)))
       const p = Math.floor(g.pos), pt = g.pos - p, d = R.data
       if (p + 1 >= d.length) { g.on = false; continue }
       const x = d[p] + (d[p + 1] - d[p]) * pt
-      const u = g.t < X ? g.t / X : g.t > g.len - X ? (g.len - g.t) / X : 1
-      y += x * Math.sin(1.5707963 * Math.max(0, u)) * Math.max(0.25, Math.min(4, lvT / lev))
-      g.pos += rate * R.sr / fs
+      const u = Math.max(0, g.t < X ? g.t / X : g.t > g.len - X ? (g.len - g.t) / X : 1)
+      const w = Math.sin(1.5707963 * u)
+      y += x * (g.coh ? w * w : w) * Math.max(0.25, Math.min(4, lvT / lev))
+      g.pos += g.rate * R.sr / fs
       g.t += dt
-      if (g.t >= g.len) { g.on = false; this.lastEnd = Math.min(R.n - 1, Math.round((g.pos / R.sr - R.centre) / R.hop)) }
+      if (g.t >= g.len) g.on = false
     }
     return y
   }
@@ -268,14 +343,15 @@ class EngineCore {
       y = Math.tanh(1.5 * y) / 1.5
       // THE RECORDING over the synth: none while the starter cranks (the synth's crank), in as it catches, out as it
       // runs down; above the recording's revs the synth under it
-      if (this.rec) {
+      if (this.rec || this.bank) {
         const want = this.mode === 'run' ? 1 : this.mode === 'catch' ? Math.min(1, this.modeT / 0.6) : this.mode === 'stop' ? Math.min(1, rpm / Math.max(1, 0.6 * this.idle)) : 0
         this.recIn += (want - this.recIn) * (1 - Math.exp(-dt / 0.05))
-        const r = this.recIn > 0.001 || this.mode === 'run' ? this.recSample(rpm, on, dt) : 0
+        const r = this.recIn > 0.001 || this.mode === 'run' ? (this.bank ? this.bankSample(rpm, this.load) : this.recSample(rpm, on, dt)) : 0
+        if (this.bank) this.mixS = 0
         y = y * (1 - this.recIn * (1 - this.mixS)) + REC_K * r * this.recIn * (1 - this.mixS)
       }
       // a gear change: the drive dips for a moment
-      if (this.dip > 0.001) { y *= 1 - 0.6 * this.dip; this.dip *= Math.exp(-dt / 0.09) }
+      if (this.dip > 0.001) { y *= 1 - (this.bank ? 0.15 : 0.6) * this.dip; this.dip *= Math.exp(-dt / 0.09) }
       const d = y - this.dc1 + 0.995 * this.dcY; this.dc1 = y; this.dcY = d
       out[s] = d
     }
@@ -290,6 +366,7 @@ if (typeof registerProcessor === 'function') {
         const m = e.data
         if (m.voice) this.core.setVoice(m.voice)
         if ('rec' in m) this.core.setRec(m.rec)
+        if ('bank' in m) this.core.setBank(m.bank)
         if (m.set) this.core.set(m.set[0], m.set[1], m.set[2], m.set[3], m.set[4])
         if (m.event) this.core.event(m.event)
       }

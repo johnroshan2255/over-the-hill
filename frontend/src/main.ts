@@ -19,13 +19,26 @@ import { isMobileDevice } from './rendering/quality/DeviceProfile'
  * Straight into the game (no title): a dev / shot-harness URL (?tier= ?drive= ?x= …), or APPLY & RESTART / CONTINUE
  * after a reload (save.ts `requestContinue`).
  */
+// THE BENCHMARK (oth/Bench.ts — ?benchmark=1 | gpu): a fresh game every run — nothing loaded or saved, the opening film,
+// no companion, tour, tips or race offers, no frame-rate limit; the player's graphics settings kept
+{
+  const u = new URLSearchParams(location.search)
+  if (u.has('benchmark')) {
+    for (const [k, v] of [['save', '0'], ['intro', '1'], ['companion', 'off'], ['solorace', '0'], ['tour', '0'], ['fpscap', '0'], ['ride', 'car']]) u.set(k, v)
+    // (a CONTINUE left asked for in this tab — a setting's APPLY & RESTART — never taken: it loaded the saved game, away
+    //  from the start, and the film never played — 2026-12-10, the user's run measured the drive alone)
+    try { sessionStorage.removeItem('overhill.continue') } catch { /* (none) */ }
+    u.delete('coop')
+    history.replaceState(null, '', `${location.pathname}?${u}${location.hash}`)
+  }
+}
 const url = new URLSearchParams(location.search)
 const status = document.getElementById('status')!
 // (overhill.direct: once, straight in — a setting changed on the title that builds the world differently, oth/main.ts)
 // (a NEW GAME asked for on the title — save.ts: the progress erased before anything reads it, and straight in)
 const erased = eraseRequested()
 const directOnce = (() => { try { const d = sessionStorage.getItem('overhill.direct') === '1'; sessionStorage.removeItem('overhill.direct'); return d } catch { return false } })()
-const direct = ['tier', 'play', 'drive', 'x', 'z', 'hour', 'coop', 'at'].some((k) => url.has(k)) || continueRequested() || !!coopRequested() || directOnce || erased // (?coop=: into a co-op world)
+const direct = ['tier', 'play', 'drive', 'x', 'z', 'hour', 'coop', 'at', 'benchmark'].some((k) => url.has(k)) || continueRequested() || !!coopRequested() || directOnce || erased // (?coop=: into a co-op world)
 
 const MAP = asset('oth/valley')
 const MAP_FILES = ['meta.json', 'height.pk', 'far.pk', 'mask.pk', 'trail.pk', 'mud.pk'] // (the packed grids — scripts/oth/pack.mjs)

@@ -6,7 +6,7 @@ import keyArtSmall from '../assets/ui/key-art-sm.jpg'
 import keyArtAvif from '../assets/ui/key-art.avif'
 import keyArtLargeAvif from '../assets/ui/key-art-lg.avif'
 import keyArtSmallAvif from '../assets/ui/key-art-sm.avif'
-import { loadJournal, saveJournal, type Journal } from '../journal'
+import { loadJournal, NEW_COINS, NEW_KITS, saveJournal, type Journal } from '../journal'
 import { loadProgress, type Progress } from '../save'
 import { DEFAULTS, loadSettings, saveSettings, type CarId, type RideId, type Settings } from '../settings'
 import { type Account, accountSlot, COOP_ON, ApiError, createWorld, defaultName, enterWorld, findPublic, friendsSessions, joinWorld, listWorlds, loadAccount, type SessionKind, signIn, type WorldRow } from '../net/api'
@@ -83,17 +83,20 @@ export interface OnlineInfo {
   /** An event can be started here by us (the host of a session of their own, two or more in) — docs/EVENTS.md. */
   canCall: boolean
 }
-const KIND_NAME: Record<string, string> = { public: 'Public session', friends: 'Closed friend session', invite: 'Invite-only session', solo: 'Solo session' }
+// (plain words — 2026-12-11, the user: "make these menus simple and easy so anyone will understand")
+const KIND_NAME: Record<string, string> = { public: 'Open game', friends: 'Friends game', invite: 'Private game', solo: 'Solo game' }
 
 type Screen = 'main' | 'settings' | 'journal' | 'coop' | 'online'
 interface Opt<T> { v: T; label: string }
 interface Choice<K extends keyof Settings = keyof Settings> { key: K; label: string; help: string; options: Opt<Settings[K]>[] }
 
 const GRAPHICS: Choice[] = [
-  { key: 'quality', label: 'Quality', help: 'How much the world draws: grass, trees, draw distance. Auto picks the best for this device.', options: [{ v: 'auto', label: 'Auto' }, { v: 'low', label: 'Low' }, { v: 'medium', label: 'Medium' }, { v: 'high', label: 'High' }, { v: 'ultra', label: 'Ultra' }] },
-  { key: 'antialias', label: 'Anti-aliasing', help: 'Smooth edges (MSAA). Off is faster on weak GPUs, with sharper stair-steps.', options: [{ v: 'auto', label: 'Auto' }, { v: 'off', label: 'Off' }] },
-  { key: 'resolution', label: 'Resolution', help: 'Auto: full resolution (a phone lowers it only when it slows down). A fixed scale renders fewer pixels: faster, softer.', options: [{ v: 'auto', label: 'Auto' }, { v: '100', label: '100%' }, { v: '75', label: '75%' }, { v: '50', label: '50%' }] },
-  { key: 'upscale', label: 'Upscaling (FSR)', help: 'AMD FSR 1: the world drawn at fewer pixels, then upscaled and sharpened. Helps when the GPU is the limit (phones, Chromebooks, 4K screens). Quality 77%, Balanced 67%, Performance 50%.', options: [{ v: 'off', label: 'Off' }, { v: 'quality', label: 'Quality' }, { v: 'balanced', label: 'Balanced' }, { v: 'performance', label: 'Perf' }] },
+  { key: 'quality', label: 'Quality', help: 'How much the world draws: grass, trees, draw distance. Auto: Ultra, made lighter by itself on a phone or integrated graphics. A level picked here is kept as picked on every device. Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'low', label: 'Low' }, { v: 'medium', label: 'Medium' }, { v: 'high', label: 'High' }, { v: 'ultra', label: 'Ultra' }] },
+  { key: 'antialias', label: 'Anti-aliasing', help: 'Smooth edges (MSAA). Auto: 4× on a PC, 2× on a laptop\'s or Chromebook\'s integrated graphics, off on a phone. 2× is lighter than 4×; Off is fastest, with sharper stair-steps. (WebGPU has only 4×: 2× there draws 4×.) Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'off', label: 'Off' }, { v: '2', label: '2×' }, { v: '4', label: '4×' }] },
+  { key: 'resolution', label: 'Resolution', help: 'The share of the screen\'s pixels the world is drawn at — always this; the game never lowers it by itself. Fewer pixels: faster, softer.', options: [{ v: '100', label: '100%' }, { v: '90', label: '90%' }, { v: '75', label: '75%' }, { v: '67', label: '67%' }, { v: '50', label: '50%' }] },
+  { key: 'autoGrass', label: 'Grass thinning', help: 'Auto: when the game runs under ~52 fps the grass gets thinner by itself — fewer tufts, each a little wider, so the ground stays covered — and thick again when it is fast. Nothing else is ever changed by itself. Off: the grass as the Quality draws it, always.', options: [{ v: true, label: 'Auto' }, { v: false, label: 'Off' }] },
+  { key: 'fpsCap', label: 'Frame-rate limit', help: 'The most frames a second the game draws. Off: as many as the screen shows. A limit keeps a laptop cooler and quieter and a phone from heating up.', options: [{ v: 'off', label: 'Off' }, { v: '30', label: '30' }, { v: '60', label: '60' }, { v: '120', label: '120' }] },
+  { key: 'api', label: 'Renderer', help: 'Auto: WebGPU on a desktop, WebGL 2 on phones and integrated graphics. Pick one if the other draws wrongly or slowly on this computer. Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'webgpu', label: 'WebGPU' }, { v: 'webgl2', label: 'WebGL 2' }] },
   { key: 'rain', label: 'Rain on the car', help: 'Water drops on the car\'s glass and paint in the rain — running down the windows, cleared by the wipers (P). Auto: on a PC and on a high-end phone, at Ultra. On: on this device whatever it is (a slower phone loses some frames while it rains). Off: never. Mud washes off in the rain on every device either way.', options: [{ v: 'auto', label: 'Auto' }, { v: 'on', label: 'On' }, { v: 'off', label: 'Off' }] },
   { key: 'fpsOverlay', label: 'FPS overlay', help: 'Frame rate, frame time and draw counts in the corner (also F3 in game).', options: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
 ] as Choice[]
@@ -119,7 +122,7 @@ const KEYS: [string, string][] = [
   ['C', 'Camp: pitch / rest'], ['B', 'Build (co-op): mark your land'], ['1 / 2', 'Overlander 4×4 / Sierra K'], ['L', 'Lights'], ['N', 'Minimap'], ['Tab', 'Map'], ['V', 'Free camera'], ['+ −', 'Zoom'], ['G', 'Time of day'], ['Shift + G', 'Weather'], ['M', 'Sound'], ['F3', 'Stats'], ['Q', 'Action wheel'], ['Esc', 'Pause'],
 ]
 
-const TABS: Record<Exclude<Screen, 'main'>, string[]> = { settings: ['Graphics', 'Audio', 'Play', 'Co-op', 'Controls'], journal: ['Journal'], coop: ['Sessions'], online: ['Players', 'Session'] }
+const TABS: Record<Exclude<Screen, 'main'>, string[]> = { settings: ['Graphics', 'Audio', 'Play', 'Multiplayer', 'Controls'], journal: ['Journal'], coop: ['Play together'], online: ['Players', 'Session'] }
 
 export class Menu {
   readonly root = document.createElement('div')
@@ -257,14 +260,15 @@ export class Menu {
       { label: 'Garage', go: () => this.openGarage() },
       { label: 'Settings', go: () => this.open('settings') },
       { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
-      ...(COOP_ON ? [{ label: 'Co-op', note: 'with friends', go: () => void this.openCoop() }] : []),
+      ...(COOP_ON ? [{ label: 'Multiplayer', note: 'play online', go: () => void this.openCoop() }] : []),
       ...(this.h.onHowTo ? [{ label: 'How to play', go: () => this.h.onHowTo?.() }] : []),
     ]
   }
 
   /** Anything a new game would erase: a journey, money, a car bought, a region unlocked, a place found. */
   private hasProgress(): boolean {
-    return !!this.progress || this.j.coins > 0 || !!this.j.cars?.length || (this.j.kits ?? 0) > 0 || this.counted('oth.regions.') > 0 || this.counted('oth.found.') > 0
+    // (a new player's own ◆ 100 and 2 kits — journal.ts NEW_COINS / NEW_KITS — are nothing to lose: more than that is)
+    return !!this.progress || this.j.coins !== NEW_COINS || !!this.j.cars?.length || (this.j.kits ?? 0) !== NEW_KITS || this.counted('oth.regions.') > 0 || this.counted('oth.found.') > 0
   }
   /** How many ids are kept under every key starting `prefix` (all the worlds'). */
   private counted(prefix: string): number {
@@ -399,8 +403,9 @@ export class Menu {
     const scr = this.screen as Exclude<Screen, 'main'>
     const tabs = TABS[scr]
     const head = el('div', 'oh-head', [
-      el('h2', '', [scr === 'journal' ? 'Journal' : scr === 'coop' ? 'Co-op' : scr === 'online' ? 'Online' : 'Settings']),
-      el('div', 'oh-tabs', tabs.map((t, i) => {
+      el('h2', '', [scr === 'journal' ? 'Journal' : scr === 'coop' ? 'Multiplayer' : scr === 'online' ? 'Online' : 'Settings']),
+      // (one tab only — MULTIPLAYER: no tab beside the heading, it said nothing more)
+      el('div', 'oh-tabs', (scr === 'coop' ? [] : tabs).map((t, i) => {
         const b = el('button', 'oh-tab' + (i === this.tab ? ' sel' : ''), [t])
         b.addEventListener('click', () => { this.tab = i; this.sel = 0; this.render() })
         return b
@@ -416,10 +421,10 @@ export class Menu {
   private body(): [HTMLElement, HTMLElement] {
     const t = TABS[this.screen as Exclude<Screen, 'main'>][this.tab]
     if (t === 'Journal') return this.journal()
-    if (t === 'Sessions') return this.coop()
+    if (t === 'Play together') return this.coop()
     if (t === 'Players' || t === 'Session') return this.online()
     if (t === 'Controls') return [el('div', 'oh-list', [el('div', 'oh-side', [el('div', 'oh-keys', KEYS.flatMap(([k, d]) => [el('kbd', '', [k]), el('span', '', [d])]))])]), el('div', 'oh-side', [el('h4', '', ['Controls']), el('p', '', [`Keyboard, or the on-screen pads on a touch screen. The round button top right (Q) opens the action wheel: pause, map, minimap, ${MOTO_ON ? 'bike, ' : ''}winch, reset, lights, time, weather, sound. A gamepad comes later.`])])]
-    const rows = t === 'Graphics' ? GRAPHICS : t === 'Co-op' ? COOP : t === 'Play' ? PLAY : AUDIO
+    const rows = t === 'Graphics' ? GRAPHICS : t === 'Multiplayer' ? COOP : t === 'Play' ? PLAY : AUDIO
     this.sel = Math.min(this.sel, rows.length - 1)
     const list = el('div', 'oh-list', rows.map((c, i) => this.row(c, i)))
     const c = rows[this.sel]
@@ -528,7 +533,7 @@ export class Menu {
     void this.coopRun(busy, async () => {
       const a = await this.coopAccount()
       const w = await get(a)
-      if (w.visibility !== 'public' && w.online >= w.rules.max_players) throw new Error(w.visibility === 'solo' ? 'Your solo session is open in another tab' : `That session is full (${w.online} / ${w.rules.max_players})`)
+      if (w.visibility !== 'public' && w.online >= w.rules.max_players) throw new Error(w.visibility === 'solo' ? 'Your solo game is open in another tab' : `That game is full (${w.online} / ${w.rules.max_players})`)
       this.co.busy = 'Starting'
       this.render()
       this.h.onCoop?.(w.id, w.visibility)
@@ -550,24 +555,27 @@ export class Menu {
     this.coopIn('Joining', (a) => joinWorld(a, code))
   }
 
-  /** THE ROWS: 0 name · 1 public · 2 invite-only · 3 friends · 4 solo · 5 code · friends' sessions · yours. */
+  /** THE ROWS (SIMPLE — 2026-12-11, the user: "rename co-op to multiplayer, make these menus simple and easy so anyone
+   *  will understand"): 0 name · 1 QUICK JOIN · 2 HOST A GAME (a code) · 3 JOIN A FRIEND (the code) · then friends'
+   *  games and yours. The closed-friends and solo-on-the-server kinds are no longer offered here (their code kept:
+   *  a friends' game still shows in the list to drop into; PLAY on the title is the solo game). */
   private static readonly HOST: [string, SessionKind, string, string][] = [
-    ['Find a public session', 'public', 'Join players online', 'You are put in the public session with the most players that still has room — a new one if every one is full. Anyone can be put in with you.'],
-    ['Invite-only session', 'invite', 'Host · a code', 'A session of your own. Only players you give its 6-letter code to can join — the code shows in the game (top right) and in the pause menu’s ONLINE.'],
-    ['Closed friend session', 'friends', 'Host · friends', 'A session your friends can drop into from their own CO-OP screen (FRIENDS’ SESSIONS) — no code needed. Your friends are the players you have shared a session with by its code.'],
-    ['Solo session', 'solo', 'Just you', 'Your own valley on the server: mark your land, gather and build — nobody else can come in.'],
+    ['Quick join', 'public', 'Play with anyone', 'Jump into a game with other players online. The fastest way to play together.'],
+    ['Host a game', 'invite', 'Get a code', 'Start your own game. You get a 6-letter code (top right in the game) — send it to your friends so they can join you.'],
   ]
-  private coopRows(): number { return 6 + this.co.friends.length + this.co.worlds.length }
+  private static readonly CODE_ROW = 1 + Menu.HOST.length
+  private static readonly LIST0 = Menu.CODE_ROW + 1
+  private coopRows(): number { return Menu.LIST0 + this.co.friends.length + this.co.worlds.length }
 
   private coopGo(i: number): void {
     if (this.co.busy) return
     if (i === 0) (this.view.querySelector('.oh-in-name') as HTMLInputElement | null)?.focus()
-    else if (i >= 1 && i <= 4) { const [, k] = Menu.HOST[i - 1]; if (k === 'public') this.coopIn('Finding a session', (a) => findPublic(a)); else this.coopHost(k) }
-    else if (i === 5) { if (this.co.code.trim().length === 6) this.coopJoin(); else (this.view.querySelector('.oh-in-code') as HTMLInputElement | null)?.focus() }
+    else if (i >= 1 && i < Menu.CODE_ROW) { const [, k] = Menu.HOST[i - 1]; if (k === 'public') this.coopIn('Finding a game', (a) => findPublic(a)); else this.coopHost(k) }
+    else if (i === Menu.CODE_ROW) { if (this.co.code.trim().length === 6) this.coopJoin(); else (this.view.querySelector('.oh-in-code') as HTMLInputElement | null)?.focus() }
     else {
-      const f = this.co.friends[i - 6]
+      const f = this.co.friends[i - Menu.LIST0]
       if (f) { this.coopIn('Joining', (a) => enterWorld(a, f.id)); return }
-      const w = this.co.worlds[i - 6 - this.co.friends.length]
+      const w = this.co.worlds[i - Menu.LIST0 - this.co.friends.length]
       if (w) this.coopIn('Starting', (a) => enterWorld(a, w.id))
     }
   }
@@ -600,22 +608,21 @@ export class Menu {
     const rows: HTMLElement[] = [
       row(0, [el('span', '', ['Your name']), el('span', 'oh-val', [nameIn])], false),
       ...Menu.HOST.map(([label, , note], k) => row(1 + k, [el('span', '', [label]), el('span', 'oh-val', [el('b', '', [note])])])),
-      row(5, [el('span', '', ['Join with a code']), el('span', 'oh-val', [codeIn, joinB])], false),
-      ...(co.friends.length ? [el('div', 'oh-sub', ["Friends' sessions"]), ...co.friends.map((w, k) => session(w, 6 + k, true))] : []),
-      el('div', 'oh-sub', [co.worlds.length ? 'Your sessions' : co.account ? 'No sessions of your own yet' : 'Pick one above to begin']),
-      ...co.worlds.map((w, k) => session(w, 6 + co.friends.length + k, false)),
+      row(Menu.CODE_ROW, [el('span', '', ['Join a friend']), el('span', 'oh-val', [codeIn, joinB])], false),
+      ...(co.friends.length ? [el('div', 'oh-sub', ['Friends playing']), ...co.friends.map((w, k) => session(w, Menu.LIST0 + k, true))] : []),
+      ...(co.worlds.length ? [el('div', 'oh-sub', ['Your games']), ...co.worlds.map((w, k) => session(w, Menu.LIST0 + co.friends.length + k, false))] : []),
     ]
     // (the side: what the row picked means — a session: its code to share, who's in)
     const i = this.sel
-    const w = i >= 6 ? (co.friends[i - 6] ?? co.worlds[i - 6 - co.friends.length]) : null
-    const friend = i >= 6 && i < 6 + co.friends.length
+    const w = i >= Menu.LIST0 ? (co.friends[i - Menu.LIST0] ?? co.worlds[i - Menu.LIST0 - co.friends.length]) : null
+    const friend = i >= Menu.LIST0 && i < Menu.LIST0 + co.friends.length
     const side = el('div', 'oh-side', [
       ...(w ? [el('h4', '', [w.name]), el('p', 'oh-kind', [`${KIND_NAME[w.visibility] ?? ''}${friend ? ` · hosted by ${w.owner_name}` : ''}`]),
         ...(w.visibility === 'invite' || w.visibility === 'friends' ? [el('div', 'oh-bigcode', [w.code])] : []),
-        el('p', '', [`${w.online ? `${w.online} playing now.` : 'Nobody in right now.'} ${w.visibility === 'invite' ? 'Share the code: your friends type it under JOIN WITH A CODE.' : ''} Enter to drive in.`])]
-        : i >= 1 && i <= 4 ? [el('h4', '', [Menu.HOST[i - 1][0]]), el('p', '', [Menu.HOST[i - 1][3]])]
-        : i === 5 ? [el('h4', '', ['Join with a code']), el('p', '', ["Type the 6-letter code of a friend's session — it shows top right in their game and in their pause menu's ONLINE."])]
-        : [el('h4', '', ['Co-op']), el('p', '', ['Drive the valley with other players: everyone in their own car, everyone sees everyone. Get in beside them as a passenger (F by their car), mark your land and build on it.'])]),
+        el('p', '', [`${w.online ? `${w.online} playing now.` : 'Nobody in right now.'} ${w.visibility === 'invite' ? 'Send this code to your friends — they type it in JOIN A FRIEND.' : ''} Press Enter to play.`])]
+        : i >= 1 && i < Menu.CODE_ROW ? [el('h4', '', [Menu.HOST[i - 1][0]]), el('p', '', [Menu.HOST[i - 1][3]])]
+        : i === Menu.CODE_ROW ? [el('h4', '', ['Join a friend']), el('p', '', ["Got a code from a friend? Type it here and press JOIN. (It's 6 letters and numbers, shown top right in their game.)"])]
+        : [el('h4', '', ['Multiplayer']), el('p', '', ['Drive the valley together with other players — up to 4 in a game. Pick one on the left.'])]),
       ...(co.busy ? [el('p', 'oh-note', [`${co.busy}…`])] : co.msg ? [el('p', co.err ? 'oh-note oh-err' : 'oh-note', [co.msg])] : []),
     ])
     return [el('div', 'oh-list', rows), side]
@@ -636,7 +643,7 @@ export class Menu {
     if (typing && c !== 'ArrowDown' && c !== 'ArrowUp' && c !== 'Escape') return
     if (c === 'Escape' || (c === 'Backspace' && !typing)) {
       if (typing) { (e.target as HTMLElement).blur(); e.preventDefault(); return }
-      this.screen = 'main'; this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === 'Co-op')); this.render(); e.preventDefault(); return
+      this.screen = 'main'; this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === 'Multiplayer')); this.render(); e.preventDefault(); return
     }
     if (c === 'ArrowDown' || c === 'KeyS') { this.sel = (this.sel + 1) % this.coopRows() }
     else if (c === 'ArrowUp' || c === 'KeyW') { this.sel = (this.sel + this.coopRows() - 1) % this.coopRows() }
@@ -732,7 +739,7 @@ export class Menu {
         pick(5, el('button', 'oh-row' + (this.sel === 5 ? ' sel' : ''), [el('span', '', ['Offer a drop race']), el('span', 'oh-val', [el('b', '', ['Who accepts'])])]))] : []),
     ]
     rows[0].addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== 0) { this.sel = 0; this.render() } })
-    const help = ['What kind of session this is, and how many are in of how many it holds.', o.kind === 'solo' ? 'A solo session has no code: nobody else can come in.' : `Friends join with this code under CO-OP › JOIN WITH A CODE. Enter copies the way in.`, 'Leave this session for the public one with the most players (a new one if they are all full).', 'Leave the session — back to the title screen. Your land and what you built stay.', 'Call an event for everyone here: a race to a tower, a hill climb, king of the hill or hide & seek. A ring appears on the map — whoever drives into it within a minute is in.', 'Offer everyone a race to one of the valley\'s places, a box to drive through every 125 m of road. Who accepts (Y) is brought to the start; the first there wins 300 ◆.'][this.sel] ?? ''
+    const help = ['What kind of session this is, and how many are in of how many it holds.', o.kind === 'solo' ? 'A solo session has no code: nobody else can come in.' : `Friends join with this code: MULTIPLAYER › JOIN A FRIEND. Enter copies the way in.`, 'Leave this session for the public one with the most players (a new one if they are all full).', 'Leave the session — back to the title screen. Your land and what you built stay.', 'Call an event for everyone here: a race to a tower, a hill climb, king of the hill or hide & seek. A ring appears on the map — whoever drives into it within a minute is in.', 'Offer everyone a race to one of the valley\'s places, a box to drive through every 125 m of road. Who accepts (Y) is brought to the start; the first there wins 300 ◆.'][this.sel] ?? ''
     const side = el('div', 'oh-side', [el('h4', '', [o.name]), ...(o.kind !== 'solo' ? [el('div', 'oh-bigcode', [o.code])] : []), el('p', '', [help]), ...(this.onlineNote ? [el('p', 'oh-note', [this.onlineNote])] : []), ...(o.offline ? [el('p', 'oh-note oh-err', [o.offline])] : [])])
     return [el('div', 'oh-list', rows), side]
   }
@@ -809,7 +816,7 @@ export class Menu {
     const tabName = t[this.tab]
     if (c === 'Escape' || c === 'Backspace') { const back = this.screen === 'journal' ? 'Journal' : 'Settings'; this.screen = 'main'; this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === back)); this.render(); e.preventDefault(); return }
     if (c === 'KeyQ' || c === 'KeyE') { this.tab = (this.tab + (c === 'KeyE' ? 1 : t.length - 1)) % t.length; this.sel = 0; this.render(); return }
-    const rows = tabName === 'Graphics' ? GRAPHICS : tabName === 'Audio' ? AUDIO : tabName === 'Co-op' ? COOP : tabName === 'Play' ? PLAY : []
+    const rows = tabName === 'Graphics' ? GRAPHICS : tabName === 'Audio' ? AUDIO : tabName === 'Multiplayer' ? COOP : tabName === 'Play' ? PLAY : []
     if (!rows.length) return
     if (c === 'ArrowDown' || c === 'KeyS') this.sel = (this.sel + 1) % rows.length
     else if (c === 'ArrowUp' || c === 'KeyW') this.sel = (this.sel + rows.length - 1) % rows.length

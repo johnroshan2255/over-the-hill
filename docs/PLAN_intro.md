@@ -395,3 +395,16 @@ the video … you are showing multiple users but need to show them with differen
   one profile (the second, caches warm, judged): ALL PASS; before the fix the page itself showed frames with nothing
   over the world.
 
+- **Their drivers** (2026-12-10, night): a walker at each friend's wheel as co-op's players sit in theirs
+  (`RemoteCar.driverPlace`), each jacket its own colour (`main.ts filmDrivers`, `FILM_JACKETS`), drawn with his car
+  within 60 m, gone with the film; the character's file is the hero's — its bytes shared (`Character.load`, one fetch a
+  page). Found on the way: a clip played with a fade of 0 waited for a frame's time to pass, so a film SEEKED (the
+  contact sheet, dt 0) kept the clip before whole — the drivers stood up through their roofs; a fade of 0 is now at
+  once (`Character.play`). `introcheck.mjs` checks each seated (head under the roof): ALL PASS; played through, no
+  frame over 70 ms (the co-op shots p99 7.7–8.1 ms on the Windows laptop).
+
+## OFF (2026-12-10, latest)
+The user: "CrazyGames needs a player to start the game as soon as it loads, so showing the video is bad — comment it,
+don't load it too." `features.ts FILM_ON = false`: a new game starts in play at once; `Intro.ts` and `IntroScore.ts` are
+dynamic imports, fetched only when the film plays. Everything kept: `?intro=1` plays it (the film's harnesses pass it),
+the benchmark (`?benchmark=1`) still runs through it; `FILM_ON = true` brings it back for everyone.

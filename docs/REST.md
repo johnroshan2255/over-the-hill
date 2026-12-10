@@ -5,6 +5,56 @@ START HERE. Everything through 2026-12-10 is committed on `outland-handbaked`, w
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
 
+## 0 · Since the commit (2026-12-10, latest — NOT committed)
+- **THE OPENING FILM OFF** (the user: "CrazyGames needs a player to start the game as soon as it loads — comment it,
+  don't load it too"): `features.ts FILM_ON = false`; a new game goes straight into play on the knoll, Hank's helper
+  after. `Intro.ts` / `IntroScore.ts` are now dynamic imports (`main.ts beginFilm`, `Audio.score`) — never fetched
+  unless the film plays. `?intro=1` plays it (introcheck / filmstart / introshots / promo pass it); `?benchmark` turns
+  it on itself. The game's music now starts 1.5 s AFTER `gameplayStart` (its 1.9 MB was in CrazyGames' count):
+  **22.0 MB to gameplayStart** (was 23.9; `cgdownload.mjs`). `newgame.mjs` checks NO FILM (`FILM=1` when it's on).
+- **THE WINCH ON THE COMPANION'S CAR**: the winch's car targets were co-op players' cars only. Now his parked car is
+  one too (`Winch.ts COMP_SID`, `Companion.towCar` / `towed` — dragged along the line against rolling and slope,
+  his car turned to trail its hook) — `compwinch.mjs` (winched 11 → 6 m, towed 76 m upright).
+- **YELLOW CIRCLES** — the garage's GTA marker shared (`Marker.ts`; `Shops.ts` uses it):
+  - round every CRATE by the roads (`Crates.ts`, r = the 4 m reach);
+  - at EVERY PLACE to discover (`PlaceMarks.ts`, `?placemarks=0`): a place is found ONLY by driving / walking into its
+    circle (r 3.5 m), no longer by coming within its radius. The circle is settled on dry, level ground clear of trees,
+    rocks and the place's own colliders, nearest the middle (rings out to the pad × 1.2 + 32 m; level within 1 m, else
+    1.8 m), shown within 300 m. 578 of 581 places get one; 3 (the Island Shrine, the Hand in Long Mere, Quiet Hours
+    Beacon) have no such ground and are still found by coming near. A settle 1 ms at worst (the physics' 40 m grids —
+    `Physics.near`). `placecircles.mjs` (not found at 31 m, found driving in at 55 km/h; the crate's ring; shots).
+    Harnesses that discover by coming near (`explore.mjs`…) may need to drive into the circle now.
+- **CRATES RESPAWN EVERY DAY** while the game is open: at UTC midnight (the daily crate's day) yesterday's are put away,
+  today's ~111 planned, the taken list new, a toast (`Crates.newDay`, looked at every 30 s) — `cratecheck.mjs` 7b.
+  (A new page on a new day already gave a new set.)
+- **A NEW GAME'S FIRST MINUTE** (2026-12-11 — the user: "to make people play at least 1 min we need something
+  interesting at the beginning … make the circles thing and shorten Hank's speech"): three STARTER CRATES in yellow
+  circles (◆ 40 / 50 / 60 — `start.ts starters`, `Crates.starter`, given with Hank's helper in a new game only, solo;
+  `?starters=0`): the first straight ahead of the car, 40 m off the knoll (W alone — paid at 9 s), the second on the
+  natural sweep round the knoll's north side, the third 95 m on east towards Lookout Peak (the hillside straight down to
+  the track is rough and wooded). HANK SHORTER: 4 lines, not 8 (no look-about list; the first points at the circle) —
+  `Tour.ts script`. `firstminute.mjs`: paid at 9 / 41 / 74 s, the later two driven by the game's autopilot, which
+  creeps off-road (~6 km/h) — a player is quicker. Not done: a PLACE to discover near the start (the nearest is 470 m,
+  Driftwood Camp — a new one changes the place count and the co-op survey: the user's call).
+- **CONTINUE ON THE KNOLL**: a journey saved before the car drove off opened on the chase view behind the car — now the
+  new game's wide first view (its own hour kept; `main.ts` the start's view block). `playstart.mjs` (every frame after
+  PLAY / Continue — `CONT=1`, `ERASE=1`, `HEADFUL=1`).
+- **REPAIR FROM THE SEAT**: the spanner button over the car shows in the car once it's stopped (< 5 km/h) — **U** (R in
+  the car is its reset; R on foot as before), a tap on a phone. **A NEW PLAYER: ◆ 100 and 2 repair kits**
+  (`journal.ts NEW_COINS / NEW_KITS`). `seatrepair.mjs`, `newgame.mjs`.
+- **MULTIPLAYER** (was CO-OP on the title — the user: "make these menus simple"): three choices — QUICK JOIN, HOST A
+  GAME (a code), JOIN A FRIEND (the code); the closed-friends and solo-on-the-server kinds no longer offered there (their
+  code kept); plain words (Open / Private game), no lone tab. `mpshots.mjs`; `coopsession.mjs` passes its host / code /
+  quick-join steps against a local server.
+- **DECIDED (the user, 2026-12-11): the server's database stays SQLITE** (one box; WAL; writes batched in `db.rs`) —
+  PostgreSQL only if there is ever more than one server. No own registration: CrazyGames' accounts and the DATA MODULE
+  for players' progress (planned, not built); the box: 2 cores / 4 GB, the binary built off the box (`deploy.sh`),
+  2 GB swap, a domain for HTTPS, UDP 5290, nightly backups of the db file.
+- Checked: `winchtest`, `garagetest` (it now leaves the circles out of its scene count — `userData.marker`),
+  `benchcheck QUICK=1`, `newgame`, `cratecheck`, `placecircles`, `compwinch` — all pass.
+- **The laptop's GPU clocks are still LOCKED** from the Chromebook calibration (`nvidia-smi -lgc 210,210`,
+  `-lmc 405,405`): undo in an admin shell with `nvidia-smi -rgc` and `nvidia-smi -rmc` (or a restart).
+
 ## 1 · The server (the user's: rent the box) — co-op depends on it
 - docs/NEXT_coop.md §1: the 4-core box, `backend/deploy/`, `OVERHILL_ORIGINS=https://*.crazygames.com`, UDP 5290 open,
   an hour of load (`backend/examples/load.rs`), a real stranger from another network.
@@ -21,11 +71,13 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
 - docs/PLAN_phone_test.md: the controls, 60 fps on a ₹15k phone, the text and cards at 800×450 on a real screen, the
   film's SKIP by touch, the crate's button, iOS audio after a call.
 
-## 4 · The mobile homepage: ≤ 20 MB to `gameplayStart` (25–26 MB now)
+## 4 · The mobile homepage: ≤ 20 MB to `gameplayStart` (27.7 MB measured on the Windows laptop, 2026-12-10 night)
+- Done meanwhile (the section below): the music after `gameplayStart`, the two mono beds re-encoded. What's left is
+  ~20 MB before PLAY (the map's grids, `places.glb`, the plane, the character) and the beds under the film.
 - The world's ambient beds streamed under the film (stream + wind ≈ 3.6 MB) — the film without them (its own score
   only) would bring it near; the user's call (it changes the film's sound).
-- Then: the film's three friends' cars as the phones' `.m.glb` (~0.3 MB), `places.glb` (2.9 MB) split so only the
-  start's places load before play. Measure with `cgdownload.mjs` (`TOP=40`).
+- Then: `places.glb` (2.9 MB) split so only the start's and the film's places load before play (the friends' cars as
+  `.m.glb`: only ~0.1 MB each — a phone takes them already). Measure with `cgdownload.mjs` (`TOP=40`).
 - Not MP3 for the streamed beds: Chrome fetches a whole MP3 for a media element, only the part played of an Ogg.
 
 ## 5 · Safari and a 4 GB Chromebook (CrazyGames turns a game off on either if it runs badly)
@@ -54,8 +106,110 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
 
 ## 9 · The rest, from the sections below
 - 1000+ fps at ULTRA: a renderer project (per-draw setup, the scene sync) — the user's go-ahead first.
-- The film's friends have no drivers; the outland's claims; the Wardens' rewards; the roof racks and lights on more
+- The outland's claims; the Wardens' rewards; the roof racks and lights on more
   cars; the events played by real people.
+
+# The graphics settings kept as set; the engine's sound (2026-12-10, late night — on the Windows laptop, NOT committed)
+
+**1. SETTINGS › GRAPHICS** — the user: *"need proper settings, don't auto adjust it, add auto option there but need more
+features, like anti-aliasing to be set, and fixed settings. Now it automatically reduced"*, then *"only reduce some
+thickness of grass automatically, and need option to set needed anti-aliasing"*. What lowered the picture was the
+dynamic resolution, hidden in Resolution "Auto" (slow two seconds → the pixel ratio −15 %, down to half).
+- **Resolution** fixed: 100 / 90 / 75 / 67 / 50 % — never lowered by the game (an old 'auto' is read as 100 %).
+- **Grass thinning** Auto (the default) / Off — THE ONLY THING THE GAME CHANGES BY ITSELF: the same once-a-second step,
+  now on the grass (`Grass.thickness`: the near density × 1 … 0.45 — the shader's own rank cull, so no tuft pops,
+  the rest wider, the ground still covered). Off: nothing changes by itself.
+- **Anti-aliasing** Auto / Off / 2× / 4× (MSAA; WebGPU has only 4×: 2× there draws 4×) — a hand-picked one kept
+  on every device (`quality.ts`: `?aa=1&msaa=`).
+- **Frame-rate limit** Off / 30 / 60 / 120 (`main.ts` `fpsCap`: a frame due early skipped whole, on the beat).
+- **Renderer** Auto / WebGPU / WebGL 2 (`?api=`; restarts).
+- **Upscaling (FSR) REMOVED** — the user: "remove upscaling FSR, it must always be off": not in the menu, a choice made
+  before dropped (`settings.ts`); `?fsr=` left a developer's A/B only.
+- **Quality** picked by hand is drawn as picked: the weak-GPU (Chromebook) lightening only under Auto (or `?gpu=weak`).
+- `scripts/harness/gfxsettings.mjs`: the CPU ×6 — the defaults hold the resolution and thin the grass; Off moves
+  nothing; a 30 limit runs ~30; 75 %; 2× on WebGL 2; Off; the tab lists them all. `__oth.drawn()` gives
+  `grass`, `aa`, `api`.
+
+**2. The engine's sound** — the user: *"the car's sound is really bad … it's not just weak or good PC, the whole sound
+is real shit"*; asked, chose **a bought loop pack**, and *"the engine, and the gear change in all cars"*.
+- Why it's bad: each car's freesound.org clip (cold starts, revving in neutral, drive-aways off a phone mic, street
+  noise), pitched up to 2.6× and stitched 6–9 times a second; for half the cars the stitched pieces barely alike
+  (normalized correlation ~0.45 even aligned — the Offroader, the Seventy). No player fixes that source.
+- Done meanwhile, in the player (`engineSynth.ts`): a grain that still fits the revs PLAYS ON (no crossfade); a jump
+  lands IN STEP with what's playing (WSOLA: the start within one engine cycle that best matches, the recording's
+  `f0` now sent) and crossfades in amplitude when alike. And THE LOOP BANK mode, ready for the pack: seamless loops at
+  fixed rpm, on and off the throttle, the two either side of the rpm crossfaded, each pitched 0.5–2×, on/off by the
+  load (a lift and a gear change heard as the overrun — the old 60 % volume dip at a shift cut to 15 % with a bank);
+  loaded by `Audio.loadBank` from `engine/bank/cars.json` (car → set) and `engine/bank/<set>/bank.json`
+  (`{ loops: [{ rpm, on, off }], gain }`), `?engbank=0` the A/B. Checked off-line on a made-up bank (an 800 → 5000 rpm
+  sweep): no click (the worst step 2.4× its neighbours), the pitch on the revs throughout.
+- **Waiting on the user**: the pack bought and downloaded (unzipped anywhere, its path told) — then: each loop's rpm
+  measured (`engines.mjs`'s pitch tracker), levelled, a set mapped to each car by its engine, the gear change's sound
+  chosen from it, `engcheck.mjs` and a drive in the game.
+
+**3. THE BENCHMARK** — the user: *"I want exact numbers because I am going to publish"* (emulation can't give a
+Chromebook's or a phone's: Chrome slows no GPU). `?benchmark=1` (`oth/Bench.ts`; `src/main.ts` adds the rest — a fresh
+game, nothing saved, the film, no companion / tour / tips / race offers, no frame limit; the player's graphics settings
+KEPT): the load, a START screen (GPU, renderer, screen, quality), the opening film whole (its twelve shots each a part)
+and a 40 s drive by its own hand on the nearest valley track (`Vehicle.pilot`, drivetour.mjs's driver), then RESULTS —
+per part and overall: average fps, the 1 % low (the 99th-percentile frame), the worst frame, frames over 50 ms, the main
+thread's whole frame (update + the render's submit — `frameCpu`); the device; COPY (JSON), RUN AGAIN, TITLE;
+`window.__othBench` and a `[benchmark]` console line for a harness. `?benchmark=gpu` times the GPU too (PlayCanvas's
+profiler — it slows the frame itself: its fps not comparable). `scripts/harness/benchcheck.mjs` (PORT, CPU): START after
+the load with the film held, every part measured, the car drove (617 m), nothing saved, no errors. This laptop, headless
+(its cap 144), ULTRA 4× MSAA WebGPU 1366×768: 142 fps, 1 % low 133, CPU 3.4 ms, load 19 s on the production build.
+- The user's first run (their Chromebook window, the CPU ×4, maximized — 1536×730 @1.25, WebGPU, not `?gpu=weak`)
+  measured the drive ALONE: a CONTINUE left asked for in the tab (a setting's APPLY & RESTART) loaded the saved game
+  and the film never played — fixed (src/main.ts clears it, `ride=car`; a result without the film says so;
+  `benchcheck.mjs CONT=1`). Their second run: overall 33.6 fps (1 % low 12), the film 29–43 fps at 16–26 ms CPU, THE
+  DRIVE 22 fps at 36.7 ms CPU, 245 frames over 50 ms — unthrottled the drive costs 3.6 ms against the film's 3.0, ×4
+  it's 36.7 against ~17: the drive grows faster than the throttle (a suspicion, not checked: the physics' catch-up —
+  more fixed steps a frame as frames slow). The first thing to look at for the Chromebook.
+- **No Chromebook to hand** (the user): no online service has real Chromebooks with their GPUs (LambdaTest's ChromeOS is an
+  emulator; BrowserStack real Android phones have real GPUs). Proposed: this laptop CALIBRATED — the CPU throttle set
+  by a published browser score (Speedometer) of a Celeron Chromebook, the RTX's clocks locked low (`nvidia-smi -lgc` /
+  `-lmc`, an admin shell: 210–3105 MHz graphics, memory 405 / 810 / 6001–8001 MHz) to the Time Spy ratio of an Intel UHD.
+- **THE LAPTOP CALIBRATED AS A CHROMEBOOK** (done 2026-12-10, late): the CPU by Speedometer 3.0 (`cpucal.mjs`): this
+  laptop 23.6; Chrome's throttle ×2 8.91 · ×2.5 7.24 · ×3 5.69 · ×4 3.87 · ×5 2.96 · ×6 2.27 — against helentech.jp's
+  N100 9 · Kompanio 540 6 · N4500 5 · N4020 4: **×2 an N100, ×3 a Kompanio, ×3.4 an N4500, ×4 an N4020** (not linear: the
+  ×4 window was an N4020). THE GPU by its clocks, locked by the user in an admin shell — `nvidia-smi -lgc 210,210`,
+  `-lmc 405,405` (undo: `-rgc`, `-rmc`, or a restart): 210 MHz of ~2.6–3.1 GHz, the memory 405 of 8001 — ~12× the
+  compute, ~20× the bandwidth: the Time Spy gap to an Intel UHD (10–20×). Not measured against the unlocked card.
+  THE BENCHMARK so (`PORT=4173 CPU=3.4 Q="gpu=weak&tier=ultra" benchcheck.mjs`, 1366×768, WebGL 2, MSAA 2×, ULTRA):
+  **52 fps overall (51 again), 1 % low 29**, the film 45–62, the drive 48, CPU 14.7 ms; the grass thinned to 0.45 almost
+  at once. The CPU at full speed, the card still slowed: **60 overall** (the island 55, the hill climb 47, the drive 52) —
+  THE GPU IS THE CHROMEBOOK'S LIMIT, the CPU's ×3.4 the rest (60 → 52). WebGL 2 has no GPU timer in Chrome
+  (`?benchmark=gpu` n/a there). Next: the GPU's passes timed on WebGPU at the locked clocks, the costliest cut.
+- **NEXT**: the link on real devices — a Chromebook (over HTTPS: plain http on the LAN loses WebGPU and the engine's
+  worklet), the POCO phone (docs/PLAN_phone_test.md) — then fix what they show.
+
+# The download, the film's friends' drivers (2026-12-10, night — on the Windows laptop, NOT committed)
+
+The user: *"check latest commit and continue with the rest of the work"* — the list above, what needs no decision,
+no phone, no Mac and no server:
+
+1. **The download to `gameplayStart`** (§4) — `cgdownload.mjs` runs on Windows now (`PHONE=1 TOP=40`): 31.85 MB
+   at first here (the Mac's 25–26 MB had less of the beds streamed), then **27.69 MB**:
+   - the game's music (`music_etirwer.ogg`, 1.9 MB) was fetched in the very moment of `gameplayStart` — the film's
+     end gives the music back — and counted; now 1.5 s after it (`main.ts` the film's `done`). It fades in over
+     6 s from silence: nothing heard changes.
+   - the two MONO beds were 248 and 232 kbps as downloaded — `amb_wind_grass.ogg` 2.6 → 1.0 MB,
+     `amb_waterfall.ogg` 1.3 → 0.5 MB at Vorbis q6 (~92 kbps mono), the same length to the sample (their loops
+     unchanged); docs/ASSETS.md says so.
+   - **Left, the user's call**: the beds under the film (`amb_forest.ogg` alone 2.4 MB of it — Chrome reads ~60 s
+     ahead of what plays) and ~20 MB behind the title. The friends' cars as the phones' `.m.glb` saves ~0.1 MB each
+     (8 %, not the 0.3 MB thought) — and a phone on LOW / MEDIUM takes them already (`carDetailFor`).
+2. **The film's friends have DRIVERS** (§9) — docs/PLAN_intro.md, its end: a walker at each friend's wheel, his own
+   jacket colour, the character's bytes shared (`Character.load`: one fetch a page — the companion's too). A bug
+   found with it: a clip played with a fade of 0 waited for a frame's time (a seeked film kept the standing pose —
+   heads through the roofs); now at once (`Character.play`).
+   Checked: `tsc`, `npm test`, `introcheck.mjs` (a new check: each driver seated, his head under the roof) ALL PASS,
+   `introshots.mjs PLAY=1` no frame over 70 ms, `companion.mjs` ALL PASS (one run in three failed its "takes his own
+   car" — the run before the change passed, the one after too: the harness's flake), `cgdownload.mjs`.
+3. **Not done here**: §6 the video — the footage and `edit.json` are on the Mac (not in git) and this laptop has no
+   Python for `promocut.py`; §5 Safari; §3 a phone. The Wardens' rewards are "a design choice" (docs/NEXT_left.md §7)
+   and the outland's claims large — both the user's word first. The racks and light bars already fit every car
+   (`Gear.ts`, measured off each roof): that line of §9 was stale.
 
 # The film's start, its friends' cars, the damage kept, the crates by the roads (2026-12-10, late — NOT committed, branch `outland-handbaked`)
 

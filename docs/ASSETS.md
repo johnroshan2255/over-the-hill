@@ -74,10 +74,10 @@ Played by `src/oth/Audio.ts`. The rain and the ridge wind are synthesized; the c
 | Music "Etirwer" | `music_etirwer.ogg` | https://opengameart.org/content/etirwer | Kistol | as downloaded |
 | Music "In the middle of nowhere" | `music_middle_of_nowhere.mp3` | https://opengameart.org/content/in-the-middle-of-nowhere | Centurion_of_war | as downloaded |
 | Forest by day (birds, wind) | `amb_forest.ogg` | https://bigsoundbank.com/forest-4-s2749.html | Joseph Sardin (BigSoundBank) | as downloaded |
-| Wind in tall grass | `amb_wind_grass.ogg` | https://bigsoundbank.com/wind-in-tall-grass-s0908.html | Joseph Sardin | as downloaded |
+| Wind in tall grass | `amb_wind_grass.ogg` | https://bigsoundbank.com/wind-in-tall-grass-s0908.html | Joseph Sardin | Vorbis q6 mono (2026-12-10 — downloaded at 248 kbps: 2.6 → 1.0 MB) |
 | Night meadow (crickets, frogs) | `amb_night.mp3` | https://bigsoundbank.com/campaign-at-night-4-s1880.html | Joseph Sardin | 128 kbps (2026-12-10 — downloaded at 320: 11.7 → 4.6 MB) |
 | Mountain stream | `amb_stream.ogg` | https://bigsoundbank.com/mountain-stream-7-s3222.html | Joseph Sardin | as downloaded |
-| Small waterfall | `amb_waterfall.ogg` | https://bigsoundbank.com/small-waterfall-2-s0219.html | Joseph Sardin | as downloaded |
+| Small waterfall | `amb_waterfall.ogg` | https://bigsoundbank.com/small-waterfall-2-s0219.html | Joseph Sardin | Vorbis q6 mono (2026-12-10 — downloaded at 232 kbps: 1.3 → 0.5 MB) |
 | Tyre squeal | `tyre_squeal.wav` | https://bigsoundbank.com/screeching-tires-4-s2371.html | Joseph Sardin | 1.2 s loop from 4.65 s |
 | Gravel scrub / roll | `tyre_gravel.wav` | https://bigsoundbank.com/bike-on-gravel-mtb-1-s1284.html | Joseph Sardin | 4.6 s loop from 7.5 s |
 | Campfire crackle (2026-11-02) | `amb_fire.mp3` | https://bigsoundbank.com/big-branching-fire-1-s0987.html | Joseph Sardin | 6–36 s, the tail crossfaded into the head (1.5 s): a 28.5 s loop; mono, −24 LUFS target, MP3 96 k |

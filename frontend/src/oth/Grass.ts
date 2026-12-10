@@ -177,6 +177,7 @@ export class Grass {
     this.glade = GLADE
     const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT * (GLADE ? Number(new URLSearchParams(location.search).get('gladeamt') ?? 1) || 1 : 1)
     const mg = map.meta.mask
+    this.d0.value = this.d0Full = D0
     const t = terrain.uniforms
     const uniforms: Record<string, GFX.IUniform> = {
       ...atmos.uniforms,
@@ -192,7 +193,7 @@ export class Grass {
             uRoad: t.uRoad, uRoadG: t.uRoadG, uSnowAt: t.uSnowAt,       // (the outland's roads and early snow: the field's bake keeps the grass off them)
       ...Object.fromEntries(Object.entries(t).filter(([k]) => /^uLake|^uBog$|^uStony$|^uMeadow|^uMire/.test(k))),   // (… its lakes, its bog, its flower meadows)
       uMaskGrid: { value: new GFX.Vector4(mg.n, mg.step, mg.origin, 0) },
-      uD0: { value: D0 },
+      uD0: this.d0,
       uThin: this.thin,
       uRadius: { value: R },
       // fewer tufts on the lower tiers → each blade wider by the square root: the coverage stays HIGH's
@@ -293,6 +294,16 @@ export class Grass {
     return h
   }
 
+  /** THE NEAR DENSITY (tufts a m² at the camera — the shader's rank cull reads it) */
+  private readonly d0 = { value: 0 }
+  private d0Full = 0
+  private _thick = 1
+  /** THE GRASS'S THICKNESS (2026-12-10 — the user: "only reduce some thickness of grass automatically"): 1 the tier's
+   *  own; lower, fewer tufts everywhere — the same rank cull as the distance's, so no tuft pops and the survivors widen
+   *  to keep the ground covered (the field thinner, never bare). main.ts's automatic step (SETTINGS › GRAPHICS › Grass
+   *  thinning) sets it from 1 down to 0.45 while the game runs slow. */
+  set thickness(k: number) { k = Math.max(0.2, Math.min(1, k)); if (k === this._thick) return; this._thick = k; this.d0.value = this.d0Full * k }
+  get thickness(): number { return this._thick }
   /** the LENS's thinning (uThin — Flowers.ts shares it) */
   readonly thin = { value: 1 }
   private readonly lens: Ring = Object.create(null)
@@ -340,7 +351,7 @@ export class Grass {
       ring.geo.instanceCount = n
       ring.tiles.addUpdateRange(0, n * 2)
       ring.tiles.needsUpdate = true
-      this.blades += n * Math.round(ring.density * T * T) * ring.blades
+      this.blades += n * Math.round(ring.density * T * T * this._thick) * ring.blades
     }
   }
 }

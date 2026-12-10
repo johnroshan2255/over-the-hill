@@ -31,7 +31,7 @@ what they measure), `scripts/harness/cgsizes.mjs` (their frame sizes at DPR 1: t
 | no cross-promotion, no external links or logins | ✓ none |
 | original name and art | "Beyond the Ridge" — not searched against existing games yet; the key art is ours; every bought / free asset in `ASSETS.md` — its licences to be read once for commercial use |
 | text legible at DPR 1 in 821×462 … 1080×607 | mostly; the smallest text 10–11 px ("OBJECTIVE", "HANK · ON THE RADIO", "THE VALLEY", "WITH FRIENDS", "0 ◆"); on 800×450 Hank's line runs off its card and the radio card covers the objective's |
-| land in gameplay at once (full launch; ≤ 1 click) | ✗ **the risk**: PLAY (one click), then the 85.75 s opening film before the player drives — skippable only by HOLDING Space / a long press, its hint shown 3 s |
+| land in gameplay at once (full launch; ≤ 1 click) | ✓ since 2026-12-10 (latest): **the film OFF** (`features.ts FILM_ON`, its code not even fetched) — PLAY, then driving; 22.0 MB to `gameplayStart` (the music after it) |
 | the multiplayer flows (room, invite link, instant multiplayer, join listener, usernames shown, `disableChat`, a chat filter) | ✓ built (`platform.ts`, `filter.rs`) — never run against their real SDK or their preview |
 | lobby size | 4 (`MAX_ROOM`) — to be said when the build is uploaded |
 | ads | none — right for Basic Launch ("no external ads") |

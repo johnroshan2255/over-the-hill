@@ -28,7 +28,7 @@ import type { Bike } from './Bike'
  * The DESERT (2026-11-02): wind over the open sand (day and night), the leaves, birds and most crickets only at the
  * oasis, no owls; frogs only by the lagoon (as by any water). A SANDSTORM howls everywhere, a hiss of sand with it.
  */
-import { IntroScore } from './IntroScore'
+import type { IntroScore } from './IntroScore'
 import { GroveScore } from './GroveScore'
 const BASE = asset('oth/audio/')
 /** What the announcer says (public/oth/audio/voice/{m,f}_<line>.mp3). */
@@ -316,9 +316,14 @@ export class OthAudio {
   score(): IntroScore | null {
     const ctx = this.ctx
     if (!ctx || this.muted || ctx.state !== 'running') return null
+    // (its code fetched the first time it's asked for — the film is off for players: features.ts FILM_ON; null till
+    //  then, asked again next frame)
+    if (!this.scoreMod) { this.scoreLoad ??= import('./IntroScore').then((m) => { this.scoreMod = m }).catch(() => { this.scoreLoad = null }); return null }
     this.musicHold(true)
-    return new IntroScore(ctx, this.out)
+    return new this.scoreMod.IntroScore(ctx, this.out)
   }
+  private scoreMod: typeof import('./IntroScore') | null = null
+  private scoreLoad: Promise<void> | null = null
   private musicHeld = false
   private musicWanted = false
   private musicNext: (() => void) | null = null
@@ -466,8 +471,13 @@ export class OthAudio {
   /** THE ENGINE'S RECORDING (scripts/oth/engines.mjs → engine/<car>.mp3 + .json; engineSynth's RECORDING mode): the car
    *  it's for, the last two decoded (a change back is at once); `?engrec=0` the synth alone (the A/B) */
   private recFor = ''
-  private readonly recs = new Map<string, { buf: AudioBuffer; tab: { hop: number; centre: number; ratio: number[]; ok: string; dir: string; level: number[] } }>()
+  private readonly recs = new Map<string, { buf: AudioBuffer; tab: { hop: number; centre: number; f0?: number; ratio: number[]; ok: string; dir: string; level: number[] } }>()
   private readonly recOn = typeof location === 'undefined' || new URLSearchParams(location.search).get('engrec') !== '0'
+  /** THE LOOP BANKS (engineSynth's BANK mode — scripts/oth/enginebank.mjs → engine/bank/cars.json, the car → its set,
+   *  and engine/bank/<set>/bank.json + its loops): a car with a set plays it, over its recording; `?engbank=0` not */
+  private bankCars: Promise<Record<string, string>> | null = null
+  private readonly banks = new Map<string, Promise<{ loops: { rpm: number; on: Float32Array; off: Float32Array | null }[]; sr: number; gain: number } | null>>()
+  private readonly bankOn = typeof location === 'undefined' || new URLSearchParams(location.search).get('engbank') !== '0'
   private squeal: { src: AudioBufferSourceNode; gain: GainNode } | null = null
   private gravel: { src: AudioBufferSourceNode; gain: GainNode } | null = null
   /** The bike's FREEWHEEL: a ratchet's clicks (made here, 36 a second at rate 1 — played at the rear wheel's turns a
@@ -753,7 +763,7 @@ export class OthAudio {
       if (this.voiceOf !== this.car.id && this.car.id) {
         this.voiceOf = this.car.id
         E.port.postMessage({ voice: VOICES[this.car.id] ?? VOICES[vehicleDef(this.car.id).voice ?? ''] ?? VOICES.offroader })
-        E.port.postMessage({ rec: null }) // (the last car's recording never on this one: the synth till its own is in)
+        E.port.postMessage({ rec: null, bank: null }) // (the last car's recording or bank never on this one: the synth till its own is in)
         E.port.postMessage({ event: 'start' })
         this.loadRec(this.car.id)
       }
@@ -915,12 +925,14 @@ export class OthAudio {
     // (its gear lever's clunks fetched now: the first change has them)
     const kind = Number(vehicleDef(id).year) < 1980 ? 'old' : 'new'
     for (let k = 0; k < 6; k++) this.clip(`engine/shift_${kind}_${k}.mp3`)
+    // (its LOOP BANK, if one is mapped to it — the bank over the recording: both may come, the bank wins in the worklet)
+    if (this.bankOn) void this.loadBank(id, E, ctx)
     if (!this.recOn) return
     this.recFor = id
-    const send = (r: { buf: AudioBuffer; tab: { hop: number; centre: number; ratio: number[]; ok: string; dir: string; level: number[] } }) => {
+    const send = (r: { buf: AudioBuffer; tab: { hop: number; centre: number; f0?: number; ratio: number[]; ok: string; dir: string; level: number[] } }) => {
       if (this.recFor !== id || this.voiceOf !== id) return
       const data = r.buf.getChannelData(0).slice(), t = r.tab
-      E.port.postMessage({ rec: { data, sr: r.buf.sampleRate, hop: t.hop, centre: t.centre, ratio: Float32Array.from(t.ratio), ok: Uint8Array.from(t.ok, (c) => +c), dir: Int8Array.from(t.dir, (c) => '-0+'.indexOf(c) - 1), level: Float32Array.from(t.level) } }, [data.buffer])
+      E.port.postMessage({ rec: { data, sr: r.buf.sampleRate, hop: t.hop, centre: t.centre, f0: t.f0 ?? 30, ratio: Float32Array.from(t.ratio), ok: Uint8Array.from(t.ok, (c) => +c), dir: Int8Array.from(t.dir, (c) => '-0+'.indexOf(c) - 1), level: Float32Array.from(t.level) } }, [data.buffer])
     }
     const had = this.recs.get(id)
     if (had) { send(had); return }
@@ -934,6 +946,31 @@ export class OthAudio {
       while (this.recs.size > 2) this.recs.delete(this.recs.keys().next().value!)
       send(r)
     })().catch(() => {}) // (none for this car, or offline: its synth voice, as before)
+  }
+  /** A car's loop bank: its set looked up (engine/bank/cars.json — none: nothing), fetched and decoded once a set,
+   *  each loop's samples to the worklet (copies: the decoded set is kept for the next car that shares it). */
+  private async loadBank(id: string, E: AudioWorkletNode, ctx: AudioContext): Promise<void> {
+    try {
+      const cars = await (this.bankCars ??= fetch(BASE + 'engine/bank/cars.json').then((r) => (r.ok ? r.json() : {}) as Promise<Record<string, string>>).catch(() => ({} as Record<string, string>)))
+      const set = cars[id]
+      if (!set) return
+      let b = this.banks.get(set)
+      if (!b) {
+        b = (async () => {
+          const dir = BASE + `engine/bank/${set}/`
+          const m = await (await fetch(dir + 'bank.json')).json() as { loops: { rpm: number; on: string; off?: string }[]; gain?: number }
+          const dec = async (f?: string) => (f ? (await ctx.decodeAudioData(await (await fetch(dir + f)).arrayBuffer())).getChannelData(0) : null)
+          const loops = await Promise.all(m.loops.map(async (l) => ({ rpm: l.rpm, on: (await dec(l.on))!, off: await dec(l.off) })))
+          return { loops, sr: ctx.sampleRate, gain: m.gain ?? 1 }
+        })().catch(() => null)
+        this.banks.set(set, b)
+      }
+      const bank = await b
+      // (still this car — a change while it loaded drops it)
+      if (!bank || this.voiceOf !== id) return
+      const loops = bank.loops.map((l) => ({ rpm: l.rpm, on: l.on.slice(), off: l.off ? l.off.slice() : null }))
+      E.port.postMessage({ bank: { loops, sr: bank.sr, gain: bank.gain } }, loops.flatMap((l) => [l.on.buffer, ...(l.off ? [l.off.buffer] : [])]))
+    } catch { /* (no bank: its recording or its synth, as before) */ }
   }
   /** The gear lever's clunk (`old` / `new`: engines.mjs SHIFTS), a take never twice running, ±3 % pitch. */
   private clunkLast = -1

@@ -23,7 +23,7 @@ p.on('pageerror', (e) => { if (!/AudioContext/.test(e.message)) errs.push(e.mess
 // (a NEW GAME pressed on the title — save.ts requestErase — once: the reload in 3 continues it)
 await p.evaluateOnNewDocument(() => { if (!sessionStorage.getItem('t.seeded')) { sessionStorage.setItem('t.seeded', '1'); sessionStorage.setItem('overhill.erase', '1') } })
 const shot = (n) => p.screenshot({ path: path.join(OUT, `${n}.png`) })
-const URL = `http://localhost:${PORT}/?sound=0&solorace=0&tier=${process.env.TIER || 'medium'}`
+const URL = `http://localhost:${PORT}/?sound=0&solorace=0&intro=1&tier=${process.env.TIER || 'medium'}`
 await p.goto(URL, { waitUntil: 'load' })
 
 // ---- 1 THE FILM
@@ -36,7 +36,7 @@ await shot('1_film')
 //      plane — each second asked for (the clock held), then the film let run from the rain: the skip below is from
 //      there, the hardest place to put the game back from (its shower, the lens, the driver in the film's car)
 {
-  const at = async (t) => { await p.evaluate((t) => { window.__oth.intro.paused = true; window.__oth.intro.seek(t) }, t); await sleep(500); return p.evaluate(() => { const i = window.__oth.intro, o = window.__oth; return { car: i.car, friends: i.friends, rope: i.rope, plane: i.plane, rain: i.rain, fpp: i.fpp, wipers: i.wipers, exp: i.exp, cam: o.camera.position.toArray(), lake: o.map.meta.water.lake } }) }
+  const at = async (t) => { await p.evaluate((t) => { window.__oth.intro.paused = true; window.__oth.intro.seek(t) }, t); await sleep(500); return p.evaluate(() => { const i = window.__oth.intro, o = window.__oth; return { car: i.car, friends: i.friends, rope: i.rope, drivers: i.drivers, plane: i.plane, rain: i.rain, fpp: i.fpp, wipers: i.wipers, exp: i.exp, cam: o.camera.position.toArray(), lake: o.map.meta.water.lake } }) }
   const isleD = (c) => Math.hypot(c[0] + 380, c[2] + 1528)
   const a = await at(27.5), c = await at(34.5), e = await at(43.7)
   check(!!a.car && isleD(a.car) < 190 && !!c.car && isleD(c.car) < 190, `the island: the car on its roads (${a.car ? isleD(a.car).toFixed(0) : '—'} m, ${c.car ? isleD(c.car).toFixed(0) : '—'} m from its middle)`)
@@ -46,6 +46,9 @@ await shot('1_film')
   const near = (m, car) => m.friends.length === 3 && m.friends.every((f) => Math.hypot(f[0] - car[0], f[2] - car[2]) < 40)
   check(near(a, a.car) && near(c, c.car) && near(e, e.car), `three friends' cars with ours: the convoy, the hill climb, the top (${[a, c, e].map((m) => m.friends.length).join(' / ')} drawn; on the top ${e.friends.map((f) => Math.hypot(f[0] - e.car[0], f[2] - e.car[2]).toFixed(0)).join(', ')} m from ours)`)
   check(!a.rope && !c.rope && !e.rope, 'no tow line in them')
+  // (each at the wheel — the seated clip, his head under his car's roof: 2026-12-10 they stood up through it)
+  const seated = (m) => (m.drivers ?? []).filter((d) => d && d.head[1] < d.roof - 0.15 && d.head[1] > 1.2)
+  check([a, c, e].every((m) => seated(m).length === 3) && (c.drivers ?? []).some((d) => d?.seen), `a driver in each friend's car, seated (${[a, c, e].map((m) => seated(m).length).join(' / ')}; drawn on the climb: ${(c.drivers ?? []).filter((d) => d?.seen).length}; heads ${(c.drivers ?? []).map((d) => d ? d.head[1].toFixed(2) + ' / ' + d.roof.toFixed(2) : '—').join(', ')} m, under the roof)`)
   const tw = await at(47)
   check(!!tw.car && tw.friends.length === 1 && tw.rope > 3 && tw.rope < 8 && Math.hypot(tw.friends[0][0] - tw.car[0], tw.friends[0][2] - tw.car[2]) < 11, `the tow: one friend's car behind ours on ${tw.rope.toFixed(1)} m of line (${tw.friends.length ? Math.hypot(tw.friends[0][0] - tw.car[0], tw.friends[0][2] - tw.car[2]).toFixed(1) : '—'} m back)`)
   await shot('1b_tow')

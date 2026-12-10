@@ -117,10 +117,14 @@ export function pickTier(): Tier {
   // the ground cache's smaller atlas (34 MB, not ~4×: 4 GB machines share it with the system), the rock relief off (as
   // on phones: a per-pixel noise on every rock pixel), and at most 1 pixel per CSS pixel (a 1.25× / 1.5× screen draws
   // 36–56 % fewer pixels; the adaptive resolution, main.ts, goes on from there). ?gpu=full: as a PC; ?gpu=weak: test it.
-  if (!mobile && isWeakGpu(p.get('gpu'))) {
+  // (only under Quality AUTO — 2026-12-10, the user: "proper settings … fixed settings": a level picked by hand is drawn
+  //  as picked; ?gpu=weak forces it whatever the level — scripts/harness/chromebook.mjs)
+  if (!mobile && (p.get('gpu') === 'weak' || (!q && isWeakGpu(p.get('gpu'))))) {
     Object.assign(out, { weakGpu: true, msaa: p.get('aa') !== '0', msaaSamples: Number(p.get('msaa')) || 2, groundCache: Math.min(out.groundCache, 512), dpr: Math.min(out.dpr, 1) })
     if (relief !== '1') out.rockRelief = false
   }
+  // ANTI-ALIASING PICKED BY HAND (SETTINGS › GRAPHICS: 2× / 4× — ?aa=1&msaa=): on whatever the tier or the device said
+  if (p.get('aa') === '1') { out.msaa = true; const n = Number(p.get('msaa')); if (n === 2 || n === 4) out.msaaSamples = n }
   const pave = p.get('pave')
   out.paveHi = pave === '2' || (pave !== '1' && !mobile && !out.weakGpu)
   return out

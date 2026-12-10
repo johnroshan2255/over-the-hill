@@ -140,3 +140,8 @@ finds, `src/oth/Crates.ts`, `?crates=0` the A/B.
 - **The check**: `scripts/harness/cratecheck.mjs` (today's crates, where one stands, 12 m no button / 3 m the button, E,
   a click, a phone's tap, kept the same day, the model's rules, the cost, shots near / from the car / at night).
 
+## Every day, also while playing (2026-12-10, latest — the user: "make sure crates respawn every day")
+The crates were planned once, when the game loaded: a game left open past UTC midnight kept yesterday's. Now
+`Crates.newDay` (looked at every 30 s) puts them away, plans today's (another ~111, other places and ◆), clears what
+was taken, saves the new day and says "A new day — fresh crates by the roads". Each crate carries the garage's yellow
+circle (`Marker.ts`, r = its 4 m reach). `cratecheck.mjs` step 7b turns the clock a day on (`crates.today`).

@@ -13,6 +13,8 @@ import DAMAGE from '../../../proto/damage.json'
 import { DAMAGE_ON } from './Damage'
 import { SeatMove, sitAt, doorStand, seatWorld, type SeatCar, type SeatSpot } from './Seats'
 /** smoothstep, 0 … 1 */
+/** His car's weight as a tow rope feels it (kg — the line drags it: Companion.towed) */
+const TOW_MASS = 1900
 const smooth = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k) }
 
 /**
@@ -1244,7 +1246,7 @@ export class Companion {
     this.car.root.userData.on = on
     if (!on) { this.unsolid(); return }
     let P = this.carP, Q = this.carQ
-    if (this.mode === 'car' && !Number.isNaN(this.prevP.x) && this.prevP.distanceToSquared(P) < 25) {
+    if ((this.mode === 'car' || this.towT > 0) && !Number.isNaN(this.prevP.x) && this.prevP.distanceToSquared(P) < 25) {
       const al = this.physics.pw.alpha
       P = this.drawP.lerpVectors(this.prevP, this.carP, al); Q = this.drawQ.slerpQuaternions(this.prevQ, this.carQ, al)
     }
@@ -1315,6 +1317,45 @@ export class Companion {
   get carShown(): boolean { return this.carOn }
   /** How his car moves (the world's, m/s). */
   readonly carVel = new GFX.Vector3()
+  // ---------------------------------------------------------------------------------------- the winch on his car
+  /** HIS CAR ON A TOW ROPE (Winch.ts — 2026-12-10, the user: "check why the winch won't work on the companion's car":
+   *  the winch's cars were co-op players' only — Remotes.towCar — and his isn't one): his car as one, its sizes and
+   *  its three points; a friend's only (the enemy's rams you). */
+  get towCar(): { root: GFX.Object3D; dims: NonNullable<RemoteCar['model']>; name: string } | null {
+    const m = this.car.model
+    return m && this.carOn && this.kind !== 'enemy' ? { root: this.car.root, dims: m, name: `${this.look.name}'s` } : null
+  }
+  /** THE LINE PULLS HIS CAR (a physics step — Winch.fixed): on its point `local` (its own space), from `from` (the
+   *  winch's fairlead, the world's), `len` paid out. His car isn't simulated — his own driving moves it — so the line
+   *  DRAGS it: past its length by more than its resistance stretches the line (`k`: its N a metre — a car in neutral
+   *  rolling, 4 % of its weight, and the slope it's hauled up), it's moved that much along the line (≤ 30 m/s), turned
+   *  to trail behind it (the point swung toward the line, as a trailer's), set on the ground. Out: the point where it
+   *  is now (`out`) and his car's speed. Parked or driven alike: driving, he follows your way anyway. */
+  towed(local: GFX.Vector3, from: GFX.Vector3, len: number, k: number, dt: number, out: GFX.Vector3): { x: number; y: number; z: number } {
+    const P = this.carP, W = out.copy(local).applyQuaternion(this.carQ).add(P), v = this.towVel.set(0, 0, 0)
+    const dx = from.x - W.x, dz = from.z - W.z, dh = Math.hypot(dx, dz), d = Math.hypot(dx, from.y - W.y, dz)
+    const still = this.mode === 'car' ? this.carVel : v
+    if (dh < 0.05 || dt <= 0) return still
+    const ux = dx / dh, uz = dz / dh
+    const g = (this.ground(P.x + ux * 2, P.z + uz * 2) - this.ground(P.x - ux * 2, P.z - uz * 2)) / 4
+    const over = d - len - (TOW_MASS * 9.81 * Math.max(0.02, 0.04 + g)) / k
+    if (over <= 0) return still
+    const step = Math.min(over, 30 * dt), lx = W.x - P.x, lz = W.z - P.z, ll = Math.hypot(lx, lz)
+    P.x += ux * step; P.z += uz * step
+    if (ll > 0.3) {
+      let a = Math.atan2(from.x - P.x, from.z - P.z) - Math.atan2(lx, lz)
+      a = Math.atan2(Math.sin(a), Math.cos(a))
+      this.carYaw += a * Math.min(1, step / ll)
+    }
+    this.tilt(dt)
+    this.towT = 0.25
+    out.copy(local).applyQuaternion(this.carQ).add(P)
+    return v.set((ux * step) / dt, 0, (uz * step) / dt)
+  }
+  private readonly towVel = new GFX.Vector3()
+  /** dragged by a line lately (s): drawn between the physics' steps, as when he drives */
+  private towT = 0
+
   private wreckT = 0
   /** HIS CAR TAKES A BLOW (Damage.ts): at (x, y, z), pushing its metal along (dx, dy, dz) — the world's —, of dv m/s.
    *  Your crash into him, his ram on you: the same blow, the other way. */
@@ -1350,6 +1391,7 @@ export class Companion {
     if (!this.ready) return
     this.hero.fixed(dt)
     this.prevP.copy(this.carP); this.prevQ.copy(this.carQ)
+    this.towT = Math.max(0, this.towT - dt)
     this.ccd()
     if (this.mode === 'car' && this.placed && this.host.playing()) this.drive(dt)
     if (this.solid) {

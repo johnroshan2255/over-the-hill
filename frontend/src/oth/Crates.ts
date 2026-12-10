@@ -7,6 +7,7 @@ import type { Atmosphere } from './Atmosphere'
 import type { TerrainShadow } from './TerrainShadow'
 import type { Tier } from './quality'
 import type { Horizon } from './Horizon'
+import { markerMaterial, markerMesh } from './Marker'
 
 /**
  * THE CRATES BY THE ROADS (2026-12-10 — the user: "add crates at random places that will give some money — 20, max 60 —
@@ -26,6 +27,8 @@ import type { Horizon } from './Horizon'
  *  or a tap on it. It pays, the crate goes (a puff of dust), and it is kept as taken for the day (`overhill.crates.v1`:
  *  the day and the places taken — ?save=0: this page's alone). In CO-OP each player has their own: yours goes when YOU
  *  open it; nothing is on the wire.
+ *  THE CIRCLE (2026-12-10 — the user: "add a yellow circle around the crate like we have in the garage"): the garage's
+ *  yellow circle (Marker.ts) round each crate standing, its radius the REACH — in it, the button is up.
  *  THE COST. One geometry (850 triangles) and one material for all; a mesh only for the crates within 260 m — none or
  *  one, most of the time: a draw when one is in view. A list of ~115 looked through 4 times a second. The button is one
  *  DOM node, moved only while it shows.
@@ -72,16 +75,25 @@ interface Spot {
   state: 0 | 1 | 2 | 3
   x: number; y: number; z: number; rot: number
   mesh: GFX.Mesh | null
+  /** its yellow circle (Marker.ts) */
+  ring: GFX.Mesh | null
   solid: (() => void) | null
   /** (looked at again from near, the props' boxes in the physics) */
   sure: boolean
+  /** A STARTER (a new game's first minute — Crates.starter): stood round its own point (tx, tz), not beside a track */
+  free?: boolean
 }
 
 const hash = (a: number, b: number, k: number): number => { const h = Math.sin(a * 127.1 + b * 311.7 + k * 74.7) * 43758.5453; return h - Math.floor(h) }
 
 export class Crates {
-  readonly day = crateDay()
+  /** the day the crates standing are (UTC, crateDay) */
+  day = crateDay()
   readonly spots: Spot[] = []
+  /** what day it is now (the harness turns it on) */
+  today: () => number = () => crateDay()
+  /** (the day looked at again — s) */
+  private dayT = 30
   private readonly geo: GFX.BufferGeometry
   private readonly mat: GFX.Material
   private readonly btn: HTMLButtonElement
@@ -91,6 +103,9 @@ export class Crates {
   private at: Spot | null = null
   private readonly v = new GFX.Vector3()
   private readonly sphere = new GFX.Sphere(new GFX.Vector3(), 1.2)
+  private readonly ringSphere = new GFX.Sphere(new GFX.Vector3(), CRATE_REACH + 0.3)
+  /** every crate's circle the one material */
+  private readonly ringMat = markerMaterial().mat
   /** (the harness) ms the last settle took */
   settleMs = 0
 
@@ -99,33 +114,7 @@ export class Crates {
     lootCrate(b, SCALE)
     this.geo = b.geometry()
     this.mat = woodMaterial(h.atmos, h.shadow, h.tier, h.farGrid)
-    // ---- today's places
-    const M = h.map.meta, day = this.day
-    const lines: [[number, number][][], number][] = [[M.trails?.lines ?? [], M.trails?.hw ?? 2.8], [M.outland?.trails?.lines ?? [], M.outland?.trails?.hw ?? 3.3]]
-    let id = 0
-    for (const [L, hw] of lines) for (let li = 0; li < L.length; li++) {
-      const P = L[li]
-      // (the first a hashed way along its line — the lines don't all start with one)
-      let next = STEP * (0.25 + 0.6 * hash(li, hw, 3))
-      let run = 0
-      for (let i = 1; i < P.length; i++) {
-        const dx = P[i][0] - P[i - 1][0], dz = P[i][1] - P[i - 1][1], d = Math.hypot(dx, dz)
-        if (d < 1e-3) continue
-        run += d
-        if (run < next) continue
-        next += STEP * (0.8 + 0.4 * hash(id, li, 5))
-        const k = id++
-        if (hash(day, k, 1) >= SHARE) continue
-        const side = hash(day, k, 2) < 0.5 ? -1 : 1
-        this.spots.push({ id: k, tx: P[i][0], tz: P[i][1], nx: (-dz / d) * side, nz: (dx / d) * side, hw, coins: 20 + 5 * Math.floor(hash(day, k, 4) * 9), state: 0, x: 0, y: 0, z: 0, rot: hash(day, k, 6) * Math.PI * 2, mesh: null, solid: null, sure: false })
-      }
-    }
-    // ---- what this player has had today
-    if (h.saving) try {
-      const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { day?: number; got?: number[] } | null
-      if (s && s.day === day && Array.isArray(s.got)) for (const k of s.got) this.taken.add(k)
-    } catch { /* (none kept) */ }
-    for (const s of this.spots) if (this.taken.has(s.id)) s.state = 3
+    this.plan()
     // ---- the button over it
     this.btn = Object.assign(document.createElement('button'), { className: 'oth-crate-btn', type: 'button' })
     this.btn.innerHTML = '<kbd>E</kbd><span>Open crate</span>'
@@ -143,13 +132,86 @@ export class Crates {
     }, true)
   }
 
+  /** THE DAY'S CRATES (2026-12-10 — the user: "make sure crates respawn every day"): today's places, ◆ and what this
+   *  player has taken today. Made at the start and AGAIN WHEN THE DAY TURNS (UTC midnight — the daily crate's) while
+   *  the game is open: yesterday's crates gone, today's standing, the taken list new. */
+  private plan(): void {
+    const h = this.h, M = h.map.meta, day = this.day
+    const lines: [[number, number][][], number][] = [[M.trails?.lines ?? [], M.trails?.hw ?? 2.8], [M.outland?.trails?.lines ?? [], M.outland?.trails?.hw ?? 3.3]]
+    let id = 0
+    for (const [L, hw] of lines) for (let li = 0; li < L.length; li++) {
+      const P = L[li]
+      // (the first a hashed way along its line — the lines don't all start with one)
+      let next = STEP * (0.25 + 0.6 * hash(li, hw, 3))
+      let run = 0
+      for (let i = 1; i < P.length; i++) {
+        const dx = P[i][0] - P[i - 1][0], dz = P[i][1] - P[i - 1][1], d = Math.hypot(dx, dz)
+        if (d < 1e-3) continue
+        run += d
+        if (run < next) continue
+        next += STEP * (0.8 + 0.4 * hash(id, li, 5))
+        const k = id++
+        if (hash(day, k, 1) >= SHARE) continue
+        const side = hash(day, k, 2) < 0.5 ? -1 : 1
+        this.spots.push({ id: k, tx: P[i][0], tz: P[i][1], nx: (-dz / d) * side, nz: (dx / d) * side, hw, coins: 20 + 5 * Math.floor(hash(day, k, 4) * 9), state: 0, x: 0, y: 0, z: 0, rot: hash(day, k, 6) * Math.PI * 2, mesh: null, ring: null, solid: null, sure: false })
+      }
+    }
+    // ---- what this player has had today
+    if (h.saving) try {
+      const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { day?: number; got?: number[] } | null
+      if (s && s.day === day && Array.isArray(s.got)) for (const k of s.got) this.taken.add(k)
+    } catch { /* (none kept) */ }
+    for (const s of this.spots) if (this.taken.has(s.id)) s.state = 3
+  }
+  /** A NEW DAY while playing: yesterday's crates put away, today's planned (settled as you come near). */
+  private newDay(): void {
+    for (const s of this.spots) this.hide(s)
+    this.spots.length = 0
+    this.taken.clear()
+    this.at = null
+    this.btn.classList.remove('on')
+    this.day = this.today()
+    this.plan()
+    this.h.toast('A new day — fresh crates by the roads', 4000)
+  }
+
   /** Is a crate in reach — its button up? (the winch's E waits) */
   get near(): boolean { return !!this.at }
 
   /** Where today's crate of a place stands — settled once: either side of its track, three distances; null: nowhere. */
+  /** A NEW GAME'S FIRST MINUTE (2026-12-10 — the user: "to make people play at least a minute we need something
+   *  interesting at the beginning … make the circles thing"): crates on the first stretch of the way the GPS shows from
+   *  the start (start.ts `starters`), each in its yellow circle — paid within seconds of driving off. Given with Hank's
+   *  helper (a new game's — main.ts); put away with the day's at midnight, never kept: a new game's alone. */
+  starter(pts: [number, number, number][]): void {
+    pts.forEach(([x, z, coins], i) => {
+      const id = 900000 + i
+      if (this.spots.some((s) => s.id === id)) return
+      this.spots.push({ id, tx: x, tz: z, nx: 1, nz: 0, hw: 0, coins, state: 0, x: 0, y: 0, z: 0, rot: hash(id, i, 6) * Math.PI * 2, mesh: null, ring: null, solid: null, sure: false, free: true })
+    })
+    this.t = 0
+  }
+  /** (a starter: the flattest dry, open spot within 14 m of its point — on the hillside under the knoll the slope's ~0.35) */
+  private settleFree(s: Spot): void {
+    const h = this.h, map = h.map, hx = LOOT_CRATE.hx * SCALE, hz = LOOT_CRATE.hz * SCALE, hy = (LOOT_CRATE.h * SCALE) / 2
+    let best = Infinity
+    for (const r of [0, 3, 6, 9, 12, 14]) for (let k = 0; k < (r ? 10 : 1); k++) {
+      const a = (k / 10) * Math.PI * 2, x = s.tx + Math.cos(a) * r, z = s.tz + Math.sin(a) * r, y = map.height(x, z)
+      const w = map.waterLevel(x, z)
+      if ((w !== null && y < w + 0.5) || map.lakeShore(x, z, y, 0.5)) continue
+      const sl = Math.hypot(map.height(x + 0.8, z) - map.height(x - 0.8, z), map.height(x, z + 0.8) - map.height(x, z - 0.8)) / 1.6
+      if (sl > 0.5) continue
+      if (map.trackDist(x, z) < 5 || map.roadEdge(x, z) < 2.5 || map.pathEdge(x, z) < 1.5) continue
+      if (h.tree(x, z, 2.4) || h.rock(x, z, 2.2) || !h.boxFree(x, z, s.rot, hx + 0.3, hz + 0.3, hy)) continue
+      const score = sl * 20 + r
+      if (score < best) { best = score; s.x = x; s.z = z; s.y = y - 0.03; s.state = 1 }
+    }
+  }
+
   private settle(s: Spot): void {
     const t0 = performance.now(), h = this.h, map = h.map, hx = LOOT_CRATE.hx * SCALE, hz = LOOT_CRATE.hz * SCALE, hy = (LOOT_CRATE.h * SCALE) / 2
     s.state = 2
+    if (s.free) { this.settleFree(s); this.settleMs = performance.now() - t0; return }
     for (const side of [1, -1]) for (const off of [5 + 7 * hash(this.day, s.id, 7), 5, 9]) {
       const x = s.tx + s.nx * side * (s.hw + off), z = s.tz + s.nz * side * (s.hw + off)
       if (Math.abs(x) > map.play - 80 || Math.abs(z) > map.play - 80) continue
@@ -178,11 +240,15 @@ export class Crates {
     m.updateMatrixWorld(true)
     h.scene.add(m)
     s.mesh = m
+    // (its circle — the reach the button comes up in)
+    s.ring = markerMesh(s.x, s.z, CRATE_REACH, 1.1, (x, z) => map.height(x, z), this.ringMat)
+    h.scene.add(s.ring)
     const hy = (LOOT_CRATE.h * SCALE) / 2
     s.solid = h.solid(s.x, s.y + hy, s.z, s.rot, LOOT_CRATE.hx * SCALE, hy, LOOT_CRATE.hz * SCALE)
   }
   private hide(s: Spot): void {
     if (s.mesh) { s.mesh.removeFromParent(); s.mesh = null }
+    if (s.ring) { s.ring.removeFromParent(); s.ring.geometry.dispose(); s.ring = null }
     s.solid?.(); s.solid = null
   }
 
@@ -206,6 +272,8 @@ export class Crates {
    *  frame the ones standing culled, and the button kept over its crate. */
   update(dt: number, view: GFX.Frustum): void {
     const h = this.h
+    // (the day turned while playing: today's crates — looked at twice a minute)
+    if ((this.dayT -= dt) <= 0) { this.dayT = 30; if (this.today() !== this.day) this.newDay() }
     if ((this.t -= dt) <= 0) {
       this.t = 0.25
       const p = h.pos(), idle = h.idle()
@@ -214,7 +282,8 @@ export class Crates {
       for (const s of this.spots) {
         if (s.state >= 2) continue
         const d = Math.hypot(s.tx - p.x, s.tz - p.z)
-        if (s.state === 0) { if (d < SETTLE && !settled && !idle) { this.settle(s); settled = true } continue }
+        // (a starter settled at once, from wherever — the first view shows its circle down the hill)
+        if (s.state === 0) { if ((d < SETTLE || s.free) && !settled && !idle) { this.settle(s); settled = true } continue }
         const dc = Math.hypot(s.x - p.x, s.z - p.z)
         if (!s.sure && dc < SURE) {
           s.sure = true
@@ -237,6 +306,7 @@ export class Crates {
       if (!m) continue
       this.sphere.center.set(s.x, s.y + 0.4, s.z)
       m.visible = view.intersectsSphere(this.sphere) && !hz.hidden(s.x - 1, s.z - 1, s.x + 1, s.z + 1, s.y + 1)
+      if (s.ring) { this.ringSphere.center.set(s.x, s.y + 0.5, s.z); s.ring.visible = view.intersectsSphere(this.ringSphere) && !hz.hidden(s.x - CRATE_REACH, s.z - CRATE_REACH, s.x + CRATE_REACH, s.z + CRATE_REACH, s.y + 1.2) }
     }
     // the button: over the crate where it shows; the crate out of the view (behind the car's own camera) — low in the
     // middle of the screen, still to be tapped

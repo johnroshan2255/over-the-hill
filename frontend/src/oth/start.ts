@@ -47,6 +47,8 @@ export interface StartSpot {
    *  round the car (orbit and pitch, rad — ChaseCam.hold) till the player drives or turns it. The lake's outpost, its
    *  road and bays stay in the world as they were. */
   spawn?: { x: number; z: number; heading: number; hour: number; orbit: number; pitch: number; dist?: number }
+  /** A NEW GAME'S FIRST CRATES (Crates.starter): x, z, ◆ — on the first stretch of the GPS's way from the spawn */
+  starters?: [number, number, number][]
 }
 
 /** THE FRAME everything here is given in: the first spot the car stood (along the shore, facing ENE) */
@@ -71,6 +73,11 @@ export const START_SPOTS: Record<string, StartSpot> = {
     //  it drives off), from a little higher, the view ~15° further east — the sun up to its left, the lake past the
     //  knoll's left shoulder; 06:57 — matched by its compass, the car's size and place on the screen)
     spawn: { x: -1084, z: -1476, heading: 2.23, hour: 6.95, orbit: 1.85, pitch: 0.18, dist: 26 },
+    // (the first straight AHEAD of the car — it faces WSW, off the knoll onto a bench 8 m down, 40 m on: W alone reaches
+    //  it; the second on the natural right-hand sweep back round the knoll's north side (no three-point turn); the third
+    //  ~95 m on east along the knoll's north shoulder — the open line the autopilot takes (the hillside straight down to
+    //  the track below is rough and wooded: 100 s round it, firstminute.mjs) — on towards Lookout Peak, the first tower)
+    starters: [[-1116, -1452, 40], [-1062, -1418, 50], [-972, -1398, 60]],
     car: BAYS[0],
     // (2026-12-04, round 3 — the user: "put me and the others near the tower and camp, in the grass, facing the lake":
     //  a row of four on the flat turf between the shore road and the camp, 4.5 m apart, their noses 2 m short of the

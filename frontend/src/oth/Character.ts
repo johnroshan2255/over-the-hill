@@ -245,6 +245,8 @@ function floats(json: any, bin: ArrayBuffer, i: number): Float32Array {
 type State = 'move' | 'jump' | 'air' | 'land' | 'action' | 'hidden' | 'seated'
 /** A file of clips, fetched once for everyone who plays them. */
 const clipFiles = new Map<string, Promise<ArrayBuffer>>()
+/** The character's own file (unpacked), fetched once for every walker made of it (load). */
+const GLB_BYTES = new Map<string, Promise<ArrayBuffer>>()
 
 export class Character {
   readonly root = new GFX.Group()
@@ -464,7 +466,11 @@ export class Character {
   async load(url: string): Promise<void> {
     // (one download: the file read here for its skin and clips, and the same bytes handed to the loader — it was
     //  fetched twice, 1.2 MB each)
-    const [buf, tex] = await Promise.all([fetch(url).then((r) => r.arrayBuffer()).then(GFX.unpacked), skinTexture()])   // (unpacked: gzipped at build — gfx/gltf.ts)
+    // (and ONE A PAGE: the hero, the companion and the film's friends' drivers share the bytes — each its own copy, the
+    //  loader may hand its buffer on; the HTTP cache alone isn't enough where it's off or cold — 2026-12-10)
+    let bytes = GLB_BYTES.get(url)
+    if (!bytes) { bytes = fetch(url).then((r) => r.arrayBuffer()).then(GFX.unpacked); GLB_BYTES.set(url, bytes); bytes.catch(() => GLB_BYTES.delete(url)) }
+    const [buf, tex] = await Promise.all([bytes.then((b) => b.slice(0)), skinTexture()])   // (unpacked: gzipped at build — gfx/gltf.ts)
     const { json, bin } = readGlb(buf)
     const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).parse(buf, url)
     const skin = json.skins[0], joints: number[] = skin.joints
@@ -729,7 +735,10 @@ export class Character {
     this.prev = this.cur
     this.cur = { clip, t: opts.at ?? 0, rate: opts.rate ?? 1 }
     this.fadeT = opts.fade ?? 0.2
-    this.fade = this.prev ? 0 : 1
+    // (a fade of 0 is AT ONCE — it waited for a frame's time to pass: posed with dt 0, a film seeked, the clip before
+    //  stayed whole — the film's friends stood up through their roofs, 2026-12-10)
+    this.fade = this.prev && this.fadeT > 0 ? 0 : 1
+    if (this.fade >= 1) this.prev = null
     this.onEnd = opts.then ?? null
   }
   /** Clip `name` held at k (0 … 1, round again past 1) of its length — the ladder's cycle by how far he has climbed

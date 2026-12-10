@@ -62,13 +62,17 @@ import { TREE_STRIDE } from './Trees'
 import { TyreTracks } from './TyreTracks'
 import { factoryPaint, RemoteCar, Vehicle } from './Vehicle'
 import { isleOf, isleWayUp } from './isle'
-import { Intro, type IntroHost } from './Intro'
-import { type TowCar, Winch } from './Winch'
+// (the film's code fetched only when it plays — features.ts FILM_ON: off for players)
+import type { Intro, IntroHost } from './Intro'
+import { COMP_SID, type TowCar, Winch } from './Winch'
 import { ActionWheel, ICONS } from './Wheel'
 import { Say } from './Say'
 import { Chat } from './Chat'
 import { CoopEvents } from './Events'
 import { SoloRace } from './SoloRace'
+import { Bench } from './Bench'
+import { PlaceMarks } from './PlaceMarks'
+import { gpuName } from '../rendering/quality/DeviceProfile'
 import { TITLE_NAMES, remotePlane, type PlaneGone } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
@@ -92,7 +96,7 @@ import { Companion, type CompanionKind } from './Companion'
 import type RAPIER_NS from '@dimforge/rapier3d-compat'
 type RapierBody = RAPIER_NS.RigidBody
 import { Arsenal, FPP_ARMED_FOV, Pickups, type WeaponId, weaponMaterial } from './Weapons'
-import { MOTO_ON, WEAPONS_ON } from './features'
+import { FILM_ON, MOTO_ON, WEAPONS_ON } from './features'
 import { aimLodEye, lodEye } from './LodEye'
 import type { SkySet, WireWeapon } from '../net/wire'
 import { Builder } from './Bridges'
@@ -796,7 +800,9 @@ async function boot() {
     // (a crate in reach: E opens it — Crates.ts — the winch's pointer waits)
     inCar: () => driving && !onFoot && !riding && !flying && !cut && !pause && !garage && !film && !mapView.isOpen && !!car.sim && !crates?.near,
     session: () => (coop && !coop.session.closed ? coop.session : null),
-    carOf: (sid) => coopWinch?.carOf(sid) ?? null,
+    // (the companion's car too — solo: Companion.towCar; COMP_SID)
+    carOf: (sid) => (sid === COMP_SID ? companion?.towCar ?? null : coopWinch?.carOf(sid) ?? null),
+    comp: () => { const c = companion, t = c?.towCar; return c && t ? { car: t, towed: (l, f, len, k, dt, o) => c.towed(l, f, len, k, dt, o) } : null },
     trees: () => world.trees,
     stumps: (x, z, r, out) => world.clutter?.stumpsNear(x, z, r, out) ?? ((out.length = 0), out),
     toast: (m, ms) => toast(m, ms),
@@ -831,6 +837,17 @@ async function boot() {
     puff: (x, y, z) => dust.puff(x, y, z, 1.1, 14, [0.42, 0.33, 0.2]),
     touch: () => document.body.classList.contains('touch'),
   })
+  // THE PLACES' CIRCLES (PlaceMarks.ts — 2026-12-10, the user: "do that in all the places we discover, so to discover
+  // you need to go into that circle"): a place still to be found has the garage's yellow circle; in it, it's found.
+  // ?placemarks=0: found by coming near, as before
+  const placeMarks = q.get('placemarks') !== '0' ? new PlaceMarks({
+    scene, map: () => world.map, landmarks: () => world.landmarks, horizon: () => world.horizon,
+    pos: () => ride.pos,
+    idle: () => behindTitle || !driving || !!pause || !!film || !!cut || !!garage || !!camHold || mapView.isOpen,
+    climbed: (l) => !!world.landmarks.noFind?.(l),
+    near: (x, z, r, trees, rocks) => physics.near(x, z, r, trees, rocks),
+    boxFree: (x, z, rot, hx, hz, hy) => physics.boxFree(x, z, rot, hx, hz, hy),
+  }) : null
   winch.setLook(weaponMaterial(atmos, shadow, env.farGrid))
   scene.add(winch.group)
   // THE MAP, THE RADAR and THE GPS (Nav.ts: the waypoint and the fastest way there — it lasts across worlds; the
@@ -1833,8 +1850,16 @@ async function boot() {
   // (a keyboard: R — walking, the mouse is held by the view and the button can't be clicked; on foot R is free: the
   //  car's reset is R inside it)
   window.addEventListener('keydown', (e) => { if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && onFoot && fixOn) { e.preventDefault(); fixGo() } })
+  // (FROM THE SEAT — 2026-12-11, the user: "even from inside the car users can repair their car, no need to come
+  //  outside": the same button over the car once it's stopped, U — R in the car is its reset)
+  window.addEventListener('keydown', (e) => { if (e.code === 'KeyU' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !onFoot && fixOn) { e.preventDefault(); fixGo() } })
+  const fixKey = fixBtn.querySelector('kbd')
   const fixMark = () => {
     let best: { sid: number; name: string; pos: GFX.Vector3 } | null = null, bd = 30
+    // (in our own car, stopped: our car's — from the seat)
+    const seat = !onFoot && driving && !riding && !flying && !passenger && !cut && !kitBusy && !mapView.isOpen && !pause && Math.abs(car.speedKmh) < 5
+    if (seat) { const dm = car.damage; if (dm && !dm.whole && !dm.wrecked && !dm.burning) best = { sid: -1, name: '', pos: car.pos } }
+    if (fixKey) { const k = onFoot ? 'R' : 'U'; if (fixKey.textContent !== k) fixKey.textContent = k }
     if (onFoot && !cut && driving && !kitBusy && !mapView.isOpen) {
       const p = hero.pos, dm = car.damage
       if (dm && !dm.whole && !dm.wrecked && car.root.visible) { const d = Math.hypot(car.pos.x - p.x, car.pos.z - p.z); if (d < bd) { bd = d; best = { sid: -1, name: '', pos: car.pos } } }
@@ -2033,6 +2058,11 @@ async function boot() {
   let filmCar: RemoteCar | null = null
   /** (the film's co-op shots: three friends' cars — the player's model in other paints —, which are drawn this frame) */
   let filmFriends: RemoteCar[] = []
+  /** their DRIVERS (2026-12-10 — the user's eye: "the friends' cars without drivers"): a walker each, at the wheel as
+   *  co-op's players sit in theirs, his jacket in a colour of his own; made with the film, gone with it */
+  let filmDrivers: Character[] = []
+  /** the film's friends' jackets (their drivers — filmDrivers): red, blue, mustard, apart from the hero's own */
+  const FILM_JACKETS = ['#a8372c', '#2f5d8a', '#b08a2e']
   const filmFriendOn = [false, false, false]
   let filmCarOn = false
   let filmReal = false
@@ -3018,12 +3048,17 @@ async function boot() {
   const cloud = new Cloud({ map: () => world.map, atmos, grass: () => world.grass })
 
   let baseDpr = Math.min(devicePixelRatio, num('maxdpr', tier.dpr)) * num('scale', 100) / 100 // (?maxdpr=: the pixel-ratio cap, cost tests)
-  let dprScale = 1, dprT = performance.now() + 4000, dprFrames = 0, dprSlow = 0, dprGood = 0, dprWait = 8, sinceUp = 99
+  // (dprScale stays 1: the resolution is never lowered by the game — 2026-12-10, the user; the automatic step below
+  //  thins the GRASS instead: grassK, Grass.thickness)
+  const dprScale = 1
+  let grassK = 1, dprT = performance.now() + 4000, dprFrames = 0, dprSlow = 0, dprGood = 0, dprWait = 8, sinceUp = 99
   // (EVERY device now — 2026-11-07, the user: "do all optimization works, so that even a Chromebook …" — it was phones
   //  only, "turn it off on PC / laptop". It acts only on a SLOW machine: a PC at 500 fps never comes near 52 fps, so its
   //  resolution never moves. The Resolution setting at a fixed % (?dpr=fixed) or ?adaptive=0 turns it off; ?adaptive=1 on)
   let adaptive = q.get('adaptive') === '1' || (q.get('dpr') !== 'fixed' && q.get('adaptive') !== '0')
-  const size = () => {}
+  // THE FRAME-RATE LIMIT (SETTINGS › GRAPHICS — ?fpscap=): frames a second at most (0: the screen's own rate). A frame
+  // due early is skipped whole — nothing run, nothing drawn; the next one's dt carries the time
+  let fpsCap = num('fpscap', 0), capNext = 0
   window.addEventListener('resize', () => {
     renderer.setSize(innerWidth, innerHeight)
     camera.aspect = innerWidth / innerHeight
@@ -3032,6 +3067,8 @@ async function boot() {
 
   // STATS: PlayCanvas's own panel (MiniStats — FPS, frame time, draw calls, CPU / GPU timings, VRAM): F3 or ?stats=1
   let cpuMs = 0, frameMs = 16.7, last = performance.now(), poolT = 5
+  // (the main thread's WHOLE frame — the update and the render's submit — for the benchmark: Bench.ts)
+  let frameT0 = 0, frameCpu = 0
   renderer.offscreen = q.get('bench') === 'offscreen'
   let showStats = q.get('stats') === '1'
   renderer.showStats(showStats)
@@ -3254,20 +3291,17 @@ async function boot() {
     else if (key === 'flightAids' && !url.has('flightaids')) { plane.aids = st.flightAids; if (flying) plane.sim.aids = st.flightAids }
     else if (key === 'fpsOverlay') { showStats = st.fpsOverlay; renderer.showStats(showStats) }
     else if (key === 'resolution' && !url.has('scale')) {
-      baseDpr = Math.min(devicePixelRatio, num('maxdpr', tier.dpr)) * (st.resolution === 'auto' ? 100 : Number(st.resolution)) / 100
-      adaptive = st.resolution === 'auto' && url.get('adaptive') !== '0'
-      dprScale = 1
+      baseDpr = Math.min(devicePixelRatio, num('maxdpr', tier.dpr)) * Number(st.resolution) / 100
       renderer.setPixelRatio(baseDpr)
-    } else if (key === 'upscale' && !url.has('fsr')) {
-      const k = { off: 1, quality: 0.77, balanced: 0.67, performance: 0.5 }[st.upscale]
-      if (k >= 0.99) { fsr?.dispose(); fsr = null }
-      else if (fsr) fsr.scale = k
-      else fsr = new Fsr(renderer, k)
-    } else if (key === 'companion') {
+    } else if (key === 'autoGrass' && !url.has('adaptive')) {
+      adaptive = st.autoGrass
+      // (off: the grass back to its full thickness at once)
+      if (!adaptive) { grassK = 1; world.grass.thickness = 1 }
+    } else if (key === 'fpsCap' && !url.has('fpscap')) { fpsCap = st.fpsCap === 'off' ? 0 : Number(st.fpsCap) } else if (key === 'companion') {
       if (st.companion !== 'off' && (coop || coopWorld)) toast('The companion is for solo play — not in a co-op world', 3500)
       else if (!url.has('companion')) setCompanion(companionKind(st.companion))
     } else if (key === 'bot') { if (st.bot) { if (coop) startBot(); else toast('The bot joins in a co-op world — CO-OP on the title screen', 3500) } else stopBot() }
-    else if (key === 'quality' || key === 'antialias' || key === 'damage' || key === 'rain') restartPending = true
+    else if (key === 'quality' || key === 'antialias' || key === 'api' || key === 'damage' || key === 'rain') restartPending = true
   }
   // MOUSE LOOK (mouseLook.ts): the lock lost to Esc pauses — the browser keeps that Esc, the keydown below never sees it
   initMouseLook(renderer.domElement, () => { if (!pause) setPaused(true) })
@@ -3419,24 +3453,36 @@ async function boot() {
     world: world.id, camera, ground: map.height(camera.position.x, camera.position.z), player: ride.pos,
     mode: !driving ? 'fly' : fpp ? 'fpp' : onFoot ? 'foot' : riding ? 'bike' : 'chase', cpuMs,
     gpu: () => (perfGpu ? renderer.gpuTime() : { frame: undefined, passes: {} }), hour: atmos.hour, weather: atmos.weather, zoom: !fpp && driving ? chase.distance : undefined,
-    drawn: () => ({ draws: renderer.info.render.calls, tris: renderer.info.render.triangles, patches: world.terrain.patches, blades: world.grass.blades, trees: world.trees.drawn.slice(), bushes: world.bushes.drawn.slice(), rocks: world.rocks.count, dpr: +(baseDpr * dprScale).toFixed(2), fsr: fsr?.scale ?? 1 }),
+    drawn: () => ({ draws: renderer.info.render.calls, tris: renderer.info.render.triangles, patches: world.terrain.patches, blades: world.grass.blades, trees: world.trees.drawn.slice(), bushes: world.bushes.drawn.slice(), rocks: world.rocks.count, dpr: +(baseDpr * dprScale).toFixed(2), fsr: fsr?.scale ?? 1, grass: +grassK.toFixed(2), aa: tier.msaa ? tier.msaaSamples ?? 4 : 0, api: renderer.backend }),
   })
 
   let rawDrop = false
+  // (the benchmark's results up: nothing drawn or run under them — Bench.ts)
+  let benchRest = false
   const frame = () => {
+    if (benchRest) { renderer.drawing = false; return }
     // (the menus' garage up — over the title or the pause menu: its scene drawn, nothing of the world run)
     renderer.drawing = !pause || !!menuStage || stageShut
     if (menuStage) { stageFrame(menuStage); return }
     if (stageShut) { stageShut = false; if (pause) { fsr?.begin(); renderer.prepare(scene, camera); return } }
     if (pause) return
     const now = performance.now()
+    if (fpsCap > 0) {
+      // (on the beat: each frame due 1/cap after the last one's due time — a 144 Hz screen at 60 draws 60, not 72; a
+      //  frame up to 2 ms early is taken, as rAF's own times wander)
+      const step = 1000 / fpsCap
+      if (now < capNext - 2) { renderer.drawing = false; return }
+      capNext = Math.max(capNext + step, now - step)
+    }
+    frameT0 = now
     frameMs += (now - last - frameMs) * 0.1
     perf.frame(now, now - last, lookBlocked, perfSnap, camera.position)
-    // ADAPTIVE RESOLUTION (PlayCanvas guidelines: device pixel ratio at runtime): once a second, the second's AVERAGE
-    // frame (its time over its frames — a garbage-collection stall or one hitch barely moves it, as the old smoothed
-    // frame did) — slow (> 19 ms ≈ under 52 fps) TWO seconds running lowers the pixel ratio 15 % (down to half the
-    // tier's), fast (< 12.5 ms) raises it back 8 % — the look stays, only the sharpness gives. A frame over 250 ms (the
-    // tab hidden, a load) starts the second again. ?dpr=fixed turns it off.
+    // THE AUTOMATIC STEP — GRASS ONLY (2026-12-10, the user: "only reduce some thickness of grass automatically"; it was
+    // the resolution, lowered — SETTINGS › GRAPHICS › Grass thinning): once a second, the second's AVERAGE frame (its
+    // time over its frames — a garbage-collection stall or one hitch barely moves it) — slow (> 19 ms ≈ under 52 fps) TWO
+    // seconds running thins the grass 15 % (down to 45 % of its tufts — Grass.thickness: the rest wider, the ground still
+    // covered), fast (< 12.5 ms) thickens it back 8 %. A frame over 250 ms (the tab hidden, a load) starts the second
+    // again. Off (the setting, ?adaptive=0): nothing changes by itself.
     if (adaptive) {
       if (now - last > 250) { dprT = Math.max(dprT, now); dprFrames = 0 }
       else if (now > dprT) dprFrames++
@@ -3447,19 +3493,17 @@ async function boot() {
         // (a 60 Hz screen never shows a frame under 12.5 ms: held at its cap — ≥ 57 fps — for dprWait seconds, it TRIES
         //  a step up; a try that turns slow comes back down and waits twice as long before the next — max 2 min)
         dprGood = avg < 17.5 ? dprGood + 1 : 0
-        const up = avg < 12.5 || (dprScale < 1 && dprGood >= dprWait)
+        const up = avg < 12.5 || (grassK < 1 && dprGood >= dprWait)
         const k = dprSlow >= 2 ? 0.85 : up ? 1.08 : 1
         sinceUp++
         if (dprSlow >= 2) { dprSlow = 0; if (sinceUp <= 4) dprWait = Math.min(120, dprWait * 2) } // (the try it undoes)
         if (up) { dprGood = 0; sinceUp = 0 }
-        const next = Math.min(1, Math.max(0.5, dprScale * k))
-        if (Math.abs(next - dprScale) > 0.02 || (next === 1 && dprScale !== 1)) {
-          dprScale = next
-          renderer.setPixelRatio(baseDpr * dprScale)
-          size()
-        }
+        // (THE GRASS, thinner or thicker — never below 45 % of its tufts; the resolution as set, always)
+        const next = Math.min(1, Math.max(0.45, grassK * k))
+        if (Math.abs(next - grassK) > 0.02 || (next === 1 && grassK !== 1)) grassK = next
       }
     }
+    if (world.grass.thickness !== grassK) world.grass.thickness = grassK
     last = now
     const dt = Math.min(clock.getDelta(), 0.1)
     // (PlayCanvas's idle uniform buffers let go — renderer.trimPools: a few seconds in, then now and then)
@@ -3746,8 +3790,14 @@ async function boot() {
     car.hidden = !!film && !!filmCar && !filmReal
     car.cull(view, world.horizon)
     crates?.update(dt, view)
+    placeMarks?.update(dt, view)
     if (filmCar) { const dc = camera.position.distanceTo(filmCar.root.position); filmCar.near = dc < 25; filmCar.close = dc < 7; filmCar.cull(view, world.horizon, !!film && filmCarOn) }
-    for (let i = 0; i < filmFriends.length; i++) { const f = filmFriends[i], dc = camera.position.distanceTo(f.root.position); f.near = dc < 25; f.close = dc < 7; f.cull(view, world.horizon, !!film && filmFriendOn[i]) }
+    for (let i = 0; i < filmFriends.length; i++) {
+      const f = filmFriends[i], dc = camera.position.distanceTo(f.root.position); f.near = dc < 25; f.close = dc < 7; f.cull(view, world.horizon, !!film && filmFriendOn[i])
+      // (the driver drawn with his car — not past 60 m, where he'd be a few pixels behind its glass)
+      const dr = filmDrivers[i]
+      if (dr?.seated) dr.root.visible = dr.shadowMesh.visible = f.root.visible && dc < 60
+    }
     moto.cull(view, world.horizon)
     if (!(flying && fpp)) plane.cull(view)
     hero.cull(view, world.horizon)
@@ -3761,10 +3811,12 @@ async function boot() {
     renderer.prepare(scene, camera)
     cpuMs += (performance.now() - t0 - cpuMs) * 0.1
   }
-  // FSR 1 (Fsr.ts — the Upscaling setting / ?fsr=0.77 | 0.67 | 0.5): the world drawn smaller, upscaled to the canvas
+  // FSR 1 (Fsr.ts — ?fsr=0.77 | 0.67 | 0.5, a developer's A/B only: ALWAYS OFF for players — 2026-12-10, the user; the
+  //  Upscaling setting is gone): the world drawn smaller, upscaled to the canvas
   const fsrK = num('fsr', 1)
   let fsr = fsrK > 0.3 && fsrK < 0.99 ? new Fsr(renderer, fsrK) : null
   renderer.onPostRender(() => {
+    if (frameT0) { frameCpu = performance.now() - frameT0; frameT0 = 0 }
     fsr?.end()
     if (specOn) { specOn = false; camera.position.copy(specPos); camera.quaternion.copy(specQuat); camera.updateMatrixWorld() }
   })
@@ -4093,7 +4145,7 @@ async function boot() {
     // (the time under the title isn't the journey's)
     playSeconds = saved?.playSeconds ?? 0
     travelled = saved?.travelled ?? 0
-    for (const k of ['gearbox', 'aids', 'offroadAssist', 'paints', 'sound', 'announcer', 'fpsOverlay', 'resolution', 'upscale', 'companion', 'bot', 'events', 'flightAids'] as const) {
+    for (const k of ['gearbox', 'aids', 'offroadAssist', 'paints', 'sound', 'announcer', 'fpsOverlay', 'resolution', 'autoGrass', 'fpsCap', 'companion', 'bot', 'events', 'flightAids'] as const) {
       if (JSON.stringify(st[k]) !== JSON.stringify(was[k])) applySettings(st, k)
     }
     if (coopWorld) setCompanion(null)
@@ -4167,14 +4219,15 @@ async function boot() {
   // THE OPENING FILM made the moment a new game's start is known (2026-12-10 — the user: "start the video just after the
   // loading — it showed the car, then 2 s later the video"): its black first frame over the world from PLAY on, held
   // there (and the dawn shot's ground streaming in) while the valley gets ready below; its clock from then
-  function beginFilm(sp: NonNullable<(typeof START_SPOTS)[string]['spawn']>): void {
+  async function beginFilm(sp: NonNullable<(typeof START_SPOTS)[string]['spawn']>): Promise<void> {
+    const { Intro: IntroFilm } = await import('./Intro')
     if (saving) try { localStorage.setItem('oth.intro', 'seen') } catch { /* (not kept) */ }
     // (the game's music held through it — the film has its own score — and not fetched till then: Audio.musicHold)
     audio.musicHold(true)
     // (ITS WEATHER the film's own: clear — its one shower its own shot —, the game's given back after; a pinned
     //  ?weather= kept)
     if (!wq) { filmWeather = atmos.weather; atmos.weather = 'clear'; atmos.settleWeather() }
-    film = new Intro({
+    film = new IntroFilm({
       camera, scene, atmos, map: world.map,
       setHour: (h) => { atmos.hour = h },
       hourTo: q.has('hour') ? atmos.hour : sp.hour,
@@ -4205,11 +4258,15 @@ async function boot() {
       },
       score: () => audio.score(),
       done: () => {
-        audio.musicHold(false)
+        // (the game's music back 1.5 s AFTER gameplayStart — its 2 MB track fetched at that same moment was counted in
+        //  CrazyGames' initial download; it fades in over 6 s from silence, so nothing heard changes)
+        setTimeout(() => audio.musicHold(false), 1500)
         if (filmSeat === 1) { filmSeat = 0; seatDriver() }
         filmFpp = false
         if (filmCar) { scene.remove(filmCar.root, filmCar.shadow); filmCar.dispose(); filmCar = null }
         for (const f of filmFriends) { scene.remove(f.root, f.shadow); f.dispose() }
+        for (const d of filmDrivers) { d.hide(); d.root.removeFromParent(); d.shadowMesh.removeFromParent() }
+        filmDrivers = []
         filmFriends = []; filmFriendOn.fill(false)
         winch.filmLine(null)
         if (filmPlane) { filmPlane.root.removeFromParent(); filmPlane.gone(); filmPlane = null }
@@ -4218,7 +4275,7 @@ async function boot() {
         film = null
         camHold = null
         chase.hold(sp.orbit, sp.pitch, sp.dist)
-        if (tourDue()) startTour()
+        if (tourDue()) { startTour(); firstSteps() }
         gameplayStart()
       },
     })
@@ -4308,6 +4365,17 @@ async function boot() {
       f.setCar(id, factoryPaint(id)).catch(() => {})
       return f
     })
+    // (the character's file is the hero's, already in — Character.load's bytes shared: nothing more fetched)
+    filmDrivers = filmFriends.map((_, i) => {
+      const d = new Character(map, physics, atmos, shadow, env.farGrid)
+      void d.load(charUrl).then(() => {
+        if (!filmDrivers.includes(d)) return
+        d.tint(FILM_JACKETS[i % FILM_JACKETS.length])
+        d.hide()
+        scene.add(d.root, d.shadowMesh)
+      }).catch(() => {})
+      return d
+    })
     const tip = new GFX.Quaternion(), lo = new GFX.Vector3(), inv = new GFX.Quaternion()
     return {
       path: best, isle, hill, car: rc,
@@ -4322,6 +4390,12 @@ async function boot() {
           const stand = (m: NonNullable<RemoteCar['model']>) => m.wheelRadius - m.wheelPos[0][1], d = stand(f.model) - stand(rc.model)
           const [x, y, z, w] = q4
           f.pose([p[0] + 2 * (x * y - w * z) * d, p[1] + (1 - 2 * (x * x + z * z)) * d, p[2] + 2 * (y * z + w * x) * d], q4, speed, dt)
+          // (his driver at the wheel, posed after the car)
+          const dr = filmDrivers[i]
+          if (dr?.loaded) {
+            if (!dr.sittingIn(f.root)) { const pl = f.driverPlace(); if (pl) dr.sitIn(f.root, pl.hips, pl.hands) }
+            if (dr.seated) { f.root.updateMatrixWorld(true); dr.update(dt) }
+          }
         },
         none: () => { filmFriendOn.fill(false) },
       },
@@ -4360,22 +4434,27 @@ async function boot() {
   // camera off the car's side as in the picture — held there till the player drives or turns it (ChaseCam.hold)
   {
     const sp = START_SPOTS[world.map.meta.id]?.spawn
-    if (sp && !saved && !coopWorld && !q.has('x') && !q.has('at') && car.sim && !onFoot && !flying && Math.hypot(car.pos.x - sp.x, car.pos.z - sp.z) < 6) {
-      if (!q.has('hour')) { atmos.hour = sp.hour; if (shadow.baking) shadowReady = false }
+    // (… a CONTINUED game still standing there too — 2026-12-11, the user: "when the game starts we show a zoomed-in
+    //  car's back first … show the normal start": a journey saved before the car drove off opened on the chase view
+    //  behind it; its own hour kept)
+    if (sp && !coopWorld && !q.has('x') && !q.has('at') && car.sim && !onFoot && !flying && Math.hypot(car.pos.x - sp.x, car.pos.z - sp.z) < 6) {
+      if (!q.has('hour') && !saved) { atmos.hour = sp.hour; if (shadow.baking) shadowReady = false }
       chase.hold(sp.orbit, sp.pitch, sp.dist)
       // (THE OPENING FILM first — Intro.ts: a new solo game's, once — kept as seen the moment it starts, so a game left
       //  before its first save doesn't play it again; a NEW GAME erases the mark (save.ts); not a harness's ?save=0
       //  run unless ?intro=1)
       let seen = false
       try { seen = localStorage.getItem('oth.intro') === 'seen' } catch { /* (none) */ }
-      if (((saving && !seen) || q.get('intro') === '1') && q.get('intro') !== '0') beginFilm(sp)
+      // (OFF for players — features.ts FILM_ON, 2026-12-10: CrazyGames wants play at once; ?intro=1 a test's, the benchmark's)
+      if (FILM_ON && !saved && ((saving && !seen) || q.get('intro') === '1') && q.get('intro') !== '0') await beginFilm(sp)
     }
   }
   // (the loading's black cover down only now: the film's own black is up, or there is none and the game is to be seen)
   warmCover?.remove()
   warmCover = null
-  // (the game's music now — after a film, held till its end: Audio.musicStart)
-  audio.musicStart()
+  // (the game's music now — after a film, held till its end: Audio.musicStart; without one, 1.5 s after gameplayStart
+  //  below — its 1.9 MB was counted in CrazyGames' initial download; it fades in over 6 s, so nothing heard changes)
+  if (film) audio.musicStart()
   status.textContent = 'Getting the valley ready…'
   performance.mark('oth:overlays-done')
   await new Promise<void>((res) => {
@@ -4420,17 +4499,50 @@ async function boot() {
   // THE TOUR the first time a game starts (Tour.ts — kept once played or skipped; not over a harness's ?save=0 run
   //  unless ?tour=1). How to play stays in the title's and the pause menu's.
   const tourDue = () => (saving || q.get('tour') === '1') && q.get('tour') !== '0' && Tour.due && regions.unlocked.size === 0
+  // (a new game's first minute: the starter crates on the GPS's way, with the helper — Crates.starter; ?starters=0 none)
+  const firstSteps = () => { const st = START_SPOTS[world.id]?.starters; if (st && q.get('starters') !== '0' && !coop) crates?.starter(st) }
   // THE OPENING FILM (Intro.ts — docs/PLAN_intro.md): a new solo game's ~46 s before play, ending in play's first view;
   // the tour and CrazyGames' gameplayStart after it (the player's in control then — loadingStop now: they're watching)
-  if (film) {
+  // THE BENCHMARK (Bench.ts — ?benchmark=1, src/main.ts sets the rest: a fresh game, nothing saved, the film): the film
+  // held on its black till START, then the film and a drive measured
+  const benchQ = q.get('benchmark')
+  if (benchQ === '1' || benchQ === 'gpu') {
+    if (benchQ === 'gpu') renderer.gpuTime()
+    const bench = new Bench({
+      film: () => ({ on: !!film, t: film?.t ?? -1 }),
+      startFilm: () => { filmHeld = false },
+      rest: () => { benchRest = true },
+      car: car as unknown as ConstructorParameters<typeof Bench>[0]['car'],
+      ways: () => world.map.meta.trails.lines as [number, number][][],
+      cpuMs: () => frameCpu,
+      gpuMs: () => (benchQ === 'gpu' ? renderer.gpuTime().frame : undefined),
+      grass: () => grassK,
+      prepDrive: () => {
+        if (atmos.weather !== 'clear') { atmos.weather = 'clear'; atmos.settleWeather() }
+        car.damage?.repair()
+      },
+      info: () => ({
+        gpu: gpuName() || 'unknown', renderer: renderer.backend, quality: tier.name,
+        // (WebGPU draws 4× only: a 2× asked for is 4× there)
+        antialias: tier.msaa ? `${renderer.backend === 'webgpu' ? 4 : tier.msaaSamples ?? 4}× MSAA` : 'off',
+        screen: `${innerWidth}×${innerHeight} @${devicePixelRatio}`, drawn: `${renderer.domElement.width}×${renderer.domElement.height}`,
+        grassThinning: adaptive ? 'auto' : 'off', cpuThreads: navigator.hardwareConcurrency ?? 0,
+        memoryGB: (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 'n/a',
+        mobile: isMobileDevice(), browser: navigator.userAgent.replace(/^Mozilla\/5\.0 /, ''),
+      }),
+    })
+    loadingStop()
+    bench.ready()
+  } else if (film) {
     // (its clock from now — the player's watching: the load is over)
     filmHeld = false
     loadingStop()
   } else {
-    if (tourDue()) startTour()
+    if (tourDue()) { startTour(); firstSteps() }
     // (CrazyGames: the player's in control — the initial download is measured to here)
     loadingStop()
     gameplayStart()
+    setTimeout(() => audio.musicStart(), 1500)
   }
 
   // the shot harness
@@ -4445,6 +4557,8 @@ async function boot() {
       get rain() { return atmos.uniforms.uRain.value as number }, get fpp() { return filmFpp }, get wipers() { return !!filmCar?.wipers },
       /** the friends' cars drawn now — where each is; the tow line out */
       get friends() { return filmFriends.filter((_, i) => filmFriendOn[i]).map((f) => f.root.position.toArray()) }, get rope() { return winch.filmOut },
+      /** (the friends' drivers: each one's head in his car's frame, against its roof — m) */
+      get drivers() { return filmDrivers.map((d, i) => { const f = filmFriends[i]; if (!d.seated || !f.model) return null; const h = d.headWorld(new GFX.Vector3()).applyMatrix4(f.root.matrixWorld.clone().invert()); if (!f.model.body.boundingBox) f.model.body.computeBoundingBox(); return { id: f.id, head: h.toArray().map((v) => +v.toFixed(3)), roof: +f.model.body.boundingBox!.max.y.toFixed(3), seen: d.root.visible } }) },
       /** the lens's exposure × the game's own; the weather asked; the driver in the real car's seat */
       get exp() { return renderer.toneMappingExposure / FILM_EXP }, get weather() { return atmos.weather }, get seated() { return hero.sittingIn(car.root) } },
     /** (edgecheck.mjs) the map's edge — its line, what it shows now (Edge.state); the free camera */
@@ -4507,6 +4621,8 @@ async function boot() {
     get bot() { return bot },
     /** (the companion — scripts/harness/companion.mjs) */
     get companion() { return companion },
+    /** (placecircles.mjs) the places' circles */
+    placeMarks,
     /** (a harness's eye — weaponshots.mjs) */
     spectate: (x?: number, y = 1.2, z = 0, lookH = 1.1) => { spectate = x === undefined ? null : { x, y, z, lookH } },
     /** (the harness) the camera from (px py pz) at (tx ty tz) for the draws to come — none: back to play's */

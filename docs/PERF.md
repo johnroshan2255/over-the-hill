@@ -1067,3 +1067,10 @@ and stones 0.12 ms at its own view). **1000+ is not reached.** The frame is the 
 merged), WebGPU render bundles for what doesn't change, a sync that skips hidden subtrees (the layer's "gone" sweep
 reworked), the GPU's 1.2 ms cut without changing a pixel. A renderer project across `src/oth/gfx` — waiting on the
 user's go-ahead.
+
+## 2026-12-10 — THE BENCHMARK, for numbers on real devices (the user: "I want exact numbers because I am going to publish")
+
+`?benchmark=1` (`oth/Bench.ts`): the opening film and a 40 s drive, the same on every device, ending on a results
+screen (per part: average fps, 1 % low, worst frame, > 50 ms, the main thread's ms; the device) — run ON the device:
+emulation can't slow a GPU. `?benchmark=gpu` adds the GPU's time (its fps not comparable). Check: `benchcheck.mjs`.
+The details: docs/REST.md (its top section).
