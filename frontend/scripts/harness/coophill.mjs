@@ -25,7 +25,7 @@ const api = async (method, path, body, token) => {
 }
 const errs = [], browsers = []
 const open = async (acct, id, who) => {
-  const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', protocolTimeout: 240000, args: [`--use-angle=${ANGLE}`, '--ignore-gpu-blocklist', '--window-size=640,360', '--mute-audio'], defaultViewport: { width: 640, height: 360 } })
+  const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', protocolTimeout: 240000, args: [`--use-angle=${ANGLE}`, '--ignore-gpu-blocklist', '--window-size=640,360', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], defaultViewport: { width: 640, height: 360 } })
   browsers.push(b)
   const p = await b.newPage()
   p.on('pageerror', (e) => { if (/AudioContext/.test(e.message)) return; errs.push(`${who}: ${e.message}`); console.log(`[${who} pageerror]`, e.message) })
@@ -50,6 +50,14 @@ for (const a of accts.slice(1)) await api('POST', '/v1/worlds/join', { code: W.c
 console.log('\n— 1 · called from the bays —')
 const [A, B, C] = await Promise.all(accts.map((a, i) => open(a, W.id, names[i])))
 await sleep(4000)
+// (2026-12-11: a room no longer starts at the bays — a new game is set down on the ridge's knoll since 2026-12-09, and
+//  co-op's newcomers by their host —: the three DRIVE DOWN to the bays first, as players would; start.ts's frame)
+{
+  const CAR = { x: -438.3, z: -1261.8, h: -1.919 }, F = [-Math.sin(CAR.h), -Math.cos(CAR.h)], R = [-F[1], F[0]]
+  const bay = (ahead) => [CAR.x + F[0] * ahead + R[0] * 8, CAR.z + F[1] * ahead + R[1] * 8]
+  for (const [p, k] of [[A, 36], [B, 40.5], [C, 31.5]]) { const [x, z] = bay(k); await put(p, x, z) }
+  await sleep(2500)
+}
 const at = await A.evaluate(() => ({ x: window.__oth.car.pos.x, z: window.__oth.car.pos.z }))
 check(Math.hypot(at.x - K.start[0], at.z - K.start[1]) < 200, `the room at the bays: ${Math.hypot(at.x - K.start[0], at.z - K.start[1]).toFixed(0)} m from the hill's start`)
 check((await A.evaluate(() => window.__oth.coop.session.callEvent('king').then(() => 'called', (e) => e.message))) === 'called', 'Asha calls king of the hill')
@@ -62,8 +70,11 @@ check(Math.hypot(es[0].target.x - K.start[0], es[0].target.z - K.start[1]) < 1, 
 await A.screenshot({ path: `${out}/1_called.png` })
 
 console.log('\n— 2 · all in —')
-await put(A, K.start[0], K.start[1]); await put(B, K.start[0] + 5, K.start[1]); await put(C, K.start[0] - 5, K.start[1] + 2)
+// (not ON the start's point: something solid stands there, and the car was set down clear of it 26 m off — out of
+//  the ring when the call closed, now and then; 2026-12-11)
+await put(A, K.start[0], K.start[1] - 5); await put(B, K.start[0] + 5, K.start[1]); await put(C, K.start[0] - 5, K.start[1] + 2)
 check(await phase(A, 'run', 20000), 'all three in: it runs')
+console.log('   (at the run:', JSON.stringify({ entrants: (await ev(A))?.entrants, sids: await Promise.all([A, B, C].map((p) => p.evaluate(() => window.__oth.coop.session.me.sid))), cars: await Promise.all([A, B, C].map((p) => p.evaluate(() => [+window.__oth.car.pos.x.toFixed(1), +window.__oth.car.pos.z.toFixed(1)]))), start: K.start }), ')')
 const t = (await ev(A)).target
 check(Math.hypot(t.x - K.top[0], t.z - K.top[1]) < 1 && t.r === EV.kinds.king.ringRadius, `the mark on the hill's top, the ${t.r} m ring (${t.x.toFixed(1)}, ${t.z.toFixed(1)})`)
 
@@ -79,6 +90,7 @@ await put(B, K.top[0] + 5, K.top[1] + 2, 1500)
 const s2 = await secs(A)
 await sleep(3000)
 const s3 = await secs(A)
+console.log('   (Ravi by the top:', JSON.stringify({ his: await B.evaluate(() => { const c = window.__oth.car; return [+c.pos.x.toFixed(1), +c.pos.y.toFixed(1), +c.pos.z.toFixed(1), +(c.speedKmh ?? 0).toFixed(1)] }), onA: await A.evaluate(() => window.__oth.coop.remotes.list.filter((r) => r.name === 'Ravi').map((r) => [+r.x.toFixed(1), +r.z.toFixed(1)])), top: K.top, ring: (await ev(A))?.target }), ')')
 check(s3 - s2 <= 1, `Ravi beside her: contested — her time stops (${s2} → ${s3} s)`)
 await put(B, K.start[0], K.start[1], 1000)
 await sleep(3000)

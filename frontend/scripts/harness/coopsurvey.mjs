@@ -72,6 +72,13 @@ const note = (p, id = FORK) => p.evaluate((id) => { const s = window.__oth.surve
 const pct = (x) => `${(x * 100).toFixed(1)} %`
 /** The car set down at (x, z), and left there `ms` (the survey looks twice a second). */
 const put = async (p, x, z, ms = 700) => { await p.evaluate((x, z) => window.__oth.car.placeAt(x, z, 0), x, z); await sleep(ms) }
+/** A PLACE FOUND (2026-12-10 — PlaceMarks.ts: "to discover, you go into its circle"): by it, its circle settled, then
+ *  into the circle (none: coming near was enough, as before). */
+const visit = async (p, l, ms = 1400) => {
+  await put(p, l.x + 6, l.z + 6, ms)
+  const m = await p.evaluate((id) => { const k = window.__oth.placeMarks?.marks.get(id); return k ? { x: k.x, z: k.z } : null }, l.id)
+  if (m) await put(p, m.x, m.z, ms)
+}
 /** The land of region `id` driven over: set down every 180 m across it, nearest the tower first, till `want` of it is
  *  explored on `p`'s own note (or the spots run out) → how many spots. */
 const driveLand = async (p, id, want) => {
@@ -155,7 +162,7 @@ let visited = [], placesPay = 0, placesFound = 0
 {
   const places = (await A.evaluate((id) => window.__oth.placesOf(id), FORK)).filter((l) => !l.found)
   check(places.length >= 2, `the Fork has ${places.length} places to find: ${places.map((l) => l.name).join(', ')}`)
-  for (const l of places.slice(0, 2)) { await put(A, l.x + 6, l.z + 6, 1400); visited.push(l) }
+  for (const l of places.slice(0, 2)) { await visit(A, l); visited.push(l) }
   await sleep(1500)
   const a = await note(A), b = await note(B), c = await note(C)
   check(visited.every((l) => a.found.includes(l.name)), `Asha found ${a.found.join(', ')}`)
@@ -219,7 +226,8 @@ console.log('\n— 6 · a late joiner —')
   const n = await note(D)
   check(s.un.includes(FORK), 'Dev has the Fork')
   check(visited.every((l) => n.found.includes(l.name)) && n.exploreDone, `and its note as the crew left it: ${n.found.join(', ')} · ${pct(n.explored)}`)
-  check(s.coins === 250 + placesPay, `paid as if he'd been there (+${s.coins} ◆: the region's 250, the places' ${placesPay})`)
+  // (a new player's own ◆ 100 since 2026-12-11 — journal.ts NEW_COINS — on top)
+  check(s.coins === 100 + 250 + placesPay, `paid as if he'd been there (${s.coins} ◆: his own 100, the region's 250, the places' ${placesPay})`)
   const line = (await D.evaluate(() => window.__toasts.slice())).find((t) => /Your crew's survey so far/.test(t)) ?? ''
   check(new RegExp(`1 region, ${placesFound} places   \\+${250 + placesPay} ◆`).test(line), `said in one line: "${line}"`)
   await D.screenshot({ path: `${out}/6_late_joiner.png` })

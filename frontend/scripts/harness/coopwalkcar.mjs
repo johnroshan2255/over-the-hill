@@ -53,6 +53,16 @@ const sid = { A: await A.evaluate(() => window.__oth.coop.session.me.sid), R: aw
 //  apart: what's met is the other's car alone)
 // (two spots on FLAT, CLEAR ground near the bays — no more than 0.5 m of rise within 7 m, no water within 12, nothing solid within 9 m —
 //  25 m or more apart: walking in, nothing but the car is met)
+// (2026-12-11: a room starts on the ridge's knoll since 2026-12-09 — rock, no flat ground near: both cars to the bays
+//  first, as players driving down would be, and the physics' circle with them; start.ts's frame)
+{
+  const CAR = { x: -438.3, z: -1261.8, h: -1.919 }, F = [-Math.sin(CAR.h), -Math.cos(CAR.h)], RR = [-F[1], F[0]]
+  for (const [P, k] of [[A, 36], [R, 45]]) {
+    const b = { x: CAR.x + F[0] * k + RR[0] * 8, z: CAR.z + F[1] * k + RR[1] * 8, h: CAR.h + Math.PI / 2 }
+    await P.evaluate((b) => { const o = window.__oth; o.car.physics.follow(b.x, b.z); o.car.sim.place(b.x, o.height(b.x, b.z) + 0.6, b.z, b.h) }, b)
+  }
+  await sleep(6000)
+}
 const spots = await A.evaluate(async () => {
   const o = window.__oth, pw = o.physics.pw, R = pw.R, PW = await import('/src/physics/PhysicsWorld.ts'), G = PW.Groups, c = o.car.pos
   const box = new R.Cuboid(9, 2, 9), solid = PW.group(0xffff, G.Static | G.StaticMesh | G.Place)
@@ -118,7 +128,8 @@ for (const [who, P, other] of [['Ravi', R, sid.A], ['Asha', A, sid.R]]) {
     // (4 m off its right side, at its middle — or its front wheel — walked in square: toward that point of it)
     const tx = c.x + c.fx * along, tz = c.z + c.fz * along
     const setDown = async (k, face) => {
-      await P.evaluate((s) => { const o = window.__oth; o.hero.appear(s.x, s.z, Math.atan2(-(s.fx - s.x), -(s.fz - s.z))); o.footCam() }, { x: tx + c.rx * (c.side + k), z: tz + c.rz * (c.side + k), fx: face.x, fz: face.z })
+      // (the walker's steering learnt afresh: what it had learnt took the set-down itself for a step, and steered him off)
+      await P.evaluate((s) => { delete window.__wk; const o = window.__oth; o.hero.appear(s.x, s.z, Math.atan2(-(s.fx - s.x), -(s.fz - s.z))); o.footCam() }, { x: tx + c.rx * (c.side + k), z: tz + c.rz * (c.side + k), fx: face.x, fz: face.z })
       await sleep(1000)
     }
     // the open (the baseline): set down 20 m off it, walking away from it

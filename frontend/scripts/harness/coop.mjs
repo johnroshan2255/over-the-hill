@@ -29,7 +29,7 @@ console.log(`world ${world.name} · code ${world.code}`)
 
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: 'new',
-  args: [`--use-angle=${ANGLE}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `--window-size=${W},${H}`, '--mute-audio'],
+  args: [`--use-angle=${ANGLE}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `--window-size=${W},${H}`, '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
   defaultViewport: { width: W, height: H },
 })
 const open = async (who) => {
@@ -45,6 +45,15 @@ const open = async (who) => {
 const pa = await open(A)
 const pb = await open(B)
 await sleep(2500) // (the walkers' and the bikes' models, the first poses)
+// (2026-12-11: a room starts on the ridge's knoll since 2026-12-09 — a rock slope: a car "stopped" there creeps, and
+//  can't be got out of while it does. Both down to the shore road by the bays first — flat, A facing along it, B parked
+//  6 m off A's way — as the room's first spot was when this was written; start.ts's frame)
+{
+  const CAR = { x: -438.3, z: -1261.8, h: -1.919 }, F = [-Math.sin(CAR.h), -Math.cos(CAR.h)], R = [-F[1], F[0]]
+  const at = (ahead, right) => ({ x: CAR.x + F[0] * ahead + R[0] * right, z: CAR.z + F[1] * ahead + R[1] * right, h: CAR.h })
+  for (const [p, b] of [[pa, at(0, 0)], [pb, at(12, 6)]]) await p.evaluate((b) => { const o = window.__oth; o.car.physics.follow(b.x, b.z); o.car.sim.place(b.x, o.height(b.x, b.z) + 0.6, b.z, b.h) }, b)
+  await sleep(5000)
+}
 
 const state = (p) => p.evaluate(() => {
   const o = window.__oth, c = o.car

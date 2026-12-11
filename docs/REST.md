@@ -5,7 +5,107 @@ START HERE. Everything through 2026-12-10 is committed on `outland-handbaked`, w
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
 
-## 0 · Since the commit (2026-12-10, latest — NOT committed)
+## 0 · THE SERVER AND CO-OP CHECKED (2026-12-11, 01:45–07:30 — the user: "check the co-op server, Rust's caching
+issues, other issues and optimisation; play the whole map in multiplayer; fix and test again until all done")
+**THE SERVER (Rust) — what was looked for, what was found:**
+- **Its tests**: `cargo test` all pass (63 + the 4 flow tests + golden). The flow tests are a DEBUG build's —
+  `cargo test --release` fails three of them ("no such map": their flat test map is refused by a release build, by
+  design). Not a bug; README says so now.
+- **"Rust servers never give memory back"** (what's said online — glibc malloc's arenas; Svix, Cloudflare write-ups):
+  not ours — the server runs on **mimalloc**. A SOAK of 1 500 players (150 rooms of ten bots, `examples/load.rs`) in
+  three rounds, the third with 40 % leaving and coming back a minute (4 597 joins, 3 121 hops): the server's memory
+  124 → 128 → 130 MB, and the same with nobody in after the rooms closed — reused, not grown. Every round: 0 failed
+  joins, 0 dropped, a pose to the others p50 20–21 ms / p99 44–48 ms, a ping p99 32–36 ms (server and 1 500 bots on
+  one laptop).
+- **"Rust's cache"**: Cargo's `target/` is never pruned — 8.9 GB on this PC; a 2-core / 4 GB box building a fat-LTO
+  release would be slow and fill its disk. So the box NEVER BUILDS: `.github/workflows/server.yml` (new) runs the
+  tests and builds the Linux binary on GitHub on each push touching `backend/` or `proto/`, Cargo's cache kept between
+  runs (`Swatinem/rust-cache`); `deploy/deploy.sh user@box` now fetches the last good one with `gh` (`winget install
+  GitHub.cli` on this PC first) — `BIN=` / `BUILD=local` the other ways. (aws-lc — the UDP channel's crypto — and
+  SQLite are C: cross-building from Windows wants a Linux toolchain; GitHub's Ubuntu has one.)
+- **Faster**: a player's rooms (the MULTIPLAYER screen's "your games", friends, their games) were read by walking every
+  member row there is — `members` is keyed (world, player); now an index `members_player` (made on start, old
+  databases too) and a test that the plan uses it (`db.rs a_players_rooms_by_index`); the session lists' statements
+  cached (`prepare_cached`). Measured (node:sqlite, 300 000 memberships of 50 000 players): "your games" 15.3 → 0.05 ms
+  a query, "are we friends" 17.0 → 0.02 ms — and every database call shares one connection, so 15 ms held up every
+  sign-in and save behind it.
+- **Read and found right**: the rate limits by address behind Caddy (the last X-Forwarded-For — the real player, not
+  127.0.0.1); every queue bounded, a slow player cut off ("too far behind") rather than the room waiting; the UDP
+  channels' routes forgotten when a player goes; the offer rate-limited; the crate book and the votes pruned; WAL +
+  synchronous NORMAL, writes batched 250 ms; backups by `VACUUM INTO` (copy them OFF the box too — a dead disk takes
+  both); the service restarts on a crash, drains on a restart, 65 536 files.
+- **UDP off = a "404" in every player's console**: a server bound to every address without `OVERHILL_UDP_PUBLIC`
+  has no UDP, answers the game's offer 404 and the game stays on its WebSocket (as designed). `beyondtheridge.env`
+  sets both — keep them set on the box, or every console shows it.
+
+**MULTIPLAYER PLAYED — every co-op harness, each against a fresh server** (`run.sh` in the session's scratchpad: the
+server per test, its log kept, the panics counted — none, all night):
+**THE WHOLE MAP IN MULTIPLAYER** (`coopways.mjs`): four players, each in a browser of their own, one room — all
+130 valley tracks and outland roads shared out and driven AT ONCE (186 km, 30 min at 30 m/s): **0 frames over 100 ms
+of 883 879** (2026-12-05: 3), the session never closed, each page still drawing the other three at the end, no page
+errors.
+
+**What failed in the first round, and why** — every one the HARNESS out of step with the game, none the game or the
+server (each fixed in the harness, then played again until it passed):
+- the room's start moved to the RIDGE'S KNOLL (2026-12-09) — rock and a slope: a "stopped" car creeps there and can't
+  be got out of, three aboard pull away at 9 km/h, no flat ground within 140 m, the nearest king course another →
+  `coop`, `coopsession`, `coopwalkcar`, `coophill` now drive down to the bays / the shore road first;
+- FOUR A ROOM (2026-12-04) — `coopsession` still loaded ten, `coopstrangers` read "4/10";
+- the places FOUND BY THEIR CIRCLE (2026-12-10) — `coopsurvey` stopped 6 m off a place; now into its circle;
+- a new player's ◆ 100 (2026-12-10) — `coopsurvey`'s late joiner's pay;
+- the GARAGE rebuilt (2026-12-03/04) — `coopevent` pressed E for the tabs (E steps the cars on VEHICLE now) and read
+  `.oh-row` / `.oh-swatch`; now the tabs clicked, `.gx-row` / `.gx-swatch`;
+- the MULTIPLAYER screen (tonight) — `coopmenu` rewritten for it: HOST A GAME → in with its code → a friend's JOIN A
+  FRIEND → in → YOUR GAMES "2 / 4";
+- the solo time race's ACCEPT is in the page too (hidden) — `coopdrop` tapped it, not the event's;
+- browsers launched WITHOUT `--disable-renderer-backgrounding` & co. (12 harnesses — added): a page Chrome counts as
+  hidden stops its frames, so stops sending poses — another player "frozen" 340 m back. `posejump.mjs` (new) proves the
+  game's side: a 340 m jump drawn on the other screen in 141–376 ms over UDP, a 30 m/s drive followed within 7 m;
+- a car put down on a solid thing is set clear of it (26 m off — out of the start ring), put down still settling ("Stop
+  the car to get out" — pressed once only), two cars put on one spot, the walker's steering learning from a teleport;
+- Windows has no SIGTERM (Node's kill ends the server outright): `coopstrangers`' drain messages are a Unix box's —
+  `tests/flow.rs` checks the drain itself everywhere;
+- weapons are OFF (`features.ts WEAPONS_ON`): `coopfight`'s gun checks can't pass — left out of the suite.
+`frontend/scripts/harness/coopsuite.sh <out> [tests]` (new) runs them all, each against a fresh server.
+**ONE GAME BUG FOUND — A NEWCOMER'S CAR SLID OFF THE KNOLL** (`main.ts byHost` / `spreadOut`): in the final round a
+player's car "stayed put while typing" — it had moved 8.65 m with nobody driving. Measured (a car set down at 39
+spots round the knoll, left alone 8 s): it holds on ground up to a slope of 0.36 and slides 5–38 m on 0.39 and
+steeper. The host-side set-down tested the slope across 4 m through the car's MIDDLE only (22°, 0.40) — a car with
+its wheels on a steeper bit beside that passed. Now `tooSteep`: the ground 3 m all round the spot, eight ways, none
+rising or falling more than 0.3 (17°); the same test for `spreadOut` (a car moved off another's), which had none.
+The game's source changed: **rebuild the CrazyGames zip** before an upload (`npx vite build`, then as
+`docs/CRAZYGAMES.md`).
+
+**THE FINAL ROUNDS (05:13–07:15)** — the whole suite once on the code before the fix (24 harnesses, coopall skipped —
+286/286 earlier that night, only harnesses changed since), then the ones the fix touches again on it:
+
+| harness | final round | on the fix | |
+|---|---|---|---|
+| coopsession · coopmenu · coopcrate · coopgarage · coopkeepdamage · coopplane · coopplanedrop · coopplane4 · coopwreck · cooptouch · coopsurvey · coopdrop · udpcheck · skysync · towtest · winchtest · compwinch · coop · posejump | ALL PASS | coopsession 32/32 | |
+| coophost | 12/12 | 11/12 on the fix's first cut (two cars inside each other — the stricter slope found nowhere and left one where it was) → the second cut falls back → **12/12** | |
+| coophill | 14/14 | 14/14 | |
+| coopstrangers | 56/57 (a car moved 8.65 m while typing) | 57/57, then 56/57 (64 m) | OPEN — see below |
+| coopevent | 55/57 (Asha set down ON the hide course's start: something solid there, her car put 26 m off, out of the ring) → five starts in the harness 5 m off | 91/92 (the race's standings read 0.2 s after Asha's 3rd checkpoint fell due → read at 4.0 s) | |
+| coopwalkcar | 10/10 | 9/10 (Ravi's walk stopped 8.2 m short of the car's side) | flaky: the harness's walker steering |
+| coopall | — | the private game ALL PASS; the public one all but its HILL CLIMB: Pia still on foot after the race up the tower (the harness's `ensureCar` — steps her beside her car, F — didn't get her in), so the climb ran with two | OPEN, a harness flake to watch: the same in the private game passed |
+
+**OPEN, in order:**
+1. `coopstrangers` — "the car stayed put while typing": twice tonight the typist's car MOVED (8.65 m, then 64 m in
+   ~1.5 s — not a slide, too fast: something set it somewhere). The harness never moves the cars; the host's set-down
+   (`byHost`, ≤ 24 m, for 20 s after joining) and `spreadOut` (≤ 28 m) are the game's only movers there. The harness
+   now TRACES the car (x, y, z, km/h every 100 ms) when it fails. Its last run (07:10, 1.26 m): NOT the keys — the car
+   SLIDING, 0.1–3.6 km/h, 2 m down, at (−1050, −1478): 34 m east of the knoll's spawn, on the side the probe found cars
+   slide on (0.39–0.8). So the knoll's slope again: a newcomer's car still ends up there now and then (left where it
+   spawned when nowhere was clear, or moved there by `spreadOut`'s last pass). Next: give the knoll's crown a flat
+   PAD wide enough for four (the ground shaped at load, as the bays were), or set a room's start on the bays.
+2. `coopall`'s public hill climb — a player left on foot after the race ends up the tower; and `coopwalkcar`'s
+   walker. Both passed in other rounds.
+3. `gh` on this PC (`winget install GitHub.cli`, `gh auth login`) — `deploy.sh` fetches the server built on GitHub.
+4. The box's backups copied OFF the box (a dead disk takes the database and its backups together).
+5. `coopfight` waits for the weapons (`WEAPONS_ON`); `coopfollow` is a tool (it follows a real player).
+6. Rebuild the CrazyGames zip (the game's source changed: `main.ts`'s set-down).
+
+## 0b · Committed 554c304 (2026-12-10, latest)
 - **THE OPENING FILM OFF** (the user: "CrazyGames needs a player to start the game as soon as it loads — comment it,
   don't load it too"): `features.ts FILM_ON = false`; a new game goes straight into play on the knoll, Hank's helper
   after. `Intro.ts` / `IntroScore.ts` are now dynamic imports (`main.ts beginFilm`, `Audio.score`) — never fetched

@@ -1,0 +1,40 @@
+# THE GAME SERVER FOR LINUX, built on GitHub (2026-12-11 — docs/REST.md): the box (2 cores, 4 GB) never builds — a
+# release build with fat LTO wants more memory than it has to spare, and Cargo's `target/` folder grows to gigabytes
+# (8.9 GB on the dev PC) on a small disk. Here: the tests, then the release binary, kept 30 days as an artifact;
+# Cargo's cache (the registry and the dependencies' builds — `Swatinem/rust-cache`, pruned of our own crate's
+# artifacts) kept between runs, so a run after a change builds only the server, not every crate again.
+# Ubuntu 22.04's glibc (2.35): the binary runs on 22.04 and anything newer (24.04's 2.39).
+#   the latest one onto the box: `backend/deploy/deploy.sh user@box` (gh fetches it)
+name: server (linux)
+on:
+  push:
+    paths: ['backend/**', 'proto/**', '.github/workflows/server.yml']
+  workflow_dispatch:
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - name: tests (debug — the flow tests' flat map is a debug build's)
+        run: cargo test --locked
+      - name: release build
+        run: cargo build --release --locked
+      - name: what was built
+        run: ls -la target/release/overhill-server && file target/release/overhill-server && ldd target/release/overhill-server || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overhill-server-linux
+          path: backend/target/release/overhill-server
+          retention-days: 30
+          if-no-files-found: error

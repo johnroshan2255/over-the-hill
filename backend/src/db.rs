@@ -90,6 +90,9 @@ impl Db {
         }
         // (matchmaking reads the open public rooms on every FIND: never a walk over the closed ones kept for the stats)
         conn.execute("CREATE INDEX IF NOT EXISTS worlds_open_public ON worlds (created) WHERE visibility = 'public' AND closed IS NULL", [])?;
+        // (2026-12-11: a player's rooms — the MULTIPLAYER screen's "your games", friends, their sessions — read by the
+        //  player, and the members' key is (world, player): without this each was a walk over every member there is)
+        conn.execute("CREATE INDEX IF NOT EXISTS members_player ON members (player, world)", [])?;
         let conn = Arc::new(Mutex::new(conn));
         let (tx, rx) = mpsc::channel::<Write>();
         let c = conn.clone();
@@ -128,7 +131,7 @@ impl Db {
     pub async fn things(&self, world: &str) -> anyhow::Result<Vec<(String, String, String)>> {
         let world = world.to_string();
         self.call(move |c| {
-            let mut st = c.prepare("SELECT kind, id, data FROM things WHERE world = ?1")?;
+            let mut st = c.prepare_cached("SELECT kind, id, data FROM things WHERE world = ?1")?;
             let rows = st.query_map([world], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             rows.collect()
         })
@@ -230,7 +233,7 @@ impl Db {
 
     pub async fn worlds_of(&self, player: String) -> anyhow::Result<Vec<Session>> {
         self.call(move |c| {
-            let mut st = c.prepare(&format!("{SESSION} JOIN members m ON m.world = w.id WHERE m.player = ?1 AND w.closed IS NULL ORDER BY m.joined DESC"))?;
+            let mut st = c.prepare_cached(&format!("{SESSION} JOIN members m ON m.world = w.id WHERE m.player = ?1 AND w.closed IS NULL ORDER BY m.joined DESC"))?;
             let rows = st.query_map([player], session_row)?;
             rows.collect()
         })
@@ -245,7 +248,7 @@ impl Db {
     /// The PUBLIC sessions open now (GTA's: anyone may be put in one), the newest first.
     pub async fn public_worlds(&self) -> anyhow::Result<Vec<Session>> {
         self.call(move |c| {
-            let mut st = c.prepare(&format!("{SESSION} WHERE w.visibility = 'public' AND w.closed IS NULL ORDER BY w.created DESC"))?;
+            let mut st = c.prepare_cached(&format!("{SESSION} WHERE w.visibility = 'public' AND w.closed IS NULL ORDER BY w.created DESC"))?;
             let rows = st.query_map([], session_row)?;
             rows.collect()
         })
@@ -272,7 +275,7 @@ impl Db {
     /// The sessions `player` was put out of (their `kick` rows): matchmaking never sends them back.
     pub async fn kicked_from(&self, player: String) -> anyhow::Result<Vec<String>> {
         self.call(move |c| {
-            let mut st = c.prepare("SELECT world FROM things WHERE kind = 'kick' AND id = ?1")?;
+            let mut st = c.prepare_cached("SELECT world FROM things WHERE kind = 'kick' AND id = ?1")?;
             let rows = st.query_map([player], |r| r.get(0))?;
             rows.collect()
         })
@@ -382,7 +385,7 @@ impl Db {
     /// The CLOSED FRIEND SESSIONS `player` may enter: hosted by a friend (above), not their own.
     pub async fn friends_worlds(&self, player: String) -> anyhow::Result<Vec<Session>> {
         self.call(move |c| {
-            let mut st = c.prepare(&format!(
+            let mut st = c.prepare_cached(&format!(
                 "{SESSION} WHERE w.visibility = 'friends' AND w.closed IS NULL AND w.owner <> ?1 AND w.owner IN (
                    SELECT b.player FROM members a JOIN members b ON a.world = b.world JOIN worlds x ON x.id = a.world
                    WHERE a.player = ?1 AND x.visibility <> 'public') ORDER BY w.created DESC LIMIT 100"
@@ -499,5 +502,33 @@ fn writer(conn: Arc<Mutex<Connection>>, rx: mpsc::Receiver<Write>) {
         if pending.is_empty() {
             last = std::time::Instant::now();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A player's rooms are found by the player's own index, never by a walk over every member (2026-12-11).
+    #[test]
+    fn a_players_rooms_by_index() {
+        let path = std::env::temp_dir().join(format!("overhill-plan-{}.db", crate::util::rand_id(8)));
+        let db = Db::open(&path).unwrap();
+        let c = db.conn.lock().unwrap();
+        let plan = |q: &str| -> String {
+            let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {q}")).unwrap();
+            let rows = st.query_map([], |r| r.get::<_, String>(3)).unwrap();
+            rows.map(|r| r.unwrap()).collect::<Vec<_>>().join(" | ")
+        };
+        for q in [
+            format!("{SESSION} JOIN members m ON m.world = w.id WHERE m.player = 'p' AND w.closed IS NULL ORDER BY m.joined DESC"),
+            "SELECT 1 FROM members a JOIN members b ON a.world = b.world JOIN worlds w ON w.id = a.world WHERE a.player = 'p' AND b.player = 'q' AND w.visibility <> 'public' LIMIT 1".into(),
+        ] {
+            let p = plan(&q);
+            assert!(p.contains("members_player"), "{q}\n  → {p}");
+            assert!(!p.contains("SCAN m ") && !p.contains("SCAN a "), "{q}\n  → {p}");
+        }
+        drop(c);
+        let _ = std::fs::remove_file(&path);
     }
 }

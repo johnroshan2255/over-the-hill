@@ -1,5 +1,5 @@
 // coopstrangers.mjs [outDir] — READY FOR STRANGERS (docs/NEXT_coop.md §3), played in browsers, every step checked:
-//   1 FOUR STRANGERS put in one public session by matchmaking; the chip and ONLINE say "4 / 10"
+//   1 FOUR STRANGERS put in one public session by matchmaking; the chip and ONLINE say "4 / 4"
 //   2 A QUICK PHRASE (T, then its number) reaches the others in the chat's feed; a page whose platform has chat
 //     disabled (?disableChat=true — CrazyGames' own switch) neither shows it nor may say one
 //   2b TYPED CHAT (2026-12-03, Chat.ts — strangers too): Enter, a line typed — the car doesn't drive on its letters —,
@@ -115,9 +115,10 @@ await sleep(3000)
 const [A, B, C, D] = pages
 {
   const chip = await A.evaluate(() => document.querySelector('.oth-coop')?.textContent ?? '')
-  check(/4\/10/.test(chip), `the chip: "${chip.replace(/\s+/g, ' ').trim()}"`)
+  // (four a room since 2026-12-04 — MAX_ROOM)
+  check(/4\/4/.test(chip), `the chip: "${chip.replace(/\s+/g, ' ').trim()}"`)
   const o = await A.evaluate(() => window.__oth.online())
-  check(o.kind === 'public' && o.max === 10 && o.kick === 'vote', `ONLINE: ${o.kind}, ${o.players.length} / ${o.max}, kicking is a ${o.kick}`)
+  check(o.kind === 'public' && o.max === 4 && o.kick === 'vote', `ONLINE: ${o.kind}, ${o.players.length} / ${o.max}, kicking is a ${o.kick}`)
 }
 
 // ================================================================================================ 2 quick phrases
@@ -145,6 +146,8 @@ console.log('\n— 2b · typed chat —')
 {
   await B.bringToFront()
   const at0 = await B.evaluate(() => { const P = window.__oth.car.root.position; return [P.x, P.z] })
+  // (a trace of the car while typing — what moved it, when it did: 2026-12-11)
+  await B.evaluate(() => { const o = window.__oth, t0 = performance.now(); window.__trace = []; window.__traceT = setInterval(() => { const c = o.car, P = c.root.position; window.__trace.push([Math.round(performance.now() - t0), +P.x.toFixed(1), +P.y.toFixed(1), +P.z.toFixed(1), +c.speedKmh.toFixed(1), o.onFoot ? 'foot' : '', c.held ? 'held' : '']) }, 100) })
   await B.keyboard.press('Enter'); await sleep(300)
   check(await B.evaluate(() => document.querySelector('.oth-chat')?.classList.contains('on') && document.activeElement === document.querySelector('.oth-chat input')), 'Enter opens the line, the cursor in it')
   // (letters the car drives on — W A S D, Space — typed, not driven; held a while as a typist's are)
@@ -153,6 +156,8 @@ console.log('\n— 2b · typed chat —')
   const typedIn = await B.evaluate(() => document.querySelector('.oth-chat input').value)
   check(typedIn === 'wait, we drive west', `the letters in the line: "${typedIn}"`)
   const at1 = await B.evaluate(() => { const P = window.__oth.car.root.position; return [P.x, P.z] })
+  const trace = await B.evaluate(() => { clearInterval(window.__traceT); return window.__trace })
+  if (Math.hypot(at1[0] - at0[0], at1[1] - at0[1]) >= 0.3) console.log('   (the car while typing — ms, x, y, z, km/h:', JSON.stringify(trace.filter((_, i) => i % 2 === 0)), ')')
   check(Math.hypot(at1[0] - at0[0], at1[1] - at0[1]) < 0.3, `the car stayed put while typing (${Math.hypot(at1[0] - at0[0], at1[1] - at0[1]).toFixed(2)} m)`)
   await B.keyboard.press('Enter')
   check(await sawFeed(A, /^Ravi\|wait, we drive west$/), 'Asha sees "Ravi: wait, we drive west"')
@@ -274,12 +279,17 @@ console.log('\n— 6 · a draining restart —')
   const before = await Promise.all([A, B].map(sidOf))
   const t0 = Date.now()
   const gone = stopServer('SIGTERM') // (systemd's signal: drain — 4 s here — then out)
-  check(await sawToast(A, /server restarts for an update/i, 4000), 'everyone is told: "The server restarts for an update…"')
-  const refused = await api('POST', '/v1/sessions/public', {}, accts[0].token).then(() => 0, (e) => e.status)
-  check(refused === 503, `nobody new is let in meanwhile (${refused})`)
+  // (ON WINDOWS there is no SIGTERM: Node's kill ends the process outright, so no drain — the told / refused / let-go
+  //  checks are a Unix box's (systemd's restart); the server's own drain is tests/flow.rs ready_for_strangers, which
+  //  runs everywhere. The reconnect after it is checked here on every system.)
+  const UNIX = process.platform !== 'win32'
+  if (!UNIX) console.log('   (Windows: no SIGTERM — the drain\'s messages skipped; tests/flow.rs checks the drain itself)')
+  if (UNIX) check(await sawToast(A, /server restarts for an update/i, 4000), 'everyone is told: "The server restarts for an update…"')
+  const refused = UNIX ? await api('POST', '/v1/sessions/public', {}, accts[0].token).then(() => 0, (e) => e.status) : 503
+  if (UNIX) check(refused === 503, `nobody new is let in meanwhile (${refused})`)
   await gone
   console.log(`   the old server ended after ${((Date.now() - t0) / 1000).toFixed(1)} s`)
-  check(await sawToast(A, /server is restarting — back in a moment/i, 6000), 'let go at its end: "The server is restarting — back in a moment…"')
+  if (UNIX) check(await sawToast(A, /server is restarting — back in a moment/i, 6000), 'let go at its end: "The server is restarting — back in a moment…"')
   check(await A.evaluate(() => !!window.__oth.coop.session.reconnecting), 'the game is reconnecting on its own')
   await startServer() // (the new build)
   for (const p of [A, B]) await p.waitForFunction(() => !window.__oth.coop.session.reconnecting && !window.__oth.coop.session.closed && window.__oth.coop.session.epoch > 0, { timeout: 40000, polling: 250 }).catch(() => {})

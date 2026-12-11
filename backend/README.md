@@ -31,6 +31,18 @@ cargo build --release
 restart): `deploy/` — `Caddyfile`, `beyondtheridge.service`, `beyondtheridge.env.example`, `deploy.sh`; the game's build is told
 the server's address with `VITE_SERVER=https://… npm run build` (`frontend/src/net/api.ts` `SERVER`).
 
+**Built on GitHub, never on the box** (2026-12-11): a 2-core / 4 GB box builds a fat-LTO release slowly and Cargo's
+`target/` grows to gigabytes (8.9 GB on the dev PC — the "Rust cache" people complain of: it is never pruned).
+`.github/workflows/server.yml` runs the tests and builds the Linux binary on every push that touches `backend/` or
+`proto/`, Cargo's cache kept between runs (`Swatinem/rust-cache`); `deploy/deploy.sh user@box` fetches the last good
+one with `gh` (`BIN=` a binary you have, `BUILD=local` to cross-build). On the dev PC, `cargo clean` now and then gives
+the disk back. Memory: the server runs on mimalloc, not glibc's malloc — the "Rust server never gives memory back"
+reports are glibc's arenas; a 1 500-player soak in three rounds (4 597 joins, 3 121 hops in the last) held at
+124 → 130 MB, back to the same with nobody in. The flow tests are a DEBUG build's (`cargo test`): their flat map is
+refused by a release build.
+A player's rooms are read by the index `members_player` (2026-12-11): at 300 000 memberships "your games" went
+15.3 → 0.05 ms a query and "are we friends" 17.0 → 0.02 ms (each call held the one connection that long).
+
 ## HTTP
 
 `Authorization: Bearer <token>` on everything but sign-up, `/health` and `/v1/catalog`. Errors: `{ "error": "..." }`.

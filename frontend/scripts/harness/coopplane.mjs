@@ -29,7 +29,7 @@ console.log(`world ${world.name} · code ${world.code}`)
 
 const browser = await puppeteer.launch({
   executablePath: CHROME, headless: 'new',
-  args: [`--use-angle=${ANGLE}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `--window-size=${W},${H}`, '--mute-audio'],
+  args: [`--use-angle=${ANGLE}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `--window-size=${W},${H}`, '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
   defaultViewport: { width: W, height: H },
 })
 const open = async (who) => {

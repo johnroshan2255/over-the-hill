@@ -689,6 +689,17 @@ async function boot() {
    *  facing their way, on clear, dry, gentle ground; each newcomer tries the places round the host from its own (the
    *  server's `bay`, 1–3), so four arriving at once never pick one. True once there's nothing more to do (we host, or
    *  we're set down — or nowhere was clear: left where we are); false while the host's place isn't known yet. */
+  /** TOO STEEP TO LEAVE A CAR ON (2026-12-11 — a co-op newcomer set down on the knoll's rock slid 5–38 m before it
+   *  stopped: `docs/REST.md` §0): the ground 3 m round (x, z) — under the whole car, not its middle alone — rises or
+   *  falls more than `k` anywhere (0.3, 17°, first; measured there: a car left alone held on 0.36, slid on 0.39 and
+   *  steeper). Pass 2 the old, kinder 0.4 through the middle — better a car that slides a little than one left inside
+   *  another's (nothing clear in pass 1 round the knoll's crown: `coophost.mjs`). */
+  const tooSteep = (x: number, z: number, pass: number): boolean => {
+    if (pass > 1) return Math.max(Math.abs(map.height(x + 2, z) - map.height(x - 2, z)), Math.abs(map.height(x, z + 2) - map.height(x, z - 2))) > 4 * 0.4
+    const h0 = map.height(x, z), r = 3
+    for (let a = 0; a < 8; a++) if (Math.abs(map.height(x + Math.cos(a * Math.PI / 4) * r, z + Math.sin(a * Math.PI / 4) * r) - h0) > r * 0.3) return true
+    return false
+  }
   const byHost = (): boolean => {
     if (!coop) return true
     const S = coop.session
@@ -699,14 +710,13 @@ async function boot() {
     if (!h) return false
     const occ = coop.remotes.occupied(), half = car.half, me = Math.hypot(half.x, half.z)
     const clash = (x: number, z: number) => occ.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + me + 1)
-    const steep = (x: number, z: number) => Math.max(Math.abs(map.height(x + 2, z) - map.height(x - 2, z)), Math.abs(map.height(x, z + 2) - map.height(x, z - 2))) > 4 * Math.tan((22 * Math.PI) / 180)
     // (right, behind — m, the host's frame: beside them first, then behind, then further out)
     const SLOTS: [number, number][] = [[7, 0], [-7, 0], [0, 12], [7, 12], [-7, 12], [14, 0], [-14, 0], [0, -12], [14, 12], [-14, 12], [21, 0], [-21, 0], [0, 24], [7, -12], [-7, -12]]
     const k0 = Math.max(0, S.bay - 1), c = Math.cos(h.heading), sn = Math.sin(h.heading)
-    for (let i = 0; i < SLOTS.length; i++) {
+    for (let pass = 1; pass <= 2; pass++) for (let i = 0; i < SLOTS.length; i++) {
       const [sx, sz] = SLOTS[(k0 + i) % SLOTS.length]
       const x = h.x + c * sx + sn * sz, z = h.z - sn * sx + c * sz
-      if (clash(x, z) || !clearAt(x, z, half.x + 0.4) || map.waterAt(x, z) !== null || steep(x, z)) continue
+      if (clash(x, z) || !clearAt(x, z, half.x + 0.4) || map.waterAt(x, z) !== null || tooSteep(x, z, pass)) continue
       car.placeAt(x, z, h.heading)
       lastPos.copy(car.pos)
       chase.snap()
@@ -720,9 +730,10 @@ async function boot() {
     const clash = (x: number, z: number) => occ.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + me + 1)
     if (!clash(car.pos.x, car.pos.z)) return
     const h = car.sim.heading, P = car.pos
-    for (const [sx, sz] of [[7, 0], [-7, 0], [14, 0], [-14, 0], [0, 12], [0, -12], [7, 12], [-7, 12], [21, 0], [-21, 0], [7, -12], [-7, -12], [28, 0], [-28, 0]] as [number, number][]) {
+    for (let pass = 1; pass <= 3; pass++) for (const [sx, sz] of [[7, 0], [-7, 0], [14, 0], [-14, 0], [0, 12], [0, -12], [7, 12], [-7, 12], [21, 0], [-21, 0], [7, -12], [-7, -12], [28, 0], [-28, 0]] as [number, number][]) {
       const x = P.x + Math.cos(h) * sx + Math.sin(h) * sz, z = P.z - Math.sin(h) * sx + Math.cos(h) * sz
-      if (clash(x, z) || !clearAt(x, z, half.x + 0.4) || map.waterAt(x, z) !== null) continue
+      // (pass 3 as before 2026-12-11: no slope test — out of the other car whatever the ground)
+      if (clash(x, z) || !clearAt(x, z, half.x + 0.4) || map.waterAt(x, z) !== null || (pass < 3 && tooSteep(x, z, pass))) continue
       car.placeAt(x, z, h)
       return
     }

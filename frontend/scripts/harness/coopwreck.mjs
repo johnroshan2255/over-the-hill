@@ -23,7 +23,7 @@ const api = async (method, path, body, token) => {
 const A = await api('POST', '/v1/players', { name: 'Asha' }), B = await api('POST', '/v1/players', { name: 'Ravi' }), C = await api('POST', '/v1/players', { name: 'Meera' })
 const world = await api('POST', '/v1/worlds', { name: 'Harness valley', map: 'valley' }, A.token)
 for (const P of [B, C]) await api('POST', '/v1/worlds/join', { code: world.code }, P.token)
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', protocolTimeout: 600000, args: [`--use-angle=${ANGLE}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `--window-size=${W},${H}`, '--mute-audio'], defaultViewport: { width: W, height: H } })
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', protocolTimeout: 600000, args: [`--use-angle=${ANGLE}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', `--window-size=${W},${H}`, '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], defaultViewport: { width: W, height: H } })
 let errs = 0
 const open = async (who) => {
   const ctx = await browser.createBrowserContext()

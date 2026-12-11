@@ -27,7 +27,7 @@ const A = await api('POST', '/v1/players', { name: 'Asha' }), B = await api('POS
 const world = await api('POST', '/v1/worlds', { name: 'Fight valley', map: 'valley' }, A.token)
 await api('POST', '/v1/worlds/join', { code: world.code }, B.token)
 
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: [`--use-angle=${ANGLE}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1280,720', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: [`--use-angle=${ANGLE}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1280,720', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], defaultViewport: { width: 1280, height: 720 } })
 const errs = []
 const open = async (who, extra) => {
   const ctx = await browser.createBrowserContext()

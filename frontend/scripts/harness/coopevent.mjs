@@ -138,7 +138,7 @@ const course = EV.courses.race[e0?.course ?? 0]
 console.log('\n— 2 · into the ring, the count —')
 {
   const [sx, sz] = course.start
-  await put(A, sx, sz); await put(B, sx + 6, sz + 2)
+  await put(A, sx, sz - 5); await put(B, sx + 6, sz + 2)
   await sleep(2200)
   const cA = await card(A), eA = await ev(A)
   check(cA?.mine && /You're in · 2 ready/.test(cA.line) && eA.entrants.length === 2, `Asha and Ravi in the ring: "${cA?.line}"`)
@@ -184,21 +184,27 @@ const foundBefore = await Promise.all(all.map((p) => p.evaluate(() => window.__t
   // three paces: Ravi a checkpoint every 0.9 s, Asha every 1.5 s, Meera every 2.6 s — each set down ON each in turn
   const drive = async (p, every, upTo = n - 1) => { for (let k = 0; k < upTo; k++) { await put(p, pts[k][0], pts[k][1], every) } }
   const racing = [drive(B, 900), drive(A, 1500), drive(C, 2600, 3)]
-  await sleep(3200)
+  await sleep(4000)  // (4.0 s: Ravi 5, Asha 3 — her 4th due at 4.5 —, Meera 2 — her 3rd at 5.2; at 3.2 Asha's 3rd, due 3.0, slipped on a busy machine)
   const board = await C.evaluate(() => [...document.querySelectorAll('.oth-event-stand div')].map((d) => d.querySelector('u').textContent))
-  check(board[0] === 'Ravi' && board[1] === 'Asha' && board[2] === 'You', `the standings on Meera's screen, 3 s in: ${board.join(', ')}`)
+  check(board[0] === 'Ravi' && board[1] === 'Asha' && board[2] === 'You', `the standings on Meera's screen, 4 s in: ${board.join(', ')}`)
   const cB = await card(B)
   check(/Checkpoint \d of \d+ · \d+ m/.test(cB?.line ?? ''), `Ravi's card: "${cB?.line}"`)
   await B.bringToFront(); await sleep(300)
   await B.screenshot({ path: `${out}/3a_racing.png` })
   await racing[0]
   // Ravi at the tower's foot (9 m from it), out of the car, to the ladder, F: up
-  const climb = async (p) => {
-    await put(p, tw.x + 9, tw.z, 700)
+  // (each its own spot by the tower's foot: the second's car set down on the first's, left parked there, bounced off it
+  //  and could not be got out of — 2026-12-11)
+  const climb = async (p, side = 0) => {
+    await put(p, tw.x + 9, tw.z + side, 700)
     const line = (await card(p))?.line ?? ''
     await p.bringToFront()
-    await p.evaluate(() => window.__oth.foot())
-    await p.waitForFunction(() => window.__oth.onFoot && window.__oth.hero.state === 'move', { timeout: 20000, polling: 100 })
+    // (F again while the car still settles from being set down — "Stop the car to get out" — as a player presses it again)
+    for (let k = 0; k < 8 && (await p.evaluate(() => !window.__oth.onFoot && !window.__oth.busy?.cut)); k++) { await p.evaluate(() => window.__oth.foot()); await sleep(1500) }
+    await p.waitForFunction(() => window.__oth.onFoot && window.__oth.hero.state === 'move', { timeout: 20000, polling: 100 }).catch(async (e) => {
+      console.log('   (could not get out:', JSON.stringify(await p.evaluate(() => { const o = window.__oth, c = o.car; return { onFoot: o.onFoot, hero: o.hero?.state, kmh: +(c.speedKmh ?? 0).toFixed(1), pos: [+c.pos.x.toFixed(1), +c.pos.y.toFixed(1), +c.pos.z.toFixed(1)], toasts: (window.__toasts ?? []).slice(-4), phase: o.events?.state?.phase, passenger: !!o.passenger } })), ')')
+      throw e
+    })
     await p.evaluate(() => { const o = window.__oth, e = o.events.state, l = o.world.places.find((q) => Math.abs(q.x - e.target.x) < 1 && Math.abs(q.z - e.target.z) < 1), z = 2.65 + 0.3 + 0.45 + 0.5; o.hero.appear(l.x + z * Math.sin(l.rot), l.z + z * Math.cos(l.rot), l.rot) })
     await sleep(600)
     await p.evaluate(() => window.__oth.foot())
@@ -207,7 +213,7 @@ const foundBefore = await Promise.all(all.map((p) => p.evaluate(() => window.__t
   const footLine = await climb(B)
   check(/Out of the car and up the ladder|To the tower's foot/.test(footLine), `at the tower's foot, Ravi's card: "${footLine}"`)
   await racing[1]
-  await climb(A) // (Asha on the ladder a few seconds behind him)
+  await climb(A, 7) // (Asha on the ladder a few seconds behind him)
   await B.bringToFront()
   const upB = await B.waitForFunction(() => window.__oth.events.lastResult || [...document.querySelectorAll('.oth-event:not(.oth-solo) span')].some((s) => /You're up/.test(s.textContent)), { timeout: 40000, polling: 100 }).then(() => true, () => false)
   check(upB, 'Ravi is up the ladder: "You\'re up — waiting for the rest"')
@@ -280,17 +286,20 @@ console.log('\n— 4 · the result —')
   await sleep(400)
   check(await B.evaluate(() => { const g = [...document.querySelectorAll('.oh-item')].find((e) => /garage/i.test(e.textContent)); g?.click(); return !!g }), 'the pause menu › GARAGE')
   await sleep(500)
-  for (let i = 0; i < 3; i++) { await B.keyboard.press('KeyE'); await sleep(250) }
-  await sleep(900)
-  const titles = await B.$$eval('.oh-list .oh-row', (es) => es.map((e) => e.textContent))
+  // (the garage as rebuilt 2026-12-03/04 — ui/Garage.ts: its tabs VEHICLE … RANGER clicked, its rows .gx-row; E on
+  //  VEHICLE steps the cars now, not the tabs)
+  const tab = (name) => B.evaluate((name) => { const t = [...document.querySelectorAll('.gx-tab')].find((e) => e.textContent === name); t?.click(); return !!t }, name)
+  await B.waitForSelector('.gx-tab', { timeout: 15000 }).catch(() => {})
+  await tab('Ranger')
+  await sleep(1500)
+  const titles = await B.$$eval('.gx-row', (es) => es.map((e) => e.textContent))
   check(titles.some((r) => /Trail RunnerYours/.test(r)) && titles.some((r) => /Summit HandLocked/.test(r)), `GARAGE › RANGER: ${titles.join(' · ')}`)
   await B.screenshot({ path: `${out}/4b_garage_ranger.png` })
-  await B.keyboard.press('ArrowDown'); await sleep(150); await B.keyboard.press('ArrowDown'); await sleep(150)
-  await B.keyboard.press('Enter'); await sleep(1200)
-  check((await B.$$eval('.oh-list .oh-row', (es) => es.map((e) => e.textContent))).some((r) => /Trail RunnerWorn/.test(r)), 'Enter on Trail Runner: worn')
+  await B.evaluate(() => [...document.querySelectorAll('.gx-row')].find((e) => /^Trail Runner/.test(e.textContent))?.click()); await sleep(1200)
+  check((await B.$$eval('.gx-row', (es) => es.map((e) => e.textContent))).some((r) => /Trail RunnerWorn/.test(r)), 'Trail Runner picked: worn')
   // (the paints: the events' four are there, locked — his three more events away)
-  await B.keyboard.press('KeyQ'); await sleep(250); await B.keyboard.press('KeyQ'); await sleep(500)
-  const locked = await B.$$eval('.oh-swatch.locked', (es) => es.length)
+  await tab('Paint'); await sleep(600)
+  const locked = await B.$$eval('.gx-swatch.locked', (es) => es.length)
   check(locked === 4, `GARAGE › PAINT: ${locked} event paints, locked`)
   await B.screenshot({ path: `${out}/4c_garage_paint.png` })
   await B.keyboard.press('Escape'); await sleep(250); await B.keyboard.press('Escape'); await sleep(600)
@@ -310,13 +319,16 @@ console.log('\n— 5 · one alone is cancelled —')
   check((await call(A, 'king')) === 'called', 'Asha calls king of the hill')
   await sleep(1000)
   const e = await ev(A), k = EV.courses.king[e.course]
-  await put(A, k.start[0], k.start[1])
+  await put(A, k.start[0], k.start[1] - 5)
   await sleep(2500)
   check((await ev(A)).entrants.length === 1, `only Asha comes to ${k.name}'s ring`)
   const t0 = Date.now()
   check(await noEvent(A, 70000), `off when the call's minute ends (${((Date.now() - t0) / 1000).toFixed(0)} s on)`)
   check(await sawToast(A, /Not enough players came — the event is off/), 'said so: "Not enough players came — the event is off"')
-  check(!(await card(B)), 'the card gone from the others\' screens too')
+  // (the others' cards go with the same tick's word — given 3 s, as a screen a frame behind would be; and if not, what it says)
+  const gone = await B.waitForFunction(() => !document.querySelector('.oth-event:not(.oth-solo)')?.classList.contains('on'), { timeout: 3000, polling: 100 }).then(() => true, () => false)
+  if (!gone) console.log('   (Ravi\'s card still:', JSON.stringify(await card(B)), JSON.stringify(await ev(B)), ')')
+  check(gone, 'the card gone from the others\' screens too')
 }
 
 // ================================================================================================ 6 hide & seek
@@ -325,7 +337,7 @@ console.log('\n— 6 · hide & seek —')
   check((await call(A, 'hide')) === 'called', 'Asha calls hide & seek')
   await sleep(1000)
   const e = await ev(A), g = EV.courses.hide[e.course], [sx, sz] = g.start
-  await put(A, sx, sz); await put(B, sx + 6, sz); await put(C, sx - 6, sz)
+  await put(A, sx, sz - 5); await put(B, sx + 6, sz); await put(C, sx - 6, sz)
   check(await phase(A, 'run', 20000), `all three in ${g.name}'s ring: it starts`)
   await sleep(600)
   const st = await ev(A), hi = sids.indexOf(st.hider), H = all[hi], seekers = all.filter((_, i) => i !== hi), S0 = seekers[0]
@@ -368,7 +380,7 @@ console.log('\n— 7 · a player who leaves mid-event drops out —')
   check((await call(A, 'king')) === 'called', 'Asha calls king of the hill, two in the room')
   await sleep(1000)
   const e = await ev(A), k = EV.courses.king[e.course]
-  await put(A, k.start[0], k.start[1]); await put(B, k.start[0] + 6, k.start[1])
+  await put(A, k.start[0], k.start[1] - 5); await put(B, k.start[0] + 6, k.start[1])
   check(await phase(A, 'run', 20000), 'both in: it runs')
   await put(A, k.top[0], k.top[1], 400); await put(B, k.top[0] + 4, k.top[1], 2600)
   const contested = await A.evaluate(() => { const o = window.__oth.events; return o.state && document.querySelector('.oth-event:not(.oth-solo) span').textContent })
@@ -442,7 +454,7 @@ console.log('\n— 9 · a convoy —')
   const c0 = await card(L)
   check(!!c0 && c0.title === `Convoy · ${cv.name}` && /Drive into the ring to join/.test(c0.line), `Lin's card: "${c0?.title}" / "${c0?.line}"`)
   const [sx, sz] = cv.start
-  await put(K, sx, sz); await put(L, sx + 5, sz + 2); await put(M, sx - 5, sz - 2)
+  await put(K, sx, sz - 5); await put(L, sx + 5, sz + 2); await put(M, sx - 5, sz - 2)
   check(await phase(K, 'run', 20000), 'all three in the ring: it runs')
   // the way: the start, then the waypoints — a point every 12 m along it, a step each 0.4 s (30 m/s: the server takes a
   //  jump of more than 90 m/s · dt + 5 m as one no car could make, and holds the last pose — at 25 m a step it held
@@ -470,6 +482,7 @@ console.log('\n— 9 · a convoy —')
   await K.bringToFront(); await sleep(300)
   await K.screenshot({ path: `${out}/9a_convoy.png` })
   const left = await K.evaluate(() => window.__oth.events['stand'])
+  console.log('   (Mo at the end: his own', JSON.stringify(await M.evaluate(() => { const c = window.__oth.car; return { p: [+c.pos.x.toFixed(1), +c.pos.z.toFixed(1)], kmh: +(c.speedKmh ?? 0).toFixed(0), foot: window.__oth.onFoot, target: window.__oth.events.state?.target } })), '— on Kai\'s screen', JSON.stringify(await K.evaluate(() => window.__oth.coop.remotes.list.filter((r) => r.name === 'Mo').map((r) => [+r.x.toFixed(1), +r.z.toFixed(1)]))), ')')
   console.log(`  as the last one comes in (state 1: there): ${JSON.stringify(left)}`)
   await K.waitForFunction(() => window.__oth.events.lastResult, { timeout: 60000, polling: 200 }).catch(() => {})
   const rows = await K.evaluate(() => window.__oth.events.lastResult)

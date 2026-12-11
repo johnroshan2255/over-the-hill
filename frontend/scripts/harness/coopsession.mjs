@@ -15,7 +15,7 @@ import fs from 'node:fs'
 
 const out = process.argv[2] ?? 'coopsession'
 fs.mkdirSync(out, { recursive: true })
-const PORT = process.env.PORT || 5200, BASE = `http://localhost:${PORT}`, N = Number(process.env.N || 10)
+const PORT = process.env.PORT || 5200, BASE = `http://localhost:${PORT}`, N = Number(process.env.N || 4) // (four a room since 2026-12-04 — MAX_ROOM: a fifth is told the room is full)
 const CHROME = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 const ANGLE = process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -143,12 +143,20 @@ console.log('\n— 4 · passengers —')
 const [A, B, C, D, E] = pages
 const sidOf = (p) => p.evaluate(() => window.__oth.coop.session.me.sid)
 const aSid = await sidOf(A)
+// (2026-12-11: the room starts on the ridge's knoll since 2026-12-09 — rock and a slope: a car with three aboard
+//  pulled away at 9 km/h there. The driver's car down to the flat shore road by the bays first, facing along it; the
+//  passengers are set down beside it below)
+{
+  const CAR = { x: -438.3, z: -1261.8, h: -1.919 }
+  await A.evaluate((b) => { const o = window.__oth; o.car.physics.follow(b.x, b.z); o.car.sim.place(b.x, o.height(b.x, b.z) + 0.6, b.z, b.h) }, CAR)
+  await sleep(4000)
+}
 {
   const carA = await A.evaluate(() => { const c = window.__oth.car; return { x: c.pos.x, y: c.pos.y, z: c.pos.z, h: c.sim.heading, id: c.id, doors: c.model.doors.length } })
   check(carA.doors === 4, `the driver's car (${carA.id}) has 4 doors`)
   // B, C, D, E out of their cars, set down 3–4 m off the driver's right side
   const right = (d, back) => ({ x: carA.x + Math.cos(carA.h) * d + Math.sin(carA.h) * back, z: carA.z - Math.sin(carA.h) * d + Math.cos(carA.h) * back })
-  for (const [k, p] of [B, C, D, E].entries()) {
+  for (const [k, p] of [B, C, D, E].filter(Boolean).entries()) {
     await p.evaluate(() => window.__oth.foot())
     await p.waitForFunction(() => window.__oth.onFoot && window.__oth.hero.state === 'move', { timeout: 20000, polling: 200 }).catch(() => {})
     const at = right(3.2 + k * 0.6, k * 1.2)
@@ -164,8 +172,9 @@ const aSid = await sidOf(A)
   // (the outside view: E watches C get in by the back left)
   const sb = await board(B, 'B')
   check(sb?.seat === 1 && sb.to === aSid, `B in the front passenger's seat (seat ${sb?.seat})`)
-  await E.bringToFront()
-  const shot = (async () => { await sleep(1700); await E.screenshot({ path: `${out}/4a_door_open.png` }) })()
+  const W = E ?? A // (who watches C get in: E if there is a fifth, else the driver)
+  await W.bringToFront()
+  const shot = (async () => { await sleep(1700); await W.screenshot({ path: `${out}/4a_door_open.png` }) })()
   await C.evaluate(() => window.__oth.foot())
   await shot
   await C.waitForFunction(() => window.__oth.passenger?.phase === 'seated', { timeout: 20000, polling: 100 }).catch(() => {})
@@ -174,16 +183,15 @@ const aSid = await sidOf(A)
   check(sc?.seat === 2, `C in the back left (seat ${sc?.seat})`)
   const sd = await board(D, 'D')
   check(sd?.seat === 3, `D in the back right (seat ${sd?.seat})`)
-  const se = await board(E, 'E')
-  check(!se, 'E: the car is full — still on foot')
+  if (E) { const se = await board(E, 'E'); check(!se, 'E: the car is full — still on foot') }
   await sleep(1500)
   const seats = await A.evaluate(() => [...window.__oth.coop.session.seats.entries()].map(([s, v]) => [s, v.to, v.seat]))
   check(seats.length === 3 && seats.every(([, to]) => to === undefined || to === 0 || true), `the driver's game: ${seats.length} passengers (${seats.map(([, , s]) => s).join(', ')})`)
   // (those in A's SEATS — not anyone sitting: another player driving their own car near by sits at their wheel)
   const drawnIn = await A.evaluate(() => [...window.__oth.coop.remotes.avatars.values()].filter((a) => a.seatAt && a.hero?.seated).length)
   check(drawnIn === 3, `the driver sees 3 sat in the car (${drawnIn})`)
-  await E.evaluate(() => window.__oth.footCam())
-  await E.screenshot({ path: `${out}/4b_three_aboard.png` })
+  if (E) await E.evaluate(() => window.__oth.footCam())
+  await W.screenshot({ path: `${out}/4b_three_aboard.png` })
   // the driver drives off: the passengers go with the car
   const b0 = await B.evaluate(() => window.__oth.youPos())
   // (B looks from inside: first person)
