@@ -28,13 +28,35 @@ cargo build --release
 | `RUST_LOG` | `info` | |
 
 **Putting it on a box** (wss behind Caddy, a systemd service that restarts it, the nightly copies, a draining
-restart): `deploy/` — `Caddyfile`, `beyondtheridge.service`, `beyondtheridge.env.example`, `deploy.sh`; the game's build is told
+restart): `deploy/` — `setup.sh`, `Caddyfile`, `beyondtheridge.service`, `beyondtheridge.env.example`, `btr-install`, `btr-receive`, `deploy.sh`; the game's build is told
 the server's address with `VITE_SERVER=https://… npm run build` (`frontend/src/net/api.ts` `SERVER`).
+
+**The box and the pipeline** (2026-12-11 — an OVH VPS, Ubuntu 26.04, 2 cores / 4 GB): `deploy/setup.sh` makes a
+fresh box ready and shuts it — run on it once (and again after a change: every step looks first):
+`scp -r backend/deploy ubuntu@box:/tmp/btr && ssh ubuntu@box 'sudo DOMAIN=<name> DEPLOY_PUBKEY="…" bash /tmp/btr/setup.sh'`.
+- **What is open**: ufw denies everything in but 22/tcp (SSH, 6 tries in 30 s an address; fail2ban bans after 4
+  failures), 80 + 443/tcp (Caddy — its own repository's: Ubuntu's 2.6.2 is older than the Caddyfile) and 5290/udp (the
+  poses). The server's 5280 is on the loopback; HTTP/3 is off (no 443/udp). Security updates install themselves; 2 GB
+  of swap. `SSH_LOCK=1` (the default) turns SSH's passwords off — the box runs with `SSH_LOCK=0` for now (the user's
+  choice, 2026-12-11): run setup.sh again without it once every machine that signs in has its key there.
+- **The service** runs as its own user with nothing but `data/` to write (the binary and the maps are root's), no
+  devices, no capabilities, no kernel knobs (`beyondtheridge.service`; `systemd-analyze security beyondtheridge`).
+- **The pipeline** (`.github/workflows/server.yml`): a push that touches `backend/`, `proto/` or the valley's ground
+  is tested and built; on `main` it then DEPLOYS by itself, on another branch by hand (Actions › server (linux) › Run
+  workflow › deploy). The job signs in as the box's `deploy` user, whose key is held to one command
+  (`deploy/btr-receive`: `server`, `maps`, `status` — no shell, no forwarding); that hands stdin to the one thing
+  `deploy` may run as root (`deploy/btr-install`): the binary checked (an x86-64 ELF, 1–80 MB), the one before kept,
+  swapped in, the service restarted (the rooms drain first), its health asked — no answer, and the one before is put
+  back. GitHub's settings hold the variable `BOX_HOST` (unset: no deploy) and the secrets `BOX_SSH_KEY`,
+  `BOX_KNOWN_HOSTS`. `deploy/deploy.sh <box>` is the same by hand (the key at `~/.ssh/overhill_deploy`).
+- **Not done**: the database's nightly copies taken OFF the box; `OVERHILL_ORIGINS` (unset: any page — name
+  CrazyGames' frame once its preview shows it); a domain of our own (the box answers to `<ip-with-dashes>.sslip.io`
+  until then: `DOMAIN=<name> setup.sh` again, and `VITE_SERVER`).
 
 **Built on GitHub, never on the box** (2026-12-11): a 2-core / 4 GB box builds a fat-LTO release slowly and Cargo's
 `target/` grows to gigabytes (8.9 GB on the dev PC — the "Rust cache" people complain of: it is never pruned).
 `.github/workflows/server.yml` runs the tests and builds the Linux binary on every push that touches `backend/` or
-`proto/`, Cargo's cache kept between runs (`Swatinem/rust-cache`); `deploy/deploy.sh user@box` fetches the last good
+`proto/`, Cargo's cache kept between runs (`Swatinem/rust-cache`); `deploy/deploy.sh <box>` fetches the last good
 one with `gh` (`BIN=` a binary you have, `BUILD=local` to cross-build). On the dev PC, `cargo clean` now and then gives
 the disk back. Memory: the server runs on mimalloc, not glibc's malloc — the "Rust server never gives memory back"
 reports are glibc's arenas; a 1 500-player soak in three rounds (4 597 joins, 3 121 hops in the last) held at

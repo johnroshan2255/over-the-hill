@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# WHAT THE PIPELINE'S KEY CAN SAY TO THE BOX — and all it can say (setup.sh puts this at /usr/local/bin/btr-receive
+# and names it as the FORCED COMMAND of the `deploy` user's key: no shell, no terminal, no forwarding; whatever the
+# other end asks to run arrives here as a word, and only these three are known):
+#
+#   ssh deploy@box server < overhill-server     a new server (btr-install: checked, swapped, restarted, rolled back)
+#   ssh deploy@box maps   < maps.tar            the ground's files
+#   ssh deploy@box status                       the server as it stands
+set -euo pipefail
+case "${SSH_ORIGINAL_COMMAND:-}" in
+server) exec sudo -n /usr/local/sbin/btr-install server ;;
+maps) exec sudo -n /usr/local/sbin/btr-install maps ;;
+status)
+  systemctl is-active beyondtheridge || true
+  curl -fsS -m 3 http://127.0.0.1:5280/v1/status | head -c 2000 || echo "(the server does not answer)"
+  echo
+  ;;
+*)
+  echo "deploy: server | maps | status" >&2
+  exit 2
+  ;;
+esac

@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# THE ONE THING THE PIPELINE MAY DO AS ROOT (setup.sh puts this at /usr/local/sbin/btr-install; sudoers lets the
+# `deploy` user run exactly `btr-install server` and `btr-install maps`, nothing else). What comes in comes on STDIN —
+# never a path of the caller's choosing — and is treated as data: sized, checked, then put in place.
+#
+#   btr-install server < overhill-server     the new binary: checked (an x86-64 ELF, 1–80 MB), the one before kept,
+#                                            swapped in, the service restarted (it DRAINS first — up to
+#                                            OVERHILL_DRAIN_SECS), its health asked; no answer → the one before is put
+#                                            back and started, and this fails
+#   btr-install maps < maps.tar              the ground (valley/height.bin, far.bin, meta.json — nothing else is taken
+#                                            out of the archive); read by the server at its next start
+set -euo pipefail
+umask 022
+D=/srv/beyondtheridge
+SVC=beyondtheridge
+HEALTH=http://127.0.0.1:5280/health
+[ "$(id -u)" = 0 ] || { echo "btr-install: root only" >&2; exit 1; }
+
+healthy() { # (the server answers within $1 seconds?)
+  local i
+  for ((i = 0; i < $1; i++)); do
+    curl -fsS -m 2 "$HEALTH" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+
+case "${1:-}" in
+server)
+  MAX=$((80 * 1024 * 1024))
+  new=$(mktemp "$D/.overhill-server.XXXXXX")
+  trap 'rm -f "$new"' EXIT
+  head -c $((MAX + 1)) >"$new"
+  size=$(stat -c %s "$new")
+  [ "$size" -ge $((1024 * 1024)) ] && [ "$size" -le "$MAX" ] || { echo "btr-install: $size bytes is no server" >&2; exit 1; }
+  # (the ELF magic, 64-bit, little-endian, x86-64 — bytes 0–5 and 18–19)
+  [ "$(head -c 6 "$new" | od -An -tx1 | tr -d ' \n')" = 7f454c460201 ] || { echo "btr-install: not a 64-bit ELF" >&2; exit 1; }
+  [ "$(od -An -tx1 -j 18 -N 2 "$new" | tr -d ' \n')" = 3e00 ] || { echo "btr-install: not built for x86-64" >&2; exit 1; }
+  chown root:root "$new"
+  chmod 755 "$new"
+  had=0
+  if [ -f "$D/overhill-server" ]; then
+    cp -pf "$D/overhill-server" "$D/overhill-server.prev"
+    had=1
+  fi
+  mv -f "$new" "$D/overhill-server"
+  trap - EXIT
+  echo "btr-install: $(sha256sum "$D/overhill-server" | cut -c1-16) in place ($size bytes) — restarting (the rooms drain first)"
+  systemctl enable "$SVC" >/dev/null 2>&1 || true
+  systemctl restart "$SVC"
+  if healthy 30; then
+    echo "btr-install: the server answers"
+    curl -fsS -m 3 http://127.0.0.1:5280/v1/status | head -c 400 || true
+    echo
+    exit 0
+  fi
+  echo "btr-install: THE NEW SERVER DOES NOT ANSWER — its last lines:" >&2
+  journalctl -u "$SVC" -n 25 --no-pager >&2 || true
+  if [ "$had" = 1 ]; then
+    cp -pf "$D/overhill-server.prev" "$D/overhill-server"
+    systemctl restart "$SVC"
+    healthy 30 && echo "btr-install: the one before is back and answers" >&2 || echo "btr-install: the one before does not answer either" >&2
+  fi
+  exit 1
+  ;;
+maps)
+  MAX=$((64 * 1024 * 1024))
+  tmp=$(mktemp -d /var/tmp/btr-maps.XXXXXX)
+  trap 'rm -rf "$tmp"' EXIT
+  head -c $((MAX + 1)) >"$tmp/in.tar"
+  [ "$(stat -c %s "$tmp/in.tar")" -le "$MAX" ] || { echo "btr-install: the maps' archive is too big" >&2; exit 1; }
+  mkdir "$tmp/x"
+  chown nobody:nogroup "$tmp/x"
+  chmod 644 "$tmp/in.tar"
+  chmod 755 "$tmp"
+  # (unpacked by nobody, into a folder of its own: a crafted archive can write nowhere else; then only the three
+  #  files by name, and only if they are plain files, are copied in)
+  setpriv --reuid nobody --regid nogroup --clear-groups \
+    tar -xf "$tmp/in.tar" -C "$tmp/x" --no-same-owner --no-same-permissions
+  n=0
+  for f in height.bin far.bin meta.json; do
+    src="$tmp/x/valley/$f"
+    if [ -f "$src" ] && [ ! -L "$src" ] && [ ! -L "$tmp/x/valley" ]; then
+      install -D -m 644 -o root -g root "$src" "$D/maps/valley/$f.new"
+      mv -f "$D/maps/valley/$f.new" "$D/maps/valley/$f"
+      n=$((n + 1))
+    fi
+  done
+  [ "$n" -ge 2 ] || { echo "btr-install: no valley/height.bin + meta.json in the archive" >&2; exit 1; }
+  echo "btr-install: $n map files in place (read at the server's next start)"
+  ;;
+*)
+  echo "usage: btr-install server|maps  (the file on stdin)" >&2
+  exit 2
+  ;;
+esac

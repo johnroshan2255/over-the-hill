@@ -1,5 +1,6 @@
 # THE SERVER AS A SERVICE (docs/NEXT_coop.md §3): started at boot, RESTARTED WHEN IT CRASHES, stopped by draining.
 #
+# (all of the lines below, and the firewall, are setup.sh's — run that; they stay as what it does)
 #   sudo useradd --system --home /srv/beyondtheridge --shell /usr/sbin/nologin beyondtheridge
 #   sudo install -d -o beyondtheridge -g beyondtheridge /srv/beyondtheridge /srv/beyondtheridge/data /srv/beyondtheridge/maps
 #   sudo install -m 755 overhill-server /srv/beyondtheridge/overhill-server
@@ -34,6 +35,28 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=/srv/beyondtheridge/data
+# (and nothing of the machine's to reach if it were ever broken into: no devices, no kernel knobs, no new privileges
+#  of any kind, the network and its own files only — `systemd-analyze security beyondtheridge` scores it)
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

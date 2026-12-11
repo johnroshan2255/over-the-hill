@@ -5,14 +5,34 @@
 # artifacts) kept between runs, so a run after a change builds only the server, not every crate again.
 # Ubuntu 22.04's glibc (2.35): the binary runs on 22.04 and anything newer (24.04's 2.39).
 #   the latest one onto the box: `backend/deploy/deploy.sh user@box` (gh fetches it)
+# THE DEPLOY (2026-12-11): a push to `main` that built and passed goes onto the box by itself; any other branch by
+# hand (Actions › server (linux) › Run workflow › deploy). The job signs in as the box's `deploy` user, whose key can
+# say three words and no more (backend/deploy/btr-receive): the ground's files, then the binary on stdin — checked,
+# swapped in, the service restarted (the rooms drain first), its health asked, the one before put back if it fails
+# (btr-install). Wants, in the repository's settings: the variable BOX_HOST (unset: no deploy), the secrets
+# BOX_SSH_KEY (the deploy key's private half) and BOX_KNOWN_HOSTS (the box's host key — never trusted on first sight).
 name: server (linux)
 on:
   push:
-    paths: ['backend/**', 'proto/**', '.github/workflows/server.yml']
+    paths:
+      - 'backend/**'
+      - 'proto/**'
+      - '.github/workflows/server.yml'
+      # (the ground the server reads — a map bake)
+      - 'frontend/public/oth/valley/height.bin'
+      - 'frontend/public/oth/valley/far.bin'
+      - 'frontend/public/oth/valley/meta.json'
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: put this build on the box
+        type: boolean
+        default: false
+permissions:
+  contents: read
 concurrency:
   group: server-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -38,3 +58,41 @@ jobs:
           path: backend/target/release/overhill-server
           retention-days: 30
           if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: vars.BOX_HOST != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event.inputs.deploy == 'true')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    # (one deploy at a time, never cut short half-way through a swap)
+    concurrency:
+      group: deploy-box
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            frontend/public/oth/valley/height.bin
+            frontend/public/oth/valley/far.bin
+            frontend/public/oth/valley/meta.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: overhill-server-linux
+          path: bin
+      - name: the key, and the box's own (known beforehand)
+        env:
+          BOX_SSH_KEY: ${{ secrets.BOX_SSH_KEY }}
+          BOX_KNOWN_HOSTS: ${{ secrets.BOX_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$BOX_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$BOX_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: the ground, then the server
+        env:
+          BOX_HOST: ${{ vars.BOX_HOST }}
+        run: |
+          box() { ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=20 "deploy@$BOX_HOST" "$@"; }
+          tar -C frontend/public/oth -cf - valley/height.bin valley/far.bin valley/meta.json | box maps
+          box server < bin/overhill-server
+          box status

@@ -2,7 +2,14 @@
 # (wss), the certificate got and renewed by Caddy itself. Put the box's name for play.example.com; the game's build
 # is told the same address (`VITE_SERVER=https://play.example.com npm run build`).
 #
-#   sudo cp Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#   sudo cp Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy      (setup.sh does it, the name put in)
+{
+	# (no HTTP/3: it would want 443/udp open too — the firewall lets in only what is used, setup.sh)
+	servers {
+		protocols h1 h2
+	}
+}
+
 play.example.com {
 	encode zstd gzip
 
