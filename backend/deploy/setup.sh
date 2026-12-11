@@ -2,7 +2,10 @@
 # THE BOX MADE READY, AND SHUT (2026-12-11) — run ON the box, as root, from a copy of this folder; safe to run again
 # (every step looks before it writes; the settings file and its admin secret are never overwritten):
 #
-#   scp -r backend/deploy ubuntu@box:/tmp/btr && ssh ubuntu@box 'sudo DOMAIN=play.example.com bash /tmp/btr/setup.sh'
+#   scp -r backend/deploy ubuntu@box:/tmp/btr && ssh ubuntu@box 'sudo DOMAIN=play.example.com bash /tmp/btr/setup.sh; rm -rf /tmp/btr'
+#
+# NOTHING STAYS ON THE BOX BUT WHAT RUNS (the user, 2026-12-11): the copy in /tmp is deleted by that line; no source,
+# no documents, no clone of the repository — the binary, the ground's three files, the settings, the two btr- scripts.
 #
 #   DOMAIN=name          the box's name (its A record on this box): Caddy gets the certificate, 80 and 443 open.
 #                        Unset: no Caddy, 80 and 443 stay shut — the server waits on the loopback for it.

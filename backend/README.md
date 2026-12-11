@@ -33,7 +33,8 @@ the server's address with `VITE_SERVER=https://… npm run build` (`frontend/src
 
 **The box and the pipeline** (2026-12-11 — an OVH VPS, Ubuntu 26.04, 2 cores / 4 GB): `deploy/setup.sh` makes a
 fresh box ready and shuts it — run on it once (and again after a change: every step looks first):
-`scp -r backend/deploy ubuntu@box:/tmp/btr && ssh ubuntu@box 'sudo DOMAIN=<name> DEPLOY_PUBKEY="…" bash /tmp/btr/setup.sh'`.
+`scp -r backend/deploy ubuntu@box:/tmp/btr && ssh ubuntu@box 'sudo DOMAIN=<name> DEPLOY_PUBKEY="…" bash /tmp/btr/setup.sh; rm -rf /tmp/btr'`
+(nothing stays on the box but what runs: no source, no documents, no clone of the repository).
 - **What is open**: ufw denies everything in but 22/tcp (SSH, 6 tries in 30 s an address; fail2ban bans after 4
   failures), 80 + 443/tcp (Caddy — its own repository's: Ubuntu's 2.6.2 is older than the Caddyfile) and 5290/udp (the
   poses). The server's 5280 is on the loopback; HTTP/3 is off (no 443/udp). Security updates install themselves; 2 GB
