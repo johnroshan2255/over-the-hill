@@ -7,6 +7,27 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
 
 ## 0 · THE SERVER AND CO-OP CHECKED (2026-12-11, 01:45–07:30 — the user: "check the co-op server, Rust's caching
 issues, other issues and optimisation; play the whole map in multiplayer; fix and test again until all done")
+
+**WHERE IT STANDS (07:15, committed 5003c24 and pushed — branch `outland-handbaked`):**
+- The server is ready for its box: tests pass, a 1 500-player soak is clean (no leak, nothing dropped), a player's
+  rooms read by an index, the Linux binary built on GitHub (`.github/workflows/server.yml`) — never on the box.
+- Multiplayer played: the whole map by four at once (0 drops in 883 879 frames, no closures, no errors); every co-op
+  harness brought up to date with the game and passing against a fresh server, but for three flakes below.
+- One game bug fixed: a newcomer's car set down on the knoll's slope slid 5–38 m (`main.ts tooSteep`).
+
+**NEXT, in order:**
+1. THE KNOLL'S PAD — a flat crown wide enough for four cars (shaped at load, as the bays were), or a room's start on
+   the bays: cars set down on the knoll's sides still slide now and then (`coopstrangers`' trace, below).
+2. The flakes: `coopall`'s public hill climb (a player left on foot after climbing the tower — the harness's
+   `ensureCar`), `coopwalkcar`'s walker — run each a few times, read their diagnostics.
+3. On this PC: `winget install GitHub.cli`, `gh auth login` — then check the first `server.yml` run on GitHub
+   (Actions) went green, and `deploy/deploy.sh user@box` fetches it.
+4. The box: rent it, `OVERHILL_UDP_PUBLIC` set, backups copied off it.
+5. Rebuild the CrazyGames zip (the game's source changed) before the upload; then the rest of the list below (§ the
+   rest of the work in order).
+6. Commands: `cd frontend && bash scripts/harness/coopsuite.sh <out> [tests]` (the dev server on :5200, the release
+   server built); `node scripts/harness/coopways.mjs` for the whole map by four (~30 min).
+
 **THE SERVER (Rust) — what was looked for, what was found:**
 - **Its tests**: `cargo test` all pass (63 + the 4 flow tests + golden). The flow tests are a DEBUG build's —
   `cargo test --release` fails three of them ("no such map": their flat test map is refused by a release build, by
