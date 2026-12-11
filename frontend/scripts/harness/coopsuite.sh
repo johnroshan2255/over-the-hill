@@ -12,9 +12,11 @@ set -u
 OUT=${1:?usage: coopsuite.sh <out> [tests…]}; shift
 FE=$(cd "$(dirname "$0")/../.." && pwd); BE=$(cd "$FE/../backend" && pwd)
 SERVER=$BE/target/release/overhill-server; [ -x "$SERVER.exe" ] && SERVER=$SERVER.exe
-TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(coopsession coopmenu coophost coopcrate coopgarage coophill coopkeepdamage coopplane coopplanedrop coopplane4 coopwalkcar coopwreck cooptouch coopstrangers coopsurvey coopevent coopdrop udpcheck skysync towtest winchtest compwinch coop posejump coopall:3600)
+TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(coopsession coopmenu coophost coopcrate coopgarage coophill coopkeepdamage coopplane coopplanedrop coopplane4 coopwalkcar coopwreck cooptouch coopstrangers coopsurvey coopevent coopdrop udpcheck skysync towtest winchtest compwinch coop posejump coopram coopram4 coopall:3600)
 OWN=" coopall coopdrop coopevent coopstrangers coopsurvey udpcheck "
 mkdir -p "$OUT"
+# (macOS has no coreutils `timeout`: perl's alarm does the same — the test killed after its seconds)
+TO=(timeout); command -v timeout >/dev/null 2>&1 || TO=(perl -e 'alarm shift; exec @ARGV')
 stop_server() {
   if command -v powershell >/dev/null 2>&1; then powershell -NoProfile -Command "Get-Process overhill-server -EA SilentlyContinue | Stop-Process -Force" >/dev/null 2>&1
   else pkill -x overhill-server 2>/dev/null; fi
@@ -29,7 +31,7 @@ for t in "${TESTS[@]}"; do
     for i in $(seq 1 40); do curl -sf http://127.0.0.1:5280/health >/dev/null && break; sleep 0.5; done
   fi
   t0=$(date +%s)
-  (cd "$FE" && env PORT="${PORT:-5200}" SERVER="$SERVER" timeout "$secs" node "scripts/harness/$name.mjs" "$OUT/$name" > "$OUT/$name.log" 2>&1); code=$?
+  (cd "$FE" && env PORT="${PORT:-5200}" SERVER="$SERVER" "${TO[@]}" "$secs" node "scripts/harness/$name.mjs" "$OUT/$name" > "$OUT/$name.log" 2>&1); code=$?
   fails=$(grep -c "^FAIL" "$OUT/$name.log"); passes=$(grep -c "^PASS" "$OUT/$name.log")
   panics=$(cat "$OUT/$name.server.log" 2>/dev/null | grep -ci "panicked"); panics=${panics:-0}
   echo "$(date +%H:%M) $name exit=$code pass=$passes fail=$fails server_panics=$panics $(( $(date +%s) - t0 ))s" | tee -a "$OUT/summary.txt"

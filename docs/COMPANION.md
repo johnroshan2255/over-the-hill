@@ -92,3 +92,16 @@ the drive keeps 10 m). **Found 2026-12-03 — the harness, not him:** the trace 
 onYou]`, printed when it fails) showed him 17–29 m behind along your way the whole drive; then YOUR car, W held and
 nothing else, was knocked aside, turned and drove back into his. He stopped, as he should, when you came within 10 m.
 The check now passes when he's close because you came to him (≥ 10 m back along your way, his car still).
+
+## Round 7 (2026-12-11): his car can be rammed and pushed
+
+The user: "I want to hit his car for fun like in a real GTA game and push his car, budge it, give damage." His car
+was a wall to yours (a kinematic body). Now it is SCRIPTED TILL STRUCK — GTA's way with its traffic: his driving's as
+ever, and a car of the physics (`TruckSim`, your car's own kind) from the moment yours is going at it till it is at
+rest again (`Companion.wantSim`, `PHYS_LINGER` 0.8 s). The two cars meet bound on bound (`carBound`,
+`Groups.CarBound`); knocked, he lets go of the wheel, slides as the blow sent him (`KNOCK_SLIDE`), takes your way
+again from where it left him, gets out there if you do (`fromKnock`). Both solids of his car are made once and
+swapped (`kept`, `kin`) — nothing is built at a meeting. All of it, what was tried first, every car's numbers, the
+cost and the memory: **docs/PUSH.md** §2–5. `?compcar=old` the A/B; `compram.mjs` (`CAR=`), `compcarcost.mjs`,
+`rammem.mjs`.
+

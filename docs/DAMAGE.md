@@ -255,6 +255,15 @@ it. `scripts/harness/damagenextday.mjs` (one browser profile, the browser closed
 the next day another room, the same damage, and the other player sees it dented → the day after, solo, the same →
 mended, then co-op: whole → crashed again, NEW GAME: whole — ALL PASS; `keepdamage.mjs`, `coopkeepdamage.mjs` still pass.
 
+## 5c. Car on car (2026-12-11)
+
+Another player's car and the friend's can be rammed and pushed now (docs/PUSH.md). A blow between two cars is the
+TWO-WEIGHT one: `Vehicle.pushWatch` gives your car back its share before `crashWatch` reads the step, so the dent is
+what a car of that weight does, not a wall's; the struck player's car is dented by the impulse its own game adds
+(`shoveApply`, before `crashWatch`); the friend's by its own deepest contact (`Companion.ownBlow`), never twice for one
+blow. `damagetest.mjs` unchanged by it (its one failing mark, the autopilot's first minute off the knoll, fails the
+same with `?push=0&compcar=old`).
+
 ## 6. What's left
 
 **The hand-off, in order, with what bites: `docs/NEXT_damage.md`.** In short:

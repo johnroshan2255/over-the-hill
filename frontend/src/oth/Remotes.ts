@@ -9,11 +9,11 @@ import type { MapData } from './MapData'
 import type { OthPhysics } from './Physics'
 import { MotoBike } from './Bike'
 import type { TerrainShadow } from './TerrainShadow'
-import { carPaint, carSolid, RemoteCar } from './Vehicle'
+import { carPaint, carSolid, type PushTarget, RemoteCar } from './Vehicle'
 import type { TowCar } from './Winch'
 import { type CarDamage, DAMAGE_ON } from './Damage'
 import { FLAG_AIM, FLAG_HITCHED, Kind, Slot } from '../net/pose'
-import { group, Groups } from '../physics/PhysicsWorld'
+import { FIXED_DT, group, Groups } from '../physics/PhysicsWorld'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { Remote, Session } from '../net/Session'
 import { holdOther, isGun, type Model, standOther, type Target, type WeaponId, type Zone, weaponMaterial, weaponModel } from './Weapons'
@@ -113,7 +113,23 @@ interface Avatar {
   climbY: number
   /** Their car's speed as drawn (m/s, eased) and where it last stood. */
   carV: { x: number; z: number; px: number; pz: number }
+  /** THEIR CAR PUSHED BY OURS (docs/PUSH.md): drawn pushed at once, till their own poses show it (Remotes.pushStep) */
+  pr: Shove
 }
+
+/** A PUSH FORETOLD (Remotes.pushStep): `ox, oz, oa` how far our pushes have moved / turned their car so far (m, rad) —
+ *  `vx, vz, w` how fast they still move it —; their poses show that only `lag` s later (our push to them, their car
+ *  pushed there, its poses back to us): drawn at their pose + (what we've pushed by now − what we had `lag` ago), held
+ *  in `h` (t, ox, oz, oa — a ring of HN). Nothing pushed lately and all shown: off. */
+interface Shove { sx: number; sz: number; cx: number; cz: number; sent: number; on: boolean; ox: number; oz: number; oa: number; vx: number; vz: number; w: number; last: number; lag: number; h: Float64Array; head: number; n: number; dx: number; dz: number; da: number }
+const HN = 96
+const UPV = new GFX.Vector3(0, 1, 0)
+const newShove = (): Shove => ({ sx: 0, sz: 0, cx: 0, cz: 0, sent: 0, on: false, ox: 0, oz: 0, oa: 0, vx: 0, vz: 0, w: 0, last: 0, lag: 0.25, h: new Float64Array(HN * 4), head: 0, n: 0, dx: 0, dz: 0, da: 0 })
+/** (pushStep) how a pushed car's own tyres take the push off it (m/s²): across them — sliding —, along them standing
+ *  (its brakes on), along them rolling (driven); its turn, eased away (s) */
+const PUSH_SLIDE = 6.5, PUSH_STOOD = 5, PUSH_ROLL = 1.2, PUSH_SPIN = 0.45
+/** `?push=0`: another's car a wall to ours, as before 2026-12-11 (the A/B) */
+export const PUSH_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('push') !== '0'
 
 /** A car someone can sit in, as drawn here: where it is, its doors, its seats. */
 export interface SeatHost { car: SeatCar; seats: SeatSpot[]; speed: number; id: string; half: { x: number; z: number }; roof?: number }
@@ -124,6 +140,9 @@ const TAG_FAR = 900 // m: no tag beyond
 const HIDE_NAME = 30 // m: the hider's name, to a seeker (docs/events/HIDE.md `nameWithin`)
 /** Another's solids made within SOLID_NEAR m of us, let go past SOLID_FAR (Remotes.ourDist). */
 const SOLID_NEAR = 120, SOLID_FAR = 160
+/** (Remotes.solid) a solid moved further than this in one step was put there, not driven there: set down, not swept —
+ *  a car at 200 km/h goes 2.8 m in a 20 fps frame, 0.9 m in a 60 fps one (their jumps come flagged: Coop.ts `placed`) */
+const SOLID_JUMP = 4
 
 export class Remotes {
   private readonly avatars = new Map<number, Avatar>()
@@ -256,7 +275,7 @@ export class Remotes {
     const arms: Avatar['arms'] = { models: new Map(), w: null, recoil: 0, pitch: 0, shotAt: -1e9, k: 0, clips: false, posed: false, gunL: new GFX.Matrix4(), ik: () => {} }
     // (asked as their walker is posed: the gun's place in his space, his hands on it)
     arms.ik = () => { const h = this.avatars.get(r.sid)?.hero; if (h && arms.w) { holdOther(h, arms.w, arms.pitch, arms.k, arms.recoil, arms.gunL); arms.posed = true } }
-    return { plane: null, planeV: { v: 0, px: NaN, py: 0, pz: 0, vx: 0, vy: 0, vz: 0 }, solidPlane: null, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN } }
+    return { plane: null, planeV: { v: 0, px: NaN, py: 0, pz: 0, vx: 0, vy: 0, vz: 0 }, solidPlane: null, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, seatAt: null, move: null, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN }, pr: newShove() }
   }
 
   /** Their car's damage — if what's built is the car they drive now (`ride`), else null: not built yet. */
@@ -390,12 +409,138 @@ export class Remotes {
     return out
   }
 
+  // ------------------------------------------------------------------------------- their cars pushed (docs/PUSH.md)
+  /** (Vehicle.pushOf) the car of anyone whose solid body this is: its weight, and what takes our push — null: none. */
+  pushOf(h: number): PushTarget | null {
+    for (const a of this.avatars.values()) {
+      if (a.solidCar?.body.handle !== h) continue
+      const t = this.pushTargets.get(a) ?? this.target(a)
+      // (its weight: the car's own, as its sheet has it — an E30 1 200 kg, the Sierra 3 000)
+      if (a.car.id) t.mass = vehicleDef(a.car.id).stock.mass
+      return t
+    }
+    return null
+  }
+  private readonly pushTargets = new Map<Avatar, PushTarget>()
+  private target(a: Avatar): PushTarget {
+    const t: PushTarget = {
+      sid: a.r.sid,
+      mass: 1800,
+      push: (dvx, dvz, x, z) => {
+        const pr = a.pr, now = performance.now() / 1000
+        // (told them, a few times a second: what ours gave theirs since — Session.shove)
+        pr.sx += dvx; pr.sz += dvz; pr.cx = x; pr.cz = z
+        if (!pr.on) { pr.on = true; pr.ox = pr.oz = pr.oa = pr.vx = pr.vz = pr.w = 0; pr.n = 0; pr.head = 0 }
+        pr.vx += dvx; pr.vz += dvz
+        // (and its solid moved by it in THIS step — not only at the next frame's pose: else, a step or two, ours met
+        //  it standing where it stood and lost the half it had kept)
+        { const b = a.solidCar?.body
+          if (b) { const n = b.nextTranslation(); b.setNextKinematicTranslation({ x: n.x + dvx * FIXED_DT, y: n.y, z: n.z + dvz * FIXED_DT }) } }
+        // (its turn: the push off its middle — the lever about its up, over its own turning weight, a box's)
+        const c = a.car.root.position, half = a.car.half, rx = x - c.x, rz = z - c.z
+        const I = (t.mass * (4 * half.x * half.x + 4 * half.z * half.z)) / 12
+        pr.w += (t.mass * (rz * dvx - rx * dvz)) / Math.max(1, I)
+        pr.last = now
+        const c2 = a.r.clock
+        pr.lag = Math.max(0.08, Math.min(0.7, (this.session.rtt + 2 * (Number.isFinite(c2.delay) ? c2.delay : 100)) / 1000))
+      },
+    }
+    this.pushTargets.set(a, t)
+    return t
+  }
+  /** (the harness) shoves told */
+  shovesOut = 0
+  /** (Vehicle.pushNear) another's car's solid within r m of (x, z) */
+  pushNear(x: number, z: number, r: number): boolean {
+    if (!PUSH_ON) return false
+    for (const a of this.avatars.values()) { const b = a.solidCar; if (!b) continue; const t = b.body.translation(); if ((t.x - x) ** 2 + (t.z - z) ** 2 < r * r) return true }
+    return false
+  }
+  /** (Vehicle.pushComing — ours held, parked) … and moving */
+  pushComing(x: number, z: number, r: number): boolean {
+    if (!PUSH_ON) return false
+    for (const a of this.avatars.values()) {
+      const b = a.solidCar
+      if (!b) continue
+      const t = b.body.translation()
+      if ((t.x - x) ** 2 + (t.z - z) ** 2 < r * r && (Math.hypot(a.carV.x, a.carV.z) > 0.4 || a.pr.on)) return true
+    }
+    return false
+  }
+  /** (each frame, each player) a push foretold, moved on: their tyres taking it off, its turn easing; what of it to
+   *  draw now (pr.dx, dz, da) — what we've pushed it by, less what their poses show already (all of it `lag` ago). */
+  private pushStep(a: Avatar, dt: number, heading: number, still: boolean): void {
+    const pr = a.pr
+    // (what ours gave theirs, told them — at most eight times a second, nothing under 5 cm/s)
+    if (pr.sx !== 0 || pr.sz !== 0) {
+      const now = performance.now()
+      if (now - pr.sent >= 120) {
+        if (Math.hypot(pr.sx, pr.sz) >= 0.05) { this.session.shove(a.r.sid, pr.sx, pr.sz, pr.cx, pr.cz); pr.sent = now; this.shovesOut++ }
+        pr.sx = pr.sz = 0
+      }
+    }
+    if (!pr.on) { pr.dx = pr.dz = pr.da = 0; return }
+    const now = performance.now() / 1000
+    // (its tyres: across them it slides, along them it rolls — or stands on its brakes)
+    const fx = -Math.sin(heading), fz = -Math.cos(heading)
+    let along = pr.vx * fx + pr.vz * fz, across = pr.vx * fz - pr.vz * fx
+    const ease = (v: number, a2: number) => (Math.abs(v) <= a2 * dt ? 0 : v - Math.sign(v) * a2 * dt)
+    along = ease(along, still ? PUSH_STOOD : PUSH_ROLL); across = ease(across, PUSH_SLIDE)
+    pr.vx = along * fx + across * fz; pr.vz = along * fz - across * fx
+    pr.w *= Math.exp(-dt / PUSH_SPIN)
+    pr.ox += pr.vx * dt; pr.oz += pr.vz * dt; pr.oa += pr.w * dt
+    // (kept: where it had been pushed to at each moment — the ring)
+    const h = pr.h, i = pr.head * 4
+    h[i] = now; h[i + 1] = pr.ox; h[i + 2] = pr.oz; h[i + 3] = pr.oa
+    pr.head = (pr.head + 1) % HN; pr.n = Math.min(HN, pr.n + 1)
+    // (what their poses show already: where we'd pushed it `lag` ago — the first before that: nothing)
+    const want = now - pr.lag
+    let bx = 0, bz = 0, ba = 0
+    for (let k = 1; k <= pr.n; k++) {
+      const j = ((pr.head - k + HN) % HN) * 4
+      if (h[j] <= want) { bx = h[j + 1]; bz = h[j + 2]; ba = h[j + 3]; break }
+    }
+    pr.dx = pr.ox - bx; pr.dz = pr.oz - bz; pr.da = pr.oa - ba
+    // (all shown and nothing moving it: off — a car their game never felt pushed comes back where it is, eased)
+    if (now - pr.last > pr.lag + 0.4 && Math.abs(pr.vx) + Math.abs(pr.vz) < 0.02 && Math.abs(pr.w) < 0.01 && Math.abs(pr.dx) + Math.abs(pr.dz) < 0.01) { pr.on = false; pr.dx = pr.dz = pr.da = 0 }
+  }
+  /** Their car's pose (p, q) with the push foretold on it: into this.po / this.pq */
+  private readonly po: [number, number, number] = [0, 0, 0]
+  private readonly pq4: [number, number, number, number] = [0, 0, 0, 1]
+  private readonly pqA = new GFX.Quaternion()
+  private readonly pqB = new GFX.Quaternion()
+  private shoved(a: Avatar, p: readonly number[], q: readonly number[]): { p: readonly number[]; q: readonly number[] } {
+    const pr = a.pr
+    if (!pr.on || (pr.dx === 0 && pr.dz === 0 && pr.da === 0)) return { p, q }
+    const x = p[0] + pr.dx, z = p[2] + pr.dz, m = this.map()
+    this.po[0] = x; this.po[2] = z
+    this.po[1] = p[1] + (m.height(x, z) - m.height(p[0], p[2]))
+    this.pqB.set(q[0], q[1], q[2], q[3])
+    this.pqA.setFromAxisAngle(UPV, pr.da).multiply(this.pqB)
+    this.pq4[0] = this.pqA.x; this.pq4[1] = this.pqA.y; this.pq4[2] = this.pqA.z; this.pq4[3] = this.pqA.w
+    return { p: this.po, q: this.pq4 }
+  }
+
   /** A kinematic body of shape `key` (made by `make`: one shape in the Static group, or its own list, groups set) moved
    *  to p, q this step — made again when the shape changes. Not made while `free` says it would stand in something of
-   *  ours (null then: tried again next frame). */
+   *  ours (null then: tried again next frame).
+   *  A JUMP (2026-12-11 — `coophost.mjs` 1b): a solid moved more than SOLID_JUMP m in one step — a teleport (a newcomer
+   *  set down by the host from where a game starts, spread out, called, sent to a grid), not driving — was SWEPT there
+   *  by setNextKinematicTranslation: a kinematic body's speed is its move over the step, so a 7 m jump was a wall at
+   *  ~400 km/h through whatever stood between; the host's car was thrown 20 m up and off the knoll, the newcomers 50–200 m
+   *  down it (docs/REST.md §0's "the car moved 64 m while typing"). Now set there outright, no speed — only if the new
+   *  spot is clear of ours; else let go, made again once it's clear (as at first). */
   private solid(cur: Solid | null, key: string, make: () => RAPIER.ColliderDesc | RAPIER.ColliderDesc[], p: readonly number[], q: readonly number[], free?: () => boolean): Solid | null {
     const pw = this.physics.pw
     if (cur && cur.key !== key) { pw.world.removeRigidBody(cur.body); cur = null }
+    if (cur) {
+      const t = cur.body.translation()
+      if ((t.x - p[0]) ** 2 + (t.z - p[2]) ** 2 + (t.y - p[1]) ** 2 > SOLID_JUMP * SOLID_JUMP) {
+        if (free && !free()) { pw.world.removeRigidBody(cur.body); return null }
+        cur.body.setTranslation({ x: p[0], y: p[1], z: p[2] }, true)
+        cur.body.setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }, true)
+      }
+    }
     if (!cur && free && !free()) return null
     if (!cur) {
       const body = pw.world.createRigidBody(pw.R.RigidBodyDesc.kinematicPositionBased().setTranslation(p[0], p[1], p[2]).setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }))
@@ -440,6 +585,7 @@ export class Remotes {
     }
   }
   private drop(a: Avatar): void {
+    this.pushTargets.delete(a)
     // (flying when they went: the plane as it was, for a passenger to take over)
     if (a.kind === Kind.Plane && a.plane && Number.isFinite(a.planeV.px)) {
       const v = a.planeV, seats = new Map<number, number>()
@@ -644,13 +790,19 @@ export class Remotes {
       if (kind === Kind.Jeep || kind === Kind.E30) {
         // (in THEIR paint — what their garage has, else the car's own: the same on every screen, 2026-11-28)
         { const id = kind === Kind.Jeep ? r.car || 'offroader' : 'e30'; void a.car.setCar(id, r.paint || carPaint(id)) }
-        a.car.pose(s.p, s.q, s.speed, dt)
+        // (pushed by ours: drawn so at once — docs/PUSH.md)
+        this.pushStep(a, dt, a.heading, s.speed < 0.5)
+        const o = this.shoved(a, s.p, s.q)
+        a.car.pose(o.p, o.q, s.speed, dt)
       } else if (parked?.live(t)) {
         const ps = this.ps
         parked.at(t, ps)
         { const id = ps.kind === Kind.E30 ? 'e30' : r.car || 'offroader'; void a.car.setCar(id, r.paint || carPaint(id)) }
-        a.car.pose(ps.p, ps.q, 0, dt)
-      }
+        this.qq.set(ps.q[0], ps.q[1], ps.q[2], ps.q[3]); this.v.set(0, 0, -1).applyQuaternion(this.qq)
+        this.pushStep(a, dt, Math.atan2(-this.v.x, -this.v.z), true)
+        const o = this.shoved(a, ps.p, ps.q)
+        a.car.pose(o.p, o.q, 0, dt)
+      } else a.pr.on = false
       a.car.root.userData.on = (kind === Kind.Jeep || kind === Kind.E30 || !!parked?.live(t)) && !this.session.garageOf(r.sid) && !this.inBay?.(a.car.root.position.x, a.car.root.position.z)
       { const p = this.pendingDents.get(r.sid), dm = this.damageOf(a)
         if (p && dm) { if (!p.car || p.car === a.car.id) for (const d of p.q) blow(dm, ...d); this.pendingDents.delete(r.sid) } }

@@ -6,7 +6,7 @@
 //      paid, and WHEN, in seconds from driving off (the first by ~10 s on W alone; the others by the game's autopilot,
 //      which creeps off-road at ~6 km/h — a player is quicker)
 //   4  a continued game (no helper): no starter crates; shots of the first view and a circle
-//   node scripts/harness/firstminute.mjs <outDir>   env: PORT (5200) TIER (low)
+//   node scripts/harness/firstminute.mjs <outDir>   env: PORT (5200) TIER (low) Q (more of the query, e.g. knollpad=0)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 
@@ -21,7 +21,7 @@ const errs = []
 const open = async (b, extra) => {
   const p = await b.newPage()
   p.on('pageerror', (e) => { errs.push(e.message); console.log('[pageerror]', e.message) })
-  await p.goto(`http://localhost:${PORT}/?sound=0&save=0&tier=${process.env.TIER || 'low'}&solorace=0&dpr=fixed${extra}`, { waitUntil: 'load', timeout: 120000 })
+  await p.goto(`http://localhost:${PORT}/?sound=0&save=0&tier=${process.env.TIER || 'low'}&solorace=0&dpr=fixed${extra}${process.env.Q ? `&${process.env.Q}` : ""}`, { waitUntil: 'load', timeout: 120000 })
   await p.waitForFunction(() => window.__oth?.ready, { timeout: 600000, polling: 500 })
   return p
 }

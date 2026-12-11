@@ -532,10 +532,11 @@ function joinDeadEnds(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array
  * The box's grid only: the spot is well inside it.
  */
 
-function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array, mounds = true): void {
+function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array, mounds = true, crown = true): void {
   const S = START_SPOTS[meta.id], g = meta.inner
   if (!S) return
   if (mounds && S.mounds?.length) startMounds(meta, S.mounds, innerRaw, innerH, mask)
+  if (crown && S.crown) knollPad(meta, S.crown, innerRaw, innerH)
   // the road: smoothed, every 4 m, its profile the ground's eased
   let L = S.road.map(([x, z]) => [x, z] as [number, number])
   for (let it = 0; it < 2; it++) {
@@ -566,6 +567,29 @@ function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array,
   gradeJoins([pts, pad], [prof, pad.map(() => level)], hw, g, innerRaw, innerH, () => true)
   // (the road laid as a road; the pad only levelled — the cars stand in the grass)
   if (O) (O.trails ??= { hw, lines: [] }).lines.push(pts)
+}
+
+/** THE KNOLL'S PAD (start.ts `crown` — 2026-12-11): the crown BROADENED, its top kept — within r of (cx, cz) the ground
+ *  brought up toward the top's height (the mean within 5 m), 45 % of its fall from there kept: a wider, gentler dome
+ *  (the user's first view from the spawn kept — a crown cut LEVEL to its mean sank the car 3 m and hid the lake behind
+ *  its own shoulder: tried and dropped the same day); from r to r + edge back to the ground as it was (smoothstep).
+ *  Before the rock's outcrops — which keep off it (rockOutcrops' keep): their 0.45 m ledges were what a car slid on. */
+function knollPad(meta: MapMeta, [cx, cz, r, edge]: [number, number, number, number], innerRaw: Uint16Array, innerH: Float32Array): void {
+  const g = meta.inner, n = g.n, k = 65535 / g.range, R = r + edge
+  const i0 = Math.max(0, Math.floor((cx - R - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((cx + R - g.origin) / g.step))
+  const j0 = Math.max(0, Math.floor((cz - R - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((cz + R - g.origin) / g.step))
+  let s = 0, c = 0
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (Math.hypot(g.origin + i * g.step - cx, g.origin + j * g.step - cz) <= 5) { s += innerH[j * n + i]; c++ }
+  if (!c) return
+  const T = s / c
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const d = Math.hypot(g.origin + i * g.step - cx, g.origin + j * g.step - cz)
+    if (d >= R) continue
+    const t = Math.max(0, Math.min(1, (d - r) / edge)), w = 1 - t * t * (3 - 2 * t), q = j * n + i, h0 = innerH[q]
+    const y = h0 + (T - (T - h0) * 0.45 - h0) * w
+    innerRaw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k)))
+    innerH[q] = innerRaw[q] / k + g.min
+  }
 }
 
 /** (landDryness's, outlandDryness's) an n × n grid blurred: three box passes of r cells either side (≈ a gaussian, σ ≈ r) */
@@ -827,7 +851,7 @@ function isleGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, 
  * water's beds and the normals: the drawn ground, its light, the wheels, the grass, everything reads this one shape.
  * ?outcrops=0: as the file has it (the A/B).
  */
-export function rockOutcrops(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array, fields: PreparedMap['fields']): number {
+export function rockOutcrops(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array, fields: PreparedMap['fields'], crown = true): number {
   if (meta.id !== 'valley') return 0
   const g = meta.inner, n = g.n, st = g.step, k = 65535 / g.range, M = meta.mask, half = -g.origin
   const hw = meta.outland?.trails?.hw ?? meta.trails.hw
@@ -848,6 +872,7 @@ export function rockOutcrops(meta: MapMeta, innerRaw: Uint16Array, innerH: Float
   for (const b of meta.bridges ?? []) { keep.push([b.x0, b.z0, 14]); keep.push([b.x1, b.z1, 14]) }
   const S = START_SPOTS[meta.id]
   if (S) for (const [x, z] of [...S.road, ...S.pad]) keep.push([x, z, 16])
+  if (S?.crown && crown) keep.push([S.crown[0], S.crown[1], S.crown[2] + 2])   // (the knoll's pad: the outcrops back over its edge)
   const I = isleOf(meta.id), X = I ? isleBox() : null
   // (the keeps by a 64 m grid: a sample asks only its own cell's)
   const kh = new Map<number, [number, number, number][]>()
@@ -1910,7 +1935,7 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; rgrade?: boolean; grove?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
   const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
   if (useKept) warmKept()
   const metaText = await (await fetch(`${base}/meta.json`)).text()
@@ -1993,11 +2018,11 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   if (o.landdry !== false) landDryness(meta, innerH, mask)   // (the gold and the green by the land — before the start's and the island's own; ?landdry=0 the A/B)
   lap('landdry')
   // (where a new game starts — start.ts: its road to the main track and its bays' pad laid and graded)
-  startGround(meta, innerRaw, innerH, mask, o.mounds !== false)   // (?mounds=0: the start's shore without its mounds — the A/B)
+  startGround(meta, innerRaw, innerH, mask, o.mounds !== false, o.crown !== false)   // (?mounds=0: the start's shore without its mounds — the A/B; ?knollpad=0: the knoll's crown as it was)
   // (the island in the lake — isle.ts: its ground, roads, mask and broken bridge; after the start's road, before the water's beds)
   if (o.isle !== false) isleGround(meta, innerRaw, innerH, mask)   // (?isle=0: the lake as it was — the A/B)
   // (the rock patches' own shape — after the start and the island, before the water's beds and the normals)
-  if (o.outcrops !== false) rockOutcrops(meta, innerRaw, innerH, mask, fields)
+  if (o.outcrops !== false) rockOutcrops(meta, innerRaw, innerH, mask, fields, o.crown !== false)
   lap('outcrops')
   // THE WATER TO THE GROUND, THEN THE GROUND TO THE WATER (carveBeds — 2026-11-30): before the normals and everything
   // else read the heights

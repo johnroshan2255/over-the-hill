@@ -1,9 +1,159 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE. Everything through 2026-12-10 is committed on `outland-handbaked`, with the CrazyGames upload in
+START HERE — the newest is §0000 below (2026-12-11, evening: cars ram and push each other — built, checked, NOT
+committed; its "LEFT" list is where to pick up). Everything through 2026-12-10 is committed on `outland-handbaked`, with the CrazyGames upload in
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 0000 · CARS RAM AND PUSH EACH OTHER — CO-OP AND THE COMPANION (2026-12-11, afternoon–18:40 — on the Mac)
+
+**START HERE.** The user: "I want to hit his car for fun like in a real GTA game and push his car, budge it, give
+damage … do co-op and companion both … make sure it adds no cost … we can't predict what car others use, so check with
+different cars, 4 people in a room with 4 different cars attacking each other … check any build-up filling up RAM, any
+4 GB RAM laptop can play it." Then, at 18:40: "make a REST.md, I will continue later" — this section.
+All of it in detail: **docs/PUSH.md**. **NOTHING IS COMMITTED** (the user has not said to) — the morning's knoll work
+(§00) is still in the tree with it.
+
+### Built
+
+- **Co-op**: the blow shared by the two weights in your own game (`Vehicle.pushWatch`), their car drawn pushed at once
+  (`Remotes.pushStep`), told as `shove` on the wire (intent 109 / event 82), made up by the struck game
+  (`Vehicle.shoved`). `?push=0` the A/B.
+- **The companion**: his car scripted till struck — a real physics car (`TruckSim`) while yours meets it, bound on
+  bound (`carBound`), then his driving's again (`Companion.wantSim`); both its solids made once and swapped (`kept`,
+  `kin` — making them at a meeting was a 7–12 ms hitch before the blow; now 0.7–0.8 ms). `?compcar=old`, `?compkeep=0`.
+- **The server**: `shove` relayed only if the shover AND the shoved are each within 30 m of the point (added this
+  evening: without the second, a client made to could fling anyone in the room), ≤ 40 m/s, finite; nothing kept.
+
+### Checked — and passing
+
+| what | harness | result |
+|---|---|---|
+| the companion's car, EVERY car of the garage | `compram.mjs CAR=` | 19 / 19 ALL PASS (the table: PUSH.md §3) |
+| the companion as before | `companion.mjs`, `compwinch.mjs` | ALL PASS |
+| two players, same car | `coopram.mjs` | ALL PASS |
+| two players, powerline → bronc, offroader → steppe, steppe → offroader | `coopram.mjs CARA= CARB=` | ALL PASS |
+| FOUR players, four different cars: each rams the next, then a melee | `coopram4.mjs` | all but its frames mark, since re-based on the `?push=0` A/B (the pile is cheaper WITH the push) — see "left" 1 |
+| the cost | `compcarcost.mjs` | PUSH.md §4: nothing new away from a blow; +0.06 ms / +0.02 ms for its 1–3 s; p95 16.7 ms unchanged |
+| nothing builds up, solo | `rammem.mjs` | 30 rams: bodies 37 → 37, heap 525 → 526 MB, GPU 364 → 364, the process not climbing |
+| the server | `cargo test` (64 + 4 + golden) | pass, with the new test |
+| the client's units | `npx tsc --noEmit`, `npm test` (wire 171) | pass |
+
+### LEFT — in this order
+
+1. **THE FULL CO-OP SUITE on the final server binary was STARTED at 18:36 and had not finished when this was
+   written** (~1 h; it includes `coopram`, `coopram4` — whose memory marks, three more piles of four, have NOT been
+   read yet — and `coopall`). Its results: `/private/tmp/claude-501/s/715290729361/scratchpad/suite/summary.txt` (a
+   line a test; the scratchpad does not survive a reboot). If it is gone or anything failed, run it again from
+   `frontend/`: the dev server on :5200 (`npx vite --port 5200`), the release server built (`cd backend && cargo build
+   --release`), then `bash scripts/harness/coopsuite.sh <out>` — or only the new ones:
+   `bash scripts/harness/coopsuite.sh <out> coopram coopram4`. Earlier today, before the last changes, the suite's
+   harnesses all passed (§0) and `coopram` / `coopram4` passed singly.
+2. **The 4 GB laptop**: measured so far on the DEV build, tier low, headless Chrome on the Mac — JS heap 525 MB after
+   GC, the page's process ~600 MB, the GPU process ~115 MB: about 0.75 GB in all, level over 30 rams. NOT measured:
+   the production build (docs/NEXT_fps.md had it at 320 MB of heap), tier ULTRA, a real 4 GB machine. To do:
+   `npx vite build && npx vite preview --port 4173`, then `PORT=4173 node scripts/harness/rammem.mjs` and
+   `PORT=4173 TIER=ultra node scripts/harness/rammem.mjs`.
+3. **The production build itself** has not been made since these changes (`npx vite build`; `prodcheck.mjs`).
+4. **The user's word to commit.** Then SHIP IN THIS ORDER: the server first (`main` deploys by itself — §000; an old
+   server answers every `shove` with an `err`, up to 8 a second while two cars touch), then the client — the build,
+   the CrazyGames zip rebuilt (`release/crazygames/`, `cgzip.mjs`).
+5. A phone has not run any of it.
+
+### Open — the user's eye
+
+- A heavy truck sends a light car FAR: an Offroader into a Scoutling at 43 km/h, 28 m; into a Steppe at 32 km/h, 13 m
+  (it is turned to face the push and rolls on). Right by the weights; if it reads as too much in play: `PUSH_ROLL`
+  (`Remotes.ts`) and the struck car's own roll-out. A light car into a heavy one budges it under a metre and stalls.
+- `damagetest.mjs`' autopilot mark fails — its first minute off the knoll start is 60–80 m at 10 km/h, with a bump
+  (> 150 m asked). The same with `?push=0&compcar=old`: NOT this work's — the knoll start's (2026-12-09). Not looked into.
+- `compram.mjs`' test ground is the lakeside (the only flat ground): three blows can carry the two cars into the
+  water; "backing away" is then not judged (it says so).
+
+### The files (all uncommitted)
+
+`frontend/src/oth/Vehicle.ts` `Remotes.ts` `Companion.ts` `main.ts`, `src/physics/PhysicsWorld.ts` (`Groups.CarBound`),
+`src/net/Session.ts` `wire.ts`, `proto/wire.json`, `backend/src/proto.rs` `world.rs`, `backend/tests/golden.*`;
+harnesses `compram.mjs` `coopram.mjs` `coopram4.mjs` `compcarcost.mjs` `rammem.mjs` (new), `coopsuite.sh` (the two
+co-op ones added); docs `PUSH.md` (new), `MULTIPLAYER.md` §17, `COMPANION.md` round 7, `DAMAGE.md` §5c,
+`backend/README.md` (`shove`), `CLAUDE.md`.
+
+## 000 · THE BOX IS UP, SHUT, AND THE PIPELINE WRITTEN (2026-12-11, midday — on the Mac; §0's NEXT 3 and 4)
+
+**DONE** (committed 995ee60 on `outland-handbaked`, pushed — only the pipeline's files; the morning's game work is
+still uncommitted): the user rented the box — an OVH VPS, `ubuntu@139.99.97.108`, Ubuntu 26.04, 2 cores / 4 GB — and
+`backend/deploy/setup.sh` (new) made it ready: the whole of it in `backend/README.md`, "The box and the pipeline".
+- **Open, and nothing else** (checked from outside): 22 (SSH), 80 / 443 (Caddy 2.11 → the server on the loopback),
+  5290/udp (the poses). ufw, fail2ban, security updates by themselves, 2 GB swap. HTTPS at
+  `https://139-99-97-108.sslip.io` (a free name on the IP; Let's Encrypt's certificate got) — a 502 until the first
+  binary is on.
+- **The pipeline**: `server.yml` deploys after its build — `main` by itself, another branch by hand. The box's
+  `deploy` user answers to one key, held to `server | maps | status` (tried: a shell asked for → refused; junk sent as
+  a server → refused). The valley's ground is on the box (sent by that door).
+- **Nothing on the box but what runs** (the user: "no md file and unwanted things on server"): checked — no source,
+  no documents, no clone.
+
+- **THE SERVER IS LIVE** (later that day): `gh` signed in on the Mac; the first binary went on by hand
+  (`deploy.sh 139.99.97.108` — refused once by btr-install's own cap, 80 MB: the release build is 105 with its line
+  tables; the cap 256 now), the service's sandbox ran it clean (`systemd-analyze security`: 1.3; UDP bound, the
+  day's copy of the database written). From outside: `/health` 200, `/v1/status`, `/v1/catalog`; the admin pages 401
+  without the secret; a socket's upgrade reaches the server through Caddy; 5280 shut. Then THE PIPELINE ITSELF, by
+  hand on this branch (run 48759078905): tests, build, deploy in 35 s, the server answering after — GitHub holds
+  `BOX_HOST`, `BOX_SSH_KEY`, `BOX_KNOWN_HOSTS`.
+
+**LEFT, in order:**
+1. NOT CHECKED: a game PLAYING through the box (wss and the UDP poses from a browser) — build with
+   `VITE_SERVER=https://139-99-97-108.sslip.io` and run `coopsession.mjs` / `udpcheck.mjs` against it. The server on
+   the box is the COMMITTED backend: the morning's uncommitted wire changes (`proto/wire.json`, `world.rs`) are not
+   on it — commit and deploy them with the game that speaks them.
+2. SSH's passwords are still ON (the user's choice): every machine's key onto the box (`ssh-copy-id`), then
+   `setup.sh` again without `SSH_LOCK=0`.
+3. `main` is 113 commits behind this branch (2026-11-08): merge to it for the by-itself deploy to mean anything;
+   until then Actions › server (linux) › Run workflow › deploy, or `gh workflow run server.yml --ref <branch> -f deploy=true`.
+4. The database's copies OFF the box; `OVERHILL_ORIGINS`; a domain; then the zip built with `VITE_SERVER`.
+5. `actions/checkout@v4` / `upload-artifact@v4` warn of Node 20's end — move to their next majors when convenient.
+
+## 00 · THE KNOLL'S PAD, AND WHAT REALLY MOVED THE CARS (2026-12-11, 09:30–11:30 — on the Mac; §0's NEXT 1 and 2)
+
+**DONE:**
+- **THE KNOLL'S PAD** (`start.ts crown`, `mapPrep.knollPad`, `?knollpad=0` the A/B): the crown within 17 m BROADENED,
+  its top kept (the mean within 5 m; 45 % of the fall from it kept), eased back to the ground over 18 m; the rock's
+  outcrops kept off it (their 0.45 m ledges). Where a car may be left (the ground 3 m round within 0.3 —
+  `knollpad.mjs`, new): 0–10 m from the spawn **69 / 69** (was 29), 10–20 m **189 / 236** (was 42) — the misses on the
+  east edge past 14 m. A crown cut LEVEL to its mean was tried first: it sank the car 3 m and hid the lake behind its
+  shoulder in the first view — dropped; the broadened one keeps the view (shots `?knollpad=0` vs on, the lake at left).
+  `firstminute.mjs` passes on it (the autopilot's third crate 101–122 s — the same 107 s with `?knollpad=0`: the harness's
+  autopilot, not the pad).
+- **THE CARS THROWN, NOT SLIDING** (§0 OPEN 1 — "the car moved 64 m while typing"): `coophost.mjs` 1b (new — three
+  join a host who stays on the knoll, each left alone 10 s) traced it, with `?knollpad=0`: the HOST's car went 0 → 100
+  km/h and 20 m UP in 250 ms as the newcomers came, then down the hillside 140 m; another run, the three newcomers flung
+  50–200 m. Cause: a newcomer's car first stands where a game starts, then is set down by the host 7–28 m off —
+  under the 40 m that made a pose a JUMP, so the other screens slid it there in a tick or two, and its kinematic solid
+  with it: `setNextKinematicTranslation` gives a kinematic body the speed of its move — a wall at hundreds of km/h
+  through whatever stood between. Fixed three ways:
+  - `Vehicle.placed` (each `placeAt`) → `Local.placed` → `Coop.ts`: a car put somewhere is a jump however short
+    (FLAG_TELEPORT — the others draw it there at once; the parked car's pose carries it too);
+  - `Remotes.solid`: a solid moved more than `SOLID_JUMP` (4 m) in one step is SET there, no speed — only if clear of
+    ours, else let go and made again once clear (as at first);
+  - `main.ts byHost`: after a set-down the spread runs again (`coopSpread = 1.5 + bay` s) — two newcomers arriving at
+    once both took one slot (each chose before seeing the other), and the spread had already run at 2.5 s.
+  With the pad OFF (the worst ground): 1b 3 / 3 runs pass, no car moves at all in 10 s.
+- **`coopwalkcar`'s flake** — the harness: the frames were taken for 2.5 s with W held and the steering stopped; pressed
+  to the car, the camera swung and the walker walked off along it 8–10 m. Steered through the measurement: 5 / 5. Its
+  `DBG=1` lists what the walker touches where he stops.
+- `coopsuite.sh` runs on macOS (no `timeout` there: perl's alarm); `coophost.mjs` / `firstminute.mjs` take `Q=` (more of
+  the query, e.g. `knollpad=0`), `coophost` `TRACE=1` (the host's car and the others' solids every frame).
+
+**CHECKED (fresh server each — `coopsuite.sh`, the release server rebuilt):** coopstrangers **60 / 60** (§0's open
+one), coophost 15 / 15, coopsession 32, coopevent 92, coopdrop 47, posejump, coop, towtest 23, winchtest 18,
+coopkeepdamage, coopgarage, coophill 14 — all pass; coopwalkcar 10 / 10 ×5 after its fix; **coopall 286 / 286**
+(every event, private and public — the public hill climb's player left on foot, §0 OPEN 2, not seen: 1 run, keep an
+eye on it; `ensureCar` logs why if it comes back). No server panics in any.
+
+**NEXT, in order** (§0's 3–6 as they were): `gh` on the PC that deploys (`gh auth login` — the first `server.yml` run
+green?); the box (`OVERHILL_UDP_PUBLIC`, backups off it); **rebuild the CrazyGames zip** (the game's source changed
+again today: the pad, `Coop` / `Remotes` / `Vehicle`); then §1 on.
 
 ## 0 · THE SERVER AND CO-OP CHECKED (2026-12-11, 01:45–07:30 — the user: "check the co-op server, Rust's caching
 issues, other issues and optimisation; play the whole map in multiplayer; fix and test again until all done")

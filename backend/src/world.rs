@@ -334,6 +334,8 @@ pub enum Ev<'a> {
     Unlock { sid: u32, what: u8, id: u32 },
     /// Player `sid` used a repair kit on player `to`'s car (proto `Fix`): `to`'s game mends it.
     Fix { sid: u32, to: u32 },
+    /// Player `sid`'s car shoved yours (proto `Shove`) — to the shoved one alone.
+    Shove { sid: u32, dvx: f32, dvz: f32, x: f32, z: f32 },
     /// THE SESSION'S HOST now (GTA Online's): the world's owner while they're in it, else whoever has been in longest —
     /// only they set the hour and the weather (`sky`). Told on joining and whenever it changes.
     Host { sid: u32 },
@@ -1717,6 +1719,28 @@ impl World {
                 self.others(sid, &Ev::Fix { sid, to });
                 Ok(())
             }
+            ClientMsg::Shove { to, dvx, dvz, x, z } => {
+                // (a car's change of velocity a ram can make — a car at 200 km/h into a parked one: ~28 m/s; near the
+                //  shover's own car, by the poses the server has: a shove from across the map is no shove)
+                //  (refused quietly: a shove the other just left the room before is no error to show anyone)
+                if to == sid || !self.members.contains_key(&to) || ![dvx, dvz, x, z].iter().all(|v| v.is_finite()) || dvx.hypot(dvz) > 40.0 {
+                    return Ok(());
+                }
+                if let Some(me) = self.ent(sid, 0) {
+                    if (me.p[0] - x).hypot(me.p[2] - z) > 30.0 {
+                        return Ok(());
+                    }
+                }
+                // (… and near the SHOVED one's: without it anyone in the room could be flung from anywhere by a
+                //  client made to — the point was only held to the shover's own car)
+                if let Some(them) = self.ent(to, 0) {
+                    if (them.p[0] - x).hypot(them.p[2] - z) > 30.0 {
+                        return Ok(());
+                    }
+                }
+                self.to(to, &Ev::Shove { sid, dvx, dvz, x, z });
+                Ok(())
+            }
             ClientMsg::Unlock { what, id } => {
                 if what > 1 || id > 1_000_000 {
                     return Err("bad unlock".into());
@@ -2613,6 +2637,34 @@ mod tests {
         let (e2, _re) = join(&mut w, "e");
         on_foot(&mut w, e2, 80.0, 80.0);
         assert!(act(&mut w, a, hook(e2, 2)).is_err());
+    }
+
+    #[test]
+    fn a_shove_goes_to_the_shoved_alone() {
+        let mut w = world();
+        let (a, _ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let (_c, mut rc) = join(&mut w, "c");
+        on_foot(&mut w, a, 0.0, 0.0);
+        let _ = (events(&mut rb), events(&mut rc));
+        let shove = |to, x| ClientMsg::Shove { to, dvx: 2.5, dvz: -1.0, x, z: 1.0 };
+        act(&mut w, a, shove(b, 2.0)).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "shove" && e["sid"] == a && e["dvx"] == 2.5 && e["x"] == 2.0));
+        assert!(!events(&mut rc).iter().any(|e| e["t"] == "shove"));
+        // (quietly dropped: far from the shover, not a number, too hard, oneself, nobody)
+        for m in [shove(b, 90.0), ClientMsg::Shove { to: b, dvx: f32::NAN, dvz: 0.0, x: 0.0, z: 0.0 }, ClientMsg::Shove { to: b, dvx: 60.0, dvz: 0.0, x: 0.0, z: 0.0 }, shove(a, 0.0), shove(999, 0.0)] {
+            act(&mut w, a, m).unwrap();
+        }
+        assert!(!events(&mut rb).iter().any(|e| e["t"] == "shove"));
+        // (… and the shoved one far from the point: nobody is flung from across the room)
+        on_foot(&mut w, b, 200.0, 0.0);
+        let _ = events(&mut rb);
+        act(&mut w, a, shove(b, 2.0)).unwrap();
+        assert!(!events(&mut rb).iter().any(|e| e["t"] == "shove"));
+        on_foot(&mut w, b, 6.0, 0.0);
+        let _ = events(&mut rb);
+        act(&mut w, a, shove(b, 2.0)).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "shove"));
     }
 
     #[test]

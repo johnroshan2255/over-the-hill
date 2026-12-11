@@ -4,8 +4,10 @@
 //     join AT THE SAME MOMENT: each one's car within 30 m of the host's, facing about the host's way, none overlapping
 //     another box to box (each tried its own place first — the server's `bay`), every car standing on the ground
 //   2 PUBLIC (find a public session): the room's host as the server says; a newcomer set down by them
+//   1b ON THE KNOLL (2026-12-11 — the knoll's pad, start.ts `crown`): three join a host who stays where a game starts;
+//     each set down by the host, then LEFT ALONE 10 s — none moves more than 0.5 m (they slid 5–38 m off its rock)
 //   3 SOLO: a new game on the ridge's knoll (start.ts spawn), 06:57, the camera held off the car's side
-// Needs the server (cd backend && cargo run) and the dev server.   env: BASE (http://localhost:5200)
+// Needs the server (cd backend && cargo run) and the dev server.   env: BASE (http://localhost:5200), Q (more of the query, e.g. knollpad=0)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 
@@ -31,8 +33,9 @@ const launch = async (w = 640, h = 360) => {
 const open = async (acct, id, who, size) => {
   const p = await (await launch(...(size ?? []))).newPage()
   p.on('pageerror', (e) => { if (/AudioContext/.test(e.message)) return; errs.push(`${who}: ${e.message}`); console.log(`[${who} pageerror]`, e.message) })
+  p.on('console', (m) => { if (process.env.TRACE && (m.type() === 'warning' || m.type() === 'error')) console.log(`   [${who} console.${m.type()}] ${m.text().slice(0, 200)}`) })
   if (acct) await p.evaluateOnNewDocument((a) => localStorage.setItem('overhill.player.v1', JSON.stringify(a)), acct)
-  await p.goto(`${BASE}/?${id ? `coop=${id}&` : ''}tier=low&save=0&tour=0&tips=0&solorace=0`, { waitUntil: 'load' })
+  await p.goto(`${BASE}/?${id ? `coop=${id}&` : ''}tier=low&save=0&tour=0&tips=0&solorace=0${process.env.Q ? `&${process.env.Q}` : ""}`, { waitUntil: 'load' })
   await p.waitForFunction((co) => window.__oth?.ready && window.__oth.car?.sim && (!co || (window.__oth.coop && !window.__oth.coop.session.closed)), { timeout: 300000, polling: 500 }, !!id)
   return p
 }
@@ -72,6 +75,36 @@ check(L.every((l) => l.others === 3), `on every screen the three others drawn ($
 check(L.every((l) => l.gaps.every((g) => g > 0.8)), `no two cars overlapping, box to box (the least gap ${Math.min(...L.flatMap((l) => l.gaps)).toFixed(2)} m)`)
 check(L.every((l) => l.y - l.ground > -0.5 && l.y - l.ground < 2), `every car on the ground (${L.map((l) => (l.y - l.ground).toFixed(2)).join(', ')} m over it)`)
 for (const b of browsers.splice(0)) await b.close()
+
+// ================================================================ 1b on the knoll
+console.log('\n— 1b · on the knoll: three join a host who stays at the start —')
+{
+  const ka = []
+  for (const n of names) ka.push((await api('POST', '/v1/players', { name: n })).j)
+  const KW = (await api('POST', '/v1/worlds', { name: 'Knoll test', visibility: 'invite' }, ka[0].token)).j
+  for (const a of ka.slice(1)) await api('POST', '/v1/worlds/join', { code: KW.code }, a.token)
+  const kh = await open(ka[0], KW.id, 'Host')
+  await kh.waitForFunction(() => window.__oth.coop.session.host !== 0, { timeout: 30000, polling: 200 })
+  await sleep(2000)
+  const KH = await look(kh)
+  console.log(`   the host at (${KH.x.toFixed(1)}, ${KH.z.toFixed(1)}) — ${Math.hypot(KH.x + 1084, KH.z + 1476).toFixed(1)} m from the knoll's spawn`)
+  // (TRACE=1: the host's car every 250 ms from here on — a jump of more than 3 m a sample printed with its moment)
+  if (process.env.TRACE) await kh.evaluate(() => { const o = window.__oth, t0 = performance.now(); let last = null; window.__hostTrace = []; setInterval(() => { const P = o.car.pos, s = [Math.round(performance.now() - t0), +P.x.toFixed(1), +P.y.toFixed(1), +P.z.toFixed(1), +o.car.speedKmh.toFixed(1)]; if (last && Math.hypot(s[1] - last[1], s[3] - last[3]) > 3) window.__hostTrace.push(['JUMP', last, s]); last = s }, 250)
+    // (and every frame: a remote solid that moves more than 1.5 m in one frame, where to, and how far from our car)
+    const prev = new Map(); const f = () => { for (const [sid, a] of o.coop.remotes.avatars) for (const k of ['solidCar', 'solidMe', 'solidTr']) { const b = a[k]?.body; const key = sid + k; if (!b) { prev.delete(key); continue } const t = b.translation(), q = prev.get(key); if (q && Math.hypot(t.x - q[0], t.z - q[1]) > 1.5) window.__hostTrace.push(['SOLID', Math.round(performance.now() - t0), sid, k, q.map((v) => +v.toFixed(1)), [+t.x.toFixed(1), +t.z.toFixed(1)], +Math.hypot(t.x - o.car.pos.x, t.z - o.car.pos.z).toFixed(1)]); prev.set(key, [t.x, t.z]) } requestAnimationFrame(f) }; f() })
+  const kj = await Promise.all(ka.slice(1).map((a, i) => open(a, KW.id, names[i + 1])))
+  await sleep(24000)   // (byHost tries for 20 s; spreadOut after)
+  const before = [KH, ...(await Promise.all(kj.map(look)))]
+  await sleep(10000)
+  const after = [await look(kh), ...(await Promise.all(kj.map(look)))]
+  for (let i = 0; i < 4; i++) console.log(`   ${names[i]}: (${after[i].x.toFixed(1)}, ${after[i].z.toFixed(1)}) — ${Math.hypot(after[i].x - KH.x, after[i].z - KH.z).toFixed(1)} m from the host, moved ${Math.hypot(after[i].x - before[i].x, after[i].z - before[i].z).toFixed(2)} m in 10 s left alone`)
+  if (process.env.TRACE) for (const e of (await kh.evaluate(() => window.__hostTrace)).slice(0, 12)) console.log('   trace', JSON.stringify(e))
+  for (let i = 0; i < 3; i++) await kj[i].screenshot({ path: `${out}/1b_${names[i + 1]}.png` })
+  check(after.slice(1).every((l) => Math.hypot(l.x - KH.x, l.z - KH.z) < 30), 'each joiner set down within 30 m of the host on the knoll')
+  check(after.every((l, i) => Math.hypot(l.x - before[i].x, l.z - before[i].z) < 0.5), 'no car moves more than 0.5 m in 10 s left alone')
+  check(after.every((l) => l.gaps.every((g) => g > 0.8)), `no two cars overlapping (the least gap ${Math.min(...after.flatMap((l) => l.gaps)).toFixed(2)} m)`)
+  for (const b of browsers.splice(0)) await b.close()
+}
 
 // ================================================================ 2 public
 console.log('\n— 2 · public —')

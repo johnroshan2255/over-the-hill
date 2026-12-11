@@ -729,3 +729,23 @@ empty."* (§12's ten a room is history: the load test's numbers per player still
   outpost and its bays stay in the world). `scripts/harness/coophost.mjs` (replaces `coopbays.mjs`): private — a host
   who drove off, three joining at once: 7–12 m from the host, facing its way, ≥ 4.6 m apart box to box, on the ground;
   public — the newcomer by the room's host; solo — the knoll at 06:33.
+
+## 17 · Another player's car PUSHED (2026-12-11) — `shove` on the wire
+
+The user: "I want to hit his car for fun like in a real GTA game and push his car, budge it, give damage." Another
+player's car was a wall (a kinematic proxy: no end of weight). Now — all of it in **docs/PUSH.md**:
+
+- **Your game shares the blow** (`Vehicle.pushWatch`): the step's change of your speed against their car is split by
+  the two weights (`k = yours ÷ both`) — yours keeps its share, theirs is owed the rest.
+- **Drawn at once** (`Remotes.pushStep` / `shoved`): their car on your screen is shoved straight away, slid and rolled
+  out by a tyre's numbers, handed back to the network pose after the lag.
+- **Told** — `shove` (intent 109 → event 82: `to` / `sid`, `dvx`, `dvz`, `x`, `z`), to the struck player alone, at
+  most every 120 ms. The server (`world.rs`) relays it if it is sane: both in the room, finite, ≤ 40 m/s, the shover's
+  pose AND the shoved one's within 30 m of the point. It keeps nothing.
+- **Made up** (`Vehicle.shoved` / `shoveApply`): the struck game adds only what its own physics has not already felt
+  from that car (a ledger a shover), as an impulse at its centre of mass's height; `crashWatch` dents it.
+- `?push=0` the A/B. `coopram.mjs` (two players, `CARA` / `CARB`), `coopram4.mjs` (four players, four cars: a round
+  robin and a melee, every car's place checked on the three other screens, what is kept after more piles) — both in
+  `coopsuite.sh`.
+- Deploy THE SERVER FIRST: an old server answers each `shove` with an `err`.
+

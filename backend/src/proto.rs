@@ -118,6 +118,10 @@ pub enum ClientMsg {
     /// another"): player `to`'s car mended by this one's kit — its owner's game mends it (and tells its `dent` repair, as
     /// any repair). The kit is the giver's game's to pay; relayed to the others as `Ev::Fix`.
     Fix { to: u32 },
+    /// A SHOVE (2026-12-11 — docs/PUSH.md: GTA's ramming): this one's car met player `to`'s and, as this one's game had
+    /// it, changed its velocity by (dvx, dvz) m/s across the ground, the two meeting at (x, z). Sent to `to` alone, as
+    /// `Ev::Shove`: its game moves its own car — the push it felt itself made up to this one, never added twice.
+    Shove { to: u32, dvx: f32, dvz: f32, x: f32, z: f32 },
     /// KICK (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): player `sid` out of the session. In a session of
     /// your own (invite-only, friends) THE HOST's word does it; in a PUBLIC one it is a VOTE — each player's `kick`
     /// counts once, and more than half of the others (two at least) put them out. Out: let go, not let back in.

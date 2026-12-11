@@ -73,7 +73,7 @@ import { SoloRace } from './SoloRace'
 import { Bench } from './Bench'
 import { PlaceMarks } from './PlaceMarks'
 import { gpuName } from '../rendering/quality/DeviceProfile'
-import { TITLE_NAMES, remotePlane, type PlaneGone } from './Remotes'
+import { PUSH_ON, TITLE_NAMES, remotePlane, type PlaneGone } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, World, type WorldEnv, type WorldId, WORLDS } from './World'
@@ -720,6 +720,10 @@ async function boot() {
       car.placeAt(x, z, h.heading)
       lastPos.copy(car.pos)
       chase.snap()
+      // (and out of another newcomer's way once the poses are in — 2026-12-11, `coophost.mjs` 1b: two arriving at once
+      //  each chose before seeing the other's place, both took one slot, and the spread had run at 2.5 s, before either
+      //  was set down; a second apart by bay, so the two never move at once to the same next place)
+      coopSpread = 1.5 + Math.max(0, S.bay)
       return true
     }
     return true
@@ -792,6 +796,7 @@ async function boot() {
     if (out && car.sim) { coopParked.kind = carKind(car.id); coopParked.p.copy(car.root.position); coopParked.q.copy(car.root.quaternion); L.parked = coopParked }
     else L.parked = null
     L.trailer = trailer?.pose() ?? null
+    L.placed = car.placed
     return L
   }
   // the tyres' dust and the exhaust smoke
@@ -4012,6 +4017,15 @@ async function boot() {
         return { car: cb, me: onFoot ? hero.pos : riding ? two.pos : flying ? plane.pos : null }
       }
       coopSpread = 2.5
+      // ANOTHER'S CAR PUSHED BY OURS, OURS BY THEIRS (docs/PUSH.md — Vehicle.pushOf, Remotes' prediction; `?push=0`)
+      if (PUSH_ON) {
+        const R = coop.remotes
+        car.pushOf = (h) => R.pushOf(h)
+        car.pushNear = (x, z, r) => R.pushNear(x, z, r)
+        car.pushComing = (x, z, r) => R.pushComing(x, z, r)
+        // (theirs shoved ours, as their game had it: made up here to that — Vehicle.shoved)
+        session.on((e) => { if (e.t === 'shove' && !session.resyncing) car.shoved(e.sid, e.dvx, e.dvz, e.x, e.z) })
+      }
       coop.build.onToggle = (on) => { chase.aerial = on }
       fightOn(session)
       coop.worldParts = () => ({ rocks: world.rocks, grass: world.grass })

@@ -102,9 +102,8 @@ const theirs = (P, other) => P.evaluate((other) => {
 }, other)
 /** Walk P toward `to` for `ms` (keys: W; he goes where the camera looks, which trails his heading — so the heading is
  *  turned by how far his last 100 ms strayed from the way to it). */
-const walk = async (P, ms, to) => {
-  await P.evaluate(() => { window.__wk = null })
-  await P.keyboard.down('KeyW')
+const walk = async (P, ms, to, again = false) => {
+  if (!again) { await P.evaluate(() => { window.__wk = null }); await P.keyboard.down('KeyW') }
   for (let t = 0; t < ms; t += 100) {
     await sleep(100)
     await P.evaluate((to) => {
@@ -145,8 +144,22 @@ for (const [who, P, other] of [['Ravi', R, sid.A], ['Asha', A, sid.R]]) {
     await setDown(4, { x: tx, z: tz })
     if (process.env.DBG) await P.evaluate(() => { window.__dbg = [] })
     await walk(P, 3500, { x: tx, z: tz })
-    const held = await take(P, 2500)
+    // (still steered while the frames are taken — 2026-12-11: left alone with W held, pressed to the car, the camera
+    //  swung and he walked where it looked: 8–10 m off along it by the time he was measured — the harness, not the game)
+    const [held] = await Promise.all([take(P, 2500), walk(P, 2500, { x: tx, z: tz }, true)])
     if (process.env.DBG) console.log((await P.evaluate(() => window.__dbg.splice(0))).slice(0, 14).join(String.fromCharCode(10)))
+    // (DBG: what stands within 1 m of him where he stopped — each body's kind, where, and whether it's the other's car's solid)
+    if (process.env.DBG) console.log('   touching:', JSON.stringify(await P.evaluate((other) => {
+      const o = window.__oth, pw = o.physics.pw, R = pw.R, h = o.hero.pos, out = [], av = o.coop.remotes.avatars.get(other)
+      const mine = new Set([o.car.sim?.body.handle])
+      pw.world.intersectionsWithShape({ x: h.x, y: h.y + 0.9, z: h.z }, { x: 0, y: 0, z: 0, w: 1 }, new R.Ball(1.0), (col) => {
+        const b = col.parent(), t = b?.translation()
+        out.push({ type: b ? b.bodyType() : null, at: t ? [+t.x.toFixed(1), +t.y.toFixed(1), +t.z.toFixed(1)] : null, theirCar: b?.handle === av?.solidCar?.body.handle, theirMe: b?.handle === av?.solidMe?.body.handle, ours: mine.has(b?.handle), groups: col.collisionGroups().toString(16) })
+        return true
+      })
+      const cr = av?.car?.root.position
+      return { hero: [+h.x.toFixed(1), +h.y.toFixed(1), +h.z.toFixed(1)], theirDrawn: cr ? [+cr.x.toFixed(1), +cr.z.toFixed(1)] : null, theirSolid: av?.solidCar ? (({ x, z }) => [+x.toFixed(1), +z.toFixed(1)])(av.solidCar.body.translation()) : null, out }
+    }, other)))
     await stop(P)
     const at = await P.evaluate((c) => { const h = window.__oth.hero.pos, dx = h.x - c.tx, dz = h.z - c.tz; return { out: dx * c.rx + dz * c.rz, along: dx * c.fx + dz * c.fz } }, { ...c, tx, tz })
     const off = at.out - c.side

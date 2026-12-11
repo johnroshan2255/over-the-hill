@@ -7,6 +7,8 @@ import type { OthPhysics } from './Physics'
 import type { TerrainShadow } from './TerrainShadow'
 import type { Target, Zone } from './Weapons'
 import { carSolid, RemoteCar } from './Vehicle'
+import { TruckSim } from '../gameplay/vehicle/VehicleSim'
+import { vehicleDef } from '../gameplay/vehicle/catalogue'
 import { group, Groups } from '../physics/PhysicsWorld'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import DAMAGE from '../../../proto/damage.json'
@@ -15,6 +17,31 @@ import { SeatMove, sitAt, doorStand, seatWorld, type SeatCar, type SeatSpot } fr
 /** smoothstep, 0 … 1 */
 /** His car's weight as a tow rope feels it (kg — the line drags it: Companion.towed) */
 const TOW_MASS = 1900
+/**
+ * HIS CAR A REAL CAR WHEN YOURS MEETS IT (2026-12-11 — docs/PUSH.md; the user: "on a hill I want to hit his car for
+ * fun like in a real GTA game, push it, budge it, give it damage"). His car is, as it was, a thing moved where his
+ * driving puts it (kinematic: he follows your way wherever it goes, holds on any slope, parks where he stops) — which
+ * yours met as a wall of no end of weight. Now, the moment your car is about to meet it — closing on it, a second or
+ * less off (`wantSim`) — it becomes a CAR OF THE PHYSICS: your car's own kind (TruckSim — its weight, its wheels and
+ * springs, its tyres), met bound on bound (`carBound`); and whatever your car does to it, it does as to a car: rammed,
+ * knocked along, slid sideways (`slide`), spun, rolled off a hillside, leaned on and pushed. KNOCKED (more change of
+ * speed than his driving made — `shoveAcc`) he lets go of the wheel, and after the first moments brakes (`knockT`,
+ * ~1–2.5 s). At rest again and yours no longer on it (PHYS_LINGER s), it is the car his driving moves once more, from
+ * wherever that left it — and he takes your way again (`offWay`). GTA's own way with its traffic: scripted till struck.
+ * (All day a car of the physics within 35 m of you was tried first: his parked car crept down slopes, he pulled up
+ * in odd places on rough ground — companion.mjs; the meeting is all that needed to be real.)
+ * While it is one and he is driving, unknocked — you closing on him as he follows — his driving goes on: the place he
+ * means to be each step, his car SENT there (a push of at most PHYS_A m/s², its front wheels steered for a point
+ * ahead). STUCK or TIPPED so: helped on as before for a few seconds (`scriptT`). `?compcar=old`: never (the A/B).
+ */
+const COMP_PHYS = typeof location === 'undefined' || new URLSearchParams(location.search).get('compcar') !== 'old'
+/** His car's two solids — his driving's and the physics' — each KEPT while the other is the one in the world (`kept`,
+ *  `kin`); `?compkeep=0`: each made again every meeting, as it was first built (the A/B: compcarcost.mjs). */
+const COMP_KEEP = typeof location === 'undefined' || new URLSearchParams(location.search).get('compkeep') !== '0'
+/** How far off your car is looked at (m), the two cars' centres touching (about, m), how long at rest before his car is
+ *  his driving's again (s). */
+const PHYS_NEAR = 16, PHYS_TOUCH = 5.2, PHYS_LINGER = 0.8
+const PHYS_A = 12, PHYS_A_STILL = 4, PHYS_W = 8, SCRIPT_S = 6, KNOCK_FREE = 0.6, KNOCK_SLIDE = 5
 const smooth = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k) }
 
 /**
@@ -123,6 +150,59 @@ const RANGE = 100
 const UP = new GFX.Vector3(0, 1, 0)
 /** How near his car's nose comes to your car's body before it is stopped (m): touching, to the eye. */
 const SKIN = 0.012
+/** The directions a car's bound is taken in: the axes, the diagonals, and a hundred spread over the sphere. */
+const BOUND_DIRS = ((): Float32Array => {
+  const d: number[] = []
+  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (x || y || z) { const l = Math.hypot(x, y, z); d.push(x / l, y / l, z / l) }
+  const N = 100, g = Math.PI * (3 - Math.sqrt(5))
+  for (let i = 0; i < N; i++) { const y = 1 - (2 * (i + 0.5)) / N, r = Math.sqrt(1 - y * y), a = g * i; d.push(Math.cos(a) * r, y, Math.sin(a) * r) }
+  return new Float32Array(d)
+})()
+/**
+ * A CAR'S BOUND (2026-12-11 — docs/PUSH.md): the outline of a car's body as ONE CONVEX SOLID — the furthest point of
+ * its exact body and its inner pieces in 126 directions, and the hull of those (within a centimetre or two of the
+ * panels where they are flat or bulge; over a hollow — the bonnet's dip to the screen — it spans it). A member of
+ * `Groups.CarBound` alone, meeting that alone: nothing else in the world knows it is there. Weightless.
+ * Cost: made once a car a visit (≤ 5 000 points × 126 directions: under a millisecond); one convex pair's contact
+ * while the two cars' boxes overlap, nothing otherwise.
+ */
+function carBound(R: typeof RAPIER, body: RAPIER.RigidBody, cache?: Map<string, Float32Array>, key?: string): RAPIER.ColliderDesc | null {
+  let pts = cache && key ? cache.get(key) : undefined
+  if (!pts) {
+    const D = BOUND_DIRS, nd = D.length / 3
+    const best = new Float64Array(nd).fill(-Infinity), out = new Float32Array(nd * 3)
+    const add = (x: number, y: number, z: number) => {
+      for (let k = 0; k < nd; k++) { const s = x * D[k * 3] + y * D[k * 3 + 1] + z * D[k * 3 + 2]; if (s > best[k]) { best[k] = s; out[k * 3] = x; out[k * 3 + 1] = y; out[k * 3 + 2] = z } }
+    }
+    let any = false
+    for (let i = 0, n = body.numColliders(); i < n; i++) {
+      const c = body.collider(i), member = c.collisionGroups() >>> 16
+      // (its exact body and its inner pieces — not the tyre guards, the walkers' blocks, a bound)
+      if (!(member & Groups.VehicleMesh) && !(member & Groups.Vehicle && c.collisionGroups() & Groups.Terrain)) continue
+      const sh = c.shape, t = c.translationWrtParent(), r = c.rotationWrtParent()
+      if (!t || !r) continue
+      const put = (x: number, y: number, z: number) => {
+        // (p' = q p q* + t)
+        const ix = r.w * x + r.y * z - r.z * y, iy = r.w * y + r.z * x - r.x * z, iz = r.w * z + r.x * y - r.y * x, iw = -r.x * x - r.y * y - r.z * z
+        add(ix * r.w - iw * r.x - iy * r.z + iz * r.y + t.x, iy * r.w - iw * r.y - iz * r.x + ix * r.z + t.y, iz * r.w - iw * r.z - ix * r.y + iy * r.x + t.z)
+        any = true
+      }
+      if (sh.type === R.ShapeType.TriMesh || sh.type === R.ShapeType.ConvexPolyhedron) {
+        const v = (sh as RAPIER.TriMesh).vertices, m = v.length / 3, step = Math.max(1, Math.ceil(m / 5000))
+        for (let k = 0; k < m; k += step) put(v[k * 3], v[k * 3 + 1], v[k * 3 + 2])
+      } else if (sh.type === R.ShapeType.Cuboid) {
+        const h = (sh as RAPIER.Cuboid).halfExtents
+        for (let k = 0; k < 8; k++) put(k & 1 ? h.x : -h.x, k & 2 ? h.y : -h.y, k & 4 ? h.z : -h.z)
+      }
+    }
+    if (!any) return null
+    pts = out
+    if (cache && key) cache.set(key, pts)
+  }
+  const d = R.ColliderDesc.convexHull(pts)
+  return d ? d.setDensity(0).setFriction(0.35).setRestitution(0.05).setCollisionGroups(group(Groups.CarBound, Groups.CarBound)) : null
+}
+
 /** How far inside your car's panels its inner solid pieces stand (m, about): what his nose is stopped short of them by. */
 const INSET = 0.03
 const TAG_FAR = 900
@@ -180,6 +260,27 @@ export class Companion {
   private carSpeed = 0
   private readonly carQ = new GFX.Quaternion()
   private solid: { body: RAPIER.RigidBody; key: string } | null = null
+  /** HIS CAR AS A CAR OF THE PHYSICS (COMP_PHYS — near you): its sim (the solid's body is its body) */
+  private sim: TruckSim | null = null
+  /** where the physics left his car last step: carP moved from it since — he was PUT somewhere (brought, caught up) */
+  private readonly lastP = new GFX.Vector3(NaN, 0, 0)
+  /** knocked: the wheel let go, braking, for this long (s) — then your way taken again from where he is */
+  private knockT = 0
+  private shoveAcc = 0
+  private readonly vExp = { x: 0, z: 0, on: false }
+  private rolledT = 0
+  /** STUCK as a car of the physics — his driving wanting a pace his car can't make (a rock face, a slope too steep, a
+   *  car on its side across the way): for SCRIPT_S s his car is moved as before (kinematic — it goes wherever his
+   *  driving goes), then a car of the physics again. The worst of it: as he was. */
+  private simStuckT = 0
+  private tiltT = 0
+  /** (drive) his place along your way before this step's — its step the pace a car of the physics is pushed to */
+  private arcStart = NaN
+  private scriptT = 0
+  /** (the harness) how many times he has been helped on so */
+  helped = 0
+  /** (the harness) how many times his car has been knocked, the most it was knocked by (m/s) */
+  readonly knocks = { n: 0, peak: 0 }
   /** YOUR WAY (while you're on wheels): points 1 m apart (x, z), their distance along it. */
   private xs: number[] = []
   private zs: number[] = []
@@ -549,7 +650,7 @@ export class Companion {
     this.arc = this.ss.length ? this.ss[bi] : 0
     this.joinFrom.copy(this.carP)
     this.joinYaw = this.carYaw
-    this.joinK = 0
+    this.joinK = 0; this.fromKnock = false
     this.ranDown = false
     this.downT = 0
   }
@@ -697,7 +798,9 @@ export class Companion {
         // (his engine has died under him: out he gets)
         if (this.car.damage?.dead && this.carSpeed < 0.5) { this.leaveCar(); break }
         // (you got out and he's pulled up: he gets out)
-        if (H.onFoot() && this.carSpeed < 0.5 && this.joinK >= 1) { this.leaveCar(); break }
+        // (… or stopped where a knock left him, your way not taken again yet — he sat in it for good: compram.mjs)
+        if (this.joinK >= 1) this.fromKnock = false
+        if (H.onFoot() && this.carSpeed < 0.5 && (this.joinK >= 1 || (this.fromKnock && this.knockT <= 0 && (!this.sim || Math.abs(this.sim.speed) < 0.5)))) { this.leaveCar(); break }
         // (you in the plane, stopped on the ground near him: he pulls up, gets out and comes to its door)
         if (inPlane && !hostile && S && this.carSpeed < 0.5) { this.leaveCar(); if (this.canBoard(S)) this.board(); else this.mode = 'waiting' }
         break
@@ -833,6 +936,7 @@ export class Companion {
     this.carSpeed += Math.max(-9 * dt, Math.min((hostile ? 8 : 6) * dt, want - this.carSpeed))
     // (a backstop only — his nose never past your middle; where he stops at your car is `reach`'s to say)
     const arc0 = this.arc
+    this.arcStart = arc0
     this.arc = Math.min(hostile ? end - front - 0.5 : target + 2, this.arc + this.carSpeed * dt)
     // his heading: along your way, 2 m either side of him
     const a = this.along(this.arc - 2, this.va), b = this.along(this.arc + 2, this.vb), p = this.along(this.arc, this.vp)
@@ -884,7 +988,8 @@ export class Companion {
       // was 7 cm and more INTO it, measured, and the physics threw it. A hand's breadth opens between them for a
       // tenth of a second instead; then he is on it again, pushing.)
       this.ramAt.copy(this.hitAt)
-      H.shove(fx, fz, Math.min(8, closing / 2), 0, this.hitAt, this.solid ? this.solid.body : null)
+      // (a car of the physics: the two cars' own meeting does it — given here too, it was twice)
+      if (!this.sim) H.shove(fx, fz, Math.min(8, closing / 2), 0, this.hitAt, this.solid ? this.solid.body : null)
       H.jolt?.(Math.min(1, 0.25 + closing * 0.07), you.x, you.y + 0.6, you.z)
       this.carSpeed -= closing / 2
       this.pushT = 1.4
@@ -894,7 +999,7 @@ export class Companion {
       this.rammedAt = performance.now() / 1000
       return // (the two now go at one speed: nothing more to take off his)
     }
-    if (hostile && this.pushT > 0) H.shove(fx, fz, 2.2 * dt, 0) // (his weight on you: pushed along, 2.2 m/s²)
+    if (hostile && this.pushT > 0 && !this.sim) H.shove(fx, fz, 2.2 * dt, 0) // (his weight on you: pushed along, 2.2 m/s²)
     // (on you with no blow in it — he came up as you slowed, or still easing across to your way: a third of a second
     //  of that and he lets go, to take a run at you)
     if (hostile && this.pushT <= 0 && this.ramCool <= 0) { if ((this.leanT += dt) > 0.35) { this.leanT = 0; this.ramCool = 2.2 + Math.random() * 1.2 } } else this.leanT = 0
@@ -1246,19 +1351,55 @@ export class Companion {
     this.car.root.userData.on = on
     if (!on) { this.unsolid(); return }
     let P = this.carP, Q = this.carQ
+    if (this.sim) {
+      // (a car of the physics: between its last step's start — carP — and where the step left it, as yours is drawn)
+      const b = this.sim.body, t = b.translation(), r = b.rotation(), al = this.physics.pw.alpha
+      this.physQ.set(r.x, r.y, r.z, r.w)
+      if (P.distanceToSquared(this.drawP.set(t.x, t.y, t.z)) < 25) { P = this.drawP.lerpVectors(this.carP, this.drawP, al); Q = this.drawQ.slerpQuaternions(this.carQ, this.physQ, al) }
+      else { P = this.drawP; Q = this.drawQ.copy(this.physQ) }
+      const v = b.linvel()
+      this.carVel.set(v.x, v.y, v.z)
+      this.car.pose([P.x, P.y, P.z], [Q.x, Q.y, Q.z, Q.w], this.sim.speed, dt)
+    } else {
     if ((this.mode === 'car' || this.towT > 0) && !Number.isNaN(this.prevP.x) && this.prevP.distanceToSquared(P) < 25) {
       const al = this.physics.pw.alpha
       P = this.drawP.lerpVectors(this.prevP, this.carP, al); Q = this.drawQ.slerpQuaternions(this.prevQ, this.carQ, al)
     }
     this.car.pose([P.x, P.y, P.z], [Q.x, Q.y, Q.z, Q.w], this.mode === 'car' ? this.carSpeed : 0, dt)
     { const sp = this.mode === 'car' ? this.carSpeed : 0; this.carVel.set(-Math.sin(this.carYaw) * sp, 0, -Math.cos(this.carYaw) * sp) }
+    }
     // (the driver: he's seen in it)
     const s = this.car.driverSeat
     if (this.mode === 'car' && s && !this.hero.seated) this.hero.sitIn(this.car.root, s.hips, () => null)
     const shape = this.car.shape
     if (!shape) return
     const pw = this.physics.pw, R = pw.R, key = `car:${this.car.id}`
-    if (this.solid && this.solid.key !== key) this.unsolid()
+    // (a car of the physics while your car meets it, else as before; the A/B: ?compcar=old)
+    const phys = this.wantSim(dt)
+    // (his driving's again: from where it is, at the pace it has)
+    if (this.sim && !phys && this.mode === 'car') { this.carSpeed = Math.max(0, this.sim.speed); this.offWay = true; this.fromKnock = true }
+    if (this.solid && (this.solid.key !== key || (!COMP_KEEP && !!this.sim !== phys))) this.unsolid()
+    // (ONE FOR THE OTHER, each kept for its next turn — out of the world's stepping, where nothing meets it: made
+    //  again each meeting, his solid's triangle mesh and his sim's were a hitch before the blow and one after it)
+    if (COMP_KEEP && this.solid && !this.sim && phys) {
+      this.solid.body.setEnabled(false); this.kin = this.solid; this.solid = null
+      this.makeSim(key)
+    } else if (COMP_KEEP && this.sim && !phys) {
+      this.sim.body.setEnabled(false); this.kept = { sim: this.sim, key }; this.sim = null; this.solid = null
+      this.lastP.set(NaN, 0, 0); this.vExp.on = false; this.knockT = 0
+      const k = this.kin
+      this.kin = null
+      if (k && k.key === key) {
+        const C = this.carP, Cq = this.carQ
+        k.body.setEnabled(true)
+        k.body.setTranslation({ x: C.x, y: C.y, z: C.z }, true); k.body.setRotation({ x: Cq.x, y: Cq.y, z: Cq.z, w: Cq.w }, true)
+        this.solid = k
+      } else if (k) pw.world.removeRigidBody(k.body)
+    } else if (!this.solid && phys) {
+      this.makeSim(key)
+      if (!this.nose) this.wraps(shape)
+    }
+    if (COMP_KEEP) this.warm(key, dt)
     if (!this.solid) {
       // WHAT IS SOLID OF HIS CAR: ITS OWN SHAPE (it was the box round everything on it — its mirrors, its bars, its
       // spare wheel: an invisible layer a hand or two off its panels). The exact body as a triangle mesh — your car's
@@ -1287,6 +1428,307 @@ export class Companion {
       this.solid = { body, key }
     }
   }
+  /** His car's nose and tail wrapped (for `reach`) — the sim's (the kinematic solid's are made with it, above) */
+  private wraps(shape: NonNullable<RemoteCar['shape']>): void {
+    const R = this.physics.pw.R
+    const wrap = (keep: (z: number) => boolean): RAPIER.Shape | null => {
+      const m = shape.mesh, N = 96, best = new Float64Array(N).fill(-Infinity), at = new Int32Array(N).fill(-1), dir = new Float64Array(N * 3)
+      for (let k = 0; k < N; k++) { const y = 1 - (2 * (k + 0.5)) / N, r = Math.sqrt(1 - y * y), a = k * 2.399963; dir[k * 3] = Math.cos(a) * r; dir[k * 3 + 1] = y; dir[k * 3 + 2] = Math.sin(a) * r }
+      for (let i = 0; i < m.length; i += 3) {
+        if (!keep(m[i + 2])) continue
+        for (let k = 0; k < N; k++) { const d = m[i] * dir[k * 3] + m[i + 1] * dir[k * 3 + 1] + m[i + 2] * dir[k * 3 + 2]; if (d > best[k]) { best[k] = d; at[k] = i } }
+      }
+      const pts: number[] = []
+      for (const i of new Set(at)) if (i >= 0) pts.push(m[i], m[i + 1], m[i + 2])
+      return pts.length >= 12 ? (R.ColliderDesc.convexHull(new Float32Array(pts))?.shape ?? null) : null
+    }
+    this.nose = wrap((z) => z < shape.front + 0.6)
+    this.tail = wrap((z) => z > shape.rear - 0.6)
+  }
+  private readonly physQ = new GFX.Quaternion()
+  /** HIS CAR MADE A CAR OF THE PHYSICS (COMP_PHYS): your car's kind of sim, of his car's sizes and weight; its inner
+   *  solid pieces (carSolid's — weightless) added, so your car's exact body meets his at his panels, as it meets a
+   *  co-op player's; set down where his car stands, going as he was. */
+  private makeSim(key: string): void {
+    // (the one kept from the last meeting, or made ahead — `warm`: back in the world's stepping)
+    let sim = this.kept && this.kept.key === key ? this.kept.sim : null
+    if (this.kept && !sim) this.kept.sim.dispose()
+    this.kept = null
+    if (sim) sim.body.setEnabled(true)
+    else sim = this.buildSim()
+    this.sim = sim
+    this.solid = { body: sim.body, key }
+    this.placeSim()
+    this.boundYours()
+  }
+  /** HIS CAR'S SIM KEPT between meetings, its body out of the world's stepping (disabled: nothing meets it, nothing
+   *  steps it): making one — its body's triangle mesh, its hulls, its bound — is 7–12 ms on the Mac, a hitch the
+   *  moment before a blow on a phone (compcarcost.mjs). So it is made ONCE a car of his, a second after his car
+   *  first stands in the world (`warm` — never at a meeting), and kept till he has another car. */
+  private kept: { sim: TruckSim; key: string } | null = null
+  /** His driving's solid (kinematic) put by while his car is a car of the physics — out of the stepping too. */
+  private kin: { body: RAPIER.RigidBody; key: string } | null = null
+  private warmT = 0
+  private warm(key: string, dt: number): void {
+    if (this.kept && this.kept.key !== key) { this.kept.sim.dispose(); this.kept = null; this.warmT = 0 }
+    // (your car's bound with it — kept on while his is: it meets only his, and his is out of the world; made again
+    //  when your car is another)
+    if (this.kept) { this.boundYours(); return }
+    if (!COMP_PHYS || this.sim || !this.solid || !this.car.model || (this.warmT += dt) < 1) return
+    const sim = this.buildSim()
+    sim.body.setEnabled(false)
+    this.kept = { sim, key }
+    this.boundYours()
+  }
+  private buildSim(): TruckSim {
+    const pw = this.physics.pw, model = this.car.model!
+    const sim = new TruckSim(pw, model, { ...vehicleDef(this.car.id).stock })
+    // HOW THE TWO CARS MEET: BOUND ON BOUND — each car's whole outline as one convex solid (`carBound`), and nothing
+    // else of the two. Tried first, and why not (compram.mjs, each 3 runs):
+    //   body on body — Rapier does make contacts between two triangle meshes, and two hollow shells have no inside:
+    //     365 contacts after a ram at 54 km/h, each a centimetre through the other and pushed on from both sides —
+    //     your car sat clamped to his under full throttle, free the moment his was lifted away;
+    //   your inner pieces on his — a sparse set each: at 13 m/s yours went on THROUGH his, centre to 1.45 m of centre,
+    //     his car given 2 m/s of it.
+    // So his exact body leaves a car's out (his hulls never met one), and the bounds meet.
+    for (let i = 0, n = sim.body.numColliders(); i < n; i++) {
+      const c = sim.body.collider(i), g = c.collisionGroups(), member = g >>> 16
+      if (member & Groups.VehicleMesh) c.setCollisionGroups(group(member, g & 0xffff & ~Groups.VehicleMesh))
+    }
+    const hb = carBound(pw.R, sim.body, this.boundPts, this.car.id)
+    if (hb) pw.world.createCollider(hb, sim.body)
+    sim.body.recomputeMassPropertiesFromColliders()
+    return sim
+  }
+  /** How long his car of the physics has had no reason to be one (s). */
+  private physIdle = 0
+  /** He is in his car where a knock left it, your way not taken again yet (he may get out there when you do). */
+  private fromKnock = false
+  /** IS HIS CAR TO BE A CAR OF THE PHYSICS NOW (each frame — a dozen multiplies): knocked; or your car GOING AT it
+   *  and a second or so off, or less the slower it comes (at a crawl: all but touching); or, one already, the two
+   *  touching and moving on each other (leaned on, pushed), or it not on its wheels (it rights itself as one), or —
+   *  nobody in it — still rolling. And PHYS_LINGER s after the last of those. */
+  private wantSim(dt: number): boolean {
+    if (!COMP_PHYS || !this.car.model || this.scriptT > 0) { this.physIdle = 0; return false }
+    let why = this.knockT > 0
+    const yb = this.host.body()
+    if (!why && yb && yb.isDynamic()) {
+      const t = yb.translation(), P = this.carP, dx = P.x - t.x, dz = P.z - t.z, d = Math.hypot(dx, dz)
+      if (d < PHYS_NEAR && Math.abs(P.y - t.y) < 6) {
+        const v = yb.linvel(), hv = this.carVel, rx = v.x - hv.x, rz = v.z - hv.z
+        const closing = (rx * dx + rz * dz) / Math.max(0.5, d)
+        // (YOUR car going at his — he pulling up behind you, stopped, is his driving's to stop short, as ever)
+        const yours = (v.x * dx + v.z * dz) / Math.max(0.5, d)
+        why = (yours > 0.3 && closing > 0.3 && d - PHYS_TOUCH < 1 + closing * 1.2) || (!!this.sim && d < PHYS_TOUCH + 0.5 && Math.hypot(rx, rz) > 0.3)
+      }
+    }
+    if (!why && this.sim) {
+      const q = this.carQ, you = this.host.pos()
+      why = 1 - 2 * (q.x * q.x + q.z * q.z) < 0.9 || (this.mode !== 'car' && Math.abs(this.sim.speed) > 0.3)
+        // (taking your way again from where a knock left him, by your car still: as a car — what he meets on the way
+        //  back, yours first, he meets as one; moved there as before he drove THROUGH yours and carried it off at
+        //  14 km/h — compram.mjs)
+        || (this.mode === 'car' && this.fromKnock && this.joinK < 1 && Math.hypot(you.x - this.carP.x, you.z - this.carP.z) < PHYS_NEAR)
+    }
+    this.physIdle = why ? 0 : this.physIdle + dt
+    return this.sim ? this.physIdle < PHYS_LINGER : why
+  }
+  /** His cars' bounds' points, by car (made once a car a visit). */
+  private readonly boundPts = new Map<string, Float32Array>()
+  /** YOUR CAR'S BOUND, while his is a car of the physics: on the body your car has NOW (another car taken in a
+   *  garage is another body) — looked at each step (two compares), made when it isn't there. Weightless: your car's
+   *  mass is its own (`setAdditionalMassProperties`). */
+  private yourBound: RAPIER.Collider | null = null
+  private boundYours(): void {
+    const yb = this.host.body(), c = this.yourBound, pw = this.physics.pw
+    if (c && c.isValid() && yb && c.parent()?.handle === yb.handle) return
+    this.boundOff()
+    if (!yb) return
+    const d = carBound(pw.R, yb)
+    if (d) this.yourBound = pw.world.createCollider(d, yb)
+  }
+  private boundOff(): void {
+    const c = this.yourBound
+    this.yourBound = null
+    if (c && c.isValid()) this.physics.pw.world.removeCollider(c, false)
+  }
+  /** His car's body set down where carP is (on the ground there, facing carYaw), going at his pace if he drives. */
+  private placeSim(upright = false): void {
+    const sim = this.sim
+    if (!sim) return
+    const P = this.carP, b = sim.body
+    // (as his car stands — from the kinematic, brought, put on your way: its pose kept, nothing jolts; set back on its
+    //  wheels: on the ground, level)
+    if (upright) sim.place(P.x, this.physics.surface(P.x, P.z, this.ground(P.x, P.z)) + 0.35, P.z, this.carYaw)
+    else {
+      const Q = this.carQ
+      b.setTranslation({ x: P.x, y: P.y + 0.03, z: P.z }, true); b.setRotation({ x: Q.x, y: Q.y, z: Q.z, w: Q.w }, true)
+      b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true)
+    }
+    if (this.mode === 'car' && this.carSpeed > 0.5) sim.body.setLinvel({ x: -Math.sin(this.carYaw) * this.carSpeed, y: 0, z: -Math.cos(this.carYaw) * this.carSpeed }, true)
+    const t = sim.body.translation(), r = sim.body.rotation()
+    P.set(t.x, t.y, t.z); this.carQ.set(r.x, r.y, r.z, r.w)
+    this.lastP.copy(P)
+    this.vExp.on = false; this.shoveAcc = 0; this.rolledT = 0
+  }
+  /** (each step, before his driving) his car as the physics left it: carP, carQ, carYaw — or, PUT somewhere since,
+   *  the body set there; and was it KNOCKED — moved more than his own driving moved it? */
+  private simIn(dt: number): void {
+    const sim = this.sim!, b = sim.body, P = this.carP
+    if (!Number.isNaN(this.lastP.x) && (P.x - this.lastP.x) ** 2 + (P.z - this.lastP.z) ** 2 > 0.01) this.placeSim()
+    let t = b.translation()
+    // (never a car that isn't a number, nor one under the ground: set down again where it was)
+    if (!Number.isFinite(t.x + t.y + t.z) || t.y < this.ground(t.x, t.z) - 3) { if (!Number.isFinite(t.x + t.z)) P.copy(this.lastP); this.placeSim(true); t = b.translation() }
+    const r = b.rotation()
+    P.set(t.x, t.y, t.z); this.carQ.set(r.x, r.y, r.z, r.w); this.carYaw = sim.heading
+    const v = b.linvel()
+    if (this.vExp.on) {
+      const ex = v.x - this.vExp.x, ez = v.z - this.vExp.z, d = Math.hypot(ex, ez)
+      this.shoveAcc = this.shoveAcc * Math.exp(-dt / 0.4) + Math.max(0, d - 0.08)
+      if (this.shoveAcc > 1) this.knocked(this.shoveAcc)
+      // (A BLOW his car felt — your car's crash names his only now and then (its nearest touch may be the ground):
+      //  his own, as yours reads its own; where the two touch, the deepest; not twice for one blow — carBlow's)
+      if (DAMAGE_ON && d >= DAMAGE.crash.minDv && performance.now() / 1000 - this.blowAt > 0.25) this.ownBlow(ex, ez, d)
+    }
+    const up = 1 - 2 * (r.x * r.x + r.z * r.z)
+    // (THE SLIDE — simOut: the way the blow sent him, the most of its first steps)
+    if (this.knockT > 0 && performance.now() / 1000 - this.knockAt < 0.08 && Math.hypot(v.x, v.z) > Math.hypot(this.slide.x, this.slide.z)) { this.slide.x = v.x; this.slide.z = v.z }
+    // (on his side, on his roof, for a second and a half: on his wheels again, where he is)
+    this.rolledT = up < 0.35 ? this.rolledT + dt : 0
+    if (this.rolledT > 1.5) this.placeSim(true)
+    // (driving and leaning over a second — off a rock, half over on a bank: helped on as before)
+    this.tiltT = this.mode === 'car' && up < 0.7 ? this.tiltT + dt : 0
+    if (this.tiltT > 1 && this.mode === 'car') { this.tiltT = 0; this.scriptT = SCRIPT_S; this.helped++ }
+  }
+  /** (simIn) his car's own blow: where it touches something now — the deepest point — pushed along (dx, dz) by dv */
+  private ownBlow(dx: number, dz: number, dv: number): void {
+    const b = this.sim!.body, pw = this.physics.pw
+    let near = 0.08, hit = false
+    const P = this.vp
+    for (let i = 0, n = b.numColliders(); i < n; i++) {
+      const c1 = b.collider(i)
+      pw.world.contactPairsWith(c1, (c2) => {
+        const o = c2.parent()
+        // (another body: a car, a parked one, a prop — not the ground, whose touch is his wheels')
+        if (!o || o.isFixed()) return
+        pw.world.contactPair(c1, c2, (mf, flipped) => {
+          for (let k = 0, m = mf.numContacts(); k < m; k++) {
+            const d = mf.contactDist(k)
+            if (d >= near) continue
+            const lp = flipped ? mf.localContactPoint2(k) : mf.localContactPoint1(k)
+            if (!lp) continue
+            const t = c1.translation(), r = c1.rotation()
+            P.set(lp.x, lp.y, lp.z).applyQuaternion(this.qt.set(r.x, r.y, r.z, r.w)).add(this.vb.set(t.x, t.y, t.z))
+            near = d; hit = true
+          }
+        })
+      })
+    }
+    if (!hit) return
+    this.carBlow(P.x, P.y, P.z, dx / dv, 0, dz / dv, dv)
+  }
+  private blowAt = -1e9
+  /** when the knock began (s): the first KNOCK_FREE s of it he is thrown along, off his brakes — a driver struck braces
+   *  before he brakes (GTA's shove: a car rammed goes) */
+  private knockAt = -1e9
+  /** The way the blow sent him (m/s, the world's), let go at KNOCK_SLIDE — simIn. */
+  private readonly slide = { x: 0, z: 0 }
+  private knocked(dv: number): void {
+    const now = performance.now() / 1000
+    // (a knock begun — or, he still off his wheel from the last, another blow: thrown again)
+    if (this.knockT <= 0 || now - this.knockAt > KNOCK_FREE + 0.2) { if (this.knockT <= 0) this.knocks.n++; this.knockAt = now; this.slide.x = this.slide.z = 0 }
+    this.knocks.peak = Math.max(this.knocks.peak, dv)
+    this.knockT = Math.max(this.knockT, Math.min(2.5, 0.9 + dv * 0.12))
+    this.shoveAcc = 0
+  }
+  /** (each step, after his driving) his car sent toward the place his driving made — at most PHYS_A m/s² and PHYS_W
+   *  rad/s² — or, knocked, parked, towed, left to its brakes; its sim stepped; carP / carQ its pose again. */
+  private simOut(dt: number, driving: boolean): void {
+    const sim = this.sim!, b = sim.body, c = sim.controls, m = b.mass()
+    const was = this.knockT > 0
+    this.knockT = Math.max(0, this.knockT - dt)
+    // (back on your way from where the knock left him, at the pace he has)
+    if (was && this.knockT <= 0) { this.offWay = true; this.fromKnock = true; this.carSpeed = Math.max(0, sim.speed) }
+    const towing = this.towT > 0
+    c.throttle = 0; c.steer = 0; c.boost = false; c.footBrake = 0; c.lift = 0; c.parked = false
+    // (never the sim's hill hold — it stands a car still whatever meets it: his brakes and his tyres hold him)
+    c.towed = true
+    const t = b.translation(), v = b.linvel()
+    if (driving && this.knockT <= 0 && !towing && m > 0) {
+      // DRIVEN AS A CAR IS: pushed along the way it points (its engine — to the pace his driving made this step), and
+      // turned by its front wheels toward a point ahead on your way (pure pursuit, the autopilot's). (A push toward
+      // his driving's place across the car was its tyres' to take back each step — he crept along at a walk.)
+      const sim2 = this.sim!, hd = sim2.heading, fx = -Math.sin(hd), fz = -Math.cos(hd)
+      // (the pace: how far along your way his driving went this step — not its step to his place, which off the way
+      //  is mostly ACROSS to it, and left him a metre and a half short of pulling up, never stopping, never out;
+      //  the way back onto it is the wheel's. Joining it, running you down: the step itself)
+      const want = this.joinK >= 1 && Number.isFinite(this.arcStart) ? (this.arc - this.arcStart) / dt : ((this.carP.x - this.prevP.x) * fx + (this.carP.z - this.prevP.z) * fz) / dt
+      const sv = v.x * fx + v.z * fz, av = Math.abs(sv)
+      const still = Math.abs(want) < 0.3 && Math.hypot(v.x, v.z) < 1
+      c.handbrake = false
+      const lim = (still ? PHYS_A_STILL : PHYS_A) * dt
+      const dv = Number.isFinite(want) ? Math.max(-lim, Math.min(lim, want - sv)) : 0
+      // (stuck: wanting a pace and not making a third of it)
+      if (want > 2 && sv < want * 0.35) { if ((this.simStuckT += dt) > 1.5) { this.simStuckT = 0; this.scriptT = SCRIPT_S; this.helped++ } }
+      else this.simStuckT = Math.max(0, this.simStuckT - dt)
+      b.applyImpulse({ x: fx * dv * m, y: 0, z: fz * dv * m }, true)
+      // (the point to steer for: on your way, further the faster — while easing back onto it from off it, the place his
+      //  driving made this step and on)
+      const n = this.ss.length
+      let yr = 0
+      if (n > 1 && av > 0.3) {
+        const look = Math.max(5, Math.min(18, 3 + av * 0.7))
+        // (joining your way — the joining eased across by his driving: the way his driving's place went this step)
+        const gx = this.carP.x - this.prevP.x, gz = this.carP.z - this.prevP.z, gl = Math.hypot(gx, gz)
+        const T = this.joinK >= 1 || gl < 1e-3 ? this.along(this.arc + look, this.va) : this.va.set(t.x + (gx / gl) * look, 0, t.z + (gz / gl) * look)
+        let al = Math.atan2(-(T.x - t.x), -(T.z - t.z)) - hd
+        al = Math.atan2(Math.sin(al), Math.cos(al))
+        const ld = Math.max(2, Math.hypot(T.x - t.x, T.z - t.z)), k = (2 * Math.sin(al)) / ld
+        const wp = this.car.model!.wheelPos, L = Math.max(1.5, Math.abs(wp[0][2] - wp[wp.length - 1][2]))
+        const lock = 0.62 / (1 + av * 0.12), d = Math.atan(k * L) * Math.sign(sv)
+        c.steer = Math.max(-1, Math.min(1, -d / lock))
+        yr = sv * k
+      }
+      // (and the body helped round as the wheels turn it — a little: the tyres do the rest)
+      const w = b.angvel(), dw = Math.max(-PHYS_W * dt, Math.min(PHYS_W * dt, yr - w.y)) * 0.5
+      if (Number.isFinite(dw) && av > 0.3) b.setAngvel({ x: w.x, y: w.y + dw, z: w.z }, true)
+    } else {
+      // (knocked: on his brakes — after the first moments of it; parked: its handbrake too; on a line: rolling where
+      //  it takes him)
+      //  (THE PEDAL IS `footBrake` — `brake` is the arcade drift's tap, no brake at all; and under `towed` a car with
+      //  its pedals up rolls: a knocked car rolled on for all of its knock, down any slope.) A parked car: its
+      //  handbrake — the rear wheels, so a car leaning on it budges it, as GTA's — and on a slope (over ~10°) all four
+      //  (it never slides off down a hill by itself); knocked, the first moments on the handbrake alone.
+      const thrown = this.knockT > 0 && (performance.now() / 1000 - this.knockAt < KNOCK_FREE || Math.hypot(this.slide.x, this.slide.z) > 0.3)
+      const up = 1 - 2 * (this.carQ.x * this.carQ.x + this.carQ.z * this.carQ.z)
+      c.handbrake = !towing && !driving
+      c.footBrake = towing || thrown ? 0 : driving ? 1 : up < 0.985 ? 1 : 0
+    }
+    sim.step(dt)
+    // THE SLIDE (GTA's shove — a car rammed GOES): the sim's tyres hold a car sideways as a kerb would — 0.8 m/s
+    // taken off it a step, 4 g: a T-bone at 32 km/h moved him 0.46 m and stopped you dead (compram.mjs) — where a
+    // tyre shoved over dirt slides (μ ≈ 0.5). So, knocked, his car keeps the way the blow sent it — after its tyres'
+    // say this step, before the world's —, let go at KNOCK_SLIDE m/s² till it is spent: v² / 10 m of slide — 1.4 m
+    // from a T-bone at 32 km/h, 5 m at 54. On his wheels only (leaning, he is left to fall or right himself), never
+    // faster than the blow made him, and nothing along a way he is going faster already (rolling, pushed on).
+    if (this.knockT > 0 && !towing) {
+      const S = this.slide, sl = Math.hypot(S.x, S.z)
+      if (sl > 0.05) {
+        const nl = Math.max(0, sl - KNOCK_SLIDE * dt), ux = S.x / sl, uz = S.z / sl
+        S.x = ux * nl; S.z = uz * nl
+        const r0 = b.rotation()
+        if (1 - 2 * (r0.x * r0.x + r0.z * r0.z) > 0.9) {
+          const v1 = b.linvel(), s1 = v1.x * ux + v1.z * uz
+          if (s1 < nl) b.setLinvel({ x: v1.x + ux * (nl - s1), y: v1.y, z: v1.z + uz * (nl - s1) }, true)
+        }
+      }
+    } else this.slide.x = this.slide.z = 0
+    sim.keepAbove(this.ground(t.x, t.z))
+    { const v2 = b.linvel(), f = b.userForce(); this.vExp.x = v2.x + (f.x / Math.max(1, m)) * dt; this.vExp.z = v2.z + (f.z / Math.max(1, m)) * dt; this.vExp.on = b.isDynamic() }
+    const t2 = b.translation(), r = b.rotation()
+    this.carP.set(t2.x, t2.y, t2.z); this.carQ.set(r.x, r.y, r.z, r.w); this.carYaw = sim.heading
+    this.lastP.copy(this.carP)
+  }
   /** YOUR CAR'S CCD OFF WHILE HIS IS NEAR (within 10 m; on again past 14). Rapier's CCD holds a fast body where it is
    *  for the rest of a step in which it would meet something — and his car, a hair off yours and coming on, was that
    *  something every step: your car was held (4.5 cm moved in a step its speed made 18, measured), his went on, into
@@ -1295,7 +1737,9 @@ export class Companion {
   private ccdOff: RAPIER.RigidBody | null = null
   private ccd(): void {
     const b = this.host.body(), you = this.host.pos()
-    const near = !!b && this.carOn && Math.hypot(you.x - this.carP.x, you.z - this.carP.z) < (this.ccdOff ? 14 : 10)
+    // (… a KINEMATIC car of his only: a car of the physics meets yours as two cars meet — with yours's CCD off, yours
+    //  at 54 km/h went 2.3 m INTO it, the two held together: compram.mjs)
+    const near = !!b && this.carOn && !this.sim && Math.hypot(you.x - this.carP.x, you.z - this.carP.z) < (this.ccdOff ? 14 : 10)
     const want = near ? b : null
     if (want === this.ccdOff) return
     if (this.ccdOff) { try { this.ccdOff.enableCcd(true) } catch { /* (that body is gone: another car taken) */ } }
@@ -1307,7 +1751,12 @@ export class Companion {
   private readonly drawP = new GFX.Vector3()
   private readonly drawQ = new GFX.Quaternion()
   private unsolid(): void {
-    if (this.solid) { this.physics.pw.world.removeRigidBody(this.solid.body); this.solid = null; this.nose = this.tail = null }
+    // (his car of the physics: kept for the next meeting, out of the world's stepping — `kept`; his driving's solid,
+    //  put by while it was one: gone with it)
+    if (this.sim) { if (COMP_KEEP) { this.sim.body.setEnabled(false); this.kept = { sim: this.sim, key: this.solid ? this.solid.key : '' } } else this.sim.dispose(); this.sim = null; this.lastP.set(NaN, 0, 0); this.vExp.on = false; this.knockT = 0; this.boundOff() }
+    else if (this.solid) this.physics.pw.world.removeRigidBody(this.solid.body)
+    if (this.kin) { this.physics.pw.world.removeRigidBody(this.kin.body); this.kin = null }
+    this.solid = null; this.nose = this.tail = null
   }
 
   // ------------------------------------------------------------------------------------------- his car's damage
@@ -1332,6 +1781,17 @@ export class Companion {
    *  to trail behind it (the point swung toward the line, as a trailer's), set on the ground. Out: the point where it
    *  is now (`out`) and his car's speed. Parked or driven alike: driving, he follows your way anyway. */
   towed(local: GFX.Vector3, from: GFX.Vector3, len: number, k: number, dt: number, out: GFX.Vector3): { x: number; y: number; z: number } {
+    if (this.sim) {
+      // (a car of the physics: the line's pull put on it at its point — as on yours —, out of gear, off its brakes)
+      const b = this.sim.body, W = out.copy(local).applyQuaternion(this.carQ).add(this.carP)
+      const dx = from.x - W.x, dy = from.y - W.y, dz = from.z - W.z, d = Math.hypot(dx, dy, dz), v = b.linvel()
+      this.towT = 0.25
+      if (d <= len || d < 1e-3 || dt <= 0) return v
+      const ux = dx / d, uy = dy / d, uz = dz / d
+      const T = Math.min(42000, k * (d - len) - k * 0.55 * Math.min(0, v.x * ux + v.y * uy + v.z * uz))
+      if (T > 0) b.applyImpulseAtPoint({ x: ux * T * dt, y: uy * T * dt, z: uz * T * dt }, { x: W.x, y: W.y, z: W.z }, true)
+      return v
+    }
     const P = this.carP, W = out.copy(local).applyQuaternion(this.carQ).add(P), v = this.towVel.set(0, 0, 0)
     const dx = from.x - W.x, dz = from.z - W.z, dh = Math.hypot(dx, dz), d = Math.hypot(dx, from.y - W.y, dz)
     const still = this.mode === 'car' ? this.carVel : v
@@ -1362,11 +1822,13 @@ export class Companion {
   carBlow(x: number, y: number, z: number, dx: number, dy: number, dz: number, dv: number, shot = false): void {
     const dm = this.car.damage
     if (!dm || !this.carOn) return
+    // (a car of the physics reads its own blows too — simIn: one blow, once)
+    if (!shot && this.sim) { const now = performance.now() / 1000; if (now - this.blowAt < 0.25) return; this.blowAt = now }
     const q = this.qt.copy(this.carQ).invert()
     const P = this.va.set(x, y, z).sub(this.carP).applyQuaternion(q), D = this.vb.set(dx, dy, dz).applyQuaternion(q)
     dm.hit(P.x, P.y, P.z, D.x, D.y, D.z, dv, shot ? 'shot' : 'crash')
     // (YOUR crash into him checks him: by how hard, his pace gone — his own ram has already taken its half of it)
-    if (!shot && this.mode === 'car' && performance.now() / 1000 - this.rammedAt > 0.3) this.carSpeed *= Math.max(0, 1 - dv / 12)
+    if (!shot && this.mode === 'car' && performance.now() / 1000 - this.rammedAt > 0.3) { if (this.sim) this.knocked(dv); else this.carSpeed *= Math.max(0, 1 - dv / 12) }
   }
   /** His car has BLOWN UP: in it, he is thrown out and takes the blast (the enemy: most of his strength — down). */
   carBlown(): void {
@@ -1390,11 +1852,17 @@ export class Companion {
   fixed(dt: number): void {
     if (!this.ready) return
     this.hero.fixed(dt)
+    if (this.sim) { this.boundYours(); this.simIn(dt) }
     this.prevP.copy(this.carP); this.prevQ.copy(this.carQ)
     this.towT = Math.max(0, this.towT - dt)
+    this.scriptT = Math.max(0, this.scriptT - dt)
     this.ccd()
-    if (this.mode === 'car' && this.placed && this.host.playing()) this.drive(dt)
-    if (this.solid) {
+    const driving = this.mode === 'car' && this.placed && this.host.playing()
+    this.arcStart = NaN
+    // (knocked, a car of the physics: his driving waits — the knock's to play out first)
+    if (driving && !(this.sim && this.knockT > 0)) this.drive(dt)
+    if (this.sim) this.simOut(dt, driving)
+    else if (this.solid) {
       const P = this.carP, Q = this.carQ, b = this.solid.body, at = b.translation()
       // (brought somewhere — beside him, back onto your way: PUT there. Swept there in one step it had the speed of
       //  the whole move, and whatever it touched took that)
@@ -1449,6 +1917,8 @@ export class Companion {
   dispose(): void {
     if (this.ccdOff) { try { this.ccdOff.enableCcd(true) } catch { /* (gone) */ } this.ccdOff = null }
     this.unsolid()
+    if (this.kept) { this.kept.sim.dispose(); this.kept = null }
+    this.boundOff()
     this.hero.hide()
     this.hero.root.removeFromParent(); this.hero.shadowMesh.removeFromParent()
     this.car.dispose()

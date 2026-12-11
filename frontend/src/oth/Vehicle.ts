@@ -24,6 +24,13 @@ import { START_SPOTS } from './start'
 
 /** A CRASH your car has just had (Vehicle.onCrash): the change of its velocity where it was hit (m/s), that point and
  *  the way the blow pushed (the world's), the other body (null: the ground, a rock, a tree). */
+/** ANOTHER'S CAR, AS OURS PUSHES IT (Vehicle.pushOf — docs/PUSH.md): its weight (kg); `push`: the change of velocity a
+ *  step gave it (m/s, the world's x and z) and where the two met (the world's x, z). */
+export interface PushTarget { sid: number; mass: number; push(dvx: number, dvz: number, x: number, z: number): void }
+/** (Vehicle.shoved) one other car's pushes on ours, since they began (reset after a quiet second): `lx, lz` what our
+ *  own game's meetings gave ours (m/s), `rx, rz` what theirs says it gave, `ax, az` what's been added to make it up;
+ *  `qx, qz`, `px, pz` the next to add and where */
+interface Ledger { t: number; lx: number; lz: number; rx: number; rz: number; ax: number; az: number; qx: number; qz: number; px: number; pz: number; q: boolean }
 export interface Crash { dv: number; x: number; y: number; z: number; dx: number; dy: number; dz: number; other: RAPIER.RigidBody | null }
 
 /**
@@ -262,9 +269,13 @@ export class Vehicle {
     this.w0.on = false
     if (at) this.placeAt(at.x, at.z, at.heading)
   }
+  /** HOW MANY TIMES IT'S BEEN PUT SOMEWHERE (placeAt) — co-op tells the others each as a jump (Coop.ts: FLAG_TELEPORT),
+   *  drawn there at once, not slid across through whatever stood between (2026-12-11, `coophost.mjs` 1b). */
+  placed = 0
   /** Stood at (x, z), facing heading, on what's under it (parked or not). */
   placeAt(x: number, z: number, heading: number): void {
     if (!this.sim) return
+    this.placed++
     this.w0.on = false
     this.physics.follow(x, z)
     // (never inside a wall, a place's box, a rock — Physics.clearSpot: the body's mesh in a box stalled the world)
@@ -647,12 +658,20 @@ export class Vehicle {
     if (this.parked) {
       // LEFT BEFORE IT STOOD (park): live till it stands on its wheels — nobody at the controls, the brakes locked —
       // then held; whatever it is doing after 4 s, held (the ground under it goes with its driver)
-      if (this.settling <= 0) return
+      // (… and HELD, another's car coming at it — co-op, docs/PUSH.md: live again, braked, to be pushed — as `knocked`;
+      //  a held car is a kinematic thing, and theirs one too here: the two passed through each other)
+      if (this.settling <= 0) {
+        const t = this.sim.body.translation()
+        if (!this.shoveDue && !this.pushComing?.(t.x, t.z, 7)) return
+        this.knocked()
+      }
       const c = this.sim.controls, t0 = this.sim.body.translation()
       // (under tow: off the brakes — in neutral, rolling where the line takes it)
       const towed = (this.towT -= dt) > 0
       c.throttle = 0; c.steer = 0; c.brake = !towed; c.handbrake = !towed; c.boost = false; c.footBrake = 0; c.lift = 0; c.parked = !towed
       c.towed = towed
+      this.pushWatch(dt)
+      this.shoveApply()
       this.crashWatch(dt)
       this.readPose(this.prevP, this.prevQ)
       this.sim.step(dt)
@@ -666,6 +685,8 @@ export class Vehicle {
     const k = this.keys
     const t = this.sim.body.translation()
     this.physics.follow(t.x, t.z)
+    this.pushWatch(dt)
+    this.shoveApply()
     this.crashWatch(dt)
     const up = k.has('KeyW') || k.has('ArrowUp'), down = k.has('KeyS') || k.has('ArrowDown')
     const w = (up ? 1 : 0) - (down ? 1 : 0) + this.touch.gas - this.touch.brake
@@ -792,6 +813,137 @@ export class Vehicle {
    *  (and gravity) is a BLOW. */
   private readonly w0 = { on: false, vx: 0, vy: 0, vz: 0, fx: 0, fy: 0, fz: 0, wx: 0, wy: 0, wz: 0, px: 0, py: 0, pz: 0 }
   private readonly crash: Crash = { dv: 0, x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0, other: null }
+  /**
+   * ANOTHER'S CAR PUSHED (co-op — docs/PUSH.md, 2026-12-11; the user: "hit his car for fun like in a real GTA game and
+   * push it"): another player's car is a KINEMATIC body here (their game owns it), and one meets a kinematic thing as
+   * a wall of no end of weight — ours stopped dead on it, theirs never budged. `pushOf` (main.ts, from Remotes) says
+   * whether a body is such a car, its weight, and takes the push. Each step our car touches one, what the last world
+   * step did to ours beyond its own forces (as crashWatch reads it) is put right for two weights — ours given back
+   * the share a car of THAT weight would have let it keep (k = ours ÷ both), theirs given the same change the other
+   * way (drawn pushed at once — Remotes' prediction). Their own game does the same on its side with ours: each car's
+   * owner moves only its own, so no push is counted twice. Before crashWatch: a blow's dent is the two-weight one.
+   * `pushNear` asks first (one look a step at the few cars there are): nothing near, nothing read.
+   */
+  pushOf: ((h: number) => PushTarget | null) | null = null
+  pushNear: ((x: number, z: number, r: number) => boolean) | null = null
+  /** (co-op) each other car's pushes on ours, by their sid — Vehicle.shoved */
+  private readonly ledgers = new Map<number, Ledger>()
+  private ledger(sid: number): Ledger {
+    const now = performance.now() / 1000
+    let L = this.ledgers.get(sid)
+    if (!L) {
+      // (nothing kept of those long gone — a room's players come and go all evening: past eight, the idle ones dropped)
+      if (this.ledgers.size >= 8) for (const [k, o] of this.ledgers) if (now - o.t > 10 && !o.q) this.ledgers.delete(k)
+      this.ledgers.set(sid, (L = { t: now, lx: 0, lz: 0, rx: 0, rz: 0, ax: 0, az: 0, qx: 0, qz: 0, px: 0, pz: 0, q: false }))
+    }
+    if (now - L.t > 1) { L.lx = L.lz = L.rx = L.rz = L.ax = L.az = 0 }
+    L.t = now
+    return L
+  }
+  /**
+   * THEIR GAME SAYS THEIR CAR SHOVED OURS (co-op, the `shove` event — docs/PUSH.md): by (dvx, dvz), meeting at (x, z).
+   * Ours meets THEIR car as drawn here — a little behind them, eased — so it may have felt less of it, or nothing yet.
+   * What they say is added up, and so is what ours felt of them; ours is given whatever more theirs says, along
+   * their push (never twice: what ours felt counts against it) — on the next step, as a blow (crashWatch dents it).
+   */
+  shoved(sid: number, dvx: number, dvz: number, x: number, z: number): void {
+    // (in a garage's bay or on its turntable: no car of theirs is there — a late word is let go)
+    if (!Number.isFinite(dvx + dvz + x + z) || this.held || this.show) return
+    const L = this.ledger(sid)
+    L.rx += dvx; L.rz += dvz
+    const r = Math.hypot(L.rx, L.rz)
+    if (r < 1e-3) return
+    const ux = L.rx / r, uz = L.rz / r
+    const want = r - ((L.lx + L.ax) * ux + (L.lz + L.az) * uz) - (L.q ? L.qx * ux + L.qz * uz : 0)
+    if (want <= 0.02) return
+    L.qx = (L.q ? L.qx : 0) + ux * want; L.qz = (L.q ? L.qz : 0) + uz * want; L.px = x; L.pz = z; L.q = true
+    this.shoveDue = true
+  }
+  private shoveDue = false
+  /** (each step, before crashWatch) what they've said ours is still owed, given — a parked, held car made live first */
+  private shoveApply(): void {
+    if (!this.shoveDue) return
+    this.shoveDue = false
+    const b = this.sim.body
+    for (const L of this.ledgers.values()) {
+      if (!L.q) continue
+      L.q = false
+      if (!b.isDynamic()) this.knocked()
+      const m = b.mass(), c = b.worldCom()
+      if (!(m > 0)) continue
+      // (at the point they met, level with its centre of mass: turned as a blow off its middle turns it — never
+      //  rolled by it; what the meeting itself rolls, ours' own physics has done)
+      b.applyImpulseAtPoint({ x: L.qx * m, y: 0, z: L.qz * m }, { x: L.px, y: c.y, z: L.pz }, true)
+      L.ax += L.qx; L.az += L.qz
+      this.shovesIn++
+    }
+  }
+  /** (the harness) shoves made up to what the other's game said */
+  shovesIn = 0
+  /** (held, parked) another's car within r m and moving: made live for it */
+  pushComing: ((x: number, z: number, r: number) => boolean) | null = null
+  private readonly p0 = { on: false, vx: 0, vy: 0, vz: 0, fx: 0, fz: 0, wx: 0, wy: 0, wz: 0, px: 0, py: 0, pz: 0 }
+  private readonly pushAt = new GFX.Vector3()
+  /** (the harness) the pushes given: how many steps, the most a step changed the other car (m/s) */
+  readonly pushed = { steps: 0, peak: 0 }
+  /** (watchEnd's) our velocity as this step's own forces leave it — read again after the world's step */
+  private pushMark(): void {
+    const s = this.p0
+    s.on = false
+    if (!this.pushOf || !this.pushNear) return
+    const b = this.sim.body, t = b.translation()
+    if (!this.pushNear(t.x, t.z, 9)) return
+    const v = b.linvel(), f = b.userForce(), w = b.angvel()
+    s.vx = v.x; s.vy = v.y; s.vz = v.z; s.fx = f.x; s.fz = f.z; s.wx = w.x; s.wy = w.y; s.wz = w.z; s.px = t.x; s.py = t.y; s.pz = t.z
+    s.on = b.isDynamic()
+  }
+  private pushWatch(dt: number): void {
+    const s = this.p0
+    if (!s.on) return
+    s.on = false
+    const pushOf = this.pushOf
+    if (!pushOf) return
+    const b = this.sim.body, pw = this.physics.pw
+    // (touching one of theirs: within 6 cm — where, on average, in our body's space)
+    let tgt: PushTarget | null = null, n = 0, lx = 0, ly = 0, lz = 0
+    for (let i = 0, nc = b.numColliders(); i < nc; i++) {
+      const c1 = b.collider(i)
+      if (c1.shapeType() === pw.R.ShapeType.Capsule) continue
+      pw.world.contactPairsWith(c1, (c2) => {
+        const o = c2.parent(), t = o ? pushOf(o.handle) : null
+        if (!t) return
+        pw.world.contactPair(c1, c2, (mf, flipped) => {
+          for (let k = 0, m = mf.numContacts(); k < m; k++) {
+            if (mf.contactDist(k) > 0.06) continue
+            const p = flipped ? mf.localContactPoint2(k) : mf.localContactPoint1(k)
+            if (!p) continue
+            lx += p.x; ly += p.y; lz += p.z; n++; tgt = t
+          }
+        })
+      })
+    }
+    if (!tgt || !n) return
+    const T = tgt as PushTarget
+    const m = b.mass(), at = b.translation()
+    if (!(m > 0)) return
+    // (put somewhere since — not a step's doing)
+    if (Math.hypot(at.x - s.px - s.vx * dt, at.z - s.pz - s.vz * dt) > 0.5) return
+    const v = b.linvel()
+    // (across the ground only — what the other car is pushed along; the up and down is the ground's)
+    const dx = v.x - s.vx - (s.fx / m) * dt, dz = v.z - s.vz - (s.fz / m) * dt, d = Math.hypot(dx, dz)
+    if (!Number.isFinite(d) || d < 0.004 || d > 40) return
+    const k = m / (m + T.mass)
+    b.setLinvel({ x: v.x - dx * k, y: v.y, z: v.z - dz * k }, true)
+    { const L = this.ledger(T.sid); L.lx += dx * (1 - k); L.lz += dz * (1 - k) }
+    // (a blow's turn too — a corner clipped: its spin as two weights share it; not the steady push's, where the turn a
+    //  step is the car's own)
+    if (d > 0.6) { const w = b.angvel(); b.setAngvel({ x: w.x - (w.x - s.wx) * k, y: w.y - (w.y - s.wy) * k, z: w.z - (w.z - s.wz) * k }, true) }
+    const r = b.rotation(), P = this.pushAt.set(lx / n, ly / n, lz / n).applyQuaternion(this.bq.set(r.x, r.y, r.z, r.w))
+    P.x += at.x; P.y += at.y; P.z += at.z
+    T.push(-dx * k, -dz * k, P.x, P.z)
+    this.pushed.steps++
+    if (d * k > this.pushed.peak) this.pushed.peak = d * k
+  }
   /** WHERE A SHOVE IS ABOUT TO LAND (the companion's car rams: an impulse, no contact for the watch to find): the
    *  point (the world's) and whose body did it — the next blow found touching nothing is put there. */
   hitHint(x: number, y: number, z: number, other: RAPIER.RigidBody | null): void {
@@ -808,6 +960,7 @@ export class Vehicle {
    *  never harder than the car fell (crashWatch). */
   private fall = 0
   private watchEnd(): void {
+    this.pushMark()
     if (!this.damage) return
     const b = this.sim.body, v = b.linvel(), f = b.userForce(), w = b.angvel(), s = this.w0
     const t = b.translation()

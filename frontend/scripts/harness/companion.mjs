@@ -78,7 +78,8 @@ s = await until('car', 20)
 check(s.mode === 'car', `he takes his own car (${s.mode})`)
 const trace = []
 await page.keyboard.down('KeyW')
-for (let i = 0; i < 28; i++) { await sleep(500); trace.push(await page.evaluate(() => { const o = window.__oth, c = o.companion, n = c.ss.length, y = o.youPos(); return [+Math.hypot(c.carP.x - y.x, c.carP.z - y.z).toFixed(1), n ? +(c.ss[n - 1] + Math.hypot(y.x - c.xs[n - 1], y.z - c.zs[n - 1]) - c.arc).toFixed(1) : null, +o.car.speedKmh.toFixed(0), +c.carSpeed.toFixed(1), +c.joinK.toFixed(2), c.onYou ? 1 : 0] })) }
+for (let i = 0; i < 28; i++) { await sleep(500); trace.push(await page.evaluate(() => { const o = window.__oth, c = o.companion, n = c.ss.length, y = o.youPos(); return [+Math.hypot(c.carP.x - y.x, c.carP.z - y.z).toFixed(1), n ? +(c.ss[n - 1] + Math.hypot(y.x - c.xs[n - 1], y.z - c.zs[n - 1]) - c.arc).toFixed(1) : null, +o.car.speedKmh.toFixed(0), +c.carSpeed.toFixed(1), +c.joinK.toFixed(2), c.onYou ? 1 : 0, c.knocks ? c.knocks.n : 0, c.sim ? +c.sim.speed.toFixed(1) : null, c.knockT ? +c.knockT.toFixed(1) : 0, c.helped ?? 0] })) }
+if (process.env.TRACE) console.log('   trace [d, arcGap, yourKmh, hisPace, joinK, onYou, knocks, simSpeed, knockT]:', JSON.stringify(trace))
 await page.keyboard.up('KeyW')
 const dDrive = await dist()
 if (!(dDrive > 9 && dDrive < 80)) console.log('   (trace [d, arcGap, yourKmh, hisSpeed, joinK, onYou]:', JSON.stringify(trace), ')')
@@ -100,7 +101,7 @@ for (let i = 0; i < 8; i++) { await key('KeyF'); await sleep(900); if (await pag
 await footIs(true)
 s = await until('foot', 15)
 console.log('stopped', JSON.stringify(s))
-if (s.mode !== 'foot') console.log('   (not out:', JSON.stringify(await page.evaluate(() => { const o = window.__oth, c = o.companion, d = o.car.damage, h = c.car.damage; return { youOnFoot: o.onFoot, kmh: Math.round(o.car.speedKmh), his: { mode: c.mode, speed: +c.carSpeed.toFixed(2), joinK: +c.joinK.toFixed(2), d: +Math.hypot(c.carP.x - o.car.pos.x, c.carP.z - o.car.pos.z).toFixed(1) }, yours: d ? { engine: Math.round(d.engine), bend: d.wheels.map((w) => +(w.bend * 57.3).toFixed(1)), up: +(1 - 2 * (o.car.root.quaternion.x ** 2 + o.car.root.quaternion.z ** 2)).toFixed(2) } : null, hisCar: h ? { engine: Math.round(h.engine), drive: +h.drive.toFixed(2) } : null } })), ')')
+if (s.mode !== 'foot') console.log('   (not out:', JSON.stringify(await page.evaluate(() => { const o = window.__oth, c = o.companion, d = o.car.damage, h = c.car.damage; return { youOnFoot: o.onFoot, kmh: Math.round(o.car.speedKmh), his: { mode: c.mode, speed: +c.carSpeed.toFixed(2), sim: c.sim ? +c.sim.speed.toFixed(2) : null, knockT: +(c.knockT ?? 0).toFixed(2), knocks: c.knocks?.n, helped: c.helped, scriptT: +(c.scriptT ?? 0).toFixed(1), up: +(1 - 2 * (c.carQ.x ** 2 + c.carQ.z ** 2)).toFixed(2), joinK: +c.joinK.toFixed(2), d: +Math.hypot(c.carP.x - o.car.pos.x, c.carP.z - o.car.pos.z).toFixed(1) }, yours: d ? { engine: Math.round(d.engine), bend: d.wheels.map((w) => +(w.bend * 57.3).toFixed(1)), up: +(1 - 2 * (o.car.root.quaternion.x ** 2 + o.car.root.quaternion.z ** 2)).toFixed(2) } : null, hisCar: h ? { engine: Math.round(h.engine), drive: +h.drive.toFixed(2) } : null } })), ')')
 check(s.mode === 'foot', 'he pulls up and gets out of his car')
 await sleep(4000)
 

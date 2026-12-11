@@ -49,6 +49,11 @@ export interface StartSpot {
   spawn?: { x: number; z: number; heading: number; hour: number; orbit: number; pitch: number; dist?: number }
   /** A NEW GAME'S FIRST CRATES (Crates.starter): x, z, ◆ — on the first stretch of the GPS's way from the spawn */
   starters?: [number, number, number][]
+  /** THE KNOLL'S PAD (2026-12-11 — co-op newcomers set down round the host on the knoll's rock slid 5–38 m: docs/REST.md
+   *  §0): x, z, r, edge — the crown within r m broadened, its top kept (mapPrep.knollPad: the first view as it was), back
+   *  to the ground over the next `edge` m; the rock's outcrops kept off it (mapPrep.startGround, rockOutcrops). Four cars round
+   *  the host — main.ts byHost's slots, 7 m beside and 12 m behind — stand on it. ?knollpad=0: as it was (the A/B). */
+  crown?: [number, number, number, number]
 }
 
 /** THE FRAME everything here is given in: the first spot the car stood (along the shore, facing ENE) */
@@ -78,6 +83,8 @@ export const START_SPOTS: Record<string, StartSpot> = {
     //  ~95 m on east along the knoll's north shoulder — the open line the autopilot takes (the hillside straight down to
     //  the track below is rough and wooded: 100 s round it, firstminute.mjs) — on towards Lookout Peak, the first tower)
     starters: [[-1116, -1452, 40], [-1062, -1418, 50], [-972, -1398, 60]],
+    // (round the spawn: the slots 7 m beside and 12 m behind the host, each tested 3 m round — 17 m; eased out over 18)
+    crown: [-1084, -1476, 17, 18],
     car: BAYS[0],
     // (2026-12-04, round 3 — the user: "put me and the others near the tower and camp, in the grass, facing the lake":
     //  a row of four on the flat turf between the shore road and the camp, 4.5 m apart, their noses 2 m short of the

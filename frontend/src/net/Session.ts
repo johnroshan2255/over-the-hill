@@ -345,6 +345,11 @@ export class Session {
   fix(to: number): void {
     if (!this.closed) this.send(encodeIntent({ t: 'fix', to }))
   }
+  /** OUR CAR SHOVED PLAYER `to`'s (docs/PUSH.md): by (dvx, dvz) m/s, as our game had it, the two meeting at (x, z) —
+   *  to them alone (their game makes its own push up to it) */
+  shove(to: number, dvx: number, dvz: number, x: number, z: number): void {
+    if (!this.closed) this.send(encodeIntent({ t: 'shove', to, dvx, dvz, x, z }))
+  }
   /** PLAYER `sid` OUT of the session: the host's word in a session of their own; in a public one our VOTE (the
    *  server counts them — more than half of the others, two at least). Rejects with why not. */
   kick(sid: number): Promise<void> { return this.ask({ t: 'kick', sid }) }
