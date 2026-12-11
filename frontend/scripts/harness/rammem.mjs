@@ -33,8 +33,11 @@ const cdp = await p.createCDPSession()
 await cdp.send('HeapProfiler.enable')
 // (this Chrome's processes, by its own profile folder: the renderers and the GPU process)
 const rss = () => {
-  if (process.platform === 'win32') return { page: 0, gpu: 0 }
-  const out = execSync('ps -axo rss=,command=', { maxBuffer: 1 << 26 }).toString().split('\n').filter((l) => l.includes(prof))
+  // (Windows has no ps: chrome.exe's processes by CIM — the working set, as rss — as "<KB> <command line>" lines)
+  const out = process.platform === 'win32'
+    ? [].concat(JSON.parse(execSync(`powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name='chrome.exe'\\" | Select-Object WorkingSetSize,CommandLine | ConvertTo-Json -Compress"`, { maxBuffer: 1 << 26 }).toString() || '[]'))
+        .map((r) => `${Math.round(r.WorkingSetSize / 1024)} ${r.CommandLine || ''}`).filter((l) => l.includes(prof))
+    : execSync('ps -axo rss=,command=', { maxBuffer: 1 << 26 }).toString().split('\n').filter((l) => l.includes(prof))
   let page = 0, gpu = 0
   for (const l of out) { const kb = +l.trim().split(/\s+/)[0]; if (l.includes('--type=renderer')) page += kb; else if (l.includes('--type=gpu-process')) gpu += kb }
   return { page: Math.round(page / 1024), gpu: Math.round(gpu / 1024) }

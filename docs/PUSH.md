@@ -146,6 +146,33 @@ there IS the shore — the blows are sent away from the water now).
 60–80 m at 10 km/h off the knoll, a bump on the way — the same with `?push=0&compcar=old`: the knoll start's
 (2026-12-09), not the push's. Open.
 
+## 3b · At the screen's own rate — 144 Hz (2026-12-11, night — on the Windows laptop)
+
+Everything above ran in headless Chrome on the Mac, which draws at 60 Hz: a frame a physics step. The laptop's runs at
+its screen's 144 Hz (frames of 7 ms to the step's 16.7), and there `coopram.mjs` FAILED on the committed code: hers
+kept 2.4–2.5 km/h of a 32 km/h T-bone (a wall's: ~0; the Mac's 11–13), a parked car moved 0.45–0.50 m, a held push
+left hers at 0.8 km/h. With `?fpscap=60` the same build passed everything. Two causes, both in `Remotes.ts`:
+
+1. **A pushed solid stepped back into ours.** A push moves their solid in its own step by a step's worth
+   (`push`: `nextTranslation + dv·FIXED_DT`); the next frame's pose had the push on it for one FRAME's dt (`pushStep`),
+   7 ms of the 16.7 — set there, the solid went backwards into ours. Now, while a push is on, the solid is never set back
+   against it (`update`, the car's solid: `back` ≤ 0.5 m held); the drawn car is left as it was.
+   *Tried first and dropped*: the drawn push advanced by the same step (`pr.ox += dv·FIXED_DT`). It drew their car ~10 cm
+   ahead of where their game has it; ours followed it, so on THEIR screen ours was inside theirs for a second — wedged
+   under, and a 54 km/h T-bone ROLLED the struck truck (upright 0.34, −0.43, −0.67 in 4 of 6 runs; `TR2=1` traces it:
+   7–11 contacts with our solid for 1.2 s, rising at 2 m/s, rolling at −1.8 rad/s). A cap on the push by the two speeds
+   and the shove spread over steps were tried with it and dropped with it.
+2. **A frame of two steps.** A solid was set once a frame: in a frame that runs two steps (any frame over 16.7 ms — a
+   60 Hz screen's hitch, `fpscap=60` on a 144 Hz one) it made the frame's whole move in the first step, at twice its
+   speed, and stood in the second. Now after every step (`PhysicsWorld.afterSteps`, `Remotes.stepped`) their car's solid
+   is set to move on at the speed it's drawn going; the next frame's pose overrides it as before.
+
+After both, `coopram.mjs`, two runs at each rate: **ALL PASS** but one mark — hers keeps 7.2–7.9 km/h at 144 Hz, 6.7–7.0
+at 60; his car 6.6–8.1 m at 54 km/h, upright 1.00 every time; the parked car 0.56–0.81 m. The mark that fails at 144 Hz
+is "no cost to the frame" during the held push (p95 14 ms vs 7.1 in the open) — the same with `?push=0` (14 vs 7.1): two
+cars pressed together, two games on one GPU over a 6.9 ms frame — not the push's. `TR2=1` (new) prints the struck car on
+its own screen through the 54 km/h blow.
+
 ## 4 · Cost
 
 Measured, not argued (`compcarcost.mjs`, `compram.mjs` / `coopram.mjs` §frames, `coopram4.mjs`):
@@ -194,7 +221,10 @@ player who has pushed you — the idle ones dropped past eight (`Vehicle.ledger`
 ring an avatar, gone with it.
 
 Co-op: `coopram4.mjs` ends with three more piles of four and the same marks on each player's page (bodies,
-colliders, heap after GC) — in the suite's run of 2026-12-11 18:36, not read when this was written (docs/REST.md §0000).
+colliders, heap after GC) — read on the Windows laptop (2026-12-11, night — docs/REST.md §00000): bodies 38 → 43 on
+some screens, but every one of the five a fixed, single-collider static of the streaming physics round a car that ended
+elsewhere (`DBG=1` lists each screen's bodies); the heap +6–15 MB on some screens, the committed code's runs too — run
+to run, not a climb.
 
 **The 4 GB laptop.** The figures above are the DEV build on tier low in headless Chrome on the Mac: about 0.75 GB for
 the page and the GPU process together, level. Not measured yet: the production build (320 MB of heap when last

@@ -73,6 +73,8 @@ export class PhysicsWorld {
   onContactForce: ((h1: number, h2: number, force: number) => void) | null = null
   /** After every fixed step (and its events) — e.g. apply breaks before the next substep sees the collider. */
   afterStep: (() => void) | null = null
+  /** … more of them, each added and taken away by its owner (Remotes: their cars' solids moved on in a step no frame set) */
+  readonly afterSteps = new Set<() => void>()
 
   constructor(R: Rapier) {
     this.R = R
@@ -90,6 +92,7 @@ export class PhysicsWorld {
       this.world.step(this.events)
       if (this.onContactForce) this.events.drainContactForceEvents((e) => this.onContactForce!(e.collider1(), e.collider2(), e.totalForceMagnitude()))
       this.afterStep?.()
+      for (const f of this.afterSteps) f()
       this.accumulator -= FIXED_DT
     }
     this.alpha = this.accumulator / FIXED_DT

@@ -1,10 +1,48 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §0000 below (2026-12-11, evening: cars ram and push each other — built, checked,
-committed 8a85b5f and pushed; its "LEFT" list is where to pick up). Everything through 2026-12-10 is committed on `outland-handbaked`, with the CrazyGames upload in
+START HERE — the newest is §00000 below (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
+the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
+push each other — built, checked, committed 8a85b5f and pushed). Everything through 2026-12-10 is committed on `outland-handbaked`, with the CrazyGames upload in
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 00000 · §0000's LEFT LIST, ON THE WINDOWS LAPTOP (2026-12-11, 19:00–23:30)
+
+**START HERE.** The user: "check latest branch and continue the rest of the work", then "commit and push".
+
+1. **THE FULL CO-OP SUITE** (`coopsuite.sh`, the release server rebuilt with `shove`; the scratchpad's `suite/`):
+   23 of 27 clean — **coopall 286 / 286**, no server panics in any. The four with a failure, each looked into:
+   - `coopstrangers` "reconnecting on its own" — Windows has no SIGTERM drain and the game was back in 1.2 s, before the
+     harness looked: passes on a second run (57 / 57).
+   - `coop` "A is on the motorbike" — passes on a second run (9 / 9).
+   - `coopram` — **A REAL BUG**: at the screen's own 144 Hz a pushed car's solid stepped back into ours; at
+     `fpscap=60` the same build passed. FIXED — docs/PUSH.md §3b (`Remotes.ts`: a pushed solid never set back against
+     the push; `PhysicsWorld.afterSteps` / `Remotes.stepped`: their car's solid moved on in a step no frame set). Two
+     runs at each rate: every push mark passes, nothing rolled. The one mark that fails at 144 Hz — the frame while
+     two cars are held pressed together (p95 14 vs 7.1 ms) — is the same with `?push=0`: not the push's.
+   - `coopram4` — the memory mark (§0000 "not read yet"): the extra BODIES are the streaming physics' static pieces
+     round a car that ended somewhere else (listed with `DBG=1`, new), not kept ones; the heap's +6–15 MB shows on the
+     committed code too, run to run. THE MELEE (four cars, W for 4 s, four browsers on one GPU — frames 14–48 ms) throws
+     a car now and then on the committed code as well (2 of 4 runs) and with the fix (1 of 3); OPEN: with the fix a car
+     was drawn 2–3 m from its own game's place on the other screens after the melee in 2 of 3 runs (the committed code
+     ≤ 0.7 m in 4). Not seen with two players. The user's eye in a real four-player pile.
+   - Then, on the fix: coophost 15, posejump 3, coopwalkcar 10, towtest 23, winchtest 18, coop 9, coopstrangers 57 —
+     all pass. `cargo test` (64 + 4 + golden), `tsc`, `npm test` pass.
+2. **THE PRODUCTION BUILD** made (`npx vite build`); `prodcheck.mjs`: all 23 vehicles / rides loaded clean.
+3. **`rammem.mjs` on the production build** (Windows now reads Chrome's processes too — the working set, which counts
+   shared pages: not comparable with the Mac's RSS): tier low — bodies 37 → 37, GPU 364 → 364 MB; colliders 679 → 693
+   and the heap 474 → 486 MB ONCE, at round 3 (his car's physics body first made), then level to round 6; the page's
+   process ~1.1 GB, the GPU process ~0.72 GB (working sets). Tier ULTRA: ALL PASS — bodies 37 → 37, colliders
+   694 → 690, heap 498 → 497 MB, GPU 538 → 538 MB, the page ~1.17 GB, the GPU process ~0.76 GB. Tier low again,
+   `ROUNDS=10` (50 rams): the heap 474 → 487 → 492 MB by round 4, then 491–492 to round 10 (a plateau, not a climb);
+   bodies 37, colliders 684 → 676, GPU 364; the page's working set 1153 → 1191 MB over rounds 4–10 (27 of it the last
+   round — Windows' working set is noisy; the JS heap level). Its marks (heap ≤ +8 from round 2) fail on the plateau.
+   OPEN: a real 4 GB machine; Windows' private bytes rather than the working set.
+4. NOT DONE — still §0000's: the server deployed, the CrazyGames zip rebuilt, a phone.
+
+`setup.sh` (a second SSH port, 2222 — "the user's WiFi blocks 22") was changed in the working copy by someone else
+this evening, uncommitted: left as it was, not in this commit.
 
 ## 0000 · CARS RAM AND PUSH EACH OTHER — CO-OP AND THE COMPANION (2026-12-11, afternoon–18:40 — on the Mac)
 

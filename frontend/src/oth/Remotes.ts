@@ -51,7 +51,8 @@ function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy:
  * their walker a capsule, their bike a narrow box — in the Static group: our car hits it and is pushed by it, our
  * walker can't walk through it (and can stand on its roof).
  */
-interface Solid { body: RAPIER.RigidBody; key: string }
+/** A kinematic solid of theirs here; `vx, vz` how fast it goes as drawn (m/s — Remotes.stepped) */
+interface Solid { body: RAPIER.RigidBody; key: string; vx: number; vz: number }
 /** (co-op) another player's KESTREL: a copy of ours (main.ts sets it once the plane's loaded — Plane.copy) */
 export const remotePlane: { make: (() => PlaneCopy | null) | null; seats: (() => SeatSpot[]) | null; half: { x: number; z: number }; roof: number; hulls: Float32Array[]; ours: (() => GFX.Vector3 | null) | null } = { make: null, seats: null, half: { x: 1.5, z: 2.9 }, roof: 0.86, hulls: [], ours: null }
 /** A PLANE whose pilot left (co-op): where it was and how it moved the moment they went — a passenger takes over
@@ -177,6 +178,7 @@ export class Remotes {
     this.layer.className = 'oth-tags'
     document.body.appendChild(this.layer)
     scene.add(this.armsGroup)
+    physics.pw.afterSteps.add(this.stepped)
     // THE FIGHT as the server tells it: a shot's kick, a hit's stagger, down and up
     this.unlisten = session.on((e) => {
       if (e.t !== 'shot' && e.t !== 'health' && e.t !== 'down' && e.t !== 'up' && e.t !== 'armed') return
@@ -506,6 +508,8 @@ export class Remotes {
   }
   /** Their car's pose (p, q) with the push foretold on it: into this.po / this.pq */
   private readonly po: [number, number, number] = [0, 0, 0]
+  /** (the car's solid: where it's set — Remotes.update) */
+  private readonly sp: [number, number, number] = [0, 0, 0]
   private readonly pq4: [number, number, number, number] = [0, 0, 0, 1]
   private readonly pqA = new GFX.Quaternion()
   private readonly pqB = new GFX.Quaternion()
@@ -530,7 +534,7 @@ export class Remotes {
    *  ~400 km/h through whatever stood between; the host's car was thrown 20 m up and off the knoll, the newcomers 50–200 m
    *  down it (docs/REST.md §0's "the car moved 64 m while typing"). Now set there outright, no speed — only if the new
    *  spot is clear of ours; else let go, made again once it's clear (as at first). */
-  private solid(cur: Solid | null, key: string, make: () => RAPIER.ColliderDesc | RAPIER.ColliderDesc[], p: readonly number[], q: readonly number[], free?: () => boolean): Solid | null {
+  private solid(cur: Solid | null, key: string, make: () => RAPIER.ColliderDesc | RAPIER.ColliderDesc[], p: readonly number[], q: readonly number[], free?: () => boolean, v?: { x: number; z: number }): Solid | null {
     const pw = this.physics.pw
     if (cur && cur.key !== key) { pw.world.removeRigidBody(cur.body); cur = null }
     if (cur) {
@@ -546,11 +550,26 @@ export class Remotes {
       const body = pw.world.createRigidBody(pw.R.RigidBodyDesc.kinematicPositionBased().setTranslation(p[0], p[1], p[2]).setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }))
       const m = make()
       for (const d of Array.isArray(m) ? m : [m.setCollisionGroups(group(Groups.Static, 0xffff)).setFriction(0.8)]) pw.world.createCollider(d, body)
-      cur = { body, key }
+      cur = { body, key, vx: 0, vz: 0 }
     }
+    cur.vx = v?.x ?? 0; cur.vz = v?.z ?? 0
     cur.body.setNextKinematicTranslation({ x: p[0], y: p[1], z: p[2] })
     cur.body.setNextKinematicRotation({ x: q[0], y: q[1], z: q[2], w: q[3] })
     return cur
+  }
+
+  /** AFTER EACH PHYSICS STEP: their cars' solids set to move on at the speed they're drawn going, in case the next
+   *  step comes before the next frame's pose (2026-12-11): a frame that takes two steps — any frame over 16.7 ms: a
+   *  60 Hz screen's hitch, ?fpscap=60 on a 144 Hz one — moved the solid its whole frame's way in the first and not at
+   *  all in the second: a car at 15 m/s met ours as a wall at 30, then as one standing — `coopram.mjs` at 60 fps: the
+   *  struck truck thrown 2 m up and over. The next frame's pose, when it comes, sets it as before. */
+  private readonly stepped = (): void => {
+    for (const a of this.avatars.values()) {
+      const s = a.solidCar
+      if (!s || (s.vx === 0 && s.vz === 0)) continue
+      const t = s.body.translation()
+      s.body.setNextKinematicTranslation({ x: t.x + s.vx * FIXED_DT, y: t.y, z: t.z + s.vz * FIXED_DT })
+    }
   }
 
   private unsolid(b: Solid | null): null {
@@ -815,11 +834,19 @@ export class Remotes {
       const cd = this.ourDist(a.car.root.position.x, a.car.root.position.z)
       if (a.car.root.userData.on && (shape || box) && cd < (a.solidCar ? SOLID_FAR : SOLID_NEAR)) {
         const cp = a.car.root.position, cq = a.car.root.quaternion
-        a.solidCar = this.solid(a.solidCar, `car:${a.car.id}:${shape ? 'shape' : 'box'}`, () => (shape ? carSolid(R, shape, 0.8) : R.ColliderDesc.cuboid(box!.h.x, box!.h.y, box!.h.z).setTranslation(box!.c.x, box!.c.y, box!.c.z)), [cp.x, cp.y, cp.z], [cq.x, cq.y, cq.z, cq.w], () => {
+        // (PUSHED: never set back against the push — 2026-12-11, `coopram.mjs` at 144 Hz: a push moves the solid in
+        //  its own step, a step's worth; the next frame's pose has moved it only a frame's — 7 ms of the step's 16.7 —,
+        //  and set there the solid stepped back INTO ours: hers stopped dead by a T-bone, a parked car hardly moved. It
+        //  waits for the pose instead. The drawn car is left as it is: drawn ahead, ours follows it into theirs on
+        //  their screen — wedged under, rolled over)
+        const sp = this.sp; sp[0] = cp.x; sp[1] = cp.y; sp[2] = cp.z
+        { const pr = a.pr, b = a.solidCar?.body, pv = Math.hypot(pr.vx, pr.vz)
+          if (pr.on && b && pv > 0.05) { const t = b.translation(), back = ((cp.x - t.x) * pr.vx + (cp.z - t.z) * pr.vz) / pv; if (back < 0 && back > -0.5) { sp[0] -= (back * pr.vx) / pv; sp[2] -= (back * pr.vz) / pv } } }
+        a.solidCar = this.solid(a.solidCar, `car:${a.car.id}:${shape ? 'shape' : 'box'}`, () => (shape ? carSolid(R, shape, 0.8) : R.ColliderDesc.cuboid(box!.h.x, box!.h.y, box!.h.z).setTranslation(box!.c.x, box!.c.y, box!.c.z)), sp, [cq.x, cq.y, cq.z, cq.w], () => {
           const bb = box ?? { c: { x: 0, z: 0 }, h: { x: 1, z: 2.3 } }, fw = this.v2.set(0, 0, -1).applyQuaternion(cq), h = Math.atan2(-fw.x, -fw.z)
           const c = Math.cos(h), sn = Math.sin(h)
           return this.clear(cp.x + bb.c.x * c + bb.c.z * sn, cp.z - bb.c.x * sn + bb.c.z * c, h, bb.h.x, bb.h.z)
-        })
+        }, a.carV)
       } else a.solidCar = this.unsolid(a.solidCar)
       const md = this.ourDist(s.p[0], s.p[2])
       if (md > (a.solidMe ? SOLID_FAR : SOLID_NEAR)) a.solidMe = this.unsolid(a.solidMe)
@@ -955,6 +982,7 @@ export class Remotes {
   }
 
   dispose(): void {
+    this.physics.pw.afterSteps.delete(this.stepped)
     this.unlisten()
     this.armsGroup.removeFromParent()
     for (const a of this.avatars.values()) this.drop(a)

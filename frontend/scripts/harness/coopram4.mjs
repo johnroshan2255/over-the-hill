@@ -162,6 +162,8 @@ if (MELEES > 0) {
   await pile()
   const m1 = []; for (let i = 0; i < 4; i++) m1.push(await mem(i))
   for (let i = 0; i < 4; i++) console.log(`   ${NAMES[i]}: bodies ${m0[i].bodies} → ${m1[i].bodies}, colliders ${m0[i].colliders} → ${m1[i].colliders}, heap after GC ${m0[i].heap} → ${m1[i].heap} MB`)
+  // (DBG=1: every body on each screen — its kind, where, its colliders — to name what was kept)
+  if (process.env.DBG) for (let i = 0; i < 4; i++) console.log(`   ${NAMES[i]}'s bodies: ` + await P[i].evaluate(() => { const o = window.__oth, w = o.physics.pw.world, me = o.car?.pos, out = []; w.bodies.forEach((b) => { const t = b.translation(), d = me ? Math.hypot(t.x - me.x, t.z - me.z) : 0; out.push(`${['D', 'F', 'Kp', 'Kv'][b.bodyType()] ?? b.bodyType()}${b.isEnabled() ? '' : '(off)'} ${d.toFixed(0)}m c${b.numColliders()} m${b.mass().toFixed(0)}`) }); return out.sort().join(' | ') }))
   check(m1.every((m, i) => m.bodies <= m0[i].bodies + 2 && m.colliders <= m0[i].colliders + 40), 'no body or collider left behind on any screen')
   check(m1.every((m, i) => m.heap <= m0[i].heap + 10), `the JS heap level on every screen (${m1.map((m, i) => m.heap - m0[i].heap).join(', ')} MB)`)
 }

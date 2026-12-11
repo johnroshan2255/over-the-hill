@@ -135,7 +135,11 @@ await setUp(22)
 r0 = await ravis()
 const seen = () => A.evaluate((sid) => { const o = window.__oth, a = o.coop.remotes.avatars.get(sid), p = a.car.root.position, sb = a.solidCar?.body, t = sb?.translation(); return { own: [o.car.pos.x, o.car.pos.z].map((v) => +v.toFixed(1)), drawn: [p.x, p.y, p.z].map((v) => +v.toFixed(1)), on: a.car.root.userData.on, solid: t ? [t.x, t.y, t.z].map((v) => +v.toFixed(1)) : null, colliders: sb ? sb.numColliders() : 0, enabled: sb ? sb.isEnabled() : null, pr: { on: a.pr.on, dx: +a.pr.dx.toFixed(2), dz: +a.pr.dz.toFixed(2) }, kind: a.r?.kind ?? null, shape: !!a.car.shape, id: a.car.id } }, sidR)
 if (process.env.DBG) console.log('   on her screen before: ' + JSON.stringify(await seen()) + ' — his own: ' + JSON.stringify([r0.own.x, r0.own.z].map((v) => +v.toFixed(1))))
+// (TR2=1: his car on his own screen through the blow, every 40 ms — [ms, km/h across the ground, up m/s, its roll rate
+//  rad/s, upright, over the ground m, shoves made up so far, contacts with her solid])
+const rtr2 = process.env.TR2 ? R.evaluate(() => new Promise((res) => { const o = window.__oth, out = [], t0 = performance.now(); const f = () => { const c = o.car, b = c.sim.body, v = b.linvel(), w = b.angvel(), fw = c.sim.axes().f, q = c.root.quaternion; let n = 0; const pw = o.physics.pw; for (let i = 0; i < b.numColliders(); i++) pw.world.contactPairsWith(b.collider(i), (c2) => { if (c2.parent()?.isKinematic()) n++ }); out.push([Math.round(performance.now() - t0), +(Math.hypot(v.x, v.z) * 3.6).toFixed(1), +v.y.toFixed(2), +(w.x * fw[0] + w.y * fw[1] + w.z * fw[2]).toFixed(2), +(1 - 2 * (q.x * q.x + q.z * q.z)).toFixed(2), +(c.pos.y - o.height(c.pos.x, c.pos.z)).toFixed(2), c.shovesIn, n]); if (performance.now() - t0 < 3000) setTimeout(f, 40); else res(out) }; f() })) : null
 const tr2 = await send(15, 2500)
+if (rtr2) { const t = await rtr2, i0 = Math.max(0, t.findIndex((s) => s[1] > 1 || s[7] > 0) - 2); console.log('   his [ms, km/h, up, roll rate, upright, over, shoves in, kin contacts]: ' + JSON.stringify(t.slice(i0, i0 + 30))) }
 if (process.env.DBG) console.log('   on her screen after: ' + JSON.stringify(await seen()))
 await sleep(1500)
 r1 = await ravis()
