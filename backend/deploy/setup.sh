@@ -76,7 +76,7 @@ swapon --show || true
 
 say "the server's user and folders (the binary and the maps root's — the server can write its data/ only)"
 id beyondtheridge >/dev/null 2>&1 || useradd --system --home "$D" --shell /usr/sbin/nologin beyondtheridge
-install -d -o root -g root -m 755 "$D" "$D/maps" "$D/maps/valley" "$D/game"
+install -d -o root -g root -m 755 "$D" "$D/maps" "$D/maps/valley"
 install -d -o beyondtheridge -g beyondtheridge -m 750 "$D/data" "$D/data/backups"
 
 say "the settings (/etc/beyondtheridge.env)"

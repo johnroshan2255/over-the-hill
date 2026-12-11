@@ -25,11 +25,10 @@ play.example.com {
 		}
 	}
 
-	# (the game itself, when this box serves it too — CrazyGames serves its own copy)
+	# (the backend only — the user, 2026-12-11: the game is CrazyGames' to serve; anything else asked of this box is
+	#  not found)
 	handle {
-		root * /srv/beyondtheridge/game
-		try_files {path} /index.html
-		file_server
+		respond 404
 	}
 
 	log {
