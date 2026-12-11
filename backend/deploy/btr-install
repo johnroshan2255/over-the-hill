@@ -3,7 +3,7 @@
 # `deploy` user run exactly `btr-install server` and `btr-install maps`, nothing else). What comes in comes on STDIN —
 # never a path of the caller's choosing — and is treated as data: sized, checked, then put in place.
 #
-#   btr-install server < overhill-server     the new binary: checked (an x86-64 ELF, 1–80 MB), the one before kept,
+#   btr-install server < overhill-server     the new binary: checked (an x86-64 ELF, 1–256 MB), the one before kept,
 #                                            swapped in, the service restarted (it DRAINS first — up to
 #                                            OVERHILL_DRAIN_SECS), its health asked; no answer → the one before is put
 #                                            back and started, and this fails
@@ -27,7 +27,8 @@ healthy() { # (the server answers within $1 seconds?)
 
 case "${1:-}" in
 server)
-  MAX=$((80 * 1024 * 1024))
+  # (105 MB on 2026-12-11: the release build keeps its line tables, for a crash's backtrace)
+  MAX=$((256 * 1024 * 1024))
   new=$(mktemp "$D/.overhill-server.XXXXXX")
   trap 'rm -f "$new"' EXIT
   head -c $((MAX + 1)) >"$new"

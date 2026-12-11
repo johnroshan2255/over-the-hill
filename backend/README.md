@@ -46,7 +46,7 @@ fresh box ready and shuts it — run on it once (and again after a change: every
   is tested and built; on `main` it then DEPLOYS by itself, on another branch by hand (Actions › server (linux) › Run
   workflow › deploy). The job signs in as the box's `deploy` user, whose key is held to one command
   (`deploy/btr-receive`: `server`, `maps`, `status` — no shell, no forwarding); that hands stdin to the one thing
-  `deploy` may run as root (`deploy/btr-install`): the binary checked (an x86-64 ELF, 1–80 MB), the one before kept,
+  `deploy` may run as root (`deploy/btr-install`): the binary checked (an x86-64 ELF, 1–256 MB), the one before kept,
   swapped in, the service restarted (the rooms drain first), its health asked — no answer, and the one before is put
   back. GitHub's settings hold the variable `BOX_HOST` (unset: no deploy) and the secrets `BOX_SSH_KEY`,
   `BOX_KNOWN_HOSTS`. `deploy/deploy.sh <box>` is the same by hand (the key at `~/.ssh/overhill_deploy`).
