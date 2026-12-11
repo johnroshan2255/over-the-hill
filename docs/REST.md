@@ -1,7 +1,7 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §0000 below (2026-12-11, evening: cars ram and push each other — built, checked, NOT
-committed; its "LEFT" list is where to pick up). Everything through 2026-12-10 is committed on `outland-handbaked`, with the CrazyGames upload in
+START HERE — the newest is §0000 below (2026-12-11, evening: cars ram and push each other — built, checked,
+committed 8a85b5f and pushed; its "LEFT" list is where to pick up). Everything through 2026-12-10 is committed on `outland-handbaked`, with the CrazyGames upload in
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
@@ -12,8 +12,8 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
 damage … do co-op and companion both … make sure it adds no cost … we can't predict what car others use, so check with
 different cars, 4 people in a room with 4 different cars attacking each other … check any build-up filling up RAM, any
 4 GB RAM laptop can play it." Then, at 18:40: "make a REST.md, I will continue later" — this section.
-All of it in detail: **docs/PUSH.md**. **NOTHING IS COMMITTED** (the user has not said to) — the morning's knoll work
-(§00) is still in the tree with it.
+All of it in detail: **docs/PUSH.md**. **COMMITTED 8a85b5f on `outland-handbaked`, pushed** (the user, 18:42: "commit
+and push all") — with the morning's knoll work (§00) in the same commit. NOT on `main`: nothing is deployed by it.
 
 ### Built
 
@@ -56,7 +56,7 @@ All of it in detail: **docs/PUSH.md**. **NOTHING IS COMMITTED** (the user has no
    `npx vite build && npx vite preview --port 4173`, then `PORT=4173 node scripts/harness/rammem.mjs` and
    `PORT=4173 TIER=ultra node scripts/harness/rammem.mjs`.
 3. **The production build itself** has not been made since these changes (`npx vite build`; `prodcheck.mjs`).
-4. **The user's word to commit.** Then SHIP IN THIS ORDER: the server first (`main` deploys by itself — §000; an old
+4. **TO SHIP** (it is committed on `outland-handbaked` only) — IN THIS ORDER: the server first (`main` deploys by itself — §000; an old
    server answers every `shove` with an `err`, up to 8 a second while two cars touch), then the client — the build,
    the CrazyGames zip rebuilt (`release/crazygames/`, `cgzip.mjs`).
 5. A phone has not run any of it.
@@ -71,7 +71,7 @@ All of it in detail: **docs/PUSH.md**. **NOTHING IS COMMITTED** (the user has no
 - `compram.mjs`' test ground is the lakeside (the only flat ground): three blows can carry the two cars into the
   water; "backing away" is then not judged (it says so).
 
-### The files (all uncommitted)
+### The files (commit 8a85b5f)
 
 `frontend/src/oth/Vehicle.ts` `Remotes.ts` `Companion.ts` `main.ts`, `src/physics/PhysicsWorld.ts` (`Groups.CarBound`),
 `src/net/Session.ts` `wire.ts`, `proto/wire.json`, `backend/src/proto.rs` `world.rs`, `backend/tests/golden.*`;
