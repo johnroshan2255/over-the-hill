@@ -101,6 +101,16 @@ function prepVersion(): Plugin {
   }
 }
 
+// THE SERVER (2026-12-11 — the user: "use the server as backend, not the local server"): the box's — Caddy on the OVH
+// VPS, backend/README.md "The box and the pipeline". A BUILD talks to it by default (`VITE_SERVER` — src/net/api.ts;
+// `VITE_SERVER=` empty: the page's own origin, as before); the dev / preview servers' `/v1` proxy too with
+// `npm run dev:box` / `preview:box` (`--mode box`; OVERHILL_SERVER names any other). Plain `npm run dev` keeps the local
+// one: the co-op harnesses sign players up by the hundred — never on the live database.
+const BOX = 'https://139-99-97-108.sslip.io'
+if (process.argv.includes('build') && process.env.VITE_SERVER === undefined) process.env.VITE_SERVER = BOX
+const argMode = process.argv[process.argv.indexOf('--mode') + 1]
+const SERVER_PROXY = process.env.OVERHILL_SERVER ?? (process.argv.includes('--mode') && argMode === 'box' ? BOX : 'http://127.0.0.1:5280')
+
 export default defineConfig({
   // RELATIVE (2026-11-29 — CrazyGames serves the game from a folder: absolute paths fail to load there): the built page
   // refers to its scripts, chunks, workers and public files relative to itself — src/paths.ts for the rest
@@ -114,8 +124,8 @@ export default defineConfig({
   cacheDir: process.env.PCDEBUG === '1' ? 'node_modules/.vite-dbg' : 'node_modules/.vite',
   // THE SERVER (backend/, Rust — docs/MULTIPLAYER.md): /v1 (its API and the worlds' WebSockets) passed through to it, so
   // the game talks to the page's own origin (a phone on the LAN too); OVERHILL_SERVER= another address
-  server: { https, proxy: { '/v1': { target: process.env.OVERHILL_SERVER ?? 'http://127.0.0.1:5280', ws: true, changeOrigin: true } }, fs: { allow: ['..'] } },
-  preview: { https, proxy: { '/v1': { target: process.env.OVERHILL_SERVER ?? 'http://127.0.0.1:5280', ws: true, changeOrigin: true } } },
+  server: { https, proxy: { '/v1': { target: SERVER_PROXY, ws: true, changeOrigin: true } }, fs: { allow: ['..'] } },
+  preview: { https, proxy: { '/v1': { target: SERVER_PROXY, ws: true, changeOrigin: true } } },
 
   build: {
     target: 'es2022',

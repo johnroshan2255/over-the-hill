@@ -39,7 +39,26 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
    bodies 37, colliders 684 → 676, GPU 364; the page's working set 1153 → 1191 MB over rounds 4–10 (27 of it the last
    round — Windows' working set is noisy; the JS heap level). Its marks (heap ≤ +8 from round 2) fail on the plateau.
    OPEN: a real 4 GB machine; Windows' private bytes rather than the working set.
-4. NOT DONE — still §0000's: the server deployed, the CrazyGames zip rebuilt, a phone.
+4. **THE SERVER DEPLOYED** (the user: "yes deploy it, and use the server as backend, not the local server"): `main`
+   fast-forwarded to afb5a3b and pushed — `server.yml` run 48845904920: build ✓, deploy ✓; the box's server a new
+   process (pid 12232 → 17009), `/health` 200, UDP on. **A GAME THROUGH THE BOX** (the dev server's proxy pointed at
+   it — `npm run dev:box`): `coopsession.mjs` ALL GOOD (32 — four players, sessions, reconnects); `coopram.mjs`: the
+   shove over the live server (told 6, made up 6; his car 6.9 m, upright; the parked one 0.66 m) — two marks short:
+   hers keeps 5.5 km/h of the T-bone (6 asked; the real round trip), the held push's frame (as above). These left a
+   few test players on the live database.
+5. **THE BOX IS THE BACKEND** (`vite.config.ts BOX`): every `vite build` names it (`VITE_SERVER`, unless set — empty:
+   the page's own origin, as before); `npm run dev:box` / `preview:box` (`--mode box`) proxy `/v1` to it. Plain
+   `npm run dev` keeps the LOCAL server on purpose: the co-op harnesses sign players up by the hundred.
+6. **THE CRAZYGAMES ZIP REBUILT** with it (`release/crazygames/beyond-the-ridge-game.zip`, 80.3 MB, 292 files, the
+   `.bin` grids left out; written by Windows' `tar.exe -a` — forward slashes). `cgzip.mjs` (now Windows too, `SERVER=`
+   for a build that names one, the film optional — off for players since 554c304): **ALL PASS** — MULTIPLAYER on the
+   title, PLAY → play, `gameplayStart`, nothing missing, no error. The combined upload zip (game + covers + video) NOT
+   rebuilt: `zip -0` of the folder, as before.
+
+LEFT, in order: the box's `OVERHILL_ORIGINS` (CrazyGames' `https://*.crazygames.com` and the dev origins — the box
+answers any page now), `OVERHILL_UDP_PUBLIC` checked (the poses over UDP from outside — `udpcheck` runs its own server),
+the database's copies off the box, SSH keys only (§000), their Preview tool with the zip, a phone, the four-player melee
+(item 1), a real 4 GB machine.
 
 `setup.sh` (a second SSH port, 2222 — "the user's WiFi blocks 22") was changed in the working copy by someone else
 this evening, uncommitted: left as it was, not in this commit.

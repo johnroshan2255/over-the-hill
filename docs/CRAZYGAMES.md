@@ -116,7 +116,11 @@ The upload is in `release/crazygames/` (committed; the combined zip not — over
   `*.crazygames.com` name, their SDK stood in for: the title with no CO-OP, PRIVACY & CREDITS, PLAY → the film → one
   click on SKIP → play and `gameplayStart`, no request to a server, nothing missing, no error — ALL PASS.
 
-**Still open**: the server (then rebuild and re-zip with `VITE_SERVER`), a phone, ≤ 20 MB for the mobile homepage
+**The server (2026-12-12)**: live on the box, and every build names it (`vite.config.ts BOX`); the game's zip rebuilt
+with it and `cgzip.mjs SERVER=…` ALL PASS — MULTIPLAYER on the title (docs/REST.md §00000). The combined upload zip
+not rebuilt yet; the box's `OVERHILL_ORIGINS` to set to CrazyGames' (it answers any page now).
+
+**Still open**: a phone, ≤ 20 MB for the mobile homepage
 (25–26 MB now; the stream and wind beds streamed under the film are ~3.6 MB of it — playing the film without the
 world's beds would bring it near, the user's call), Safari / a 4 GB Chromebook, the crash itself on video (the run-up
 stalled on a boulder: only the fire and the blast are in), their Preview tool with the real SDK, and FULL LAUNCH's
