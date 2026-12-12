@@ -33,6 +33,11 @@ export interface Local {
   parked: { kind: Kind; p: GFX.Vector3; q: GFX.Quaternion } | null
   /** Our trailer (Trailer.ts), hitched or standing. */
   trailer: { p: GFX.Vector3; q: GFX.Quaternion; hitched: boolean } | null
+  /** Getting into (1) or out of (2) the driver's seat / the pilot's — the clip playing (Kind.Door). */
+  door?: 0 | 1 | 2
+  /** UNDER A PARACHUTE (docs/PLAN_fuel_chute.md §6.5): 1 falling, 2 the canopy open — Kind.Foot with FLAG_HITCHED
+   *  (+ FLAG_AIM while falling: nobody aims there). */
+  chute?: 0 | 1 | 2
   /** On foot, the gun up (the others raise it on our walker; `q` carries the aim's pitch then). */
   aim?: boolean
   /** OUR PLANE where it stands while we aren't flying it (slot 3 — the others draw it there). */
@@ -61,7 +66,7 @@ export class Coop {
   /** The world's rocks and grass (main.ts): what's built treads the ground. */
   worldParts: (() => { rocks: { mark(id: string, x: number, z: number, r: number): void }; grass: { refresh(): void } }) | null = null
   private readonly chip: HTMLDivElement
-  private readonly last = { p: new GFX.Vector3(Infinity, 0, 0), q: new GFX.Quaternion(), kind: -1, parked: -1, placed: -1, t: 0, tp: new GFX.Vector3(Infinity, 0, 0), th: false, aim: false, pp: new GFX.Vector3(Infinity, 0, 0), pq: new GFX.Quaternion() }
+  private readonly last = { p: new GFX.Vector3(Infinity, 0, 0), q: new GFX.Quaternion(), kind: -1, parked: -1, placed: -1, t: 0, tp: new GFX.Vector3(Infinity, 0, 0), th: false, aim: false, chute: 0, pp: new GFX.Vector3(Infinity, 0, 0), pq: new GFX.Quaternion() }
   private sinceSend = 0
   private hudT = 0
   private readonly names = new Map<number, string>()
@@ -78,7 +83,7 @@ export class Coop {
     atmos: Atmosphere,
     shadow: TerrainShadow,
     farGrid: GFX.Vector4,
-    urls: { char: string; moto: string; rider: string; fight: string; climb?: string; plane?: string },
+    urls: { char: string; moto: string; rider: string; fight: string; climb?: string; plane?: string; chute?: string },
     private readonly toast: (m: string, ms?: number) => void,
     tier: Tier,
     private readonly camera: GFX.PerspectiveCamera,
@@ -167,28 +172,30 @@ export class Coop {
       S.update(dt)
       this.sinceSend += dt
       const aim = !!me.aim && me.kind === Kind.Foot
-      const moved = me.p.distanceToSquared(this.last.p) > 0.0004 || Math.abs(me.q.dot(this.last.q)) < 0.99999 || me.kind !== this.last.kind || (me.parked?.kind ?? -1) !== this.last.parked || aim !== this.last.aim
+      const moved = me.p.distanceToSquared(this.last.p) > 0.0004 || Math.abs(me.q.dot(this.last.q)) < 0.99999 || me.kind !== this.last.kind || (me.parked?.kind ?? -1) !== this.last.parked || aim !== this.last.aim || (me.chute ?? 0) !== this.last.chute
         || (!!me.trailer && (me.trailer.p.distanceToSquared(this.last.tp) > 0.0004 || me.trailer.hitched !== this.last.th))
         || (!!me.plane !== Number.isFinite(this.last.pp.x)) || (!!me.plane && (me.plane.p.distanceToSquared(this.last.pp) > 0.0004 || Math.abs(me.plane.q.dot(this.last.pq)) < 0.99999))
       // (30 a second: the time left over carried to the next — reset to 0, three frames at 60 fps came to a hair under
       //  50 ms and it went every 4th: 13–16 a second, measured — scripts/harness/syncplay.mjs)
       if ((moved && this.sinceSend >= SEND_EVERY - 1e-4) || this.sinceSend >= STILL_EVERY) {
         // (a jump: far at once, or onto / off what they ride — the walker beside the car or the bike, not slid there)
-        const jumped = me.p.distanceTo(this.last.p) > 40 || (this.last.kind !== -1 && me.kind !== this.last.kind) || (me.placed !== undefined && this.last.placed >= 0 && me.placed !== this.last.placed)
+        const jumped = me.p.distanceTo(this.last.p) > 40 || (this.last.kind !== -1 && me.kind !== this.last.kind)
+        // (the canopy opened, or down from under it: on the socket, where it arrives — a lost pose left it drawn over them)
+        const switched = (me.chute ?? 0) !== this.last.chute || (me.placed !== undefined && this.last.placed >= 0 && me.placed !== this.last.placed)
         // (over UDP a pose may be lost: the jump said on the socket, where it must arrive, and again on the next two —
         //  a screen that lost it still draws them there at once, not slid across)
         if (jumped) this.jumpLeft = 3
         const jump = this.jumpLeft > 0
         if (jump) this.jumpLeft--
-        const ents: Ent[] = [{ slot: Slot.Player, kind: me.kind, flags: (jump ? FLAG_TELEPORT : 0) | (aim ? FLAG_AIM : 0), p: [me.p.x, me.p.y, me.p.z], q: [me.q.x, me.q.y, me.q.z, me.q.w] }]
+        const ents: Ent[] = [{ slot: Slot.Player, kind: me.kind, flags: (jump ? FLAG_TELEPORT : 0) | (aim || me.chute === 1 ? FLAG_AIM : 0) | ((me.kind === Kind.Door && me.door === 2) || me.chute ? FLAG_HITCHED : 0), p: [me.p.x, me.p.y, me.p.z], q: [me.q.x, me.q.y, me.q.z, me.q.w] }]
         if (me.parked) ents.push({ slot: Slot.ParkedCar, kind: me.parked.kind, flags: jump ? FLAG_TELEPORT : 0, p: [me.parked.p.x, me.parked.p.y, me.parked.p.z], q: [me.parked.q.x, me.parked.q.y, me.parked.q.z, me.parked.q.w] })
         const tr = me.trailer
         if (tr) ents.push({ slot: Slot.Trailer, kind: Kind.Trailer, flags: (tr.hitched ? FLAG_HITCHED : 0) | (jump ? FLAG_TELEPORT : 0), p: [tr.p.x, tr.p.y, tr.p.z], q: [tr.q.x, tr.q.y, tr.q.z, tr.q.w] })
         const pl = me.plane
         if (pl) ents.push({ slot: Slot.Plane, kind: Kind.Plane, flags: 0, p: [pl.p.x, pl.p.y, pl.p.z], q: [pl.q.x, pl.q.y, pl.q.z, pl.q.w] })
-        S.sendPose(ents, jumped || this.afterPose.length > 0)
+        S.sendPose(ents, jumped || switched || this.afterPose.length > 0)
         if (pl) { this.last.pp.copy(pl.p); this.last.pq.copy(pl.q) } else this.last.pp.x = Infinity
-        this.last.p.copy(me.p); this.last.q.copy(me.q); this.last.kind = me.kind; this.last.parked = me.parked?.kind ?? -1; this.last.placed = me.placed ?? -1; this.last.aim = aim
+        this.last.p.copy(me.p); this.last.q.copy(me.q); this.last.kind = me.kind; this.last.parked = me.parked?.kind ?? -1; this.last.placed = me.placed ?? -1; this.last.aim = aim; this.last.chute = me.chute ?? 0
         if (tr) { this.last.tp.copy(tr.p); this.last.th = tr.hitched }
         this.sinceSend = moved ? Math.min(SEND_EVERY, Math.max(0, this.sinceSend - SEND_EVERY)) : 0
         for (const f of this.afterPose.splice(0)) f()

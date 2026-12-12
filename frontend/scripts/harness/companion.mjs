@@ -115,6 +115,7 @@ if (!(dRun > 0 && dRun < 12)) console.log('   (he:', JSON.stringify(await look()
 check(dRun > 0 && dRun < 12, 'keeps up on foot (within 12 m)')
 await sleep(2500)
 const dStop = await dist()
+if (!(dStop < 5)) console.log('   (he:', JSON.stringify(await look()), JSON.stringify(await page.evaluate(() => { const c = window.__oth.companion; return { st: c.hero.state, moving: c.moving, real: +(+c.real).toFixed(2), stuckT: +(+c.stuckT).toFixed(2), detours: c.detours, steer: c.hero.steer && { pace: c.hero.steer.pace }, ctrl: c.hero.control, seated: c.hero.seated } })), ')')
 check(dStop < 5, `stops beside you (${dStop.toFixed(1)} m)`)
 await shot('7_beside')
 

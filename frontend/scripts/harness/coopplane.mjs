@@ -92,8 +92,10 @@ await pb.evaluate(() => window.__oth.camAt())
 await pa.evaluate(() => { const o = window.__oth, s = o.plane.sim, p = o.youPos(); o.plane.reset(); })
 await sleep(1500)
 await pa.evaluate(() => window.__oth.leavePlane())
-await sleep(2500)
-const l2 = await look()
+// (the climb-out's clip first — shown to the others as it plays since 2026-12-12, the door's kind: then on foot)
+let l2 = null
+for (let i = 0; i < 40; i++) { await sleep(250); l2 = await look(); if (l2.shown?.kind === 0) break }
+await sleep(500); l2 = await look()
 console.log('A out', JSON.stringify(l2))
 check(l2.shown?.kind === 0 && !l2.shown.visible, "A on foot again: B draws A walking, the plane copy hidden", JSON.stringify(l2.shown))
 console.log(ok ? '\nall passed' : '\nFAILED')

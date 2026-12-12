@@ -21,7 +21,8 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   hill: ['valley', false, -385, -171, 40, 0, -0.22], air400: ['valley', false, -1180, -645, 400, 0.5, -0.6],
   edge: ['valley', false, 6074, -4700, 3, -1.5708, -0.04],   // (the map's edge 30 m off, looking at it: the tint and the barrier — Edge.ts, 2026-12-07)
   isle: ['valley', false, -392, -1390, 3, -0.8, -0.06], ibridge: ['valley', false, -398, -1300, 3, 0.0, -0.04], ihill: ['valley', false, -336, -1583, 3, 0.4, -0.06],   // (the lake's island, 2026-12-04, twice the size 2026-12-05, from the user's heightmap later that day — isle.ts: on it past the bridge, the woods and the hut ahead; on the broken bridge, the island ahead; on Lookout Peak's plate)
-  istart: ['valley', false, -407, -1242, 3, 0.05, -0.04],   // (a new game's bays: the island, its woods and the shore's mounds ahead — 2026-12-05)
+  istart: ['valley', false, -407, -1242, 3, 0.05, -0.04],
+  pump: ['valley', false, 4833.9, 1322.6, 2.5, -1.305, -0.06],   // (a petrol station from its road, 25 m out: the building, its pump, its circle — Eastern Fuel, 2026-12-12)   // (a new game's bays: the island, its woods and the shore's mounds ahead — 2026-12-05)
   boulders: ['valley', false, -1396, -44, 4, -0.785, -0.12],   // (the valley's thickest boulders)
   // (the flowing water — 2026-11-30, PlayCanvas's water recipe on it: a waterfall into its pool, a cascade, the river
   //  from its bank, a stream's rapids under falls)

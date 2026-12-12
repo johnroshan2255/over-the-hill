@@ -4,6 +4,8 @@ import { carDetailFor, driverDoor, holdVehicle, loadVehicle, type CarDoor, type 
 import { VEHICLES, vehicleDef } from '../gameplay/vehicle/catalogue'
 import { resolveSpec } from '../gameplay/vehicle/drivetrain/spec'
 import { ARMOUR, fitted, upgradedSpec, type Upgrades } from '../gameplay/vehicle/upgrades'
+import { burn } from '../gameplay/vehicle/fuel'
+import type { VehicleSpec } from '../gameplay/vehicle/drivetrain/spec'
 import { blendRoughness, Surf, type SurfaceMix } from '../gameplay/vehicle/drivetrain/tyre'
 import { TruckSim } from '../gameplay/vehicle/VehicleSim'
 import { ATMOS_GLSL, FRAG_OUT, LOOK, type Atmosphere } from './Atmosphere'
@@ -304,6 +306,22 @@ export class Vehicle {
   }
   private readonly bodyBoxOut = { cx: 0, cz: 0, hx: 1, hz: 2.2 }
 
+  /** PETROL (gameplay/vehicle/fuel.ts — docs/PLAN_fuel_chute.md §5): the tank's level (0 … 1), this car's; burnt as it's
+   *  driven while `fuelOn` (main.ts: playing, not the film, not the garage, not a passenger's ride). EMPTY: the engine
+   *  stops — no throttle, no boost; the brakes and the steering as ever (it rolls). `fuelOf`: a car's level as it's
+   *  built (main.ts: kept per car — save.ts). */
+  fuel = 1
+  fuelOn = false
+  private coughT = 0
+  fuelOf: (id: string) => number = () => 1
+  fuelLeft: (id: string, level: number) => void = () => {}
+  /** (the sheet the car runs on — its Mileage) */
+  sheet: VehicleSpec | null = null
+  /** (the engine's out of petrol — the sound and the HUD) */
+  get dry(): boolean { return this.fuel <= 0 }
+  /** (the driver's foot on the gas or in reverse) */
+  get pedalHeld(): boolean { return this.pedal !== 0 }
+
   /** Called when a car replaces the one driving (not the first): the sound stops one engine, starts the next. */
   onCarChange?: () => void
   /** THE GARAGE'S UPGRADES of car `id` (main.ts: the journal's — docs/GARAGE.md), read as a car is built and by retune(). */
@@ -315,7 +333,8 @@ export class Vehicle {
   retune(): void {
     if (!this.sim || !this.model || !this.id) return
     const def = vehicleDef(this.id), u = this.upgradesOf(def.id), was = this.sim.drivetrain?.lowRange ?? false
-    this.sim.setDrivetrain(resolveSpec(upgradedSpec(def.spec, u), { wheelPos: this.model.wheelPos, half: this.model.half }), { ...def.stock })
+    this.sheet = upgradedSpec(def.spec, u)
+    this.sim.setDrivetrain(resolveSpec(this.sheet, { wheelPos: this.model.wheelPos, half: this.model.half }), { ...def.stock })
     this.setDriving(this.driving)
     if (was && this.sim.drivetrain) this.sim.drivetrain.toggleLow(0)
     if (this.damage) this.damage.toughness = ARMOUR[fitted(u, 'armour')]
@@ -338,6 +357,8 @@ export class Vehicle {
     if (this.sim) this.onCarChange?.()
     // (the car left: its damage kept for when it's driven again — not mended by changing cars)
     if (this.id) { const snap = this.damage?.snapshot(); if (snap) this.dented.set(this.id, snap); else this.dented.delete(this.id) }
+    // (… and its tank, as it is)
+    if (this.id) this.fuelLeft(this.id, this.fuel)
     let at: { x: number; z: number; heading: number }
     if (this.sim) {
       const t = this.sim.body.translation()
@@ -353,7 +374,9 @@ export class Vehicle {
     this.model = truck
     this.sim = new TruckSim(this.physics.pw, truck, { ...def.stock })
     // (its sheet with the garage's upgrades fitted — docs/GARAGE.md)
-    this.sim.setDrivetrain(resolveSpec(upgradedSpec(def.spec, this.upgradesOf(def.id)), { wheelPos: truck.wheelPos, half: truck.half }), { ...def.stock })
+    this.sheet = upgradedSpec(def.spec, this.upgradesOf(def.id))
+    this.sim.setDrivetrain(resolveSpec(this.sheet, { wheelPos: truck.wheelPos, half: truck.half }), { ...def.stock })
+    this.fuel = this.fuelOf(def.id)
     this.sim.offroadAssist = this.driving.offroadAssist
     const D = this.sim.drivetrain
     if (D) { D.aids = this.driving.aids === 'standard' ? 'std' : this.driving.aids; D.manual = this.driving.manual }
@@ -472,8 +495,12 @@ export class Vehicle {
     const water = m[2] > 0.9 ? 1 : 0
     const rock = Math.min(1, m[0] * 1.5) * (1 - track)
     const rest = Math.max(0, 1 - track - water - rock)
-    w[Surf.Dirt] = track * (1 - 0.5 * this.wet)
-    w[Surf.Mud] = track * 0.5 * this.wet
+    // (THE WAYS IN THE RAIN — 2026-12-12, the user: "when it rains the road gets the dirt texture … only dirt places
+    //  need that, it makes driving so tough": a track or a road stays packed earth, no mud — it was half mud at full
+    //  wet — and drains: its tyres lose a third of what loose ground loses. The mires, the marsh and the open ground
+    //  as before)
+    w[Surf.Dirt] = track
+    out.wet = this.wet * (1 - 0.7 * track)
     w[Surf.Sand] = water
     w[Surf.Asphalt] = rock * 0.6 // (bare rock grips like a hard surface; rougher, see below)
     w[Surf.Dirt] += rock * 0.4
@@ -730,6 +757,16 @@ export class Vehicle {
       else if (this.misT > 0) this.misT -= dt
       else if (Math.random() < dt * (0.5 + 3.5 * (1 - dm.engine / DAMAGE.engine.misfireAt))) this.misT = 0.07 + Math.random() * 0.16
       this.sim.cut = this.misT > 0 ? 0.1 : 1
+    }
+    // (PETROL: burnt by the throttle — the engine running —; none left, it stops: nothing to drive the wheels)
+    if (this.fuelOn) {
+      if (!this.held && !this.damage?.dead) this.fuel = Math.max(0, this.fuel - burn(dt, c.throttle, this.sheet))
+      if (this.fuel <= 0) { if (c.throttle !== 0) { if (c.throttle < 0) c.brake = true; c.throttle = 0 } c.boost = false }
+      // (the last of it — the last 2 %, ~40 s: it COUGHS — the throttle gone for a moment now and then, more as it ends)
+      else if (this.fuel < 0.02) {
+        if (this.coughT > 0) { this.coughT -= dt; c.throttle *= 0.1; c.boost = false }
+        else if (Math.random() < dt * (1 + 5 * (1 - this.fuel / 0.02))) this.coughT = 0.12 + Math.random() * 0.25
+      }
     }
     this.readPose(this.prevP, this.prevQ)
     // (THE CALM after a reset — setDown: its rocking and its bounce on the springs taken out over a second, its turn
@@ -1180,6 +1217,7 @@ export class Vehicle {
         st.selector = D ? D.selector : 'D'
         st.lowRange = !!D?.lowRange
         st.handbrake = !!c.handbrake || !!c.parked
+        st.fuel = this.fuel
         this.anim.update(dt, st)
       }
     }

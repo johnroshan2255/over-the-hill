@@ -13,7 +13,10 @@
 export const Slot = { Player: 0, ParkedCar: 1, Trailer: 2, Plane: 3 } as const
 export type Slot = (typeof Slot)[keyof typeof Slot]
 // (7 the plane — the Kestrel, flown: its CG and its turn — 2026-12-02; the server's KIND_PLANE)
-export const Kind = { Foot: 0, Jeep: 1, E30: 2, Moto: 3, Trailer: 4, Seat: 5, Climb: 6, Plane: 7 } as const
+// (4 on the PLAYER's slot — never a trailer there — is DOOR, 2026-12-12: getting into or out of the driver's seat of
+//  their car or the pilot's of their plane — the clip played on the others' screens at its door (Remotes.ts); with
+//  FLAG_HITCHED: out, without: in. The others saw a walker slide to the door and pop into the seat.)
+export const Kind = { Foot: 0, Jeep: 1, E30: 2, Moto: 3, Trailer: 4, Seat: 5, Climb: 6, Plane: 7, Door: 4 } as const
 export type Kind = (typeof Kind)[keyof typeof Kind]
 export const FLAG_TELEPORT = 1, FLAG_HITCHED = 2, FLAG_AIM = 4
 export const ENTITY_BYTES = 17

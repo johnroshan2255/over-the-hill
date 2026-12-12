@@ -810,3 +810,131 @@ export function shop(c: Ctx): void {
   // the floor and the apron: paved
   c.clear(0, 1.5, W + 0.5, D + 2.5)
 }
+
+/** A PETROL STATION's numbers (local — Pumps.ts reads them): the yellow circle beside the pump island, under the canopy. */
+export const FUEL_STN = { mark: { x: 3.9, z: 2.0 }, island: { x: 1.0, z: 2.0 }, apron: { x: 1.0, z: 0.8, hw: 7.4, hd: 6.4 } } as const
+
+/** A PETROL STATION (2026-12-12 — docs/PLAN_fuel_chute.md §5.3, the user: "a small room with … a petrol pump machine,
+ *  a yellow circle … the car drives to the circle"): a small kiosk at the back (block walls, a door, a shop window lit
+ *  at night, a flat roof with an amber fascia), a CANOPY over a pump island before it (two posts, its lights under it),
+ *  the pump on the island, a pole sign by the way with a pump on its board, drums by the kiosk. Front: +z, the way. The
+ *  apron paved; solid in the kiosk, the island, the posts, the sign's pole. */
+export function fuelStation(c: Ctx): void {
+  const { b, g } = c
+  // THE KIOSK: x −4.4 … 0, z −4.3 … −0.9, on its footprint's lowest ground
+  const kx0 = -4.4, kx1 = 0, kz0 = -4.3, kz1 = -0.9, kcx = (kx0 + kx1) / 2, kcz = (kz0 + kz1) / 2
+  let lo = Infinity, hi = -Infinity
+  for (let x = kx0; x <= kx1; x += 1.1) for (let z = kz0; z <= kz1; z += 1.1) { const y = g(x, z); lo = Math.min(lo, y); hi = Math.max(hi, y) }
+  const y0 = lo - 0.3, top = hi + 2.9, T = 0.1
+  const wall: RGB = [0.74, 0.7, 0.6], trim: RGB = [0.62, 0.36, 0.08], dark: RGB = C.dark
+  b.setSurf(SURF.stone)
+  box(b, kcx, (y0 + top) / 2, kz0 + T, (kx1 - kx0) / 2, (top - y0) / 2, T, wall)            // the back
+  box(b, kx0 + T, (y0 + top) / 2, kcz, T, (top - y0) / 2, (kz1 - kz0) / 2 - 2 * T - 0.01, wall)   // the sides, between back and front
+  box(b, kx1 - T, (y0 + top) / 2, kcz, T, (top - y0) / 2, (kz1 - kz0) / 2 - 2 * T - 0.01, wall)
+  // the FRONT: a door at x −3.3 (0.9 wide, 2.15 high), a window x −2.2 … −0.4, its sill at +0.95, its head at +2.15
+  const fz = kz1 - T, gd = g(-3.3, kz1), dh = gd + 2.15, ws = gd + 0.95, wh = gd + 2.15
+  const fw = (xa: number, xb: number, ya: number, yb: number) => box(b, (xa + xb) / 2, (ya + yb) / 2, fz, (xb - xa) / 2, (yb - ya) / 2, T, wall)
+  fw(kx0, -3.75, y0, top)
+  fw(-3.75, -2.85, dh, top)
+  fw(-2.85, -2.2, y0, top)
+  fw(-2.2, -0.4, y0, ws)
+  fw(-2.2, -0.4, wh, top)
+  fw(-0.4, kx1, y0, top)
+  // the door (inset), its handle; the window's frame and glass (lit at night: the shop inside)
+  b.setSurf(SURF.wood)
+  box(b, -3.3, (gd + dh) / 2, fz - 0.03, 0.44, (dh - gd) / 2, 0.035, [0.2, 0.13, 0.08])
+  box(b, -3.0, gd + 1.05, fz + 0.03, 0.03, 0.05, 0.025, C.steel)
+  b.setSurf(SURF.metal)
+  box(b, -1.3, ws - 0.04, fz + 0.06, 0.95, 0.04, 0.09, trim)
+  b.setGlow(1)
+  box(b, -1.3, (ws + wh) / 2, fz - 0.02, 0.88, (wh - ws) / 2, 0.025, [0.78, 0.66, 0.42])
+  b.setGlow(0)
+  // the roof: a slab over the walls with an amber fascia round its edge
+  b.setSurf(SURF.plain)
+  box(b, kcx, top + 0.09, kcz, (kx1 - kx0) / 2 + 0.3, 0.09, (kz1 - kz0) / 2 + 0.3, [0.3, 0.3, 0.3])
+  box(b, kcx, top + 0.24, kz1 + 0.32, (kx1 - kx0) / 2 + 0.34, 0.16, 0.04, trim)
+  box(b, kcx, top + 0.24, kz0 - 0.32, (kx1 - kx0) / 2 + 0.34, 0.16, 0.04, trim)
+  for (const s of [-1, 1]) box(b, kcx + s * ((kx1 - kx0) / 2 + 0.32), top + 0.24, kcz, 0.04, 0.16, (kz1 - kz0) / 2 + 0.3, trim)
+  c.col(kcx, (y0 + top) / 2, kcz, (kx1 - kx0) / 2, (top - y0) / 2, (kz1 - kz0) / 2)
+  // THE PUMP ISLAND: a kerbed concrete block along z, the two canopy posts at its ends, the pump in its middle
+  const ix = FUEL_STN.island.x, iz = FUEL_STN.island.z, gi = g(ix, iz)
+  b.setSurf(SURF.stone)
+  box(b, ix, gi + 0.06, iz, 0.45, 0.18, 1.85, [0.55, 0.54, 0.5])
+  box(b, ix, gi + 0.25, iz, 0.47, 0.012, 1.87, [0.78, 0.62, 0.1])
+  c.col(ix, gi + 0.1, iz, 0.45, 0.2, 1.85)
+  const cy = gi + 4.4
+  b.setSurf(SURF.metal)
+  for (const s of [-1, 1]) {
+    box(b, ix, (gi + 0.26 + cy) / 2, iz + s * 1.5, 0.11, (cy - gi - 0.26) / 2, 0.11, [0.82, 0.8, 0.74])
+    c.col(ix, (gi + cy) / 2, iz + s * 1.5, 0.12, (cy - gi) / 2, 0.12)
+  }
+  // the pump: its red body, a pale head with the display (lit), the hose hanging to its nozzle in the holster
+  const pb = gi + 0.27
+  box(b, ix, pb + 0.72, iz, 0.3, 0.72, 0.24, [0.62, 0.1, 0.05])
+  box(b, ix, pb + 1.62, iz, 0.32, 0.18, 0.26, [0.86, 0.84, 0.78])
+  b.setGlow(1)
+  box(b, ix + 0.31, pb + 1.04, iz, 0.012, 0.13, 0.15, [0.55, 0.85, 0.45])
+  b.setGlow(0)
+  box(b, ix + 0.33, pb + 0.7, iz - 0.12, 0.04, 0.12, 0.05, dark)
+  box(b, ix + 0.37, pb + 0.55, iz + 0.1, 0.02, 0.5, 0.02, [0.06, 0.06, 0.06])
+  box(b, ix + 0.36, pb + 0.98, iz - 0.03, 0.02, 0.02, 0.15, [0.06, 0.06, 0.06])
+  // THE CANOPY: a slab over the island and the lane beside it (x −1.0 … 5.4), white with an amber band; lights under it
+  const ccx = 2.2, chx = 3.2, ccz = iz, chz = 2.6
+  b.setSurf(SURF.plain)
+  box(b, ccx, cy + 0.16, ccz, chx, 0.16, chz, [0.88, 0.87, 0.82])
+  box(b, ccx, cy + 0.2, ccz + chz + 0.04, chx + 0.04, 0.22, 0.03, trim)
+  box(b, ccx, cy + 0.2, ccz - chz - 0.04, chx + 0.04, 0.22, 0.03, trim)
+  for (const s of [-1, 1]) box(b, ccx + s * (chx + 0.04), cy + 0.2, ccz, 0.03, 0.22, chz + 0.07, trim)
+  b.setGlow(1)
+  for (const [lx, lz] of [[0.0, 0.4], [0.0, 3.6], [3.9, 0.9], [3.9, 3.1]] as const) box(b, lx, cy - 0.025, lz, 0.5, 0.025, 0.12, [0.95, 0.92, 0.82])
+  b.setGlow(0)
+  // THE SIGN by the way: a steel pole, an amber board with a dark pump on it, both faces
+  const sx = 6.2, sz = 6.0, gs = g(sx, sz), sy = gs + 5.0
+  b.setSurf(SURF.metal)
+  box(b, sx, (gs + sy - 0.6) / 2, sz, 0.09, (sy - 0.6 - gs) / 2 + 0.3, 0.09, C.steel)
+  c.col(sx, (gs + sy) / 2, sz, 0.1, (sy - gs) / 2, 0.1)
+  box(b, sx, sy, sz, 0.75, 0.55, 0.07, [0.8, 0.55, 0.06])
+  b.setSurf(SURF.plain)
+  for (const f of [-1, 1]) {
+    const pz = sz + f * 0.09
+    box(b, sx - 0.12, sy - 0.05, pz, 0.2, 0.32, 0.015, dark)        // the pump's body
+    box(b, sx - 0.12, sy + 0.12, pz + f * 0.012, 0.12, 0.07, 0.012, [0.8, 0.55, 0.06])   // its window
+    box(b, sx + 0.14, sy + 0.12, pz, 0.04, 0.2, 0.015, dark)         // the hose up …
+    box(b, sx + 0.22, sy + 0.26, pz, 0.1, 0.04, 0.015, dark)         // … and its nozzle
+  }
+  // DRUMS by the kiosk's side, a crate
+  barrel(b, kx0 - 0.55, g(kx0 - 0.55, -1.6), -1.6, [0.42, 0.1, 0.05], false, 0, true)
+  barrel(b, kx0 - 0.6, g(kx0 - 0.6, -2.5), -2.5, [0.12, 0.2, 0.32], false, 0, true)
+  c.col(kx0 - 0.6, g(kx0 - 0.6, -2) + 0.5, -2.05, 0.35, 0.5, 0.8)
+  b.setSurf(SURF.wood)
+  // THE APRON: concrete laid on the ground (6 cm over it, its grid 1.2 m — the sites are flat, ±0.5 m), its edge
+  // turned down into the ground; the grass kept off it (in the valley the paving's, out in the outland Grass.setFloors
+  // — World.ts: FUEL_STN.apron). One raw surface, its normals up.
+  const A = FUEL_STN.apron, nx = Math.ceil((2 * A.hw) / 1.2), nz = Math.ceil((2 * A.hd) / 1.2)
+  const pos: number[] = [], nor: number[] = [], colr: number[] = [], idx: number[] = []
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+    const x = A.x - A.hw + (2 * A.hw * i) / nx, z = A.z - A.hd + (2 * A.hd * j) / nz
+    const k = 0.94 + 0.06 * (((i * 7 + j * 13) % 5) / 4)
+    pos.push(x, g(x, z) + 0.06, z); nor.push(0, 1, 0); colr.push(0.4 * k, 0.39 * k, 0.37 * k)
+  }
+  const at = (i: number, j: number) => j * (nx + 1) + i
+  // (counter-clockwise from above: +z then +x)
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) idx.push(at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i + 1, j))
+  b.setSurf(SURF.stone)
+  b.raw(pos, nor, colr, idx)
+  // (its edge: a band 30 cm down into the ground all round, facing out)
+  const edgeC: RGB = [0.44, 0.43, 0.4]
+  const edgeAt = (x: number, z: number) => g(x, z) + 0.06
+  for (let i = 0; i < nx; i++) {
+    const xa = A.x - A.hw + (2 * A.hw * i) / nx, xb = A.x - A.hw + (2 * A.hw * (i + 1)) / nx, z0 = A.z - A.hd, z1 = A.z + A.hd
+    b.quad(V(xa, edgeAt(xa, z1) - 0.3, z1), V(xb, edgeAt(xb, z1) - 0.3, z1), V(xb, edgeAt(xb, z1), z1), V(xa, edgeAt(xa, z1), z1), edgeC)
+    b.quad(V(xb, edgeAt(xb, z0) - 0.3, z0), V(xa, edgeAt(xa, z0) - 0.3, z0), V(xa, edgeAt(xa, z0), z0), V(xb, edgeAt(xb, z0), z0), edgeC)
+  }
+  for (let j = 0; j < nz; j++) {
+    const za = A.z - A.hd + (2 * A.hd * j) / nz, zb = A.z - A.hd + (2 * A.hd * (j + 1)) / nz, x0 = A.x - A.hw, x1 = A.x + A.hw
+    b.quad(V(x1, edgeAt(x1, zb) - 0.3, zb), V(x1, edgeAt(x1, za) - 0.3, za), V(x1, edgeAt(x1, za), za), V(x1, edgeAt(x1, zb), zb), edgeC)
+    b.quad(V(x0, edgeAt(x0, za) - 0.3, za), V(x0, edgeAt(x0, zb) - 0.3, zb), V(x0, edgeAt(x0, zb), zb), V(x0, edgeAt(x0, za), za), edgeC)
+  }
+  // the grass off it (the valley's paving)
+  c.clear(A.x, A.z, A.hw, A.hd)
+}

@@ -98,7 +98,9 @@
     "garage": [79, [["shop", "var"], ["sid", "var"]]],
     "bay": [80, [["bay", "var"]]],
     "crate": [81, [["sid", "var"], ["day", "var"], ["name", "str"]]],
-    "shove": [82, [["sid", "var"], ["dvx", "f32"], ["dvz", "f32"], ["x", "f32"], ["z", "f32"]]]
+    "shove": [82, [["sid", "var"], ["dvx", "f32"], ["dvz", "f32"], ["x", "f32"], ["z", "f32"]]],
+    "fuel": [83, [["sid", "var"], ["to", "var"]]],
+    "pilot": [84, [["sid", "var"], ["to", "var"]]]
   },
   "intents": {
     "chat": [10, [["text", "str"]]],
@@ -136,6 +138,8 @@
     "pdmg": [106, [["parts", "var"]]],
     "garage": [107, [["shop", "var"], ["in", "bool"]]],
     "crate": [108, [["day", "var"]]],
-    "shove": [109, [["to", "var"], ["dvx", "f32"], ["dvz", "f32"], ["x", "f32"], ["z", "f32"]]]
+    "shove": [109, [["to", "var"], ["dvx", "f32"], ["dvz", "f32"], ["x", "f32"], ["z", "f32"]]],
+    "fuel": [110, [["to", "var"]]],
+    "pilot": [111, [["to", "var"]]]
   }
 }

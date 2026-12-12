@@ -900,6 +900,8 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   // the fields' sheen's share: open grass (a low back-lit sun glows on it)
   s.grassy = (1.0 - g.rock) * (1.0 - g.forest) * (1.0 - g.snow) * (1.0 - g.bed);
   s.trail = g.trail;
+  // (the bare earth that isn't a way — a worn path, a yard: the rain's pools lie there, never on a track or a road)
+  float trodE = 0.0;
 #if defined(GC_BAKE) && defined(OTH_LOOK)
   // (the trodden ground — trodAt: a path worn to the earth down its ragged middle, a court worn in patches; the look's
   //  own track earth, a little paler and drier — no grass's shade or sheen on it)
@@ -914,13 +916,16 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
       s.under *= 1.0 - e; s.grassy *= 1.0 - e; s.flower *= 1.0 - e;
 #ifdef OTH_DIRT
       s.trail = max(s.trail, e); // (the worn earth is DIRT: the soil's relief, the rain's pools — dirtRelief.ts)
+      trodE = e;
 #endif
     }
   }
 #endif
   // the puddles' inputs: the bog (thick mud: water at any weather) and the ruts' pools' noise (filled by the rain)
   s.bog = max(smoothstep(0.8, 0.92, mud + (texture(uNoise, xz * 0.05).g - 0.5) * 0.3), mudPool);
-  s.pudN = pud && (s.trail > 0.2 || g.rock > 0.3) ? texture(uNoise, xz * 0.085).g + texture(uNoise, xz * 0.31).r * 0.16 : 0.0;
+  // (2026-12-12 — the user: "when rain, the road gets the dirt texture; only dirt places need it": the rain's pools, their
+  //  damp rims and rings on the dirt places — the worn paths, the yards — and flat rock; a track or a road only darkens)
+  s.pudN = pud && (trodE > 0.2 || (g.rock > 0.3 && g.trail < 0.2)) ? texture(uNoise, xz * 0.085).g + texture(uNoise, xz * 0.31).r * 0.16 : 0.0;
   s.dots = g.dots;
   s.shape = 0.0;
   return s;
@@ -1259,7 +1264,8 @@ void main() {
   //  whole screen measured +0.02 ms)
   if (gDirtF > 0.0) {
     lit = mix(lit, vec3(dot(lit, vec3(0.3, 0.4, 0.3))) * vec3(1.4, 1.38, 1.33), smoothstep(0.0, 0.5, gDirtS) * 0.85);
-    float wetHollow = uWet * gDirtF * smoothstep(0.8, 0.35, gDirtH);
+    // (on a way — no pools there, s.pudN 0 — the hollows only a little darker: a wet road, not a muddy one)
+    float wetHollow = uWet * gDirtF * smoothstep(0.8, 0.35, gDirtH) * (s.pudN > 0.0 ? 1.0 : 0.35);
     lit *= 1.0 - 0.2 * wetHollow;
     s.rough = mix(s.rough, 0.42, wetHollow);
   }
@@ -1287,7 +1293,8 @@ void main() {
 #ifdef TC_PUD
   if (false) {   // (?tcut=pud — pudOn declared above it: in the other arm the cut did not compile, 2026-11-11)
 #else
-  if ((uWet > 0.05 && pudOn > 0.2) || s.bog > 0.0) {
+  // (no pools where none can lie — a way: s.pudN 0 — the branch not taken)
+  if ((uWet > 0.05 && pudOn > 0.2 && s.pudN > 0.0) || s.bog > 0.0) {
 #endif
 #ifdef OTH_DIRT
     // (2026-12-09 — "rain on the ground is like a plane sheet": the water fills the HOLLOWS first — its edge ragged

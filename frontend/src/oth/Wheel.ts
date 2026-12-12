@@ -47,6 +47,8 @@ export const ICONS = {
   /** a spanner (REPAIR) */
   repair: 'M14.5 6.5a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3z M17 4.5l-2.5 2.5 2.5 2.5 2.5-2.5',
   kit: 'M3 9h18v10H3z M8 9V6h8v3 M3 13h18 M10 12v2 M14 12v2',
+  chute: 'M3 10a9 6 0 0 1 18 0z M3 10l9 10 M21 10l-9 10 M9 10l3 10 M15 10l-3 10',
+  can: 'M6 5h8l4 4v12H6z M8 5V2.5h4V5 M9.5 11.5l5 5 M14.5 11.5l-5 5',
   /** a steering wheel (the AUTOPILOT) */
   pilot: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M3.5 11 10 12 M14 12l6.5-1 M12 14v6.8',
   low: 'M12 2.5a2 2 0 1 0 0.01 0z M12 4.5v8.5 M7.5 13h9v8h-9z M10.5 15.5v3.5h3',

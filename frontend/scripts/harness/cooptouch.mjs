@@ -113,7 +113,7 @@ console.log('\n— 2 · a drop race\'s card: Accept —')
 {
   const r = await A.evaluate(() => window.__oth.coop.session.callEvent('drop').then(() => 'called', (e) => e.message))
   check(r === 'called', `Asha (the host) offers a drop race (${r})`)
-  await A.waitForFunction(() => document.querySelector('.oth-event.offer'), { timeout: 10000, polling: 200 }).catch(() => {})
+  await A.waitForFunction(() => document.querySelector('.oth-event.offer:not(.oth-solo)'), { timeout: 10000, polling: 200 }).catch(() => {})
   await sleep(600)
   const c = await sized(A, 'the offer\'s buttons', '.oth-event.on .oth-event-acts button', '.oth-event.on')
   await A.screenshot({ path: `${out}/2_offer.jpg`, quality: 75 })

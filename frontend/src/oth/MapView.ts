@@ -271,7 +271,7 @@ export class MapView {
       place(m, x)
       if (x === null) continue
       // (a region's tower and a repair shop are known from the start — on the map by name: here too)
-      const found = lm.found.has(l.id) || l.kind === 'shop' || !!this.o.regions?.ofTower(l.id), txt = found ? ICON[l.kind] : '?'
+      const found = lm.found.has(l.id) || (l.kind === 'shop' || l.kind === 'fuel') || !!this.o.regions?.ofTower(l.id), txt = found ? ICON[l.kind] : '?'
       if (m.textContent !== txt) { m.textContent = txt; m.classList.toggle('found', found) }
       if (!best || d < best.d) best = { l, d }
     }
@@ -279,7 +279,7 @@ export class MapView {
     const gd = this.o.guide, w = gd.waypoint
     place(this.wpMark, w ? at(bearing(w.x, w.z)) : null)
     if (w) this.near.innerHTML = `<b>◆</b> ${esc(w.name)} · ${fmtDist(gd.remaining)}`
-    else this.near.textContent = best ? `${lm.found.has(best.l.id) || best.l.kind === 'shop' || this.o.regions?.ofTower(best.l.id) ? best.l.name : '? Unexplored'} · ${fmtDist(best.d)}` : ''
+    else this.near.textContent = best ? `${lm.found.has(best.l.id) || (best.l.kind === 'shop' || best.l.kind === 'fuel') || this.o.regions?.ofTower(best.l.id) ? best.l.name : '? Unexplored'} · ${fmtDist(best.d)}` : ''
   }
 
   // ------------------------------------------------------------------------------------------------- the map
@@ -466,7 +466,7 @@ export class MapView {
       const R2 = this.o.regions, rv = R2?.reveal, ring = R2?.ring() ?? null
       for (const l of s.places) {
         const [x, y] = P(l.x, l.z)
-        const tower = !!R2?.ofTower(l.id), shop = l.kind === 'shop'
+        const tower = !!R2?.ofTower(l.id), shop = l.kind === 'shop' || l.kind === 'fuel'
         const found = s.found.has(l.id) || tower || shop
         if (!onMap(l, found) || this.o.lm.hidden(l)) continue
         let pop = 1

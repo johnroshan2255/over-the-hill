@@ -1,6 +1,7 @@
 import type { Locker, Resolved, VehicleSpec } from './drivetrain/spec'
 import { CLASS_DEFAULTS, curveTorque, resolveSpec, tyreRadius } from './drivetrain/spec'
 import { TYRE_KINDS } from './drivetrain/tyre'
+import { rangeMin } from './fuel'
 
 /**
  * THE GARAGE'S UPGRADES (2026-12-03 — docs/GARAGE.md; the user: "tire upgrade, power upgrade, engine upgrade, repair,
@@ -17,7 +18,7 @@ import { TYRE_KINDS } from './drivetrain/tyre'
  * is nothing for a car that came with it. Measured in the simulation for every car and level, as the game drives
  * (full aids, the off-road assist on): tests/upfeel.test.ts.
  */
-export type Part = 'engine' | 'gearbox' | 'suspension' | 'tyres' | 'brakes' | 'utility' | 'armour'
+export type Part = 'engine' | 'gearbox' | 'suspension' | 'tyres' | 'brakes' | 'utility' | 'armour' | 'mileage'
 
 export interface Level {
   name: string
@@ -148,6 +149,17 @@ export const PARTS: PartDef[] = [
       { name: 'Roll cage & armour', line: 'Crashes hit 60 % softer. +150 kg.', price: 1700, apply: (s) => { s.mass.kerb += 150 } },
     ],
   },
+  // MILEAGE (2026-12-12 — docs/PLAN_fuel_chute.md §5.2, the user: "a new upgrade option in the garage, mileage"): less
+  // petrol burnt a kilometre, then a bigger tank — a full tank's range (fuel.ts rangeMin)
+  {
+    id: 'mileage', name: 'Mileage', blurb: 'Less petrol burnt for every kilometre — and at the top a bigger tank: further between the pumps.',
+    levels: [
+      { name: 'Stock fuel system', line: 'As it left the factory.', price: 0 },
+      { name: 'Tuned injection', line: 'Burns 12 % less petrol.', price: 350, apply: (s) => { s.fuelUse = 0.88 } },
+      { name: 'Economy tune', line: 'Burns 25 % less petrol.', price: 800, apply: (s) => { s.fuelUse = 0.75 } },
+      { name: 'Long-range tank', line: 'Burns 25 % less, and a tank half as big again.', price: 1400, apply: (s) => { s.fuelUse = 0.75; s.tankScale = 1.5 } },
+    ],
+  },
 ]
 
 /** What each armour level leaves of a crash's force (Damage.ts `toughness`). */
@@ -203,7 +215,7 @@ export const notFor = (spec: VehicleSpec, p: Part, k: number): string | null => 
  * stop from 100 km/h (m, on asphalt as the game brakes — the ABS's own share in it); wheel travel (cm); TRACTION (0
  * open diffs, 0.5 lockers by hand in low range, 1 / 2 auto-lockers, 3 the pro ones); toughness (× a crash's force).
  */
-export interface CarNumbers { power: number; torque: number; weight: number; accel: number; topSpeed: number; roadGrip: number; offroad: number; stop: number; travel: number; traction: number; toughness: number }
+export interface CarNumbers { power: number; torque: number; weight: number; accel: number; topSpeed: number; roadGrip: number; offroad: number; stop: number; travel: number; traction: number; toughness: number; range: number }
 
 /** Which numbers each part moves (the garage shows those beside its levels). */
 export const PART_STATS: Record<Part, (keyof CarNumbers)[]> = {
@@ -214,6 +226,7 @@ export const PART_STATS: Record<Part, (keyof CarNumbers)[]> = {
   brakes: ['stop', 'roadGrip', 'offroad', 'accel'],
   utility: ['traction', 'offroad', 'accel', 'topSpeed'],
   armour: ['toughness', 'weight', 'accel', 'topSpeed'],
+  mileage: ['range'],
 }
 
 /** (the sheet resolved without its model: the wheels where its tyres put them — the garage has no model to measure) */
@@ -302,5 +315,7 @@ export function numbersOf(s: VehicleSpec, u: Upgrades | undefined, stock?: Vehic
     // (0.5: the car's own lockers, put in with low range (4) — the offroader's, the Gelände's)
     traction: auto + (R.drive.autoQuick ? 1 : 0) + (!auto && R.drive.lockers.some((l) => l !== 'centre') ? 0.5 : 0),
     toughness: 1 / ARMOUR[fitted(u, 'armour')],
+    // (minutes of ordinary driving on a full tank — fuel.ts)
+    range: rangeMin(s),
   }
 }

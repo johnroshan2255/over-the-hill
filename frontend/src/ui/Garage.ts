@@ -170,6 +170,7 @@ const STATS: Stat[] = [
   { k: 'travel', label: 'Wheel travel', fmt: (n) => `${n.travel} cm`, better: 1, bar: (n, M) => n.travel / M.travel, gain: (a, b) => `${signed(b.travel - a.travel, ' cm')} travel` },
   { k: 'traction', label: 'Traction', fmt: (n) => TRACTION[String(n.traction)] ?? '', better: 1, bar: (n) => (n.traction + 0.5) / 3.5, gain: (_a, b) => TRACTION[String(b.traction)] ?? '' },
   { k: 'weight', label: 'Weight', fmt: (n) => `${Math.round(n.weight)} kg`, better: -1, bar: (n, M) => n.weight / M.weight, gain: (a, b) => signed(b.weight - a.weight, ' kg') },
+  { k: 'range', label: 'Range', fmt: (n) => `${n.range} min`, better: 1, bar: (n) => n.range / 70, gain: (a, b) => `${signed((b.range / a.range - 1) * 100, ' %')} range` },
   { k: 'toughness', label: 'Toughness', fmt: (n) => `${Math.round(n.toughness * 100)} %`, better: 1, bar: (n) => n.toughness / 2.5, gain: (a, b) => `${signed((b.toughness / a.toughness - 1) * 100, ' %')} toughness` },
 ]
 const stat = (k: keyof CarNumbers): Stat => STATS.find((st) => st.k === k)!

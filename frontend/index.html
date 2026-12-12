@@ -265,10 +265,14 @@
       .oth-coins .k { display: inline-flex; align-items: center; gap: 3px; margin-left: 12px; color: #f4efe6; font-size: .82em; }
       .oth-coins .k svg { width: .95em; height: .95em; color: #f2a93b; }
       .oth-coins .k.none { opacity: .4; }
+      .oth-coins .k.p.none { display: none; }
       #drive .spd b { font-size: 48px; font-weight: 700; letter-spacing: 0; line-height: 1; }
       #drive .spd span { font-size: 15px; margin-left: 4px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; opacity: .8; }
       #drive .spd i { display: block; font-style: normal; font-size: 15px; font-weight: 700; letter-spacing: .14em; opacity: .85; }
       #drive .spd em { display: block; font-style: normal; font-size: 14px; font-weight: 600; letter-spacing: .14em; opacity: .7; }
+      #drive .spd .fuel { height: 4px; margin-top: 4px; background: rgba(244, 239, 230, .16); }
+      #drive .spd .fuel div { height: 100%; background: #f2a93b; transform-origin: 0 50%; }
+      #drive .spd .fuel.low div { background: #ff5a3c; animation: oth-blink 1s steps(2, start) infinite; }
       /* THE AUTOPILOT (Autopilot.ts): over the speed while a destination is set — O on a keyboard; amber while it drives */
       .oth-ap { display: none; margin: 0 0 6px auto; padding: 5px 12px 5px 10px; border: 0; border-left: 4px solid #a24dff; background: rgba(8, 8, 10, .62); color: #f4efe6; font: 700 15px 'Barlow Condensed', system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; pointer-events: auto; cursor: pointer; white-space: nowrap; }
       .oth-ap.show { display: block; }
@@ -658,6 +662,8 @@
          mark that points to the ring */
       .oth-event { position: fixed; right: calc(14px + env(safe-area-inset-right)); top: calc(136px + env(safe-area-inset-top)); z-index: 4; display: none; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 12px; width: 300px; padding: 6px 10px 6px 12px; background: rgba(8, 8, 10, .72); border-left: 4px solid rgba(244, 239, 230, .35); color: #f4efe6; font: 600 15px/1.25 'Barlow Condensed', system-ui; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; }
       .oth-event.on { display: grid; }
+      .oth-event-acts button:disabled { opacity: .45; cursor: default; }
+      .oth-event.oth-pump { top: calc(230px + env(safe-area-inset-top)); }
       .oth-event.mine { border-left-color: #f2a93b; }
       .oth-event b { font: 400 20px/1.1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .04em; white-space: nowrap; }
       .oth-event em { grid-row: 1 / span 2; grid-column: 2; align-self: center; font: 400 30px/1 'Anton', 'Barlow Condensed', sans-serif; font-style: normal; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
@@ -716,6 +722,9 @@
         body.touch .oth-event { top: calc(92px + env(safe-area-inset-top)); right: calc(68px + env(safe-area-inset-right)); }
         body.touch .oth-event-stand { top: calc(160px + env(safe-area-inset-top)); right: calc(68px + env(safe-area-inset-right)); }
         body.touch:has(.oth-event.on) .oth-door span { top: 100%; left: 50%; right: auto; transform: translateX(-50%); margin: 3px 0 0; }
+        /* (the pump's and the parachute's cards — Pumps.ts, Chute.ts: under the toasts' line (64–99 px: a place found
+           as you drive in covered their titles), over an event's card while you stand in the circle — 2026-12-12) */
+        body.touch .oth-event.oth-pump { top: calc(100px + env(safe-area-inset-top)); z-index: 5; }
       }
       /* THE MISSION TITLE (oth/Events.ts — GTA San Andreas': the race's name as it starts, "RACE WON! +300 ◆" as it ends) */
       .oth-event-splash { position: fixed; left: 50%; top: 22vh; transform: translateX(-50%); z-index: 9; display: none; flex-direction: column; align-items: center; gap: 4px; color: #f4efe6; text-align: center; text-transform: uppercase; pointer-events: none; animation: oth-splash-in .35s ease-out; }

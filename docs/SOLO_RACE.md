@@ -12,7 +12,7 @@ and is hooked into `main.ts` (the frame, the map's marks, the GPS).
 - **The offer.** Now and then while you drive, the event card shows at the top right, for example:
   **TIME RACE · to Copper Mine · 1.9 km**, *"+250 ◆ if you're there in 3:25 — accept?"*, with Accept and Decline. Y or
   a tap accepts. N or ✕ declines. Left unanswered, it goes after 20 s. Declining costs nothing.
-- **When.** The first offer comes ~2 min into the game, then 4–7 min after the last one ended. The wait only counts
+- **When.** The first offer comes at random 6–10 min into the game, then 12–20 min after the last one ended (2026-12-12 — co-op's one clock; it was ~2 min, then 4–7). The wait only counts
   down while one could be offered: driving your car, with nothing else on (not the tour, a menu, the map, the garage,
   a ladder or the plane).
 - **Accepted.** The clock starts at once ("go"). The place becomes the GPS's waypoint, a diamond on the map and the

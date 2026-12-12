@@ -13,7 +13,8 @@ import { group, Groups } from '../physics/PhysicsWorld'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import DAMAGE from '../../../proto/damage.json'
 import { DAMAGE_ON } from './Damage'
-import { SeatMove, sitAt, doorStand, seatWorld, type SeatCar, type SeatSpot } from './Seats'
+import { ChuteFlight, type ChuteInput } from './Chute'
+import { SeatMove, sitAt, doorStand, driverSpot, seatWorld, type SeatCar, type SeatSpot } from './Seats'
 /** smoothstep, 0 … 1 */
 /** His car's weight as a tow rope feels it (kg — the line drags it: Companion.towed) */
 const TOW_MASS = 1900
@@ -114,7 +115,7 @@ export interface CompanionSeats { car: SeatCar; seats: SeatSpot[]; speed: number
 
 /** foot · boarding (walking to your door) · climbing (in by the clip) · passenger · alighting (out by the clip) ·
  *  toCar (to his own) · car · waiting (you flew off without him) */
-type Mode = 'foot' | 'boarding' | 'climbing' | 'passenger' | 'alighting' | 'toCar' | 'car' | 'waiting'
+type Mode = 'foot' | 'boarding' | 'climbing' | 'passenger' | 'alighting' | 'toCar' | 'carIn' | 'car' | 'carOut' | 'waiting' | 'chute'
 
 /** A FRIEND who walks and rides with you, or an ENEMY who comes after you (the setting — SETTINGS › PLAY). */
 export type CompanionKind = 'friend' | 'enemy'
@@ -253,6 +254,8 @@ export class Companion {
   private real = 0
   private readonly lastMe = new GFX.Vector3(NaN, 0, 0)
   private boardT = 0
+  /** (how long his own door's clip has played — carIn / carOut) */
+  private doorT = 0
   // his car: where it stands / goes, its body
   private carOn = false
   private readonly carP = new GFX.Vector3()
@@ -322,6 +325,8 @@ export class Companion {
     kind: CompanionKind,
     /** the Kestrel's door clips (fight.py SET=plane): in and out of its co-pilot's seat as you are */
     planeUrl?: string,
+    /** the parachute's clips (fight.py SET=chute): his jump with you */
+    chuteUrl?: string,
   ) {
     this.hero = new Character(map, physics, atmos, shadow, farGrid)
     this.hero.leads = false
@@ -351,6 +356,7 @@ export class Companion {
     void this.hero.load(charUrl).then(() => {
       scene.add(this.hero.root, this.hero.shadowMesh); this.ready = true; this.setKind(this.kind)
       if (planeUrl) void this.hero.loadClips(planeUrl)
+      if (chuteUrl) void this.hero.loadClips(chuteUrl)
     })
   }
 
@@ -407,6 +413,60 @@ export class Companion {
     this.real = 1
     this.lastMe.copy(this.hero.pos)
     this.placed = true
+  }
+
+  // ---------------------------------------------------------------------------------------- THE PARACHUTE
+  /** HIS JUMP (docs/PLAN_fuel_chute.md §6.2 — "the companion jumps with you"): out of his door a moment after yours,
+   *  his own parachute; he opens when you do (or by himself), flies after you to a few metres beside you and lands
+   *  there; main.ts draws his canopy (`chute`). */
+  readonly chute = new ChuteFlight()
+  private chuteIn: ChuteInput = { turn: 0, fwd: 0, open: false }
+  private chuteLand = false
+  /** In the plane with you, in the air: he jumps too (false: he isn't aboard). */
+  jump(p: GFX.Vector3, v: GFX.Vector3, heading: number): boolean {
+    if (this.mode !== 'passenger' || !this.aboard?.plane) return false
+    this.move?.cancel(); this.move = null
+    this.aboard = null
+    this.hero.steer = null
+    this.hero.stage(p.x, p.y, p.z, heading)
+    this.hero.play('chute_fall', { fade: 0.2 })
+    this.chute.start(p, v, heading)
+    this.chuteLand = false
+    this.mode = 'chute'
+    return true
+  }
+  get chuting(): boolean { return this.mode === 'chute' }
+  /** (each frame, main.ts) his flight after yours: `you` your flight (null: you're down) — toward a point 9 m to
+   *  your right, opened when you open. */
+  chuteStep(dt: number, you: ChuteFlight | null): void {
+    if (this.mode !== 'chute') return
+    const c = this.chute, h = this.hero
+    if (c.phase !== 'landed') {
+      const yp = you?.p ?? this.host.pos(), yh = you?.heading ?? c.heading
+      const tx = yp.x + Math.cos(yh) * 9, tz = yp.z - Math.sin(yh) * 9
+      const want = Math.atan2(-(tx - c.p.x), -(tz - c.p.z))
+      let dh = want - c.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh))
+      const d = Math.hypot(tx - c.p.x, tz - c.p.z)
+      const I = this.chuteIn
+      I.turn = d > 4 ? Math.max(-1, Math.min(1, dh * 1.5)) : 0
+      I.fwd = d > 40 ? 1 : d < 8 ? -1 : 0
+      I.open = !you || you.phase !== 'fall'
+      c.step(dt, I, this.ground(c.p.x, c.p.z, c.p.y + 2))
+      h.pos.copy(c.p)
+      h.heading = c.heading
+      if (c.phase === 'open' && h.playing === 'chute_fall') h.play('chute_hang', { fade: 0.6 })
+      return
+    }
+    if (!this.chuteLand) {
+      this.chuteLand = true
+      const x0 = c.p.x, z0 = c.p.z, hd = c.heading
+      h.stage(x0, c.p.y, z0, hd)
+      h.play('chute_land', { fade: 0.15, then: () => {
+        const tr = h.travel(), cs = Math.cos(hd), sn = Math.sin(hd)
+        this.standAt(x0 + tr.dx * cs + tr.dz * sn, z0 - tr.dx * sn + tr.dz * cs, hd + tr.yaw)
+        this.mode = 'foot'
+      } })
+    }
   }
 
   /** H: come here / get in with me. */
@@ -540,8 +600,26 @@ export class Companion {
     this.mode = 'foot'
   }
 
-  /** Out of his car by its door (it stays parked). */
-  private leaveCar(): void {
+  /** HIS OWN CAR'S DRIVER'S SEAT as a seat (2026-12-12 — in and out by its door's clip, as yours: SeatMove). */
+  private ownSeat(): { car: SeatCar; spot: SeatSpot } | null {
+    const m = this.car.model, spot = m ? driverSpot(m) : null
+    return spot && this.carOn ? { car: { root: this.car.root, setDoor: (k, v) => this.car.setDoor(k, v) }, spot } : null
+  }
+  /** Out of his car by its door (it stays parked) — `clip`: climbed out by the door's clip (he's stopped, nothing
+   *  pressing): the car's driver's door swung with his hand (SeatMove), on foot by it at its end. */
+  private leaveCar(clip = false): void {
+    const own = clip && this.hero.has('car_exit') ? this.ownSeat() : null
+    if (own) {
+      this.carSpeed = 0
+      this.mode = 'carOut'
+      this.doorT = 0
+      this.move = new SeatMove(this.hero, own.car, own.spot, 'exit', (x, z, y) => this.ground(x, z, y), (at) => {
+        if (this.mode !== 'carOut') return
+        if (at) this.standAt(at.x, at.z, at.heading)
+        this.mode = 'foot'
+      })
+      return
+    }
     const s = this.car.driverSeat
     if (s) {
       this.v.copy(s.door).applyQuaternion(this.carQ).add(this.carP)
@@ -642,7 +720,9 @@ export class Companion {
   /** Into his car (he's at its door): onto your way at its nearest point. */
   private intoCar(): void {
     this.hero.steer = null
-    this.hero.hide()
+    this.move = null
+    // (in by the door's clip: sat already — else in at once, sat at the wheel next — poseCar)
+    if (!this.hero.seated) this.hero.hide()
     this.mode = 'car'
     this.carSpeed = 0
     let best = Infinity, bi = 0
@@ -672,7 +752,7 @@ export class Companion {
     //  was sat in it from wherever he'd been left: you in the plane without him, he stays where he is — he comes to
     //  its door when it's down and stopped near him, or to you once you're out)
     const flyingOff = !H.onFoot() && !!H.seats()?.plane && !this.aboard
-    if (!Number.isNaN(this.lastYou.x) && this.lastYou.distanceTo(you) > 150 && this.mode !== 'passenger' && this.mode !== 'climbing' && this.mode !== 'alighting' && !flyingOff) {
+    if (!Number.isNaN(this.lastYou.x) && this.lastYou.distanceTo(you) > 150 && this.mode !== 'passenger' && this.mode !== 'climbing' && this.mode !== 'alighting' && this.mode !== 'chute' && !flyingOff) {
       if (this.mode === 'car') this.carOn = false
       this.join()
     }
@@ -751,6 +831,7 @@ export class Companion {
         m.step()
         break
       }
+      case 'chute': break
       case 'passenger': {
         if (H.onFoot()) { this.alight(); break }
         if (!S) { this.outOfYours(); this.mode = 'toCar'; break }
@@ -787,20 +868,44 @@ export class Companion {
         if (!this.carOn || this.carP.distanceTo(this.hero.pos) > 80) this.bringCar()
         const ds = this.car.driverSeat
         if (!ds) break
-        this.v.copy(ds.door).applyQuaternion(this.carQ).add(this.carP)
+        // (to where the door's clip begins — in by it, as you get in: SeatMove; no clip: by the door, in at once)
+        const own = this.hero.has('car_enter') ? this.ownSeat() : null
+        if (own) { const st = doorStand(this.hero, own.car, own.spot); this.v.set(st.x, 0, st.z) }
+        else this.v.copy(ds.door).applyQuaternion(this.carQ).add(this.carP)
         const d = Math.hypot(this.v.x - this.hero.pos.x, this.v.z - this.hero.pos.z)
-        if (d < 0.9) { this.intoCar(); break }
-        this.steerTo(this.v.x, this.v.z, d > 3 ? 4.6 : 1.7, dt)
+        if (d < (own ? 0.45 : 0.9) || (own && d < 1.5 && this.boardT > 6)) {
+          if (own) {
+            this.endGlide()
+            this.mode = 'carIn'
+            this.doorT = 0
+            this.move = new SeatMove(this.hero, own.car, own.spot, 'enter', (x, z, y) => this.ground(x, z, y), () => { if (this.mode === 'carIn') this.intoCar() })
+          } else this.intoCar()
+          break
+        }
+        // (held up short of it a while — a wheel, a strut: counted, then in from that near)
+        if (d < 1.5) this.boardT += dt; else this.boardT = 0
+        this.steerTo(this.v.x, this.v.z, d > 3 ? 4.6 : 1.4, dt)
+        break
+      }
+      case 'carIn': case 'carOut': {
+        // (in or out by his own door: the clip's own time — his car held where it stands; never more than 5 s: then
+        //  done at once, wherever the clip had got to)
+        const m = this.move
+        this.doorT += dt
+        if (m && !m.done && this.doorT > 5) { m.cancel(); this.move = null; if (this.mode === 'carOut') this.leaveCar(); else this.intoCar(); break }
+        if (!m || m.done) { this.move = null; if (this.mode === 'carIn') this.intoCar(); else if (this.mode === 'carOut') this.mode = 'foot'; break }
+        this.carSpeed = 0
+        m.step()
         break
       }
       case 'car': {
         // (his car's way is made in the physics' own steps — `fixed`)
         // (his engine has died under him: out he gets)
-        if (this.car.damage?.dead && this.carSpeed < 0.5) { this.leaveCar(); break }
+        if (this.car.damage?.dead && this.carSpeed < 0.5) { this.leaveCar(true); break }
         // (you got out and he's pulled up: he gets out)
         // (… or stopped where a knock left him, your way not taken again yet — he sat in it for good: compram.mjs)
         if (this.joinK >= 1) this.fromKnock = false
-        if (H.onFoot() && this.carSpeed < 0.5 && (this.joinK >= 1 || (this.fromKnock && this.knockT <= 0 && (!this.sim || Math.abs(this.sim.speed) < 0.5)))) { this.leaveCar(); break }
+        if (H.onFoot() && this.carSpeed < 0.5 && (this.joinK >= 1 || (this.fromKnock && this.knockT <= 0 && (!this.sim || Math.abs(this.sim.speed) < 0.5)))) { this.leaveCar(true); break }
         // (you in the plane, stopped on the ground near him: he pulls up, gets out and comes to its door)
         if (inPlane && !hostile && S && this.carSpeed < 0.5) { this.leaveCar(); if (this.canBoard(S)) this.board(); else this.mode = 'waiting' }
         break
@@ -1879,7 +1984,9 @@ export class Companion {
     const hero = this.hero
     if (!hero.visible) return
     this.animDt += dt
-    const every = this.kind === 'enemy' && this.camDist < 40 ? 1 : !this.inView ? 0 : this.camDist < 30 ? 1 : this.camDist < 80 ? 2 : 4
+    // (a door's clip — in or out of a car, his or yours — moves on out of view too, every 8th: frozen, it never ended and
+    //  he was left in it — 2026-12-12)
+    const every = this.kind === 'enemy' && this.camDist < 40 ? 1 : !this.inView ? ((this.move && !this.move.done) || this.mode === 'chute' ? 8 : 0) : this.camDist < 30 ? 1 : this.camDist < 80 ? 2 : 4
     if ((every && ++this.animN >= every) || hero.isDown) { hero.update(this.animDt); this.animDt = 0; this.animN = 0 }
     else if (!hero.seated) { hero.root.position.copy(hero.pos); hero.root.updateMatrixWorld(true) }
   }

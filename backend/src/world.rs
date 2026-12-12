@@ -336,6 +336,11 @@ pub enum Ev<'a> {
     Fix { sid: u32, to: u32 },
     /// Player `sid`'s car shoved yours (proto `Shove`) — to the shoved one alone.
     Shove { sid: u32, dvx: f32, dvz: f32, x: f32, z: f32 },
+    /// Player `sid` poured a petrol can into your car (proto `Fuel`) — to its owner alone.
+    Fuel { sid: u32, to: u32 },
+    /// Player `sid`'s plane: player `to` (one who sat in it) has the controls now — its pilot jumped or dropped out in
+    /// the air (proto `Pilot`, or their leaving). The others aboard sit in `to`'s plane from now (their `Seat`s told too).
+    Pilot { sid: u32, to: u32 },
     /// THE SESSION'S HOST now (GTA Online's): the world's owner while they're in it, else whoever has been in longest —
     /// only they set the hour and the weather (`sky`). Told on joining and whenever it changes.
     Host { sid: u32 },
@@ -943,6 +948,10 @@ impl World {
     }
 
     fn leave(&mut self, sid: u32) {
+        // (flying when they went: the controls to one of those aboard — before their seats are emptied)
+        if self.ent(sid, 0).is_some_and(|e| e.kind == proto::KIND_PLANE) {
+            self.hand_over(sid, 0);
+        }
         if let Some(m) = self.members.remove(&sid) {
             if m.fight.hp < weapons::specs().health || m.fight.down_until.is_some() {
                 self.lost.insert(m.pid, (m.fight, Instant::now()));
@@ -1104,6 +1113,27 @@ impl World {
         }
         for e in &evs {
             self.all(e);
+        }
+    }
+
+    /// THE CONTROLS HANDED ON (docs/PLAN_fuel_chute.md §6.2 — the user: "while flying the one who drives leaves, the
+    /// other gets control: randomly if 4 are there, if 2 the next one gets it"): those sat in `sid`'s plane — `to` if
+    /// it is one of them, else one at random — the new pilot, told to all; the rest moved into the new pilot's plane at
+    /// the seats they had (they're distinct; the new pilot's own seat freed). Nobody aboard: nothing.
+    fn hand_over(&mut self, sid: u32, to: u32) {
+        let mut aboard: Vec<(u32, u8)> = self.members.iter().filter_map(|(o, m)| m.seat.filter(|(t, _)| *t == sid).map(|(_, s)| (*o, s))).collect();
+        if aboard.is_empty() {
+            return;
+        }
+        aboard.sort_unstable();
+        let pick = if aboard.iter().any(|(o, _)| *o == to) { to } else { aboard[rand::random::<u32>() as usize % aboard.len()].0 };
+        self.all(&Ev::Pilot { sid, to: pick });
+        for (o, s) in aboard {
+            let (seat, there) = if o == pick { (None, 0) } else { (Some((pick, s)), pick) };
+            if let Some(m) = self.members.get_mut(&o) {
+                m.seat = seat;
+            }
+            self.all(&Ev::Seat { sid: o, to: there, seat: if there == 0 { 0 } else { s } });
         }
     }
 
@@ -1717,6 +1747,23 @@ impl World {
                     return Err("no such car".into());
                 }
                 self.others(sid, &Ev::Fix { sid, to });
+                Ok(())
+            }
+            ClientMsg::Pilot { to } => {
+                self.hand_over(sid, to);
+                Ok(())
+            }
+            ClientMsg::Fuel { to } => {
+                if to == sid || !self.members.contains_key(&to) {
+                    return Ok(());
+                }
+                // (by that car: the giver's pose within 15 m of the other's — the poses lag a little behind the games)
+                if let (Some(me), Some(them)) = (self.ent(sid, 0), self.ent(to, 0)) {
+                    if (me.p[0] - them.p[0]).hypot(me.p[2] - them.p[2]) > 15.0 {
+                        return Ok(());
+                    }
+                }
+                self.to(to, &Ev::Fuel { sid, to });
                 Ok(())
             }
             ClientMsg::Shove { to, dvx, dvz, x, z } => {
@@ -2665,6 +2712,89 @@ mod tests {
         let _ = events(&mut rb);
         act(&mut w, a, shove(b, 2.0)).unwrap();
         assert!(events(&mut rb).iter().any(|e| e["t"] == "shove"));
+    }
+
+    #[test]
+    fn the_pilot_jumps_and_one_aboard_takes_the_controls() {
+        let mut w = world();
+        let (a, _ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let (c, _rc) = join(&mut w, "c");
+        let (d, _rd) = join(&mut w, "d");
+        let fly = |w: &mut World| {
+            let plane = Entity::new(0, proto::KIND_PLANE, proto::FLAG_TELEPORT, [5000.0, 140.0, -1600.0], [0.0, 0.0, 0.0, 1.0]);
+            w.handle(Cmd::Pose { sid: a, t: 0, ents: vec![plane], at: Instant::now() });
+        };
+        fly(&mut w);
+        // TWO ABOARD: the other one, always
+        on_foot(&mut w, b, 5004.0, -1600.0);
+        act(&mut w, b, ClientMsg::Seat { to: a, seat: 1 }).unwrap();
+        let _ = events(&mut rb);
+        act(&mut w, a, ClientMsg::Pilot { to: 0 }).unwrap();
+        let ev = events(&mut rb);
+        assert!(ev.iter().any(|e| e["t"] == "pilot" && e["sid"] == a && e["to"] == b), "{ev:?}");
+        assert_eq!(w.members[&b].seat, None, "the new pilot sits in no one's plane");
+        // FOUR ABOARD: one of the three at random — the others into the new pilot's plane at the seats they had
+        let mut picked = std::collections::HashSet::new();
+        for _ in 0..40 {
+            fly(&mut w);
+            for (i, (p, seat)) in [(b, 1), (c, 2), (d, 3)].into_iter().enumerate() {
+                on_foot(&mut w, p, 5004.0, -1600.0 + i as f32);
+                act(&mut w, p, ClientMsg::Seat { to: a, seat }).unwrap();
+            }
+            let _ = events(&mut rb);
+            act(&mut w, a, ClientMsg::Pilot { to: 0 }).unwrap();
+            let ev = events(&mut rb);
+            let to = ev.iter().find(|e| e["t"] == "pilot").map(|e| e["to"].as_u64().unwrap() as u32).unwrap();
+            picked.insert(to);
+            for (p, seat) in [(b, 1u8), (c, 2), (d, 3)] {
+                let want = if p == to { None } else { Some((to, seat)) };
+                assert_eq!(w.members[&p].seat, want, "{p} after {to} took the controls");
+                assert!(ev.iter().any(|e| e["t"] == "seat" && e["sid"] == p), "everyone told where {p} sits");
+            }
+            for p in [b, c, d] { w.members.get_mut(&p).unwrap().seat = None; }
+        }
+        assert_eq!(picked.len(), 3, "at random among the three: {picked:?} over 40 jumps");
+        // named: that one; nobody aboard: nothing
+        for (p, seat) in [(b, 1), (c, 2)] { act(&mut w, p, ClientMsg::Seat { to: a, seat }).unwrap(); }
+        let _ = events(&mut rb);
+        act(&mut w, a, ClientMsg::Pilot { to: c }).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "pilot" && e["to"] == c));
+        assert_eq!(w.members[&b].seat, Some((c, 1)));
+        w.members.get_mut(&b).unwrap().seat = None;
+        act(&mut w, a, ClientMsg::Pilot { to: 0 }).unwrap();
+        assert!(!events(&mut rb).iter().any(|e| e["t"] == "pilot"));
+        // THE PILOT DROPPED OUT in the air (their game gone): the same, by the server
+        fly(&mut w);
+        for (p, seat) in [(b, 1), (c, 2)] { on_foot(&mut w, p, 5004.0, -1600.0); act(&mut w, p, ClientMsg::Seat { to: a, seat }).unwrap(); }
+        let _ = events(&mut rb);
+        w.leave(a);
+        let ev = events(&mut rb);
+        let to = ev.iter().find(|e| e["t"] == "pilot").map(|e| e["to"].as_u64().unwrap() as u32);
+        assert!(to == Some(b) || to == Some(c), "{ev:?}");
+        let other = if to == Some(b) { c } else { b };
+        assert_eq!(w.members[&other].seat.map(|s| s.0), to);
+    }
+
+    #[test]
+    fn a_petrol_can_goes_to_its_car_alone() {
+        let mut w = world();
+        let (a, _ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let (_c, mut rc) = join(&mut w, "c");
+        on_foot(&mut w, a, 0.0, 0.0);
+        on_foot(&mut w, b, 4.0, 0.0);
+        let _ = (events(&mut rb), events(&mut rc));
+        act(&mut w, a, ClientMsg::Fuel { to: b }).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "fuel" && e["sid"] == a && e["to"] == b));
+        assert!(!events(&mut rc).iter().any(|e| e["t"] == "fuel"));
+        // (quietly dropped: oneself, nobody, a car 60 m off)
+        act(&mut w, a, ClientMsg::Fuel { to: a }).unwrap();
+        act(&mut w, a, ClientMsg::Fuel { to: 999 }).unwrap();
+        on_foot(&mut w, b, 60.0, 0.0);
+        let _ = events(&mut rb);
+        act(&mut w, a, ClientMsg::Fuel { to: b }).unwrap();
+        assert!(!events(&mut rb).iter().any(|e| e["t"] == "fuel"));
     }
 
     #[test]

@@ -83,15 +83,17 @@ start is a short fade), never the course it ran last.
 | `run` | the course's limit | Through the boxes in order. The standings are told once a second (`standing`: boxes passed, and how near the next). |
 | `done` | 10 s | The result card: the places, the times, the pay. |
 
-- **Fewer than two accept: no race** (`off`, `few`). The next offer comes 4 minutes later (the rules' `retryTicks`).
+- **Fewer than two accept: no race** (`off`, `few`). The next event — of any kind — comes 12–20 minutes later.
 - **Leaving the room** mid-race drops you out. The race goes on for the rest.
 - **It ends** when everyone in it has finished, **45 s after the winner** (`endAfterFirstTicks`), or at the course's
   limit.
 
-**When.** In a public room it is offered by itself on its own clock: the first **5 minutes** after the room first
-holds two players (the other events' first comes at 2), then **every 6–10 minutes** (`everyMinTicks` …
-`everyMaxTicks`) from the end of the last. It is never offered during another event, and never within **2 minutes**
-of one, either side (`apartTicks`): when one of them ends, the other's clock is pushed out to at least that.
+**When** (2026-12-12 — the user: "events start too soon, like 1 min each break … it must come randomly"). Since then
+ONE CLOCK runs every event of a public room, the drop race one of the kinds it draws (never the kind run last): the
+first at random **6–10 minutes** after the room first holds two players (`firstTicks` + up to `firstSpreadTicks`),
+then at random **12–20 minutes after the last one ended** — run, or called to nobody (`gapTicks` ± `gapJitterTicks`,
+docs/EVENTS.md). Never two at once: nothing is offered while one is on. (Before: its own clock, every 6–10 minutes,
+only 2 minutes apart from the others' — which came every 8 and 4 minutes after a call nobody came to.)
 In a session of one's own, only the HOST offers one (ONLINE › START AN EVENT › DROP RACE).
 
 ## The pay
@@ -116,7 +118,6 @@ won") stays the four original kinds: a fifth would take it from those who have i
 {
   "id": "drop", "name": "Drop race",
   "offerTicks": 400, "gatherTicks": 60, "endAfterFirstTicks": 900,
-  "firstTicks": 6000, "everyMinTicks": 7200, "everyMaxTicks": 12000, "apartTicks": 2400,
   "boxEvery": 125, "boxMin": 100, "boxMax": 150, "bendDeg": 30, "finishClear": 60, "passSlack": 4,
   "gateWidth": 7.6, "gateHeight": 6, "gateDepth": 1.2,
   "pay": [300, 100, 50], "finishPay": 25,

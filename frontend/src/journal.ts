@@ -20,6 +20,11 @@ export interface Journal {
   /** REPAIR KITS carried (2026-11-29 — the user: "when the car is damaged too much the user can buy a repair kit and
    *  use it"): bought and used from the action wheel, anywhere — KIT */
   kits?: number
+  /** PETROL CANS carried (2026-12-12 — docs/PLAN_fuel_chute.md §5.3): a quarter tank each, bought at a pump — CAN */
+  cans?: number
+  /** A PARACHUTE carried (2026-12-12 — docs/PLAN_fuel_chute.md §6.1): bought at an airstrip, one at a time, used up by
+   *  a jump — CHUTE */
+  chutes?: number
   /** THE GARAGE'S UPGRADES (2026-12-03 — docs/GARAGE.md): each car's parts, fitted and bought (gameplay/vehicle/upgrades.ts). */
   upgrades?: Record<string, Upgrades>
 }
@@ -31,6 +36,12 @@ export const PAINT_PRICE = 150
 /** A REPAIR KIT: its price (◆) and how many can be carried. A shop mends for what the damage costs — cheaper for a
  *  scrape; a kit is a flat price, anywhere: worth it when the car is badly hurt or far from a shop. */
 export const KIT = { price: 200, carry: 3 } as const
+/** A PETROL CAN (2026-12-12 — the user: "5 petrol cans at most a player, 50 each"): a quarter of the tank. */
+export const CAN = { price: 50, carry: 5, share: 0.25 } as const
+
+/** A PARACHUTE (2026-12-12 — the user: "only a parachute user can get out [of a flying plane]"): bought at an
+ *  airstrip's circle; one carried. */
+export const CHUTE_BUY = { price: 150, carry: 1 } as const
 
 /** What finding things pays. */
 export const REWARD = { place: 60, camp: 30, hidden: 100, tower: 250, tow: 25 } as const
@@ -53,16 +64,16 @@ export function loadJournal(): Journal {
     if (j && j.v === 1) {
       const upgrades: Record<string, Upgrades> = {}
       for (const [car, u] of Object.entries(j.upgrades ?? {})) { const c = cleanUpgrades(u); if (Object.keys(c).length) upgrades[car] = c }
-      return { v: 1, coins: j.coins | 0, paints: j.paints ?? [], totals, cars: j.cars ?? [], kits: Math.max(0, Math.min(KIT.carry, j.kits ?? 0) | 0), upgrades }
+      return { v: 1, coins: j.coins | 0, paints: j.paints ?? [], totals, cars: j.cars ?? [], kits: Math.max(0, Math.min(KIT.carry, j.kits ?? 0) | 0), cans: Math.max(0, Math.min(CAN.carry, j.cans ?? 0) | 0), chutes: Math.max(0, Math.min(CHUTE_BUY.carry, j.chutes ?? 0) | 0), upgrades }
     }
   } catch {
     /* (fresh) */
   }
   // A NEW PLAYER'S (a first game, or a NEW GAME — save.ts erases the journal): ◆ 100 and two repair kits in the boot
   // (2026-12-11, the user: "for the new game give them 2 repair kits and 100 money")
-  return { v: 1, coins: NEW_COINS, paints: [], kits: NEW_KITS }
+  return { v: 1, coins: NEW_COINS, paints: [], kits: NEW_KITS, cans: NEW_CANS }
 }
-export const NEW_COINS = 100, NEW_KITS = 2
+export const NEW_COINS = 100, NEW_KITS = 2, NEW_CANS = 1
 
 export function saveJournal(j: Journal): void {
   try {

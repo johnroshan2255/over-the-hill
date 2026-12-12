@@ -12,7 +12,7 @@ set -u
 OUT=${1:?usage: coopsuite.sh <out> [tests…]}; shift
 FE=$(cd "$(dirname "$0")/../.." && pwd); BE=$(cd "$FE/../backend" && pwd)
 SERVER=$BE/target/release/overhill-server; [ -x "$SERVER.exe" ] && SERVER=$SERVER.exe
-TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(coopsession coopmenu coophost coopcrate coopgarage coophill coopkeepdamage coopplane coopplanedrop coopplane4 coopwalkcar coopwreck cooptouch coopstrangers coopsurvey coopevent coopdrop udpcheck skysync towtest winchtest compwinch coop posejump coopram coopram4 coopall:3600)
+TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(coopsession coopmenu coophost coopcrate coopgarage coophill coopkeepdamage coopplane coopplanedrop coopplane4 coopwalkcar coopwreck cooptouch coopstrangers coopsurvey coopevent coopdrop udpcheck skysync towtest winchtest compwinch coop posejump coopram coopram4 coopdoor coopvanish coopfuel coopchute coopall:3600)
 OWN=" coopall coopdrop coopevent coopstrangers coopsurvey udpcheck "
 mkdir -p "$OUT"
 # (macOS has no coreutils `timeout`: perl's alarm does the same — the test killed after its seconds)

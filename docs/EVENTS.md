@@ -17,8 +17,7 @@ read. Every time is a whole number of the server's 20 Hz ticks.
 | DROP RACE | `events/DROP.md` | OFFERED, not called: who accepts is brought to a start grid; first to a place through a box every ~125 m (2026-11-30) |
 | CONVOY | `events/CONVOY.md` | one road to a place, driven TOGETHER: the most seconds within 40 m of another car, and there; the convoy that arrives whole paid more (2026-12-01) |
 
-The DROP RACE is the odd one: it keeps **its own clock** (5 minutes after the second player, then every 6–10 minutes,
-never within 2 minutes of another event), is **entered by accepting a card** (Y / a tap — no ring), its accepters are
+The DROP RACE is the odd one: (since 2026-12-12 on the one clock with the rest, one of the kinds it draws) it is **entered by accepting a card** (Y / a tap — no ring), its accepters are
 **put on a grid** at the start, and **only who gets there is paid** (300 / 100 / 50, 25 a finisher). Its rules are its
 spec's: what follows is the other five's, unless the spec says otherwise.
 
@@ -32,8 +31,13 @@ CONVOY — the other one offered for it — was built beside it on 2026-12-01 as
 players' own poses (the same poses everyone is drawn from) and says the result. A game only shows it — the marker, the
 ring, the countdown, the standings, the card — and says "I'm in" when its player stands in the start ring.
 
-**When.** In a PUBLIC session, by itself: the first event 2 minutes after the room first holds two players, then one
-every 8 minutes (± 1) from the last one's end; never the kind that ran last. In a session of your own (invite-only,
+**When** (2026-12-12 — the user: "events start too soon, like 1 min each break; it must come randomly … if anyone of a
+room is in an event, don't show another, and none can be started by hand"). In a PUBLIC session, by itself, on ONE
+CLOCK for every kind (the drop race one of them): the first at random **6–10 minutes** after the room first holds two
+players, then at random **12–20 minutes after the last one ended** — run, or called to nobody; never the kind that ran
+last; never two at once (nothing called, offered or started by the host while one is on — the server refuses it, the
+pause menu's START AN EVENT greyed). Before: 2 minutes, then every 8 ± 1, 4 minutes after a call nobody came to, and the
+drop race on a clock of its own only 2 minutes from the others' — something on the screen every few minutes. In a session of your own (invite-only,
 friends) there are none unless the HOST calls one (the pause menu's ONLINE › SESSION › START AN EVENT). While the
 server drains for a restart, none is called.
 
@@ -176,10 +180,10 @@ and public event as well".*
 ```json
 {
   "tickHz": 20,
-  "firstTicks": 2400,
-  "gapTicks": 9600,
-  "gapJitterTicks": 1200,
-  "retryTicks": 4800,
+  "firstTicks": 7200,
+  "firstSpreadTicks": 4800,
+  "gapTicks": 19200,
+  "gapJitterTicks": 4800,
   "callTicks": 1200,
   "allInTicks": 60,
   "countTicks": 100,

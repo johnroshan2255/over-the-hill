@@ -45,6 +45,8 @@ export interface Landmark {
     | 'airstrip' | 'ghost' | 'ruin' | 'ranger' | 'garage' | 'shelter' | 'hamlet' | 'research' | 'dock' | 'wreck'
     // (2026-11-28 — docs/PLAN_explore.md §5: the REPAIR SHOPS, GTA's Los Santos Customs — Locations.shop, Shops.ts)
     | 'shop'
+    // (2026-12-12 — docs/PLAN_fuel_chute.md §5.3: the PETROL STATIONS — Locations.fuelStation, Pumps.ts)
+    | 'fuel'
     // (2026-11-12, Wardens.ts — the outland's ruins: a beacon, a giant, a temple, a ring … its style says which)
     | 'warden'
   name: string; x: number; z: number; y: number; rot: number; r: number

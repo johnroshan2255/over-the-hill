@@ -1,11 +1,50 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §00000 below (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
+START HERE — the newest is §000000 below (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
+§00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
 push each other — built, checked, committed 8a85b5f and pushed). Everything through 2026-12-10 is committed on `outland-handbaked`, with the CrazyGames upload in
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 000000 · PETROL, THE PARACHUTE AND THE CO-OP FIXES — docs/PLAN_fuel_chute.md BUILT (2026-12-12, on the Windows laptop)
+
+The user's list (2026-12-12) made a plan, approved whole, then built part by part, each checked solo and co-op before the
+next — what each part is and how it was checked: docs/PLAN_fuel_chute.md «Built»; the wire's side: docs/MULTIPLAYER.md
+§18 (`fuel`, `pilot`, the door's and the parachute's flags); the garage's eighth part: docs/GARAGE.md.
+
+**The co-op suite** (`coopsuite.sh`, the four new harnesses added — `coopdoor`, `coopvanish`, `coopfuel`, `coopchute`;
+a fresh release server each, built with `pilot`): every harness passes, the last of each: coopsession 32, coopmenu 8,
+coophost 15, coopcrate 15, coopgarage 18, coophill 14, coopkeepdamage 6, coopplane 3, coopplanedrop 8, coopplane4 8,
+coopwalkcar 10, coopwreck 13, cooptouch 29, coopstrangers 57, coopsurvey 31, coopevent 92, coopdrop 47, udpcheck 22,
+skysync 48, towtest 23, winchtest 18, compwinch 8, coop 9, posejump 3, coopdoor 34, coopvanish 3, coopfuel 8,
+coopchute 20, coopall 283/287 (its four: one convoy's car wrecked by the harness's own hops — the convoy alone twice
+after: all good). No server panics. `coopram` (the frame mark while two cars are held together) and `coopram4` (the
+melee's thrown car) fail as on the committed code — §00000 below. What failed first, and why:
+- the pump's and parachute's cards share the event card's look: the harnesses read them as the room's — marked
+  `oth-solo`, as the solo race's is; `coopdrop` / `cooptouch` / `solorace` selectors scoped;
+- a remote plane's speed held at its last value once it stopped (my change for the jump): a passenger who pressed F in
+  the air never got out on the ground — 0 after a quarter second still;
+- an F in the air without a parachute kept for the landing again (`coopplane4`); a plane's climb-out shown as the door's
+  clip (`coopplane` waits for it);
+- `coopevent` asks for a race where it drives into the ring (the room's own pick may be a drop race now);
+- `coopall`: after the race up Cinder Top Lookout another's car stands against Pia's door — F there rides with them (the
+  game's rule: the nearer car); the harness sets hers down clear (found with `PROBE=1`, kept);
+- `coopdrop` once, `companion.mjs` once: passed twice each after (timing).
+
+**Also checked**: `chutetest` and `prodcheck` (23 models) on the PRODUCTION build, `fuelphone.mjs` (new — the cards on a
+phone held sideways, 360 and 340 px tall: under the toasts, clear of the door and the pads), `garagetest`, `npm test`,
+`test:wire` 177, `test:upgrades`, `test:drivetrain` (0 FAIL), `cargo test` (67 + 4 + 1), `events.mjs --check`,
+`zfightbuilt` (0.50 m² as before — the stations add none). THE COST: nothing measurable — PLAN «Built», «What it costs».
+
+**LEFT, in order:**
+1. **Commit, then DEPLOY THE SERVER FIRST** (`main` → the pipeline): an old server answers `fuel` and `pilot` with an
+   `err`. Then the client, and the CrazyGames zip rebuilt (docs/CRAZYGAMES.md).
+2. The user's eye on a phone and two devices: the jump and the hand-over with four, the pump's card, the gauge.
+3. Not done (the plan didn't ask): a parachute mark of its own on the map (the strips' marks show where); no shadow
+   under a canopy (none drawn for it — a cost to weigh against the look, the user's call).
 
 ## 00000 · §0000's LEFT LIST, ON THE WINDOWS LAPTOP (2026-12-11, 19:00–23:30)
 

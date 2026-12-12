@@ -60,7 +60,7 @@ for (const [id, spec] of Object.entries(SPECS) as [string, VehicleSpec][]) {
   else check(`${id}: a level not for it fits the one below`, fittedFor(spec, { utility: [3, 3] }, 'utility') === 1 && JSON.stringify(upgradedSpec(spec, { utility: [3, 3] })) === JSON.stringify(upgradedSpec(spec, { utility: [1, 1] })))
   // EVERY LEVEL SHOWS: each part's own number (its first in PART_STATS) better at each level than the one below —
   // the garage's bars move with every upgrade, on every car
-  const BETTER: Partial<Record<keyof CarNumbers, 1 | -1>> = { power: 1, accel: -1, travel: 1, roadGrip: 1, offroad: 1, stop: -1, traction: 1, toughness: 1 }
+  const BETTER: Partial<Record<keyof CarNumbers, 1 | -1>> = { power: 1, accel: -1, travel: 1, roadGrip: 1, offroad: 1, stop: -1, traction: 1, toughness: 1, range: 1 }
   for (const d of PARTS) {
     const key = PART_STATS[d.id][0], sgn = BETTER[key]!
     let prev = numbersOf(spec, undefined, spec)[key]

@@ -77,6 +77,30 @@ export function saveDamage(cars: Record<string, unknown>): void {
 }
 
 /**
+ * PETROL, THE PLAYER'S (2026-12-12 — docs/PLAN_fuel_chute.md §5): each car's tank (0 … 1, a car not in it full) — kept
+ * as the damage is, by itself, in solo AND co-op: the tank you left a friend's game with is the tank you come back to.
+ * The cans carried are the journal's (`cans`, with the repair kits). A NEW GAME erases it with the rest.
+ */
+const FUEL_KEY = 'overhill.fuel.v1'
+export function loadFuel(): Record<string, number> {
+  try {
+    const d = JSON.parse(localStorage.getItem(FUEL_KEY) ?? 'null') as { v?: number; cars?: Record<string, unknown> } | null
+    const out: Record<string, number> = {}
+    if (d && d.v === 1 && d.cars && typeof d.cars === 'object') for (const [k, v] of Object.entries(d.cars)) if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.max(0, Math.min(1, v))
+    return out
+  } catch {
+    return {}
+  }
+}
+export function saveFuel(cars: Record<string, number>): void {
+  try {
+    localStorage.setItem(FUEL_KEY, JSON.stringify({ v: 1, cars }))
+  } catch {
+    /* (not kept) */
+  }
+}
+
+/**
  * A NEW GAME ERASES THE PROGRESS (2026-11-29, the user: "if we start a new game it will delete all their progress —
  * show a warning before that: all the maps unlocked, all the money, all things"): the journey, the journal (money,
  * cars bought, repair kits), the weapons found and their pick-ups, the regions unlocked, the places found, the notes

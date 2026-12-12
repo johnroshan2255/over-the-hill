@@ -10,7 +10,7 @@ import { tentA as kitTentA } from './Kit'
 import { buildPlaces, FAR_M, hasPlace, loadPlaces, type PlaceInstance } from './Buildings'
 import {
   type Ctx, cabin, cabinYard, camp as campOf, type CampStyle, FIRE_AT, fishingHut, garage, ghostHouse, hamlet,
-  houseRuin, mineSite, PAINTS, pondDock, rangerStation, researchCamp, riverShelter, shop, wreck,
+  houseRuin, mineSite, PAINTS, pondDock, rangerStation, researchCamp, riverShelter, shop, wreck, fuelStation,
 } from './Locations'
 import { C as KC } from './Kit'
 
@@ -31,7 +31,7 @@ const KEY = (id: string) => `oth.found.${id}`
 /** THE PAVED PLACES (2026-11-08, the user: "houses, broken houses — no grass there"): the ground each clears for its
  *  floors and yards is laid with flagstones (Terrain.ts PAVE_GLSL; the paving in MapData.trailTex's G), running
  *  PAVE_OUT m past it and thinning out into the field. `?pave=0`: none (the A/B). */
-const PAVED = new Set<Landmark['kind']>(['cabin', 'ruin', 'ghost', 'ranger', 'garage', 'hamlet', 'mine', 'shop'])
+const PAVED = new Set<Landmark['kind']>(['cabin', 'ruin', 'ghost', 'ranger', 'garage', 'hamlet', 'mine', 'shop', 'fuel'])
 const PAVE_OUT = 3.6
 /** A smooth noise (m, ~±2) over the world: the paved places' grass edge pushed in and out (cells 7 m and 2.6 m). */
 function edgeNoise(x: number, z: number): number {
@@ -661,6 +661,7 @@ const PLACES: Partial<Record<Landmark['kind'], (c: Ctx, l: Landmark, map: MapDat
   ranger(c, l) { rangerStation(c); l.lights = [[-2.2, LIT, 3.6]] },
   garage(c) { garage(c) },
   shop(c) { shop(c) },
+  fuel(c, l) { fuelStation(c); l.lights = [[-1.3, 1.6, -0.6], [2.2, 4.2, 2.0]] },
   shelter(c, l) { riverShelter(c); l.fire = [0, 3.6]; if (l.id % 2) l.smoke = [0, 0.6, 3.6] },
   hamlet(c) { hamlet(c) },
   research(c, l) { researchCamp(c); l.lights = [[0.2, 0.9, -0.3]] },

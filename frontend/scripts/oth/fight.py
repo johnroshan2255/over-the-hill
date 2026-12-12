@@ -39,6 +39,14 @@
 #   (the step, the handle, the strut, the floor, the seat); the ENTER clip stands facing the plane's left side (as
 #   car_enter), the EXIT clip starts seated facing forward (as car_exit) — the game stages them so (main.ts).
 #
+# SET=chute (2026-12-12 — docs/PLAN_fuel_chute.md §6.4: THE PARACHUTE): to src/assets/models/human/chute.glb —
+#   chute_fall (a loop: FREE FALL, belly to the earth, arched — the hips forward and up, the arms out and bent at the
+#   elbows level with the head, the knees bent, the shins up; buffeted a little by the air), chute_hang (a loop: under
+#   the canopy, hung in the harness — the legs a little forward and apart, the hands up on the steering toggles by the
+#   risers; swinging gently), chute_land (from the hang: the flare — both toggles pulled down to the hips —, the feet
+#   down, the knees giving, two running steps forward and stood: the hips carry him CHUTE_LAND_ON m on — the game moves
+#   him after). The body lies flat IN THE CLIP: the game's walker stays upright (its root at his hips' feet).
+#
 # THE CLIPS (each starts and ends in the guard, so they chain): guard (loop); the punches — jab, cross, hook,
 # uppercut, body_hook; the legs — knee, kick_front, kick_round, kick_low; the defence — block, block_hit, dodge, duck;
 # a blow taken — hit_head, hit_head_l, hit_head_r, hit_body, hit_leg, stagger; down — knockdown (ends on his back: the
@@ -54,7 +62,8 @@ SRC = os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'character.glb')
 ROPE = kw.get('SET') == 'rope'
 CLIMB = kw.get('SET') == 'climb'
 PLANE = kw.get('SET') == 'plane'
-OUT = kw.get('OUT', os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'rope.glb' if ROPE else 'climb.glb' if CLIMB else 'plane.glb' if PLANE else 'fight.glb'))
+CHUTE = kw.get('SET') == 'chute'
+OUT = kw.get('OUT', os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'rope.glb' if ROPE else 'climb.glb' if CLIMB else 'plane.glb' if PLANE else 'chute.glb' if CHUTE else 'fight.glb'))
 PREVIEW = kw.get('PREVIEW')
 FPS = 30
 PFX = 'mixamorig:'
@@ -612,6 +621,57 @@ def props(clip, boxes):
     bpy.context.view_layer.objects.active = arm
 
 
+CHUTE_LAND_ON = 0.9     # (m) the landing's steps carry the hips this far forward
+
+
+def build_chute():
+    Z = STAND_Z
+    # FREE FALL — belly to the earth: the hips tipped forward 78° and the chest arched up a little more (the spine's
+    # lean back), so he lies along +Y (his head that way) at the hips' standing height; the arms out to the sides, the
+    # elbows bent, the hands up off the line of the back; the knees bent, the shins raised
+    F0 = dict(hips=(0.0, 0.0, 0.0), yaw=0, lean=78, roll=0, spine=(0, -14, 0), head=(0, 18), headroll=0,
+              lh=(-0.52, 0.50, Z + 0.24), rh=(0.52, 0.50, Z + 0.24), lpole=(-1, -0.2, 0.15), rpole=(1, -0.2, 0.15),
+              lf=(-0.22, -0.62, Z + 0.26), rf=(0.22, -0.62, Z + 0.26), lknee=(-0.15, -0.2, -1), rknee=(0.15, -0.2, -1),
+              lfyaw=0, rfyaw=0, lfpitch=-60, rfpitch=-60)
+    def fall(t):
+        s = math.sin(2 * math.pi * t); c = math.cos(2 * math.pi * t); s2 = math.sin(4 * math.pi * t + 0.7)
+        return dict(F0, roll=2.5 * s, spine=(1.5 * c, -14 + 1.5 * s2, 0), head=(4 * s, 18),
+                    lh=(-0.52 - 0.02 * s2, 0.50 + 0.02 * c, Z + 0.24 + 0.03 * s), rh=(0.52 + 0.02 * s2, 0.50 - 0.02 * c, Z + 0.24 - 0.03 * s),
+                    lf=(-0.22, -0.62, Z + 0.26 + 0.03 * c), rf=(0.22, -0.62, Z + 0.26 - 0.03 * c))
+    N = 36
+    anim('chute_fall', F0, [(f, fall(f / N), 'lin') for f in range(N + 1)], loop=True, lag=NOLAG)
+    # UNDER THE CANOPY — hung in the harness: upright, a touch back; the legs a little forward and apart, the toes
+    # down; the hands up by the risers on the toggles; swinging gently fore and aft
+    H0 = dict(hips=(0.0, 0.0, 0.0), yaw=0, lean=-4, roll=0, spine=(0, 2, 0), head=(0, 6), headroll=0,
+              lh=(-0.26, 0.06, Z + 0.98), rh=(0.26, 0.06, Z + 0.98), lpole=(-1, -0.1, -0.5), rpole=(1, -0.1, -0.5),
+              lf=(-0.15, 0.16, A + 0.06), rf=(0.14, 0.10, A + 0.04), lknee=(-0.1, 1, 0.1), rknee=(0.1, 1, 0.1),
+              lfyaw=6, rfyaw=-6, lfpitch=-25, rfpitch=-25)
+    def hang(t):
+        s = math.sin(2 * math.pi * t); c = math.cos(2 * math.pi * t)
+        return dict(H0, lean=-4 + 3 * s, roll=1.2 * c, head=(3 * c, 6 - 2 * s),
+                    lf=(-0.15, 0.16 + 0.05 * s, A + 0.06), rf=(0.14, 0.10 + 0.05 * s, A + 0.04 + 0.01 * c))
+    N = 60
+    anim('chute_hang', H0, [(f, hang(f / N), 'lin') for f in range(N + 1)], loop=True, lag=NOLAG)
+    # THE LANDING: the flare (the toggles down to the hips), the feet down and the knees giving, two running steps
+    # forward, stood
+    O = CHUTE_LAND_ON
+    S = dict(hips=(0.0, 0.0, -0.012), yaw=0, lean=3, roll=0, spine=(0, 2, 0), head=(0, 5), headroll=0,
+             lh=(-0.235, -0.045, 0.905), rh=(0.235, -0.045, 0.905), lpole=(-0.25, -1, -0.15), rpole=(0.25, -1, -0.15),
+             lf=(-0.105, 0.0, A), rf=(0.105, 0.0, A), lfyaw=7, rfyaw=-7, lfpitch=0, rfpitch=0, lknee=(-0.05, 1, 0.05), rknee=(0.05, 1, 0.05))
+    flare = dict(H0, lean=-10, lh=(-0.24, 0.12, Z + 0.10), rh=(0.24, 0.12, Z + 0.10), lpole=(-1, -0.4, 0.2), rpole=(1, -0.4, 0.2),
+                 lf=(-0.13, 0.22, A + 0.04), rf=(0.13, 0.22, A + 0.04), lfpitch=10, rfpitch=10)
+    touch = dict(S, hips=(0.0, 0.18, -0.24), lean=18, spine=(0, 8, 0), head=(0, 8),
+                 lh=(-0.30, 0.30, Z - 0.05), rh=(0.30, 0.30, Z - 0.05), lpole=(-1, -0.5, 0.2), rpole=(1, -0.5, 0.2),
+                 lf=(-0.13, 0.18, A), rf=(0.13, 0.26, A), lknee=(-0.1, 1, 0.1), rknee=(0.1, 1, 0.1))
+    step1 = dict(touch, hips=(0.0, 0.48, -0.12), lean=12, rf=(0.12, 0.70, A + 0.02), lf=(-0.13, 0.18, A + 0.06), lfpitch=25,
+                 lh=(-0.26, 0.40, 0.95), rh=(0.26, 0.40, 0.95))
+    step2 = dict(step1, hips=(0.0, O - 0.12, -0.05), lean=7, lf=(-0.11, O + 0.02, A), rf=(0.12, 0.70, A + 0.04), rfpitch=20, lfpitch=0,
+                 lh=(-0.24, O - 0.1, 0.92), rh=(0.24, O - 0.1, 0.92))
+    stood = dict(S, hips=(0.0, O, -0.012), lf=(-0.105, O, A), rf=(0.105, O, A),
+                 lh=(-0.235, O - 0.045, 0.905), rh=(0.235, O - 0.045, 0.905))
+    anim('chute_land', H0, [(0, {}), (6, flare, 'out'), (12, touch, 'in'), (19, step1, 's'), (26, step2, 's'), (38, stood, 's')], lag=LAG)
+
+
 def build_plane():
     D = STAND_Z
     S = dict(hips=(0.0, 0.0, -0.012), yaw=0, lean=3, roll=0, spine=(0, 2, 0), head=(0, 5), headroll=0,
@@ -725,6 +785,8 @@ if kw.get('FROM'):
     CLIPS.update(meta)
 elif PLANE:
     build_plane()
+elif CHUTE:
+    build_chute()
 elif CLIMB:
     build_climb()
 elif ROPE:
@@ -902,4 +964,4 @@ with open(OUT, 'wb') as f:
     f.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob)))
     f.write(struct.pack('<II', len(js), 0x4E4F534A)); f.write(js)
     f.write(struct.pack('<II', len(blob), 0x004E4942)); f.write(bytes(blob))
-print('ROPE CLIPS:' if ROPE else 'CLIMB CLIPS:' if CLIMB else 'PLANE CLIPS:' if PLANE else 'FIGHT CLIPS:', ', '.join(f"{n} {info[n]['frames'] / FPS:.2f}s" for n in info), '->', OUT, f'({(20 + len(js) + 8 + len(blob)) / 1024:.0f} kB)')
+print('ROPE CLIPS:' if ROPE else 'CLIMB CLIPS:' if CLIMB else 'PLANE CLIPS:' if PLANE else 'CHUTE CLIPS:' if CHUTE else 'FIGHT CLIPS:', ', '.join(f"{n} {info[n]['frames'] / FPS:.2f}s" for n in info), '->', OUT, f'({(20 + len(js) + 8 + len(blob)) / 1024:.0f} kB)')

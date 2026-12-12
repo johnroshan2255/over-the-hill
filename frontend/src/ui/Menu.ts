@@ -82,6 +82,8 @@ export interface OnlineInfo {
   kick: 'host' | 'vote' | 'none'
   /** An event can be started here by us (the host of a session of their own, two or more in) — docs/EVENTS.md. */
   canCall: boolean
+  /** (the host could call one, but one is on now — the rows shown greyed: "An event is running" — 2026-12-12) */
+  eventOn?: boolean
 }
 // (plain words — 2026-12-11, the user: "make these menus simple and easy so anyone will understand")
 const KIND_NAME: Record<string, string> = { public: 'Open game', friends: 'Friends game', invite: 'Private game', solo: 'Solo game' }
@@ -666,7 +668,7 @@ export class Menu {
   private onlineRows(): number {
     const o = this.h.online?.()
     if (!o) return 0
-    return this.tab === 0 ? o.players.length : o.canCall ? 6 : 4
+    return this.tab === 0 ? o.players.length : o.canCall || o.eventOn ? 6 : 4
   }
   private onlineGo(i: number): void {
     const o = this.h.online?.()
@@ -736,7 +738,10 @@ export class Menu {
       pick(2, el('button', 'oh-row' + (this.sel === 2 ? ' sel' : ''), [el('span', '', ['Find a new public session']), el('span', 'oh-val', [el('b', '', ['Public'])])])),
       pick(3, el('button', 'oh-row' + (this.sel === 3 ? ' sel' : ''), [el('span', '', ['Leave the session']), el('span', 'oh-val', [el('b', '', ['To the title'])])])),
       ...(o.canCall ? [pick(4, el('button', 'oh-row' + (this.sel === 4 ? ' sel' : ''), [el('span', '', ['Start an event']), el('span', 'oh-val', [el('b', '', ['For everyone'])])])),
-        pick(5, el('button', 'oh-row' + (this.sel === 5 ? ' sel' : ''), [el('span', '', ['Offer a drop race']), el('span', 'oh-val', [el('b', '', ['Who accepts'])])]))] : []),
+        pick(5, el('button', 'oh-row' + (this.sel === 5 ? ' sel' : ''), [el('span', '', ['Offer a drop race']), el('span', 'oh-val', [el('b', '', ['Who accepts'])])]))]
+      // (one on now: none started by hand — the rows there, greyed, saying why)
+      : o.eventOn ? [pick(4, el('button', 'oh-row oh-locked' + (this.sel === 4 ? ' sel' : ''), [el('span', '', ['Start an event']), el('span', 'oh-val', [el('b', '', ['An event is running'])])])),
+        pick(5, el('button', 'oh-row oh-locked' + (this.sel === 5 ? ' sel' : ''), [el('span', '', ['Offer a drop race']), el('span', 'oh-val', [el('b', '', ['An event is running'])])]))] : []),
     ]
     rows[0].addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== 0) { this.sel = 0; this.render() } })
     const help = ['What kind of session this is, and how many are in of how many it holds.', o.kind === 'solo' ? 'A solo session has no code: nobody else can come in.' : `Friends join with this code: MULTIPLAYER › JOIN A FRIEND. Enter copies the way in.`, 'Leave this session for the public one with the most players (a new one if they are all full).', 'Leave the session — back to the title screen. Your land and what you built stay.', 'Call an event for everyone here: a race to a tower, a hill climb, king of the hill or hide & seek. A ring appears on the map — whoever drives into it within a minute is in.', 'Offer everyone a race to one of the valley\'s places, a box to drive through every 125 m of road. Who accepts (Y) is brought to the start; the first there wins 300 ◆.'][this.sel] ?? ''

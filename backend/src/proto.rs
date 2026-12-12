@@ -122,6 +122,15 @@ pub enum ClientMsg {
     /// it, changed its velocity by (dvx, dvz) m/s across the ground, the two meeting at (x, z). Sent to `to` alone, as
     /// `Ev::Shove`: its game moves its own car — the push it felt itself made up to this one, never added twice.
     Shove { to: u32, dvx: f32, dvz: f32, x: f32, z: f32 },
+    /// A PETROL CAN POURED INTO ANOTHER'S CAR (2026-12-12 — docs/PLAN_fuel_chute.md §5.4, as the repair kit's `Fix`):
+    /// player `to`'s tank gets a can — its owner's game fills it. The can is the giver's game's to pay; the giver near
+    /// that car by the poses the server has; to `to` alone, as `Ev::Fuel`.
+    Fuel { to: u32 },
+    /// THE CONTROLS HANDED ON (2026-12-12 — docs/PLAN_fuel_chute.md §6.2): this one, the pilot of the plane they fly,
+    /// jumped out of it (with a parachute) — `to`, one of those aboard, takes the controls; 0: the server picks one of
+    /// them at random. Everyone told as `Ev::Pilot` — the one pick every screen follows; the others aboard moved into
+    /// the new pilot's plane at the seats they had.
+    Pilot { to: u32 },
     /// KICK (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): player `sid` out of the session. In a session of
     /// your own (invite-only, friends) THE HOST's word does it; in a PUBLIC one it is a VOTE — each player's `kick`
     /// counts once, and more than half of the others (two at least) put them out. Out: let go, not let back in.
@@ -269,6 +278,11 @@ pub const FLAG_AIM: u16 = 4;
 
 pub const KIND_FOOT: u8 = 0;
 pub const KIND_TRAILER: u8 = 4;
+/// AT THE DRIVER'S DOOR (2026-12-12): 4 on the player's own slot (never a trailer there) — getting into (FLAG_HITCHED
+/// clear) or out of (set) their car's driver's seat or their plane's pilot's; the others play the clip. On foot still.
+pub const KIND_DOOR: u8 = 4;
+/// On foot for the events: walking, at the driver's door, or on a ladder.
+pub fn afoot(kind: u8) -> bool { kind == KIND_FOOT || kind == KIND_DOOR || kind == KIND_CLIMB }
 /// A PASSENGER (2026-11-28): seated in another player's car — which one and which seat: the `seat` event.
 pub const KIND_SEAT: u8 = 5;
 /// ON A TOWER'S LADDER (2026-11-28 — the climb, docs/PLAN_explore.md §3): the others play the ladder's clips on them.

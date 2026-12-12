@@ -118,12 +118,38 @@ const ensureCar = async (p) => {
   }
   for (let i = 0; i < 6 && (await p.evaluate(() => window.__oth.onFoot)); i++) {
     await p.waitForFunction(() => window.__oth.hero.state === 'move' && !window.__oth.busy.cut, { timeout: 15000, polling: 200 }).catch(() => {})
-    await p.evaluate(() => { const o = window.__oth, c = o.car, h = c.sim.heading; o.hero.appear(c.pos.x - Math.cos(h) * 2.2, c.pos.z + Math.sin(h) * 2.2, h) })
+    // (by the driver's side — or, a try that boarded another's car parked nearer, the other: F rides with them when
+    //  theirs is the nearer car; out of it first)
+    // (two tries done and still out: another's car parked against our door after the last event (a race up Cinder Top
+    //  ends with two cars side by side there) — F at our door rides with them, the nearer car, as the game means: ours
+    //  set down 10 m off first)
+    if (i >= 2) { await p.evaluate((s) => { const o = window.__oth, c = o.car, h = c.sim.heading; c.placeAt(c.pos.x + Math.cos(h) * 10 * s, c.pos.z - Math.sin(h) * 10 * s, h) }, i % 2 ? -1 : 1); await sleep(1500) }
+    // (2026-12-12: at its driver's door, from the car's own frame — a car left tilted against a tower's pad had its door
+    //  farther than F reaches from 2.2 m off its middle by the heading; the other side on the odd tries)
+    await p.evaluate((s) => {
+      const o = window.__oth, c = o.car, d = c.driverDoor, h = c.sim.heading
+      if (d && s > 0) { const at = d.hinge.clone().setX(d.hinge.x - 1.2).setZ(d.hinge.z + d.length * 0.5).applyMatrix4(c.root.matrixWorld); o.hero.appear(at.x, at.z, h) }
+      else o.hero.appear(c.pos.x - Math.cos(h) * 2.2 * s, c.pos.z + Math.sin(h) * 2.2 * s, h)
+    }, i % 2 ? -1 : 1)
     await sleep(600)
+    if (/^Ride with/.test(await p.evaluate(() => window.__oth.actionNow ?? ''))) { await p.evaluate((s) => { const o = window.__oth, c = o.car, h = c.sim.heading; o.hero.appear(c.pos.x - Math.cos(h) * 2.2 * s, c.pos.z + Math.sin(h) * 2.2 * s, h) }, i % 2 ? 1 : -1); await sleep(600) }
     await p.evaluate(() => window.__oth.foot())
-    await p.waitForFunction(() => !window.__oth.onFoot, { timeout: 12000, polling: 200 }).catch(() => {})
+    await p.waitForFunction(() => !window.__oth.onFoot || !!window.__oth.passenger, { timeout: 12000, polling: 200 }).catch(() => {})
+    if (await p.evaluate(() => !!window.__oth.passenger)) { await p.evaluate(() => window.__oth.foot()); await p.waitForFunction(() => !window.__oth.passenger, { timeout: 12000, polling: 200 }).catch(() => {}) }
     // (why not, if not: what F offered there, the hero's state, how far the door)
-    if (await p.evaluate(() => window.__oth.onFoot)) console.log(`   (still on foot: ${JSON.stringify(await p.evaluate(() => { const o = window.__oth; return { act: o.actionNow, state: o.hero.state, cut: !!o.busy?.cut, car: [Math.round(o.car.pos.x), Math.round(o.car.pos.z)], hero: [Math.round(o.hero.pos.x), Math.round(o.hero.pos.z)] } }))})`)
+    if (process.env.PROBE && await p.evaluate(() => window.__oth.onFoot && !window.__oth.passenger)) console.log('   PROBE', JSON.stringify(await p.evaluate(async () => {
+      const o = window.__oth, h = o.hero, c = o.car, d = c.driverDoor
+      const at = d.hinge.clone().setX(d.hinge.x - 1.2).setZ(d.hinge.z + d.length * 0.5).applyMatrix4(c.root.matrixWorld)
+      const P = h.pos, set0 = P.set.bind(P), copy0 = P.copy.bind(P), who = new Map()
+      const note = () => { const k = (new Error().stack || '').split('\n').slice(2, 5).map((l) => l.trim().replace(/https?:\/\/[^/]+/, '').replace(/\?[^:]*/, '')).join(' < '); who.set(k, (who.get(k) || 0) + 1) }
+      P.set = (...a) => { note(); return set0(...a) }; P.copy = (v) => { note(); return copy0(v) }
+      h.appear(at.x, at.z, c.sim.heading)
+      const t = [[+P.x.toFixed(2), +P.z.toFixed(2)]]
+      for (let i = 0; i < 20; i++) { await new Promise((r) => requestAnimationFrame(r)); t.push([+P.x.toFixed(2), +P.z.toFixed(2)]) }
+      delete P.set; delete P.copy
+      return { want: [+at.x.toFixed(2), +at.z.toFixed(2)], t: t.filter((_, i) => i % 4 === 0), who: [...who].slice(0, 8), act: o.actionNow }
+    })))
+    if (await p.evaluate(() => window.__oth.onFoot)) console.log(`   (still on foot: ${JSON.stringify(await p.evaluate(() => { const o = window.__oth; return { act: o.actionNow, state: o.hero.state, cut: !!o.busy?.cut, busy: o.busy, ev: o.events?.state ? { phase: o.events.state.phase, kind: o.events.state.kind } : null, held: o.car.held, garage: !!o.garage, heroDown: o.hero.isDown, carY: +o.car.pos.y.toFixed(1), heroY: +o.hero.pos.y.toFixed(1), up: o.car.root.matrixWorld.elements[5].toFixed(2), door: (() => { const d = o.car.driverDoor; if (!d) return null; const a = d.hinge.clone().setX(d.hinge.x - 0.4).setZ(d.hinge.z + d.length * 0.5).applyMatrix4(o.car.root.matrixWorld); return [Math.round(a.x), Math.round(a.z)] })(), car: [Math.round(o.car.pos.x), Math.round(o.car.pos.z)], hero: [Math.round(o.hero.pos.x), Math.round(o.hero.pos.z)] } }))})`)
   }
   await p.waitForFunction(() => !window.__oth.onFoot && !window.__oth.busy.cut, { timeout: 20000, polling: 200 }).catch(() => {})
   await p.evaluate(() => { if (window.__oth.survey?.noteOpen) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' })) })

@@ -60,7 +60,7 @@ export class PlaceMarks {
   /** A place with a circle — found only by going into it (Landmarks.byCircle). Not settled yet: it will be (SETTLE m out,
    *  before its old 40 m) — so yes. */
   has(l: Landmark): boolean {
-    if (l.kind === 'shop' || this.h.climbed(l)) return false
+    if ((l.kind === 'shop' || l.kind === 'fuel') || this.h.climbed(l)) return false
     const m = this.marks.get(l.id)
     return m !== null
   }
@@ -144,7 +144,7 @@ export class PlaceMarks {
       let settled = false
       const keep: { l: Landmark; m: Mark }[] = []
       for (const l of lm.list) {
-        if (lm.found.has(l.id) || l.kind === 'shop' || h.climbed(l)) continue
+        if (lm.found.has(l.id) || (l.kind === 'shop' || l.kind === 'fuel') || h.climbed(l)) continue
         const d = Math.hypot(l.x - p.x, l.z - p.z)
         let m = this.marks.get(l.id)
         // (one settle a look round: never a stall of many at once)

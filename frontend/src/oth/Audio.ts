@@ -751,7 +751,8 @@ export class OthAudio {
     }
     // (the car parked — the rider on the bike: its engine runs down; back in, it starts again)
     // (… and a dead engine — Damage.ts — is silent till the car is mended)
-    const off = this.car.parked || !!this.car.damage?.dead
+    //  (… or out of petrol — fuel.ts: it stops; a can or a pump starts it again)
+    const off = this.car.parked || !!this.car.damage?.dead || (this.car.fuelOn && this.car.dry)
     if (this.engine && off !== this.parkedWas) { this.parkedWas = off; this.engine.port.postMessage({ event: off ? 'stop' : 'start' }) }
     const speed = bk ? Math.abs(bk.speed) : sim ? Math.abs(sim.speed) : 0
     // the car from the camera: the further, the quieter

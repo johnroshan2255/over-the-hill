@@ -143,7 +143,7 @@ function farTint(map: MapData, x: number, z: number, h: number, slope: number): 
 }
 
 // ------------------------------------------------------------------------------------------------- shared drawing
-export const ICON: Record<Landmark['kind'], string> = { airstrip: '✈', tower: '♜', view: '◭', cabin: '⌂', shack: '⌂', sawmill: '▤', mine: '⛏', meteorite: '✶', falls: '≋', meadow: '✿', camp: '▲', oasis: '≈', aqueduct: '⌓', arch: '⌒', spires: '▴', gorge: '≍', ksar: '▦', dunes: '∿', slickrock: '◒', ghost: '☗', ruin: '⌂', ranger: '⚑', garage: '⚙', shelter: '⌂', hamlet: '⌂', research: '◬', dock: '⚓', wreck: '✕', warden: '◈', shop: '⚒' }
+export const ICON: Record<Landmark['kind'], string> = { airstrip: '✈', tower: '♜', view: '◭', cabin: '⌂', shack: '⌂', sawmill: '▤', mine: '⛏', meteorite: '✶', falls: '≋', meadow: '✿', camp: '▲', oasis: '≈', aqueduct: '⌓', arch: '⌒', spires: '▴', gorge: '≍', ksar: '▦', dunes: '∿', slickrock: '◒', ghost: '☗', ruin: '⌂', ranger: '⚑', garage: '⚙', shelter: '⌂', hamlet: '⌂', research: '◬', dock: '⚓', wreck: '✕', warden: '◈', shop: '⚒', fuel: '⛽' }
 /** The route's colour (GTA's waypoint violet: it reads on green and on sand). */
 export const ROUTE = '#a24dff'
 
@@ -370,6 +370,18 @@ export function drawPlace(g: CanvasRenderingContext2D, l: Landmark, found: boole
     g.font = `700 ${Math.round(13 * k)}px system-ui`
     g.textAlign = 'center'; g.textBaseline = 'middle'
     g.fillText('⚒', x, y + 0.5 * k)
+    return
+  }
+  // (a PETROL STATION — docs/PLAN_fuel_chute.md §5.3: a red square, a pale pump drawn on it — no font's glyph)
+  if (l.kind === 'fuel') {
+    const r = 9 * k
+    g.fillStyle = '#c8321c'; g.fillRect(x - r, y - r, r * 2, r * 2)
+    g.strokeStyle = '#2a0c06'; g.lineWidth = 1.8 * k; g.strokeRect(x - r, y - r, r * 2, r * 2)
+    g.fillStyle = '#fff3e0'
+    g.fillRect(x - 5 * k, y - 6 * k, 6.5 * k, 12 * k)
+    g.fillStyle = '#c8321c'; g.fillRect(x - 3.6 * k, y - 4.6 * k, 3.7 * k, 3.2 * k)
+    g.strokeStyle = '#fff3e0'; g.lineWidth = 1.5 * k
+    g.beginPath(); g.moveTo(x + 1.5 * k, y - 3 * k); g.lineTo(x + 4.5 * k, y - 1 * k); g.lineTo(x + 4.5 * k, y + 4 * k); g.lineTo(x + 3 * k, y + 5 * k); g.stroke()
     return
   }
   g.fillStyle = found ? 'rgba(255, 246, 228, 0.95)' : 'rgba(60, 42, 30, 0.75)'

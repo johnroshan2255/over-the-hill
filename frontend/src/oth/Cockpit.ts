@@ -106,6 +106,8 @@ void main() {
 
 /** What the car is doing (Vehicle.ts fills it from the simulation each frame). */
 export interface CockpitState {
+  /** the tank (0 … 1 — gameplay/vehicle/fuel.ts); none given: a needle at ¾ */
+  fuel?: number
   /** m/s (its size is shown) */
   speed: number
   /** the engine's revs (rpm); 0: off */
@@ -182,7 +184,7 @@ export class CockpitAnim {
       const src = n.p.src, max = src?.max || 1, kind = n.p.kind
       const want = kind === 'needle_speed' ? (Math.abs(s.speed) * 3.6 * (src?.unit === 'mph' ? 0.621371 : 1)) / max
         : kind === 'needle_rpm' ? s.rpm / max
-        : kind === 'needle_fuel' ? 0.72
+        : kind === 'needle_fuel' ? (s.fuel ?? 0.72)
         : kind === 'needle_temp' ? (s.rpm > 300 ? this.warm : Math.max(0.12, this.warm - 0.05))
         : kind === 'needle_oil' ? (s.rpm > 300 ? 0.3 + 0.45 * Math.min(1, s.rpm / 3000) : 0)
         : s.rpm > 300 ? 0.62 : 0.45

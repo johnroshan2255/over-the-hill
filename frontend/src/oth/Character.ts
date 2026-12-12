@@ -42,7 +42,9 @@ export type HandPose = 'open' | 'relaxed' | 'grip' | 'fist'
 export type ClimbClip = 'ladder_up' | 'ladder_down' | 'ladder_top' | 'survey'
 /** THE KESTREL's door (plane.glb — scripts/oth/fight.py SET=plane, made in Blender; main.ts, Seats.ts): the _r ones
  *  mirrored here for the right door. */
-export type PlaneClip = 'plane_enter' | 'plane_exit' | 'plane_enter_r' | 'plane_exit_r'
+export type PlaneClip = 'plane_enter' | 'plane_exit' | 'plane_enter_r' | 'plane_exit_r' | ChuteClip
+/** the parachute's (fight.py SET=chute — docs/PLAN_fuel_chute.md §6.4) */
+export type ChuteClip = 'chute_fall' | 'chute_hang' | 'chute_land'
 export type ClipName = ClimbClip | PlaneClip | 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'jump_run' | 'fall' | 'land' | 'pickup' | 'grab_ledge' | 'climb_ledge' | 'open_door' | 'car_enter' | 'car_exit' | 'car_enter_r' | 'car_exit_r' | 'sit_drive' | 'turn_left' | 'turn_right' | 'getup_back' | 'getup_front' | 'chop' | 'mine' | 'carry' | FightClip
 /** THE FIGHT's clips (fight.glb — scripts/oth/fight.py, made in Blender; Character.loadClips). */
 export type FightClip = 'guard' | 'jab' | 'cross' | 'hook' | 'uppercut' | 'body_hook' | 'knee' | 'kick_front' | 'kick_round' | 'kick_low'

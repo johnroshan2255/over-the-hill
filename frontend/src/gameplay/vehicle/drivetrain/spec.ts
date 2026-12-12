@@ -37,6 +37,9 @@ export interface VehicleSpec {
   /** Published figures the universal test suite checks the simulation against: s, km/h, m. */
   published?: { zeroTo100?: number; topSpeed?: number; turningCircle?: number }
   mass: { kerb: number; frontShare?: number; comHeight?: number }
+  /** (PETROL — gameplay/vehicle/fuel.ts; the garage's MILEAGE) × the fuel burnt, × the tank (1 when not given) */
+  fuelUse?: number
+  tankScale?: number
   power: {
     kind: PowerKind
     /** kW at rpm; N·m at rpm (or a plateau [from, to]). */

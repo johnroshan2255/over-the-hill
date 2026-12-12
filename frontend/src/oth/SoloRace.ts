@@ -41,8 +41,10 @@ import { markClearOfCard } from './markClear'
 const C = EVENTS.courses
 const RADIUS = 18
 const OFFER_S = 20
-const FIRST_S = 120
-const EVERY_S: [number, number] = [240, 420]
+// (2026-12-12 — the user: "events start too soon … it must come randomly": as co-op's one clock — the first at random
+//  6–10 min of driving in, the next 12–20 min after the last ended; never one while one is on)
+const FIRST_S: [number, number] = [360, 600]
+const EVERY_S: [number, number] = [720, 1200]
 /** THE COUNTDOWNS an offer rolls among (s), and how near the time allowed must come to the one rolled (±) */
 const COUNTDOWNS = [25, 50, 90, 180, 300]
 const WITHIN = 0.2
@@ -99,7 +101,7 @@ function places(): { to: string; x: number; z: number }[] {
 export class SoloRace {
   private run: Run | null = null
   /** s till the next offer (game time, while one may be offered) */
-  private wait = FIRST_S
+  private wait = FIRST_S[0] + Math.random() * (FIRST_S[1] - FIRST_S[0])
   private lastTo = ''
   private readonly all = places()
   private readonly card = el('div', 'oth-event oth-solo')
@@ -223,7 +225,7 @@ export class SoloRace {
 
   decline(): void { if (this.run?.phase === 'offer') this.end('declined') }
 
-  /** Over: the card, the ring, the mark gone; the GPS given back; the next offer in 4–7 min. */
+  /** Over: the card, the ring, the mark gone; the GPS given back; the next offer in 12–20 min. */
   private end(why: 'won' | 'late' | 'declined' | 'lapsed' | 'off'): void {
     const r = this.run
     // (how far short — the GPS's road, read before it's given back)

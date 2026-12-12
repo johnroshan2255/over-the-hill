@@ -47,6 +47,14 @@ export function seatsOf(m: { doors: CarDoor[] }, hipY?: number): SeatSpot[] {
   return out
 }
 
+/** THE DRIVER'S SEAT as a seat (seat 0, the front left door — 2026-12-12: another player's driver, and the companion
+ *  at his own wheel, in and out by the door's clip as a passenger is): its hips where ours sit (Vehicle.driverDoor). */
+export function driverSpot(m: { doors: CarDoor[] }): SeatSpot | null {
+  const d = driverDoor(m)
+  if (!d) return null
+  return { seat: 0, door: m.doors.indexOf(d), side: d.side, hips: new GFX.Vector3(d.hinge[0] + 0.42, d.hinge[1] + d.bottom + 0.42, d.hinge[2] + d.length * 0.62) }
+}
+
 /** The first free seat of `seats` — taken: the seat numbers in use. */
 export function firstFree(seats: SeatSpot[], taken: Set<number>): SeatSpot | null {
   for (const n of [1, 2, 3]) { const s = seats.find((q) => q.seat === n); if (s && !taken.has(n)) return s }
@@ -103,6 +111,10 @@ const timesOf = (clip: ClipName, way: 'enter' | 'exit') => DOOR_TIMES[clip.start
  */
 export class SeatMove {
   done = false
+  /** (when it began — performance.now(); a move never plays on for ever: `age`, `end`) */
+  private readonly t0 = performance.now()
+  /** Seconds since it began. */
+  get age(): number { return (performance.now() - this.t0) / 1000 }
   private readonly clip: ClipName
   private y0 = 0
   private y1 = 0
@@ -154,6 +166,8 @@ export class SeatMove {
     else this.hero.pos.y = this.y0 + (this.gy - this.y0) * smooth((p - e) / (f - e))
   }
 
+  /** Ended now as if played through (it ran too long — a frozen clip, a lost frame): seated, or stood by the door. */
+  end(): void { this.finish() }
   /** Stopped where it is (the car drove off): the door shut, nothing more told. */
   cancel(): void {
     if (this.done) return

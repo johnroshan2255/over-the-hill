@@ -288,7 +288,7 @@ export class Radar {
     const up = (x: number, y: number, f: () => void) => { g.save(); g.translate(x, y); g.rotate(head); f(); g.restore() }
     const inView = (x: number, z: number) => x > view.x0 && x < view.x1 && z > view.z0 && z < view.z1
     // (the places: the towers show through the fog, the rest only where it's open — Landmarks.hidden)
-    for (const l of this.o.lm.list) if (inView(l.x, l.z) && !this.o.lm.hidden(l)) { const [x, y] = P(l.x, l.z); up(x, y, () => drawPlace(g, l, this.o.lm.found.has(l.id) || l.kind === 'shop' || !!R?.ofTower(l.id), 0, 0, 0.62)) }
+    for (const l of this.o.lm.list) if (inView(l.x, l.z) && !this.o.lm.hidden(l)) { const [x, y] = P(l.x, l.z); up(x, y, () => drawPlace(g, l, this.o.lm.found.has(l.id) || (l.kind === 'shop' || l.kind === 'fuel') || !!R?.ofTower(l.id), 0, 0, 0.62)) }
     if (open) for (const q of meta.outland?.places ?? []) if (inView(q.x, q.z) && (!R || R.open(q.x, q.z))) { const [x, y] = P(q.x, q.z); up(x, y, () => drawOutPlace(g, q.kind, 0, 0, 0.62)) }
     // (co-op) the land claimed: its circle and its flag (upright)
     for (const c of this.o.claims?.() ?? []) {

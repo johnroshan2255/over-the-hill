@@ -26,7 +26,7 @@ await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=${process.env.T
 await p.waitForFunction(() => window.__oth?.ready, { timeout: 240000, polling: 500 })
 await sleep(3000)
 const st = () => p.evaluate(() => { const s = window.__oth.soloRace.state; return s ? { ...s } : null })
-const card = () => p.evaluate(() => { const c = [...document.querySelectorAll('.oth-event')].find((e) => e.classList.contains('on')); return c ? { title: c.querySelector('b').textContent, where: c.querySelector('small').textContent, line: c.querySelector('span').textContent, clock: c.querySelector('em').textContent, offer: c.classList.contains('offer') } : null })
+const card = () => p.evaluate(() => { const c = [...document.querySelectorAll('.oth-event:not(.oth-pump)')].find((e) => e.classList.contains('on')); return c ? { title: c.querySelector('b').textContent, where: c.querySelector('small').textContent, line: c.querySelector('span').textContent, clock: c.querySelector('em').textContent, offer: c.classList.contains('offer') } : null })
 const coins = () => p.evaluate(() => window.__oth.coins)
 const wp = () => p.evaluate(() => window.__oth.guide?.waypoint?.name ?? null)
 const splash = () => p.evaluate(() => { const s = document.querySelector('.oth-event-splash.on'); return s ? s.textContent : null })

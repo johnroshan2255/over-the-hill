@@ -347,6 +347,15 @@ export class Session {
   }
   /** OUR CAR SHOVED PLAYER `to`'s (docs/PUSH.md): by (dvx, dvz) m/s, as our game had it, the two meeting at (x, z) —
    *  to them alone (their game makes its own push up to it) */
+  /** THE CONTROLS HANDED ON (docs/PLAN_fuel_chute.md §6.2): we jumped out of the plane we fly — `to` takes them (0:
+   *  the server picks one of those aboard at random); everyone gets the `pilot` event. */
+  pilot(to = 0): void {
+    if (!this.closed) this.send(encodeIntent({ t: 'pilot', to }))
+  }
+  /** A petrol can poured into player `to`'s car (docs/PLAN_fuel_chute.md §5.4): its game fills the tank. */
+  fuel(to: number): void {
+    if (!this.closed) this.send(encodeIntent({ t: 'fuel', to }))
+  }
   shove(to: number, dvx: number, dvz: number, x: number, z: number): void {
     if (!this.closed) this.send(encodeIntent({ t: 'shove', to, dvx, dvz, x, z }))
   }

@@ -86,10 +86,12 @@ pub enum Why {
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Rules {
+    /// (2026-12-12 — ONE CLOCK for every kind, the drop race one of them: the first at random first … first + spread
+    /// after the room holds two; the next at random gap ± jitter after the last ENDED — run, or called to nobody)
     pub first_ticks: u32,
+    pub first_spread_ticks: u32,
     pub gap_ticks: u32,
     pub gap_jitter_ticks: u32,
-    pub retry_ticks: u32,
     pub call_ticks: u32,
     pub all_in_ticks: u32,
     pub count_ticks: u32,
@@ -171,10 +173,6 @@ pub struct DropSpec {
     pub offer_ticks: u32,
     pub gather_ticks: u32,
     pub end_after_first_ticks: u32,
-    pub first_ticks: u32,
-    pub every_min_ticks: u32,
-    pub every_max_ticks: u32,
-    pub apart_ticks: u32,
     pub pass_slack: f32,
     pub pay: Vec<u32>,
     pub finish_pay: u32,
@@ -525,8 +523,7 @@ pub struct Events {
     pub why: Why,
     seq: u32,
     seed: u32,
-    /// THE DROP RACE's own clock (docs/events/DROP.md): the next offer due; the course it ran last.
-    drop_at: Option<u32>,
+    /// THE DROP RACE's course run last (since 2026-12-12 on the one clock — docs/events/DROP.md).
     last_drop: Option<usize>,
     /// (the server's admin, a harness: the next one called by itself is this kind — `due_kind`)
     next_kind: Option<Kind>,
@@ -558,7 +555,7 @@ fn flat(a: [f32; 3], x: f32, z: f32) -> f32 {
 
 impl Events {
     pub fn new(auto: bool, seed: u32) -> Events {
-        Events { auto, hold: false, next_at: None, last: None, now: None, why: Why::None, seq: 0, seed: seed | 1, drop_at: None, last_drop: None, next_kind: None, next_course: None }
+        Events { auto, hold: false, next_at: None, last: None, now: None, why: Why::None, seq: 0, seed: seed | 1, last_drop: None, next_kind: None, next_course: None }
     }
 
     fn rnd(&mut self) -> u32 {
@@ -579,9 +576,18 @@ impl Events {
         self.next_course = course;
     }
 
-    /// (the tests, a harness's own server) the next drop race offered `ticks` from `tick`.
+    /// (the tests, a harness's own server) the next one called by itself a drop race, `ticks` from `tick`.
     pub fn drop_in(&mut self, tick: u32, ticks: u32) {
-        self.drop_at = Some(tick + ticks);
+        self.next_at = Some(tick + ticks);
+        self.next_kind = Some(Kind::Drop);
+        self.next_course = None;
+    }
+
+    /// The wait after one ended (run, or called to nobody): at random, gap ± jitter.
+    fn gap(&mut self) -> u32 {
+        let r = &specs().rules;
+        let jitter = if r.gap_jitter_ticks > 0 { self.rnd() % (2 * r.gap_jitter_ticks + 1) } else { 0 };
+        r.gap_ticks + jitter - r.gap_jitter_ticks.min(r.gap_ticks)
     }
 
     /// Nothing on and nothing that could come: the room needn't gather its players for `step`.
@@ -607,7 +613,8 @@ impl Events {
         let kind = match pick {
             Some(k) => k,
             None => {
-                let pool: Vec<Kind> = s.rules.order.iter().copied().filter(|k| Some(*k) != self.last && s.courses_of(*k) > 0).collect();
+                // (the turn's kinds and the drop race, any but the last — 2026-12-12: one clock for all)
+                let pool: Vec<Kind> = s.rules.order.iter().copied().chain([Kind::Drop]).filter(|k| Some(*k) != self.last && s.courses_of(*k) > 0).collect();
                 if pool.is_empty() {
                     return Err("no event to run".into());
                 }
@@ -707,23 +714,14 @@ impl Events {
         true
     }
 
-    /// Nothing running now: the next of its kind `wait` on — a drop race's own clock, or the others'; and the other
-    /// clock kept at least `apartTicks` off (never one straight after another).
-    fn off(&mut self, tick: u32, why: Why, wait: u32) {
-        let apart = specs().kinds.drop.apart_ticks;
-        match self.now.take().map(|r| r.kind) {
-            Some(Kind::Drop) => {
-                self.drop_at = Some(tick + wait);
-                self.next_at = Some(self.next_at.map_or(tick + apart, |n| n.max(tick + apart)));
-            }
-            k => {
-                if let Some(k) = k {
-                    self.last = Some(k);
-                }
-                self.next_at = Some(tick + wait);
-                self.drop_at = self.drop_at.map(|d| d.max(tick + apart));
-            }
+    /// Nothing running now: the next one at random a gap on (2026-12-12 — the user: "events start too soon … it must
+    /// come randomly": one clock, 12–20 minutes from the end of the last, run or called to nobody).
+    fn off(&mut self, tick: u32, why: Why) {
+        if let Some(r) = self.now.take() {
+            self.last = Some(r.kind);
         }
+        let wait = self.gap();
+        self.next_at = Some(tick + wait);
         self.why = why;
     }
 
@@ -741,21 +739,19 @@ impl Events {
             }
             if players_in < s.rules.min_entrants {
                 self.next_at = None;
-                self.drop_at = None;
                 return tells;
             }
-            let due = *self.next_at.get_or_insert(tick + s.rules.first_ticks);
-            // (the drop race on its own clock — offered to the room, where its players are)
-            let drop_due = *self.drop_at.get_or_insert(tick + s.kinds.drop.first_ticks);
+            let due = match self.next_at {
+                Some(d) => d,
+                None => {
+                    let d = tick + s.rules.first_ticks + if s.rules.first_spread_ticks > 0 { self.rnd() % (s.rules.first_spread_ticks + 1) } else { 0 };
+                    self.next_at = Some(d);
+                    d
+                }
+            };
             // (where the room is: a drop race goes from near it, a kind in the turn runs on a course near it)
             let n = players.len().max(1) as f32;
             let mid = (!players.is_empty()).then(|| [players.iter().map(|p| p.p[0]).sum::<f32>() / n, players.iter().map(|p| p.p[2]).sum::<f32>() / n]);
-            if tick >= drop_due && s.courses_of(Kind::Drop) > 0 {
-                if self.call(tick, Some(Kind::Drop), mid).is_ok() {
-                    tells.push(Tell::State);
-                }
-                return tells;
-            }
             if tick >= due && self.call(tick, self.next_kind, mid).is_ok() {
                 if let (Some(c), Some(r)) = (self.next_course.take(), self.now.as_mut())
                     && c < specs().courses_of(r.kind)
@@ -784,7 +780,7 @@ impl Events {
                         r.entrants.retain(|e| at(e.sid).is_some_and(|p| flat(p.p, st[0], st[1]) <= s.rules.start_radius + s.rules.hold_slack));
                     }
                     if r.entrants.len() < s.rules.min_entrants {
-                        self.off(tick, Why::Few, s.rules.retry_ticks);
+                        self.off(tick, Why::Few);
                     } else {
                         r.phase = Phase::Count;
                         // (a drop race: first the cars put on the grid — a fade, a moment to settle — then the count)
@@ -799,7 +795,7 @@ impl Events {
             }
             Phase::Count => {
                 if r.entrants.len() < s.rules.min_entrants || (r.kind == Kind::Hide && !r.entrants.iter().any(|e| e.sid == r.hider)) {
-                    self.off(tick, Why::Left, s.rules.retry_ticks);
+                    self.off(tick, Why::Left);
                     tells.push(Tell::State);
                 } else if tick >= r.until {
                     r.phase = Phase::Run;
@@ -899,7 +895,7 @@ impl Events {
                     Kind::Convoy => {
                         let (k, c) = (&s.kinds.convoy, &s.courses.convoy[r.course]);
                         // (in a vehicle — driving, or a passenger: on foot or on a ladder, nobody's company)
-                        let rolling = |p: &Player| p.kind != proto::KIND_FOOT && p.kind != proto::KIND_CLIMB;
+                        let rolling = |p: &Player| !proto::afoot(p.kind);
                         let cars: Vec<(u32, [f32; 3])> = r.entrants.iter().filter(|e| e.state != OUT).filter_map(|e| at(e.sid).filter(|p| rolling(p)).map(|p| (e.sid, p.p))).collect();
                         let mut first = false;
                         for e in r.entrants.iter_mut().filter(|e| e.state != OUT) {
@@ -953,7 +949,7 @@ impl Events {
                             .entrants
                             .iter()
                             .filter(|e| e.state == IN)
-                            .filter(|e| at(e.sid).is_some_and(|p| p.kind != proto::KIND_FOOT && p.kind != proto::KIND_SEAT && p.kind != proto::KIND_CLIMB && flat(p.p, c.top[0], c.top[1]) <= k.ring_radius))
+                            .filter(|e| at(e.sid).is_some_and(|p| !proto::afoot(p.kind) && p.kind != proto::KIND_SEAT && flat(p.p, c.top[0], c.top[1]) <= k.ring_radius))
                             .map(|e| e.sid)
                             .collect();
                         if let [king] = inside[..]
@@ -1006,14 +1002,7 @@ impl Events {
             }
             Phase::Done => {
                 if tick >= r.until {
-                    let wait = if r.kind == Kind::Drop {
-                        let d = &s.kinds.drop;
-                        d.every_min_ticks + self.rnd() % (d.every_max_ticks - d.every_min_ticks + 1)
-                    } else {
-                        let jitter = if s.rules.gap_jitter_ticks > 0 { self.rnd() % (2 * s.rules.gap_jitter_ticks + 1) } else { 0 };
-                        s.rules.gap_ticks + jitter - s.rules.gap_jitter_ticks.min(s.rules.gap_ticks)
-                    };
-                    self.off(tick, Why::Over, wait);
+                    self.off(tick, Why::Over);
                     tells.push(Tell::State);
                 }
             }
@@ -1195,18 +1184,19 @@ mod tests {
         for t in 0..10_000 {
             assert!(ev.step(t, &one, 1, FLAT).is_empty());
         }
-        // the second comes at 10 000: the first event 2 minutes on
+        // the second comes at 10 000: the first event at random 6–10 minutes on
         let mut called = 0;
-        for t in 10_000..10_000 + s.rules.first_ticks + 2 {
+        for t in 10_000..10_000 + s.rules.first_ticks + s.rules.first_spread_ticks + 2 {
             if ev.step(t, &two, 2, FLAT) == [Tell::State] {
                 called = t;
                 break;
             }
         }
-        assert_eq!(called, 10_000 + s.rules.first_ticks);
+        assert!(called >= 10_000 + s.rules.first_ticks && called <= 10_000 + s.rules.first_ticks + s.rules.first_spread_ticks, "{called}");
         let first = ev.now.as_ref().unwrap().kind;
         assert_eq!(ev.now.as_ref().unwrap().phase, Phase::Call);
-        // nobody comes to the ring: cancelled when the call ends ("few"), the next 4 minutes on — and never the same kind
+        // nobody comes (a drop race's offer is shorter than the others' call): cancelled when it ends ("few") — the
+        // next at random 12–20 minutes on, and never the same kind
         let mut t = called;
         loop {
             t += 1;
@@ -1214,23 +1204,18 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(t, called + s.rules.call_ticks);
+        let call = if first == Kind::Drop { s.kinds.drop.offer_ticks } else { s.rules.call_ticks };
+        assert_eq!(t, called + call);
         assert!(ev.now.is_none() && ev.why == Why::Few);
-        // (the drop race's first offer — its own clock, 5 minutes after the second came — falls in the wait: offered,
-        //  accepted by nobody, off; the others' next kept 2 minutes clear of it)
-        let mut drop_end = 0;
+        let ended = t;
         loop {
             t += 1;
             if !ev.step(t, &two, 2, FLAT).is_empty() {
-                match ev.now.as_ref() {
-                    Some(r) if r.kind == Kind::Drop => assert_eq!(t, 10_000 + s.kinds.drop.first_ticks),
-                    Some(_) => break,
-                    None => drop_end = t,
-                }
+                break;
             }
         }
-        assert_eq!(drop_end, 10_000 + s.kinds.drop.first_ticks + s.kinds.drop.offer_ticks);
-        assert_eq!(t, (called + s.rules.call_ticks + s.rules.retry_ticks).max(drop_end + s.kinds.drop.apart_ticks));
+        let wait = t - ended;
+        assert!(wait >= s.rules.gap_ticks - s.rules.gap_jitter_ticks && wait <= s.rules.gap_ticks + s.rules.gap_jitter_ticks, "{wait}");
         assert_ne!(ev.now.as_ref().unwrap().kind, first, "never the kind that ran last");
         // a room that isn't public calls none; held (a restart on its way), a public one doesn't either
         let mut own = Events::new(false, 1);
@@ -1778,38 +1763,56 @@ mod tests {
     }
 
     #[test]
-    fn a_drop_race_keeps_its_own_clock() {
+    fn one_clock_for_every_kind() {
+        // (2026-12-12 — the user: "events start too soon … it must come randomly", "if anyone of a room is in an event
+        //  don't show another"): an hour and a half of a public room of two who join nothing — what is called, and when
         let s = specs();
-        let d = &s.kinds.drop;
         let mut ev = Events::new(true, 9);
         let two = [car(1, 0.0, 0.0), car(2, 5.0, 0.0)];
         let mut called: Vec<(u32, Kind)> = vec![];
-        let mut busy_from = 0;
-        // an hour of a public room of two who join nothing: what is called, and when
-        for t in 0..72_000 {
+        let mut ended: Vec<u32> = vec![];
+        for t in 0..108_000 {
             let was = ev.now.is_some();
             ev.step(t, &two, 2, FLAT);
-            if let (false, Some(r)) = (was, ev.now.as_ref()) {
-                called.push((t, r.kind));
-                busy_from = t;
-            }
-            // (never two at once — and the drop race's offer never while another is on)
-            if was && ev.now.is_some() {
-                assert!(t - busy_from < 2000);
+            match (was, ev.now.as_ref()) {
+                (false, Some(r)) => called.push((t, r.kind)),
+                (true, None) => ended.push(t),
+                // (never another called while one is on)
+                (true, Some(r)) => assert_eq!(r.id as usize, called.len()),
+                _ => {}
             }
         }
-        assert_eq!(called[0], (s.rules.first_ticks, called[0].1), "the others' first at 2 minutes");
-        assert_ne!(called[0].1, Kind::Drop);
-        let drops: Vec<u32> = called.iter().filter(|c| c.1 == Kind::Drop).map(|c| c.0).collect();
-        assert!(drops.len() >= 3, "{called:?}");
-        assert!(drops[0] >= d.first_ticks, "the first offer 5 minutes in at the soonest");
-        // (none accepted: each comes back 4 minutes after the last ran out; never within 2 minutes of another's start)
-        for w in called.windows(2) {
-            assert!(w[1].0 - w[0].0 >= d.apart_ticks.min(s.rules.retry_ticks), "{w:?}");
+        let lo = s.rules.first_ticks;
+        assert!(called[0].0 >= lo && called[0].0 <= lo + s.rules.first_spread_ticks, "the first at 6–10 minutes: {called:?}");
+        // each the next at random 12–20 minutes after the last ended — never sooner
+        for (i, w) in called.windows(2).enumerate() {
+            let gap = w[1].0 - ended[i];
+            assert!(gap >= s.rules.gap_ticks - s.rules.gap_jitter_ticks && gap <= s.rules.gap_ticks + s.rules.gap_jitter_ticks, "{gap} {called:?}");
         }
-        // the others' rotation is as it was: never the same kind twice running
-        let others: Vec<Kind> = called.iter().filter(|c| c.1 != Kind::Drop).map(|c| c.1).collect();
-        assert!(others.windows(2).all(|w| w[0] != w[1]), "{others:?}");
+        // at random: the gaps not all the same; the drop race drawn with the rest; never one kind twice running
+        let gaps: Vec<u32> = called.windows(2).enumerate().map(|(i, w)| w[1].0 - ended[i]).collect();
+        assert!(gaps.windows(2).any(|g| g[0] != g[1]), "{gaps:?}");
+        assert!(called.len() >= 4 && called.len() <= 8, "{called:?}");
+        assert!(called.windows(2).all(|w| w[0].1 != w[1].1), "{called:?}");
+        // (and a host's call while one is on: refused)
+        let mut own = Events::new(false, 5);
+        own.call(0, Some(Kind::Race), None).unwrap();
+        assert!(own.call(1, Some(Kind::Drop), None).is_err() && own.call(2, None, None).is_err());
+    }
+
+    #[test]
+    fn the_drop_race_is_drawn_too() {
+        // over many rooms' first events, every kind comes up — the drop race among them
+        let mut seen: Vec<Kind> = vec![];
+        for seed in 1..200 {
+            let mut ev = Events::new(true, seed);
+            ev.call(0, None, Some([0.0, 0.0])).unwrap();
+            let k = ev.now.as_ref().unwrap().kind;
+            if !seen.contains(&k) {
+                seen.push(k);
+            }
+        }
+        assert!(seen.contains(&Kind::Drop) && seen.len() >= 5, "{seen:?}");
     }
 
     #[test]

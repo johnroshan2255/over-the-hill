@@ -749,3 +749,26 @@ player's car was a wall (a kinematic proxy: no end of weight). Now — all of it
   `coopsuite.sh`.
 - Deploy THE SERVER FIRST: an old server answers each `shove` with an `err`.
 
+
+## 18 · The door's clip, petrol given, the parachute and the hand-over (2026-12-12) — docs/PLAN_fuel_chute.md
+
+- **A door's clip seen by the others** (§1): the player slot's `Kind.Door` (4 — the trailer's number, never on the
+  player's slot otherwise), `FLAG_HITCHED` out, without in; the others play the same get-in / get-out clip at the car's
+  door (`Remotes.doorStep`). Nobody drawn vanishes (§2 — `coopvanish.mjs`, `coopdoor.mjs`).
+- **Petrol given** (§5.4): `fuel` — intent 110 (`to`) → event 83 (`sid`, `to`), to the one whose car it is; the server
+  relays it if the giver's pose is within 15 m of theirs (the game asks ~5 m from the car's side), else drops it quietly
+  (a can is one press: the giver's own five are the limit). Their game adds a quarter tank and says who gave
+  it; the giver's can is spent. `coopfuel.mjs`.
+- **The parachute** (§6.5) — no new kind: the player slot's `Kind.Foot` with `FLAG_HITCHED` is UNDER A PARACHUTE, with
+  `FLAG_AIM` too it is still FALLING (the server reads neither). A change of it is sent at once and on the socket (`Coop.ts
+  switched`) — a lost pose left a canopy drawn over a landed player. The others draw the fall's clip, the canopy and its
+  opening, the hang and the landing (`Remotes.chuteStep`, `Chute.ts ChuteRig`).
+- **The pilot jumps — or drops out — with others aboard** (§6.2): `pilot` — intent 111 (`to`, 0: the server picks) →
+  event 84 (`sid`, `to`). The server (`world.rs hand_over`) picks: two aboard, the other; three or four, one of the rest
+  AT RANDOM; it moves every other seat into the new pilot's plane (the same seat number) and clears the new pilot's own,
+  broadcasting each `seat`; the SAME pick on every screen. A leaving pilot (a tab closed in the air) is handed over the
+  same way (`leave`). The new pilot's game takes over the plane where it was, flying as it flew (`main.ts takeOverPlane`);
+  the jumper's own plane goes home to its bay. `coopchute.mjs` (four aboard, a random pick heard alike; a passenger without
+  a parachute stays in; one with jumps; two aboard), `coopplanedrop.mjs` (the pilot's tab closed in the air).
+- Deploy THE SERVER FIRST: an old server answers `fuel` and `pilot` with an `err` (a jump still works: an old server
+  leaves the passengers to the lowest-seat fallback after 2.5 s).

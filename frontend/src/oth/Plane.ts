@@ -967,6 +967,8 @@ export class Plane {
     }
     return out
   }
+  /** THE PILOT'S SEAT as a seat (co-op — another player's pilot in or out by the left door, Remotes.doorStep). */
+  pilotSpot(): SeatSpot { return { seat: 0, door: 0, side: -1, plane: true, hips: this.seatHips() } }
   /** A door opened (0 … 1) by a passenger's hand (SeatMove) — ours, as drawn. */
   setDoor(k: number, v: number): void {
     if (k === 0) { this.door.L = v; return }

@@ -3,9 +3,10 @@ import { DailyCrate } from './dailyCrate'
 import { Crates } from './Crates'
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { gameplayStart, gameplayStop, happytime, initPlatform, inviteLink, loadingStop, platform } from '../platform'
-import { KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
+import { CAN, CHUTE_BUY, KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
+import { FUEL, fillPrice } from '../gameplay/vehicle/fuel'
 import { SECRET } from './Wardens'
-import { type Camp, continueRequested, loadDamage, loadProgress, requestContinue, saveDamage, saveProgress } from '../save'
+import { type Camp, continueRequested, loadDamage, loadFuel, loadProgress, requestContinue, saveDamage, saveFuel, saveProgress } from '../save'
 import { gameParams, loadSettings, saveSettings, type Settings } from '../settings'
 import { MapFog } from './MapFog'
 import { Survey } from './Survey'
@@ -30,8 +31,10 @@ import charUrl from '../assets/models/human/character.glb?url'
 import fightUrl from '../assets/models/human/fight.glb?url'
 import climbUrl from '../assets/models/human/climb.glb?url'
 import planeClipsUrl from '../assets/models/human/plane.glb?url'
+import chuteClipsUrl from '../assets/models/human/chute.glb?url'
 import { burnAt, Regions, type RegionDef } from './Regions'
 import { Shops, type Shop } from './Shops'
+import { type Pump, Pumps } from './Pumps'
 import { Climb, ladderFoot } from './Climb'
 import { SHOP } from './Locations'
 import type { Landmark } from './MapData'
@@ -73,7 +76,7 @@ import { SoloRace } from './SoloRace'
 import { Bench } from './Bench'
 import { PlaceMarks } from './PlaceMarks'
 import { gpuName } from '../rendering/quality/DeviceProfile'
-import { PUSH_ON, TITLE_NAMES, remotePlane, type PlaneGone } from './Remotes'
+import { PUSH_ON, TITLE_NAMES, remotePlane, type PlaneGone, type SeatHost } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, World, type WorldEnv, type WorldId, WORLDS } from './World'
@@ -95,6 +98,7 @@ import { Session } from '../net/Session'
 import { Companion, type CompanionKind } from './Companion'
 import type RAPIER_NS from '@dimforge/rapier3d-compat'
 type RapierBody = RAPIER_NS.RigidBody
+import { CHUTE, ChuteFlight, ChuteRig, ChuteShops, type ChuteShop } from './Chute'
 import { Arsenal, FPP_ARMED_FOV, Pickups, type WeaponId, weaponMaterial } from './Weapons'
 import { FILM_ON, MOTO_ON, WEAPONS_ON } from './features'
 import { aimLodEye, lodEye } from './LodEye'
@@ -330,6 +334,9 @@ async function boot() {
   survey.onSeen = (i, j) => regions.seenCell(i, j)
   const shops = new Shops(world.places, atmos, shadow, tier, env.farGrid, (x, z) => world.map.height(x, z))
   scene.add(shops.group)
+  // THE PETROL PUMPS (docs/PLAN_fuel_chute.md §5.3 — Pumps.ts): the stations' and the shops' yellow circles
+  const pumps = new Pumps(world.places, (x, z) => world.map.height(x, z))
+  scene.add(pumps.group)
   world.landmarks.hide = (l) => regions.hides(l)
   world.landmarks.noFind = (l) => !!regions.ofTower(l.id)
   /** (a place told by a co-op friend — their name: found here too — paid, said as theirs, not sent back) */
@@ -350,6 +357,10 @@ async function boot() {
   const car = new Vehicle(map, physics, atmos, shadow, tier, env.farGrid)
   // (each car's garage upgrades — docs/GARAGE.md: its sheet as fitted, every time it's built)
   car.upgradesOf = (id) => journal.upgrades?.[id]
+  // PETROL (docs/PLAN_fuel_chute.md §5): each car's tank, the player's — save.ts (a new player's car full)
+  const fuelLevels: Record<string, number> = saving ? loadFuel() : {}
+  car.fuelOf = (id) => fuelLevels[id] ?? 1
+  car.fuelLeft = (id, v) => { fuelLevels[id] = v }
   if (q.get('paint')) car.paint = '#' + q.get('paint')!.replace('#', '')
   // THE EVENTS' GEAR we wear (Gear.ts — docs/events/REWARDS.md): our account's, asked once (solo — in a session the
   // room tells us our own look); GARAGE › RANGER changes it. ?gear=rack,lightbar: worn whatever the account (the shots)
@@ -429,7 +440,7 @@ async function boot() {
     const a = q.get('flightaids')
     if (a === 'off' || a === 'standard') plane.aids = a
   }
-  if (q.get('plane') !== '0' && map.meta.id === 'valley') void plane.load().then(async () => { await renderer.compileAsync(plane.root, camera, scene); scene.add(plane.root); remotePlane.make = () => plane.copy(); remotePlane.seats = () => plane.seats(); remotePlane.hulls = plane.hullPoints; remotePlane.ours = () => plane.pos }).catch((e) => console.warn('the plane', e))
+  if (q.get('plane') !== '0' && map.meta.id === 'valley') void plane.load().then(async () => { await renderer.compileAsync(plane.root, camera, scene); scene.add(plane.root); remotePlane.make = () => plane.copy(); remotePlane.seats = () => plane.seats(); remotePlane.pilot = () => plane.pilotSpot(); remotePlane.hulls = plane.hullPoints; remotePlane.ours = () => plane.pos }).catch((e) => console.warn('the plane', e))
   /** In the plane, its pilot (Plane.ts) — the car parked where it was left. */
   let flying = false
   let two: Bike = moto
@@ -444,6 +455,7 @@ async function boot() {
   void hero.loadClips(climbUrl)
   // (the Kestrel's door — up its step and in, down and out: fight.py SET=plane; after his own skeleton is in, as these)
   void hero.loadClips(planeClipsUrl)
+  void hero.loadClips(chuteClipsUrl)
   // (its feet on what's solid under them: the terrain or a slab's top)
   // (from the terrain's own height: the slab's top if one stands there, else the terrain — asked from above, it
   //  answered with the height it was asked from)
@@ -630,6 +642,11 @@ async function boot() {
   const seatedNow = () => passenger?.phase === 'seated'
   /** (getting in or out of the Kestrel by its door's clip: the door camera at its door, not the car's) */
   let planeCut = false
+  /** INTO (1) OR OUT OF (2) THE DRIVER'S SEAT — the car's or the plane's — its clip playing now (2026-12-12, the user:
+   *  "A gets out of his car and gets in: on his screen the animation shows, on B's it doesn't"): told to the others as
+   *  Kind.Door, who play the same clip at our door (Remotes.ts doorStep). When it began: never told for more than 4 s. */
+  let doorClip: 0 | 1 | 2 = 0, doorClipAt = 0
+  const doorOn = (w: 1 | 2) => { doorClip = w; doorClipAt = performance.now() }
   /** WHAT THE PLAYER IS ON — the car, or the bike while riding: the cameras, the map and the GPS, the
    *  pickups, the camp, the saved spot follow it. */
   const ride = {
@@ -778,6 +795,7 @@ async function boot() {
   const localNow = (): Local => {
     const L = coopLocal
     const out = onFoot || riding || flying
+    L.chute = 0
     // (which car is ours: the others draw that one — sent when it changes, and to each who joins: Session.ride)
     if (car.id) coop?.session.ride(car.id, car.paint ?? '')
     // (on foot with the gun up: the others raise it on our walker, at our aim's pitch — the rotation's)
@@ -786,13 +804,17 @@ async function boot() {
     if (passenger && passenger.phase !== 'walk') { L.kind = Kind.Seat; L.aim = false; L.p.copy(seatedNow() ? passengerAt : hero.pos); const h = passengerHost(); L.q.copy(h ? h.car.root.quaternion : coopQ.setFromAxisAngle(coopUp, hero.heading)) }
     // (on a tower's ladder: CLIMBING — the others play the ladder on us)
     else if (onFoot && climb?.onRungs) { L.kind = Kind.Climb; L.aim = false; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)) }
+    // (UNDER A PARACHUTE — falling or open: the others draw the fall and the canopy — Coop.ts's flags)
+    else if (onFoot && chute) { L.kind = Kind.Foot; L.aim = false; L.chute = chute.phase === 'fall' ? 1 : 2; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)) }
+    // (getting into or out of the driver's seat: the others play the clip at our door)
+    else if (onFoot && doorClip && performance.now() - doorClipAt < 4000) { L.kind = Kind.Door; L.door = doorClip; L.aim = false; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)) }
     else if (onFoot) { L.kind = Kind.Foot; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)); if (L.aim) L.q.multiply(coopQ2.setFromAxisAngle(coopX, arsenal.aimPitch)) }
     else if (riding) { L.kind = Kind.Moto; L.p.copy(two.root.position); L.q.copy(two.root.quaternion) }
     // (flying: the plane — its CG, turned as it flies; the others draw the Kestrel there — Remotes.ts)
     else if (flying) { L.kind = Kind.Plane; L.p.copy(plane.pos); L.q.copy(plane.root.quaternion) }
     else { L.kind = carKind(car.id); L.p.copy(car.root.position); L.q.copy(car.root.quaternion) }
     // (our plane where it stands while we aren't in it, once flown or moved off its bay — the others draw it there)
-    L.plane = !flying && plane.ready && plane.awayFromBay ? coopPlane : null
+    L.plane = !flying && !handing && plane.ready && plane.awayFromBay ? coopPlane : null
     if (out && car.sim) { coopParked.kind = carKind(car.id); coopParked.p.copy(car.root.position); coopParked.q.copy(car.root.quaternion); L.parked = coopParked }
     else L.parked = null
     L.trailer = trailer?.pose() ?? null
@@ -1111,7 +1133,9 @@ async function boot() {
     hero.stage(x0, y0, z0, h)
     onFoot = true
     chase.frame(4.8, 1.4)
+    doorOn(2)
     hero.play('car_exit', { fade: 0, rate: 1.3, then: () => {
+      doorClip = 0
       const tr = hero.travel(), [tx, tz] = rot(tr.dx, tr.dz, h)
       hero.appear(x0 + tx, z0 + tz, h + tr.yaw, undefined, car.pos.y + 1.5)
       doorTo = car.doorOpen = 0
@@ -1139,6 +1163,7 @@ async function boot() {
     clearFallen()
     const seated = () => {
       cut = null
+      doorClip = 0
       planeCut = false
       onFoot = false
       flying = true
@@ -1172,6 +1197,7 @@ async function boot() {
       if (t < walkT) return
       hero.heading = hs
       planeCut = true
+      doorOn(1)
       hero.play('plane_enter', { fade: 0.2, rate: 1.25, then: seated })
       // (the door with the clip's hand; the body carried up with its climb — the plane's tail-down seat over the clip's)
       cut = () => {
@@ -1184,7 +1210,7 @@ async function boot() {
   }
   /** TAKING THE CONTROLS of a plane whose pilot dropped out in the air (co-op — seatedCut): our own Kestrel put where
    *  theirs was, flying as it flew (its velocity, its damage), us in its pilot's seat. */
-  const takeOverPlane = (g: PlaneGone) => {
+  const takeOverPlane = (g: PlaneGone, jumped = false) => {
     coop?.remotes.release(g.sid)
     passenger?.move?.cancel()
     passenger = null
@@ -1200,10 +1226,165 @@ async function boot() {
     look.yaw = look.pitch = 0
     chase.frame(17, 1.0)
     chase.snap()
-    toast('The pilot dropped out — YOU HAVE THE CONTROLS', 4500)
+    toast(`The pilot ${jumped ? 'jumped' : 'dropped out'} — YOU HAVE THE CONTROLS`, 4500)
+  }
+  // ------------------------------------------------------------------------------------------ THE PARACHUTE
+  // (docs/PLAN_fuel_chute.md §6 — Chute.ts): only one who carries a parachute leaves a plane in flight; the pilot's
+  // controls go to one of those aboard (the server's pick — `pilot`); the companion jumps with you
+  let chute: ChuteFlight | null = null
+  const chuteMat = weaponMaterial(atmos, shadow, env.farGrid)
+  const chuteRig = new ChuteRig(chuteMat), compRig = new ChuteRig(chuteMat)
+  scene.add(chuteRig.canopy, chuteRig.pack, compRig.canopy, compRig.pack)
+  const chuteKeys = new Set<string>(), chuteIn = { turn: 0, fwd: 0, open: false }, chuteSpine = new GFX.Matrix4()
+  /** (the pilot jumped with others aboard: our plane flown on here till the new pilot's shows, then sent home) */
+  let handing = 0
+  window.addEventListener('keydown', (e: KeyboardEvent) => { if (!chute) return; chuteKeys.add(e.code); if (e.code === 'Space') e.preventDefault() })
+  window.addEventListener('keyup', (e: KeyboardEvent) => { chuteKeys.delete(e.code) })
+  const noChute = () => toast(`No parachute — nobody gets out of a plane in flight without one. Buy one at an airstrip (${CHUTE_BUY.price} ◆)`, 4200)
+  /** OUT OF THE DOOR IN FLIGHT: from `at` (where the door is, world), at the plane's velocity, facing its way. */
+  const startChute = (at: GFX.Vector3, v: GFX.Vector3, heading: number) => {
+    journal.chutes = Math.max(0, (journal.chutes ?? 0) - 1); keepJournal(); readouts.chutes(journal.chutes)
+    chute = new ChuteFlight()
+    chute.start(at, v, heading)
+    chuteCam = chute
+    chuteOff.x = NaN
+    chuteKeys.clear()
+    onFoot = true
+    hero.unseat()
+    hero.stage(at.x, at.y, at.z, heading)
+    hero.play('chute_fall', { fade: 0.15 })
+    audio.chime()
+    toast(isMobileDevice() ? 'Free fall — JUMP opens the parachute (it opens by itself at 150 m)' : 'Free fall — SPACE opens the parachute (by itself at 150 m) · A / D turn · W forward', 4000)
+    cut = chuteCut
+  }
+  /** THE PILOT JUMPS (F in flight, or the wheel's JUMP): with a parachute only. */
+  const jumpFromPlane = (): boolean => {
+    if ((journal.chutes ?? 0) <= 0) { noChute(); return false }
+    const r = plane.root, at = r.localToWorld(plane.seatHips().add(TMPV.set(-1.7, -1.1, 0)))
+    const v = new GFX.Vector3(plane.sim.v.x, plane.sim.v.y, plane.sim.v.z), h = plane.heading
+    // (others aboard — co-op: the server picks who flies it on, the same on every screen; our plane flown on here
+    //  meanwhile, then home to its bay)
+    let aboard = 0
+    if (coop) for (const st of coop.session.seats.values()) if (st.to === coop.session.me.sid) aboard++
+    if (aboard && coop) { coop.session.pilot(0); handing = performance.now() }
+    plane.leave()
+    flying = false
+    // (the companion beside you in it: he jumps too — out of his own door)
+    if (companion) { const cat = r.localToWorld(plane.seatHips().add(TMPV.set(2.3, -1.1, 0.4))); companion.jump(cat, v, h) }
+    startChute(at, v, h)
+    return true
+  }
+  /** A PASSENGER IN ANOTHER'S PLANE IN FLIGHT jumps (co-op): out of our seat — the plane flies on with its pilot. */
+  const jumpFromSeat = (host: SeatHost): boolean => {
+    if ((journal.chutes ?? 0) <= 0) { noChute(); return false }
+    const p = passenger
+    if (!p || !coop) return false
+    coop.session.seat(0, 0).catch(() => {})
+    p.move?.cancel()
+    passenger = null
+    exitWanted = false
+    const q = host.car.root.quaternion, f = TMPV.set(0, 0, -1).applyQuaternion(q), sp = host.speed
+    const v = new GFX.Vector3(f.x * sp, f.y * sp, f.z * sp), side = p.spot.seat === 1 || p.spot.seat === 3 ? 1 : -1
+    const at = passengerAt.clone().add(TMPV.set(side * 1.8, -1.1, 0).applyQuaternion(q))
+    startChute(at, v, Math.atan2(-f.x, -f.z))
+    return true
+  }
+  /** THE JUMP'S CAMERA: behind him and over — further back under the canopy, the canopy in view — held through the
+   *  landing's steps (`chuteCam` the flight it follows); its offset eased, its place on him each frame (at 50 m/s an
+   *  eased place trails by metres). */
+  let chuteCam: ChuteFlight | null = null
+  const chuteOff = new GFX.Vector3(NaN, 0, 0), chuteLook = new GFX.Vector3()
+  const placeChuteCam = (dt: number) => {
+    const c = chuteCam
+    if (!c) return
+    const p = c.phase === 'landed' ? hero.pos : c.p, hd = c.heading, o = c.open
+    // (near the ground under the canopy: in close behind him — among trees a camera 12 m back was in their crowns)
+    const agl = c.phase === 'landed' ? 0 : p.y - map.height(p.x, p.z), low = c.phase === 'fall' ? 0 : Math.max(0, Math.min(1, (30 - agl) / 20))
+    let back = (6.5 + 5.5 * o) * (1 - 0.6 * low), up = (2.2 + 3.2 * o) * (1 - 0.55 * low)
+    if (low > 0 && world.trees.nearest(p.x + Math.sin(hd) * back, p.z + Math.cos(hd) * back, 4)) { back *= 0.6; up *= 0.8 }
+    const want = TMPV.set(Math.sin(hd) * back, up, Math.cos(hd) * back)
+    if (Number.isNaN(chuteOff.x)) chuteOff.copy(want); else chuteOff.lerp(want, 1 - Math.exp(-dt * 2.5))
+    // (rock between him and the camera: in front of it)
+    const L = chuteOff.length(), hit = L > 0.1 ? chase.obstruct?.(p.x, p.y + 1.2, p.z, chuteOff.x / L, chuteOff.y / L, chuteOff.z / L, L) ?? null : null
+    camera.position.copy(p).addScaledVector(chuteOff, hit !== null ? Math.max(0.15, (hit - 0.4) / L) : 1)
+    const g = map.height(camera.position.x, camera.position.z) + 1.2
+    if (camera.position.y < g) camera.position.y = g
+    chuteLook.set(p.x, p.y + 0.8 + 2.6 * o, p.z)
+    camera.lookAt(chuteLook)
+    camera.updateMatrixWorld()
+  }
+  /** (each frame, as the cut) the fall, the canopy, the landing. */
+  const chuteCut = (dt: number) => {
+    const c = chute
+    if (!c) { cut = null; return }
+    const k = chuteKeys, T = hero.touch
+    chuteIn.turn = Math.max(-1, Math.min(1, (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + T.mx)) * -1
+    chuteIn.fwd = Math.max(-1, Math.min(1, (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) + T.my))
+    chuteIn.open = k.has('Space') || T.hop > 0
+    const ground = physics.surface(c.p.x, c.p.z, map.height(c.p.x, c.p.z), c.p.y + 1), wl = map.waterAt(c.p.x, c.p.z)
+    const wet = wl !== null && wl > ground
+    const was = c.phase
+    c.step(dt, chuteIn, wet ? wl : ground)
+    if (was === 'fall' && c.phase === 'open') { hero.play('chute_hang', { fade: 0.6 }); audio.chime() }
+    if (c.phase !== 'landed') {
+      hero.pos.copy(c.p)
+      hero.heading = c.heading
+      return
+    }
+    // DOWN: in water — swum ashore; too fast — down hard; else the landing's steps
+    chute = null
+    chuteRig.hide()
+    const x0 = c.p.x, z0 = c.p.z, hd = c.heading
+    if (wet) {
+      let at: [number, number] = [x0, z0]
+      const dry = (x: number, z: number) => { const w = map.waterAt(x, z); return w === null || w < map.height(x, z) + 0.2 }
+      outer: for (let r = 6; r <= 400; r += 6) for (let a = 0; a < 24; a++) { const x = x0 + Math.cos((a / 24) * Math.PI * 2) * r, z = z0 + Math.sin((a / 24) * Math.PI * 2) * r; if (dry(x, z)) { at = [x, z]; break outer } }
+      cut = null
+      chuteCam = null
+      hero.appear(at[0], at[1], hd, undefined, map.height(at[0], at[1]) + 1.5)
+      footCam()
+      toast('Splash — you swim ashore', 2600)
+      return
+    }
+    if (c.impact > CHUTE.hard) {
+      cut = null
+      chuteCam = null
+      hero.appear(x0, z0, hd, undefined, c.p.y + 1.5)
+      footCam()
+      hero.knockdown(1.6 + Math.min(2, (c.impact - CHUTE.hard) / 8))
+      toast(c.open > 0.5 ? 'A hard landing — opened too low' : 'Down hard — the parachute never opened', 3200)
+      return
+    }
+    hero.stage(x0, c.p.y, z0, hd)
+    hero.play('chute_land', { fade: 0.15, then: () => {
+      const tr = hero.travel(), [tx, tz] = rot(tr.dx, tr.dz, hd)
+      cut = null
+      chuteCam = null
+      hero.appear(x0 + tx, z0 + tz, hd + tr.yaw, undefined, c.p.y + 1.5)
+      footCam()
+    } })
+    cut = () => {}
+  }
+  /** (each frame) the canopies drawn — ours and the companion's — and our plane home once another flies it on. */
+  const chuteDraw = (dt: number) => {
+    const c = chute
+    // (the companion's own fall — on after we're down: his landing is his)
+    companion?.chuteStep(dt, c && c.phase !== 'landed' ? c : null)
+    if (c) chuteRig.place(c.p, c.heading, c.bank, c.open, hero.boneWorld('Spine2', chuteSpine) ? chuteSpine : null)
+    else if (chuteRig.canopy.visible || chuteRig.pack.visible) chuteRig.hide()
+    const cc = companion?.chuting ? companion.chute : null
+    if (cc && cc.phase !== 'landed') compRig.place(cc.p, cc.heading, cc.bank, cc.open, companion!.hero.boneWorld('Spine2', chuteSpine) ? chuteSpine : null)
+    else if (compRig.canopy.visible || compRig.pack.visible) compRig.hide()
+    if (handing) {
+      const to = coop?.remotes.pickOf(coop.session.me.sid) ?? null
+      const shown = to !== null && coop?.remotes.kindOf(to) === Kind.Plane
+      if (shown || performance.now() - handing > 6000 || !coop) { handing = 0; if (!flying) plane.park(plane.bay) }
+    }
   }
   /** F in the plane, stopped on the ground: out by the left door — or THROWN CLEAR of a wreck. */
   const leavePlane = (thrown = false) => {
+    // (IN FLIGHT: a parachute, or nobody gets out — docs/PLAN_fuel_chute.md §6.2)
+    if (!thrown && !plane.grounded && !plane.sim.inWater) { jumpFromPlane(); return }
     if (!thrown && !plane.canLeave && !(plane.sim.inWater && plane.sim.speed < 4)) { toast(plane.grounded ? 'Stop the plane to get out' : "Land first — a door won't open in the slipstream", 2600); return }
     const d = plane.doorOutside(new GFX.Vector3())
     // (DITCHED in a lake: out through the door and SWUM ashore — the nearest dry ground; he doesn't swim in the game)
@@ -1233,7 +1414,9 @@ async function boot() {
       hero.stage(x0, y0, z0, h)
       planeCut = true
       const [a, b, c, dd, e0, e1] = DOOR_TIMES.plane.exit
+      doorOn(2)
       hero.play('plane_exit', { fade: 0, rate: 1.25, then: () => {
+        doorClip = 0
         const tr = hero.travel(), [tx, tz] = rot(tr.dx, tr.dz, h)
         hero.appear(x0 + tx, z0 + tz, h + tr.yaw, undefined, gy + 1.5)
         plane.doorTo = 0; plane.setDoor(0, 0)
@@ -1297,7 +1480,9 @@ async function boot() {
       hero.heading = fh + wrap(h1 - fh) * Math.min(1, t / 0.25) + wrap(hs - h1) * q
       if (t < walkT) return
       hero.heading = hs
+      doorOn(1)
       hero.play('car_enter', { fade: 0.2, rate: 1.3, then: () => {
+        doorClip = 0
         onFoot = false; doorTo = car.doorOpen = 0; cut = null
         seatDriver()
         car.unpark(); winch.keysOn = true
@@ -1538,19 +1723,23 @@ async function boot() {
     // THE PILOT DROPPED IN THE AIR (PLANE.md §9.3 — 2026-12-02): the plane coasts on (Remotes.gone) and the first seat
     // aboard still here takes the controls — the co-pilot's (seat 1), else the back left, the back right: their own
     // plane put where it was, flying as it flew, its damage as it was; the rest moved into it, in the seats they had
-    if (p.hostId === 'kestrel' && coop && !coop.session.remotes.has(p.to)) {
+    if (p.hostId === 'kestrel' && coop && (!coop.session.remotes.has(p.to) || coop.remotes.gone(p.to))) {
       const g = coop.remotes.gone(p.to), S = coop.session
       if (g) {
-        let taker = -1, best = 9
-        for (const [sid, seat] of g.seats) if ((sid === S.me.sid || S.remotes.has(sid)) && seat < best) { best = seat; taker = sid }
-        if (taker === S.me.sid) { takeOverPlane(g); return }
+        // (THE SERVER'S PICK — docs/PLAN_fuel_chute.md §6.2: two aboard, the other; three or four, one at random — the
+        //  same on every screen; it has moved our seat already. None heard in 2.5 s (an older server): the lowest seat)
+        const pick = coop.remotes.pickOf(p.to)
+        let taker = pick ?? -1
+        if (pick === null && performance.now() - g.at > 2500) { let best = 9; for (const [sid, seat] of g.seats) if ((sid === S.me.sid || S.remotes.has(sid)) && seat < best) { best = seat; taker = sid } }
+        const jumped = S.remotes.has(p.to)
+        if (taker === S.me.sid) { takeOverPlane(g, jumped); return }
         const nh = taker > 0 ? coop.remotes.seatHost(taker) : null
-        if (nh && nh.id === 'kestrel') {
+        if (nh && nh.id === 'kestrel' && coop.remotes.kindOf(taker) === Kind.Plane) {
           const sp = nh.seats.find((s) => s.seat === p.spot.seat) ?? p.spot
           p.to = taker; p.spot = sp
-          S.seat(taker, sp.seat).catch(() => leaveSeat(true))
+          if (pick === null) S.seat(taker, sp.seat).catch(() => leaveSeat(true))
           sitAt(hero, nh.car, sp)
-          toast(`The pilot dropped out — ${S.remotes.get(taker)?.name ?? 'another'} has the controls`, 3500)
+          toast(`The pilot ${jumped ? 'jumped' : 'dropped out'} — ${S.remotes.get(taker)?.name ?? 'another'} has the controls`, 3500)
         }
       }
     }
@@ -1567,6 +1756,8 @@ async function boot() {
     passengerSim.heading = headingOf(host.car.root)
     passengerSim.speed += (host.speed - passengerSim.speed) * Math.min(1, dt * 6)
   }
+  /** (a passenger) sat in a plane in the air — more than 6 m over the ground, moving */
+  const inAir = () => { const h = passenger ? passengerHost() : null; return !!h && h.id === 'kestrel' && h.speed > 3 && passengerAt.y - map.height(passengerAt.x, passengerAt.z) > 6 }
   /** F sat in their car: out by our door (stopped); `forced` — put out (their car went, the server said): out now. */
   const leaveSeat = (forced = false) => {
     const p = passenger
@@ -1574,6 +1765,13 @@ async function boot() {
     if (p.phase === 'out') return
     if ((p.phase === 'walk' || p.phase === 'in') && !forced) return
     const host = passengerHost()
+    // (IN ANOTHER'S PLANE IN FLIGHT: a parachute — out; without one, nobody gets out: ridden down)
+    // (in the air: out with a parachute — without one, sat on: out once it has landed and stopped, the press kept)
+    if (!forced && host && p.phase === 'seated' && inAir()) {
+      if ((journal.chutes ?? 0) > 0) { jumpFromSeat(host); return }
+      if (!exitWanted) toast(`No parachute — you stay aboard, out once it has landed. A parachute: ${CHUTE_BUY.price} ◆ at an airstrip`, 4200)
+      exitWanted = true; return
+    }
     // (moving: out as soon as it slows — GTA's: the press is kept, not refused)
     if (!forced && host && host.speed > 3) { if (!exitWanted) toast(host.id === 'kestrel' ? 'Getting out once the plane has landed and stopped' : 'Getting out when the car slows'); exitWanted = true; return }
     exitWanted = false
@@ -1609,7 +1807,7 @@ async function boot() {
   }
 
   const actionNow = (): string | null => {
-    if (passenger) return passenger.phase === 'seated' && passengerSim.speed < 3 ? 'Get out' : null
+    if (passenger) return passenger.phase === 'seated' && passengerSim.speed < 3 ? 'Get out' : passenger.phase === 'seated' && inAir() && (journal.chutes ?? 0) > 0 ? 'Jump' : null
     if (climb) return climb.atTop && !camHold ? 'Climb down' : null
     if (cut || !car.sim || !driving) return null
     if (onFoot) {
@@ -1624,7 +1822,7 @@ async function boot() {
       return Math.hypot(at.x - hero.pos.x, at.z - hero.pos.z) < (d ? 3.2 : 4.5) ? 'Get in' : null
     }
     if (riding) return two.speedKmh < 8 ? 'Get off' : null
-    if (flying) return plane.canLeave ? 'Get out' : plane.sim.inWater && plane.sim.speed < 4 ? 'Swim ashore' : null
+    if (flying) return plane.canLeave ? 'Get out' : plane.sim.inWater && plane.sim.speed < 4 ? 'Swim ashore' : !plane.grounded && (journal.chutes ?? 0) > 0 ? 'Jump' : null
     return car.speedKmh < 5 ? 'Get out' : null
   }
   window.addEventListener('keydown', (e) => {
@@ -1715,7 +1913,7 @@ async function boot() {
       },
       vel: () => { const b = onFoot ? null : (ride.body as { linvel(): { x: number; y: number; z: number } } | undefined); return b ? b.linvel() : STILL },
       body: () => (onFoot ? null : ((ride.body as RapierBody | undefined) ?? null)),
-    }, scene, map, physics, atmos, shadow, env.farGrid, charUrl, fightUrl, kind, planeClipsUrl)
+    }, scene, map, physics, atmos, shadow, env.farGrid, charUrl, fightUrl, kind, planeClipsUrl, chuteClipsUrl)
   }
   setCompanion(companionKind(q.get('companion')))
   // THE WEAPONS (Weapons.ts — docs/WEAPONS.md): what you've found, the one in your hands; `?weapons=all` has them all
@@ -1855,11 +2053,13 @@ async function boot() {
   fixBtn.className = 'oth-fixbtn'
   fixBtn.innerHTML = (isMobileDevice() ? '' : '<kbd>R</kbd>') + `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg><span></span>`
   document.body.appendChild(fixBtn)
-  let fixTarget: { sid: number; name: string } | null = null, fixTxt = '', fixOn = false
+  let fixTarget: { sid: number; name: string; can?: boolean } | null = null, fixTxt = '', fixOn = false, fixCan = false
+  const fixPath = fixBtn.querySelector('path') as SVGPathElement, FIX_D = fixPath.getAttribute('d') ?? ''
   const fixAt = new GFX.Vector3()
   const fixGo = () => {
     if (!fixTarget) return
-    if (fixTarget.sid < 0) useKit(false)
+    if (fixTarget.can) fuelFriend(fixTarget.sid, fixTarget.name)
+    else if (fixTarget.sid < 0) useKit(false)
     else fixFriend(fixTarget.sid, fixTarget.name)
   }
   fixBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fixGo() })
@@ -1881,6 +2081,15 @@ async function boot() {
       if (dm && !dm.whole && !dm.wrecked && car.root.visible) { const d = Math.hypot(car.pos.x - p.x, car.pos.z - p.z); if (d < bd) { bd = d; best = { sid: -1, name: '', pos: car.pos } } }
       if (coop) for (const h of coop.remotes.hurtCars()) { if (h.wrecked) continue; const d = Math.hypot(h.pos.x - p.x, h.pos.z - p.z); if (d < bd) { bd = d; best = h } }
     }
+    // (PETROL FOR A FRIEND — docs/PLAN_fuel_chute.md §5.4: on foot by another's car, a can carried and no repair to do:
+    //  the button pours one into it)
+    let can = false
+    if (!best && coop && onFoot && !cut && driving && !canBusy && !mapView.isOpen && (journal.cans ?? 0) > 0) {
+      const p = hero.pos
+      let cd = 8 // (from its middle: ~5 m from its side)
+      for (const o of coop.remotes.cars()) { const d = Math.hypot(o.pos.x - p.x, o.pos.z - p.z); if (d < cd) { cd = d; best = o; can = true } }
+    }
+    if (can !== fixCan) { fixCan = can; fixPath.setAttribute('d', can ? ICONS.can : FIX_D) }
     let show = false
     if (best) {
       fixAt.set(best.pos.x, best.pos.y + 2.4, best.pos.z).project(camera)
@@ -1888,11 +2097,11 @@ async function boot() {
         show = true
         fixBtn.style.transform = `translate(${((fixAt.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - fixAt.y) / 2 * innerHeight).toFixed(0)}px) translate(-50%, -100%)`
         const n = journal.kits ?? 0
-        const t = (best.sid < 0 ? 'Repair' : `Repair ${best.name}'s car`) + (n > 0 ? ` · kit (${n})` : ' · no kit')
+        const t = can ? `Petrol for ${best.name} · can (${journal.cans ?? 0})` : (best.sid < 0 ? 'Repair' : `Repair ${best.name}'s car`) + (n > 0 ? ` · kit (${n})` : ' · no kit')
         if (t !== fixTxt) { fixTxt = t; (fixBtn.querySelector('span') as HTMLElement).textContent = t }
       }
     }
-    fixTarget = show && best ? { sid: best.sid, name: best.name } : null
+    fixTarget = show && best ? { sid: best.sid, name: best.name, can } : null
     if (show !== fixOn) { fixOn = show; fixBtn.classList.toggle('on', show) }
   }
   /** THE MAP'S FOG IN THE SKY'S COLOUR (Regions.tone): Atmosphere's haze (linear light) to display values; at night held
@@ -2002,6 +2211,159 @@ async function boot() {
     if (!dm || dm.whole) return `Buy a repair kit · ${KIT.price} ◆ (${n}/${KIT.carry})`
     return n > 0 ? `Use a repair kit (${n} left)` : `Buy a repair kit · ${KIT.price} ◆`
   }
+  /** A PETROL CAN POURED (docs/PLAN_fuel_chute.md §5.3): a quarter tank, the car stopped, ~1.5 s of pouring. Bought at
+   *  a pump (`pumpCard`) — none carried, where the nearest is. */
+  let canBusy = false
+  const nearestPumpTxt = () => { const p = pumps?.nearest(ride.pos.x, ride.pos.z); return p ? ` — the nearest pump ${p.d < 1000 ? `${Math.round(p.d / 10) * 10} m` : `${(p.d / 1000).toFixed(1)} km`}` : '' }
+  const useCan = () => {
+    if (canBusy || cut || !car.sim) return
+    if (passenger) { toast('You are riding in a friend\'s car — pour it into yours by it, or into theirs on foot', 3200); return }
+    const n = journal.cans ?? 0
+    if (n <= 0) { toast(`No petrol can — buy them at a pump (${CAN.price} ◆)${nearestPumpTxt()}`, 3800); return }
+    if (car.fuel >= 0.98) { toast('The tank is full', 2200); return }
+    if (car.speedKmh > 5) { toast('Stop the car to pour a can', 2400); return }
+    journal.cans = n - 1; keepJournal(); readouts.cans(journal.cans)
+    canBusy = true
+    holdCar('can', true)
+    audio.toolwork(1.4)
+    setTimeout(() => {
+      canBusy = false
+      holdCar('can', false)
+      car.fuel = Math.min(1, car.fuel + CAN.share)
+      fuelWarned = car.fuel <= FUEL.lowAt
+      // (SOLO: the companion's car fills whenever yours does — he never strands you)
+      audio.chime()
+      toast(`A can poured — the tank ${Math.round(car.fuel * 100)} %${journal.cans ? ` · ${journal.cans} can${journal.cans > 1 ? 's' : ''} left` : ''}`, 3000)
+    }, 1400)
+  }
+  /** A CAN POURED INTO A FRIEND'S CAR (co-op — §5.4, as the repair kit's fixFriend): one of ours; their game fills it. */
+  const fuelFriend = (sid: number, name: string) => {
+    const session = coop?.session
+    if (!session || session.closed || canBusy) return
+    const n = journal.cans ?? 0
+    if (n <= 0) { toast(`No petrol can — buy them at a pump (${CAN.price} ◆)${nearestPumpTxt()}`, 3800); return }
+    journal.cans = n - 1; keepJournal(); readouts.cans(journal.cans)
+    canBusy = true
+    audio.toolwork(1.4)
+    toast(`Pouring petrol into ${name}'s car…`, 1500)
+    setTimeout(() => { canBusy = false; session.fuel(sid); audio.chime(); toast(`${name}'s car got a can of your petrol`, 3000) }, 1400)
+  }
+  /** THE PUMP'S CARD (docs/PLAN_fuel_chute.md §5.3 — the user: "the car drives to the circle, then it shows the option to
+   *  buy petrol"): stopped in a pump's circle — in the car or on foot — FILL THE TANK (by the litre: what's missing, or
+   *  what the money buys — Y) and BUY A CAN (N, up to CAN.carry). The event card's look (index.html .oth-event). */
+  let pumpAt: Pump | null = null, pumpBusy = false, pumpTxt = ''
+  const pumpCard = document.createElement('div'), pumpPct = document.createElement('em'), pumpWhere = document.createElement('small'), pumpLine = document.createElement('span'), pumpActs = document.createElement('div')
+  pumpCard.className = 'oth-event offer oth-pump oth-solo'   // (oth-solo: not the room's event card — the co-op harnesses tell theirs apart)
+  { const t = document.createElement('b'); t.textContent = 'Petrol'; pumpActs.className = 'oth-event-acts'; pumpCard.append(t, pumpPct, pumpWhere, pumpLine, pumpActs) }
+  const pumpFillB = document.createElement('button'), pumpCanB = document.createElement('button')
+  pumpFillB.className = 'yes'
+  pumpActs.append(pumpFillB, pumpCanB)
+  document.body.append(pumpCard)
+  const pumpInCar = () => driving && !onFoot && !riding && !flying && !passenger && !cut && !!car.sim
+  /** (what filling costs now, and the share it buys — what's missing, or what the money buys) */
+  const pumpFill = () => { const want = Math.max(0, 1 - car.fuel), share = Math.min(want, journal.coins / FUEL.pricePerTank); return { share, cost: share >= want ? fillPrice(car.fuel) : Math.floor(share * FUEL.pricePerTank) } }
+  const pumpFillGo = () => {
+    if (!pumpAt || pumpBusy) return
+    if (!pumpInCar()) { toast('Drive your car into the circle to fill its tank — or buy a can', 3000); return }
+    const { share, cost } = pumpFill()
+    if (car.fuel >= 0.99) { toast('The tank is full', 2000); return }
+    if (share < 0.01) { toast(`Not enough ◆ — a full tank is ${FUEL.pricePerTank} ◆`, 2800); return }
+    pumpBusy = true
+    holdCar('pump', true)
+    audio.toolwork(1 + share * 2)
+    toast(`Filling… ${cost} ◆`, 1000 + share * 2000)
+    setTimeout(() => {
+      pumpBusy = false
+      holdCar('pump', false)
+      journal.coins -= cost; keepJournal(); readouts.coins(journal.coins, -cost)
+      car.fuel = Math.min(1, car.fuel + share)
+      fuelWarned = car.fuel <= FUEL.lowAt
+      audio.chime()
+      toast(`The tank ${Math.round(car.fuel * 100)} % — ${cost} ◆`, 2600)
+      pumpTxt = ''
+    }, 1000 + share * 2000)
+  }
+  const pumpCanGo = () => {
+    if (!pumpAt || pumpBusy) return
+    const n = journal.cans ?? 0
+    if (n >= CAN.carry) { toast(`You carry ${CAN.carry} cans already`, 2200); return }
+    if (journal.coins < CAN.price) { toast(`A can is ${CAN.price} ◆ — you have ${journal.coins}`, 2600); return }
+    journal.coins -= CAN.price; journal.cans = n + 1; keepJournal(); readouts.coins(journal.coins, -CAN.price); readouts.cans(journal.cans)
+    audio.chime()
+    toast(`Petrol can bought — ${journal.cans} carried`, 2200)
+    pumpTxt = ''
+  }
+  for (const [btn, go] of [[pumpFillB, pumpFillGo], [pumpCanB, pumpCanGo]] as const) {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); go() })
+    btn.addEventListener('pointerdown', (e) => e.stopPropagation())
+  }
+  // (Y / N while the card is up — caught before the other cards' Y / N: a capture listener)
+  window.addEventListener('keydown', (e) => {
+    if (!pumpAt || e.repeat || (e.code !== 'KeyY' && e.code !== 'KeyN')) return
+    e.stopImmediatePropagation(); e.preventDefault()
+    if (e.code === 'KeyY') pumpFillGo(); else pumpCanGo()
+  }, true)
+  const pumpWatch = (_dt: number) => {
+    const inCar = pumpInCar()
+    const pos = inCar ? car.pos : onFoot && driving && !cut ? hero.pos : null
+    let p = pos && !pause && !behindTitle && !mapView.isOpen && !garage && !camHold ? pumps.markAt(pos.x, pos.z) : null
+    if (p && inCar && car.speedKmh > 8 && !pumpBusy) p = null
+    if (p !== pumpAt) { pumpAt = p; pumpCard.classList.toggle('on', !!p); pumpTxt = '' }
+    if (!p) return
+    const pct = Math.round(car.fuel * 100), n = journal.cans ?? 0, f = pumpFill()
+    const key = `${p.name}|${pct}|${n}|${journal.coins}|${inCar}`
+    if (key === pumpTxt) return
+    pumpTxt = key
+    pumpPct.textContent = `${pct} %`
+    pumpWhere.textContent = p.name
+    pumpLine.textContent = inCar ? (pct >= 99 ? 'The tank is full.' : `Fill by the litre — ${FUEL.pricePerTank} ◆ a tank, cheaper than cans.`) : 'On foot: cans only — your car fills in the circle.'
+    const kb = !document.body.classList.contains('touch')
+    pumpFillB.innerHTML = (kb ? '<kbd>Y</kbd>' : '') + (pct >= 99 ? 'Full' : `Fill · ${f.cost} ◆`)
+    pumpCanB.innerHTML = (kb ? '<kbd>N</kbd>' : '') + (n >= CAN.carry ? `Cans ${n}/${CAN.carry}` : `Can · ${CAN.price} ◆ (${n}/${CAN.carry})`)
+    pumpFillB.disabled = !inCar || pct >= 99
+  }
+  /** THE PARACHUTE'S CARD (docs/PLAN_fuel_chute.md §6.1): in the yellow circle by an airstrip's yard — on foot or in
+   *  the car — or in the plane stopped in its yard: BUY A PARACHUTE (Y), one carried. */
+  const chuteShops = new ChuteShops(world.map, (x, z) => world.map.height(x, z))
+  scene.add(chuteShops.group)
+  let chuteAt: ChuteShop | null = null, chuteTxt = ''
+  const chuteCard = document.createElement('div'), chuteWhere = document.createElement('small'), chuteLine = document.createElement('span'), chuteActs = document.createElement('div'), chuteBuyB = document.createElement('button')
+  chuteCard.className = 'oth-event offer oth-pump oth-solo'   // (oth-solo: not the room's event card — the co-op harnesses tell theirs apart)
+  { const t = document.createElement('b'); t.textContent = 'Parachute'; chuteActs.className = 'oth-event-acts'; chuteBuyB.className = 'yes'; chuteActs.append(chuteBuyB); chuteCard.append(t, chuteWhere, chuteLine, chuteActs) }
+  document.body.append(chuteCard)
+  const chuteBuy = () => {
+    if (!chuteAt) return
+    if ((journal.chutes ?? 0) >= CHUTE_BUY.carry) { toast('You carry a parachute already', 2200); return }
+    if (journal.coins < CHUTE_BUY.price) { toast(`A parachute is ${CHUTE_BUY.price} ◆ — you have ${journal.coins}`, 2600); return }
+    journal.coins -= CHUTE_BUY.price; journal.chutes = 1; keepJournal(); readouts.coins(journal.coins, -CHUTE_BUY.price); readouts.chutes(1)
+    audio.chime()
+    toast(companion ? "Parachute bought — your companion has his own. F in flight jumps" : 'Parachute bought — F in flight jumps', 3200)
+    chuteTxt = ''
+  }
+  chuteBuyB.addEventListener('click', (e) => { e.stopPropagation(); chuteBuy() })
+  chuteBuyB.addEventListener('pointerdown', (e) => e.stopPropagation())
+  window.addEventListener('keydown', (e) => {
+    if (!chuteAt || e.repeat || e.code !== 'KeyY') return
+    e.stopImmediatePropagation(); e.preventDefault()
+    chuteBuy()
+  }, true)
+  const chuteWatch = () => {
+    const free = !pause && !behindTitle && !mapView.isOpen && !garage && !camHold && driving && !cut
+    let s: ChuteShop | null = null
+    if (free && flying && plane.yard && plane.canLeave) s = chuteShops.list.find((c) => c.strip === plane.yard) ?? null
+    else if (free && !flying) { const p = pumpInCar() && car.speedKmh < 8 ? car.pos : onFoot ? hero.pos : null; s = p ? chuteShops.markAt(p.x, p.z) : null }
+    if (s !== chuteAt) { chuteAt = s; chuteCard.classList.toggle('on', !!s); chuteTxt = '' }
+    if (!s) return
+    const n = journal.chutes ?? 0, key = `${s.name}|${n}|${journal.coins}`
+    if (key === chuteTxt) return
+    chuteTxt = key
+    chuteWhere.textContent = s.strip.name
+    chuteLine.textContent = n ? 'You carry one — F in flight jumps.' : 'Only a parachute gets you out of a plane in flight.'
+    chuteBuyB.innerHTML = (document.body.classList.contains('touch') ? '' : '<kbd>Y</kbd>') + (n ? 'Carried 1/1' : `Parachute · ${CHUTE_BUY.price} ◆`)
+    chuteBuyB.disabled = n > 0
+  }
+  /** (the low-fuel warning said — again once it's been filled past it) */
+  let fuelWarned = false, dryHint = 0
   /** No kit in the boot: said — and how to get one. */
   const noKit = () => toast(`No repair kit — buy one: wheel › KIT (${KIT.price} ◆), or drive to a repair shop`, 3800)
   /** A KIT IN THE BOOT, USED (2026-11-30 — the user: "I can repair the car without having a repair kit": with none, a
@@ -3053,6 +3415,8 @@ async function boot() {
   audio.fires = world.props.fires
   const readouts = gameHud(journal.coins)
   readouts.kits(journal.kits ?? 0)
+  readouts.cans(journal.cans ?? 0)
+  readouts.chutes(journal.chutes ?? 0)
   if (q.get('sound') === '0') audio.muted = true
   // (CrazyGames' "mute the game" over our Sound setting — and its changes)
   if (platform.muteAudio) audio.muted = true
@@ -3109,6 +3473,7 @@ async function boot() {
     if (behindTitle || !saving) return
     // (THE CARS' DAMAGE first, and in co-op too — the journey below is solo's alone: save.ts `saveDamage`)
     saveDamage(car.damageLogs())
+    if (car.id) { fuelLevels[car.id] = car.fuel; saveFuel(fuelLevels) }
     if (Number.isNaN(safe.x) || coop) return
     saveProgress({ v: 1, map: map.meta.id, car: car.id, x: safe.x, z: safe.z, heading: safe.heading, hour: atmos.hour, travelled, playSeconds, savedAt: Date.now(), camp: myCamp, camps: { ...camps, [world.id]: myCamp }, damage: car.damageLogs() })
   }
@@ -3189,7 +3554,7 @@ async function boot() {
     if (!coop) return null
     const S = coop.session, here = ride.pos
     const nameOf = (sid: number) => (sid === S.me.sid ? 'your' : `${S.remotes.get(sid)?.name ?? 'their'}'s`)
-    const doing = (kind: number, inCar: number) => inCar ? `In ${nameOf(inCar)} car` : kind === Kind.Climb ? 'Climbing a tower' : kind === Kind.Foot ? 'On foot' : kind === Kind.Moto ? 'On the motorbike' : kind === Kind.Jeep || kind === Kind.E30 ? 'Driving' : 'Joining'
+    const doing = (kind: number, inCar: number) => inCar ? `In ${nameOf(inCar)} car` : kind === Kind.Climb ? 'Climbing a tower' : kind === Kind.Foot || kind === Kind.Door ? 'On foot' : kind === Kind.Moto ? 'On the motorbike' : kind === Kind.Jeep || kind === Kind.E30 ? 'Driving' : 'Joining'
     const myKind = passenger ? Kind.Seat : onFoot ? Kind.Foot : riding ? Kind.Moto : flying ? Kind.Plane : Kind.Jeep
     const players = [
       { sid: S.me.sid, name: S.me.name, colour: colourOf(S.me.id), doing: doing(myKind, passenger?.to ?? 0), dist: 0, you: true, host: S.isHost, title: TITLE_NAMES[S.title] },
@@ -3198,6 +3563,7 @@ async function boot() {
     const kind = S.world.visibility
     return { name: S.world.name, kind, code: S.world.code, max: S.world.rules.max_players, ping: Math.round(S.rtt), players,
       canCall: kind !== 'public' && kind !== 'solo' && S.isHost && players.length >= 2 && !coopEvents?.state,
+      eventOn: kind !== 'public' && kind !== 'solo' && S.isHost && !!coopEvents?.state,
       kick: kind === 'public' ? 'vote' : kind !== 'solo' && S.isHost ? 'host' : 'none',
       offline: S.closed ? 'Offline — the connection to the server is gone. Leave the session and join again.' : S.reconnecting ? `Reconnecting… (${S.reconnecting})` : '' }
   }
@@ -3348,6 +3714,10 @@ async function boot() {
       // (car damage — Damage.ts: shown once there is something to mend)
       // (2026-11-28: mended at a REPAIR SHOP now — GTA's; the wheel calls the tow truck that takes you to the nearest)
       { id: 'kit', label: kitLabel, short: () => { const n = journal.kits ?? 0; return !car.damage || car.damage.whole ? `Buy kit (${n})` : n > 0 ? `Use kit (${n})` : `Buy kit · ${KIT.price} ◆` }, icon: ICONS.kit, run: () => useKit(true), show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && !kitBusy && !!car.damage && (!car.damage.whole || (journal.kits ?? 0) < KIT.carry) },
+      // (PETROL — a can carried, the tank not full: poured)
+      { id: 'jump', label: () => 'Jump — parachute', short: () => 'Jump', icon: ICONS.chute, run: () => { if (flying) jumpFromPlane(); else { const h = passengerHost(); if (h) jumpFromSeat(h) } }, show: () => (journal.chutes ?? 0) > 0 && ((flying && !plane.grounded && !plane.sim.inWater) || (!!passenger && passenger.phase === 'seated' && inAir())) },
+      { id: 'can', label: () => `Use petrol can (${journal.cans ?? 0})`, short: () => `Use can (${journal.cans ?? 0})`, icon: ICONS.can, run: useCan, show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && !canBusy && (journal.cans ?? 0) > 0 && car.fuel < 0.98 },
+      { id: 'pumpgps', label: 'GPS: nearest petrol pump', short: 'GPS · pump', icon: ICONS.can, run: () => { const p = pumps.nearest(ride.pos.x, ride.pos.z); if (!p) return; guide.set({ world: world.id, x: p.p.x, z: p.p.z, name: p.p.name }, ride.pos); toast(`GPS set: ${p.p.name}, ${(p.d / 1000).toFixed(1)} km — stop in its yellow circle`, 3200) }, show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && car.fuel < 0.35 && !pumpAt },
       { id: 'repair', label: () => `Tow to a repair shop · ${towPrice()} ◆`, short: () => `Tow · ${towPrice()} ◆`, icon: ICONS.repair, run: towToShop, show: () => driving && !riding && !onFoot && !flying && !cut && !!car.damage && !car.damage.whole },
       // (THE PLANE mended at a strip's hangar — stopped in its yard; or R anywhere: towed in, the tow on top)
       { id: 'planefix', label: () => `Repair the Kestrel · ${plane.repairCost()} ◆`, short: () => `Repair · ${plane.repairCost()} ◆`, icon: ICONS.repair, run: () => plane.repair(), show: () => flying && !!plane.yard && plane.canLeave && plane.repairCost() > 0 },
@@ -3594,6 +3964,11 @@ async function boot() {
     carShove(dt)
     garageWatch(dt)
     shops.update(dt, camera.position.x, camera.position.z)
+    pumpWatch(dt)
+    pumps.update(camera.position.x, camera.position.z, pumpAt)
+    chuteWatch()
+    chuteShops.update(camera.position.x, camera.position.z, chuteAt)
+    chuteDraw(dt)
     // (what to do now — Objectives.ts: the line, the marker, the GPS; the notes' panel sliding away on its own)
     objectives.update(dt, behindTitle || !driving || !!camHold || !!pause || howTo.isOpen || questLog.isOpen || mapView.isOpen || (!!climb && !onFoot))
     tour.update(dt)
@@ -3660,6 +4035,15 @@ async function boot() {
       // (the gas pressed in a car whose engine is gone: told why nothing happens — once every 8 s)
       // (the valley's edge — Vehicle.edge eases the car to a stop before it)
       if (!EDGE_ON && (edgeHint -= dt) <= 0 && ((car.edgeNear && !onFoot && !riding && !flying) || (riding && two.edgeNear))) { edgeHint = 7; toast(world.map.play > world.map.half + 100 ? 'The edge of the map — turn back' : 'The edge of the valley — turn back', 3000) }
+      // PETROL: burnt while we drive our own car in play (not behind the title, not in the film)
+      car.fuelOn = !behindTitle && !film
+      if (car.fuelOn && !onFoot && !riding && !flying && !passenger) {
+        if (!fuelWarned && car.fuel <= FUEL.lowAt && car.fuel > 0) { fuelWarned = true; audio.chime(); toast(`Low fuel${nearestPumpTxt()}${(journal.cans ?? 0) > 0 ? ` · or a can (${journal.cans})` : ''}`, 5200) }
+        if (car.fuel > FUEL.lowAt + 0.02) fuelWarned = false
+        if ((dryHint -= dt) <= 0 && car.dry && car.pedalHeld) {
+          { dryHint = 8; toast(`Out of petrol${(journal.cans ?? 0) > 0 ? ` — wheel › Use can (${journal.cans})` : ` — a friend's can, the tow, or a pump${nearestPumpTxt()}`}`, 4800) }
+        }
+      }
       if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && !flying && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — menu › Tow to a repair shop' : 'The engine is dead — menu › Use a repair kit, or tow to a repair shop', 4200) }
       // (badly hurt — the engine smoking, a wheel jammed, gone or two flat: told once what mends it)
       {
@@ -3705,6 +4089,7 @@ async function boot() {
       camera.lookAt(topLook)
       camera.updateMatrixWorld()
     }
+    else if (driving && chuteCam) placeChuteCam(dt)
     else if (driving) {
       // (getting in or out: the door's camera; back to the chase camera after, from where it is — not on a ladder)
       if (!rising && !passenger && !climb && (cut || (onFoot && hero.state === 'action'))) { if (doorCam === 0) doorCamFrom.copy(camera.position); if (!placeDoorCam(dt)) chase.update(dt) }
@@ -3860,7 +4245,7 @@ async function boot() {
         coopWorld = w.id
         session = await Session.connect(acct, w.id)
       }
-      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, climb: climbUrl, plane: planeClipsUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
+      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, climb: climbUrl, plane: planeClipsUrl, chute: chuteClipsUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
       // (another player's car in a garage's bay is in their garage: not drawn, not solid — anyone in any garage at once)
       coop.remotes.inBay = (x, z) => shops.inBay(x, z)
       coop.onChat = (l) => chat.push(l)
@@ -3879,11 +4264,11 @@ async function boot() {
         tryHost()
       }
       // (flying: OUR PLANE is what the others sit in — Plane.seatHost; else our car)
-      coop.remotes.ourCar = () => flying && plane.ready ? plane.seatHost() : (car.sim && car.model ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
+      coop.remotes.ourCar = () => (flying || handing) && plane.ready ? plane.seatHost() : (car.sim && car.model ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
       coop.remotes.ground = surf
       // (put out of their car by the server — they left, they changed cars; or a reconnect lost the seat)
       // (… but not a plane whose pilot has just left: it flies on, one of its passengers takes the controls — seatedCut)
-      session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && passenger && passenger.phase === 'seated' && !(passenger.hostId === 'kestrel' && !session.remotes.has(passenger.to))) leaveSeat(true) })
+      session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && passenger && passenger.phase === 'seated' && !(passenger.hostId === 'kestrel' && (!session.remotes.has(passenger.to) || coop?.remotes.pickOf(passenger.to) === session.me.sid))) leaveSeat(true) })
       // (the tow ropes: the others' cars and walkers, ours told)
       { const R = coop.remotes; coopWinch = { carOf: (sid) => R.towCar(sid) } }
       winch.joined(session)
@@ -3901,6 +4286,14 @@ async function boot() {
         hurtSaid = false
         audio.chime()
         toast(`${session.remotes.get(e.sid)?.name ?? 'A friend'} repaired your car with their kit`, 3600)
+      })
+      // (a friend's petrol can poured into our car — fuelFriend there: a quarter tank here)
+      session.on((e) => {
+        if (e.t !== 'fuel' || e.to !== session.me.sid || session.resyncing) return
+        car.fuel = Math.min(1, car.fuel + CAN.share)
+        fuelWarned = car.fuel <= FUEL.lowAt
+        audio.chime()
+        toast(`${session.remotes.get(e.sid)?.name ?? 'A friend'} gave you petrol — the tank ${Math.round(car.fuel * 100)} %`, 3600)
       })
       // FOUND TOGETHER (docs/PLAN_explore.md §4): a friend's tower climbed, a place they found — ours too, paid in full
       // THE ROOM'S EVENTS (docs/EVENTS.md): the server's, shown and joined here — off with SETTINGS › CO-OP › EVENTS
@@ -4180,11 +4573,17 @@ async function boot() {
       Object.assign(journal, loadJournal())
       readouts.coins(journal.coins, 0)
       readouts.kits(journal.kits ?? 0)
+      readouts.cans(journal.cans ?? 0)
+      readouts.chutes(journal.chutes ?? 0)
     }
     // (the cars left damaged when the journey was saved — the car built behind the title was built whole: its own
     //  damage put on it now, the others' when they're next driven)
     //  (2026-12-10: the player's own list — a co-op game's too: a car wrecked yesterday is wrecked today)
     if (saving) {
+      // (the tanks as kept — a NEW GAME's erased: every car full)
+      for (const k of Object.keys(fuelLevels)) delete fuelLevels[k]
+      Object.assign(fuelLevels, loadFuel())
+      if (car.id) car.fuel = car.fuelOf(car.id)
       car.keepLogs(loadDamage() ?? saved?.damage)
       const mine = car.id ? car.dented.get(car.id) : undefined
       if (mine && car.damage && !('meshes' in mine)) { car.damage.replay(mine); car.dented.delete(car.id) }
@@ -4746,6 +5145,25 @@ async function boot() {
     repairCar,
     view: (x: number, z: number, h: number, yaw: number, pitch: number) => { driving = false; fly.place(x, z, h, yaw, pitch) },
     car,
+    /** (fueltest.mjs, coopfuel.mjs) PETROL — the tank, the cans, the pumps and the card (docs/PLAN_fuel_chute.md §5) */
+    fuel: {
+      get level() { return car.fuel }, set level(v: number) { car.fuel = v }, get on() { return car.fuelOn }, get dry() { return car.dry },
+      get cans() { return journal.cans ?? 0 }, set cans(n: number) { journal.cans = n; readouts.cans(n) },
+      get chutes() { return journal.chutes ?? 0 }, set chutes(n: number) { journal.chutes = n; readouts.chutes(n) },
+      chute: () => (chute ? { phase: chute.phase, y: chute.p.y, agl: chute.p.y - world.map.height(chute.p.x, chute.p.z), v: chute.v.length(), vy: chute.v.y, open: chute.open, x: chute.p.x, z: chute.p.z, h: chute.heading } : null),
+      chuteKeys, jump: () => jumpFromPlane(), handing: () => handing,
+      chuteShops: () => chuteShops.list.map((s) => ({ name: s.name, x: s.x, z: s.z })), chuteCard: () => (chuteCard.classList.contains('on') ? chuteCard.innerText.replace(/\s+/g, ' ') : null), chuteBuy: () => chuteBuy(), chuteGate: () => ({ pause: !!pause, behindTitle, map: mapView.isOpen, garage: !!garage, camHold: !!camHold, driving, cut: !!cut, at: chuteAt?.name ?? null }),
+      comp: () => (companion ? { mode: companion.mode, chute: companion.chuting ? { phase: companion.chute.phase, x: companion.chute.p.x, y: companion.chute.p.y, z: companion.chute.p.z } : null, x: companion.hero.pos.x, z: companion.hero.pos.z } : null),
+      rigs: () => ({ me: chuteRig.canopy.visible, pack: chuteRig.pack.visible, comp: compRig.canopy.visible }),
+      useCan, get busy() { return canBusy || pumpBusy },
+      get pumps() { return pumps.list.map((q) => ({ name: q.name, x: q.x, z: q.z, kind: q.l.kind, drawn: q.mesh.visible })) },
+      get at() { return pumpAt?.name ?? null }, fill: () => pumpFillGo(), buy: () => pumpCanGo(),
+      get card() { return pumpCard.classList.contains('on') ? pumpCard.innerText.replace(/\s+/g, ' ') : null },
+      get gauge() { const f = document.querySelector('#drive .spd .fuel') as HTMLElement | null; return f ? { shown: f.style.display !== 'none' && getComputedStyle(f).display !== 'none', w: (f.firstElementChild as HTMLElement).style.transform, low: f.classList.contains('low') } : null },
+      get cansHud() { return (document.querySelector('.oth-coins .n b') as HTMLElement | null)?.textContent ?? null },
+      get btn() { return fixOn ? fixTxt : null },
+      get gate() { return { onFoot, cut: !!cut, driving, canBusy, map: mapView.isOpen, cans: journal.cans ?? 0, coop: !!coop, target: fixTarget, near: coop ? [...coop.remotes.cars()].map((o) => Math.hypot(o.pos.x - hero.pos.x, o.pos.z - hero.pos.z).toFixed(1)) : null } },
+    },
     rain,
     winch,
     /** (the harness) the crates by the roads (Crates.ts) */
@@ -4847,8 +5265,10 @@ function gameHud(coins0: number) {
   const coins = document.createElement('div')
   coins.className = 'oth-coins'
   // (THE REPAIR KITS CARRIED beside the money — 2026-11-29, the user: "show the repair kits on screen, how many you have")
-  coins.innerHTML = `<span class="c">${coins0} ◆</span><span class="k none" title="Repair kits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18v10H3z M8 9V6h8v3 M3 13h18 M10 12v2 M14 12v2"/></svg><b>0</b></span>`
+  coins.innerHTML = `<span class="c">${coins0} ◆</span><span class="k none" title="Repair kits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18v10H3z M8 9V6h8v3 M3 13h18 M10 12v2 M14 12v2"/></svg><b>0</b></span><span class="k p none" title="Parachute"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a9 6 0 0 1 18 0z M3 10l9 10 M21 10l-9 10 M9 10l3 10 M15 10l-3 10"/></svg></span><span class="k n none" title="Petrol cans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5h8l4 4v12H6z M8 5V2.5h4V5 M9.5 11.5l5 5 M14.5 11.5l-5 5"/></svg><b>0</b></span>`
   const coinsN = coins.querySelector('.c') as HTMLElement, kitsEl = coins.querySelector('.k') as HTMLElement, kitsN = kitsEl.querySelector('b') as HTMLElement
+  const cansEl = coins.querySelector('.n') as HTMLElement, cansN = cansEl.querySelector('b') as HTMLElement
+  const chuteEl = coins.querySelector('.p') as HTMLElement
   const sign = document.createElement('div')
   sign.className = 'oth-sign'
   const prompt = document.createElement('div')
@@ -4862,6 +5282,13 @@ function gameHud(coins0: number) {
   prompt.addEventListener('pointerdown', (e) => { if (!promptTap) return; e.preventDefault(); e.stopPropagation(); promptTap() })
   const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖']
   return {
+    /** A parachute carried (shown only then). */
+    chutes(n: number) { chuteEl.classList.toggle('none', n <= 0) },
+    /** The petrol cans carried (dimmed at none). */
+    cans(n: number) {
+      cansN.textContent = String(n)
+      cansEl.classList.toggle('none', n <= 0)
+    },
     /** The repair kits carried (dimmed at none). */
     kits(n: number) {
       kitsN.textContent = String(n)
@@ -4959,7 +5386,7 @@ function fadeThrough(mid: () => void): void {
 function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear: string; readonly sim: unknown }, twos: Bike[], hero: Character, onFoot: () => boolean, doAct: () => void, fix: () => void, aboard: () => boolean): { update: (driving: boolean, time: string) => void; action: (label: string | null) => void } {
   const box = document.createElement('div')
   box.id = 'drive'
-  box.innerHTML = '<div class="spd"><u class="fix" title="Car damaged — tap: a repair kit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg></u><b>0</b><span>km/h</span><i></i><em></em></div><div class="help">W A S D drive · Space handbrake · Shift boost · E winch · F get out · R reset · Tab map · J quests · Alt cursor · O autopilot · Q menu · Esc pause</div>'
+  box.innerHTML = '<div class="spd"><u class="fix" title="Car damaged — tap: a repair kit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg></u><b>0</b><span>km/h</span><i></i><em></em><div class="fuel" title="Petrol"><div></div></div></div><div class="help">W A S D drive · Space handbrake · Shift boost · E winch · F get out · R reset · Tab map · J quests · Alt cursor · O autopilot · Q menu · Esc pause</div>'
   // THE GEARS (2026-11-08, the user: "the manual gear shift — arrows for it in game; on mobile a small gear section"):
   // with the Manual gearbox, a small box by the speed — ▲ up, the gear, ▼ down — clicked or tapped (the keys X / Z
   // shown beside them on a keyboard); hidden on the bike, on foot and with the automatic
@@ -5053,6 +5480,9 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
   const fixEl = box.querySelector('.spd .fix') as HTMLElement
   fixEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fix() })
   let fixShown = -1
+  // THE FUEL GAUGE (docs/PLAN_fuel_chute.md §5): a bar under the speed — amber, red and blinking at the last 15 %
+  const fuelEl = box.querySelector('.spd .fuel') as HTMLElement, fuelBar = fuelEl.firstElementChild as HTMLElement
+  let fuelPct = -1, fuelLow = false
   let shown = '', free: boolean | null = null, spdTxt = '', gearTxt = '', clkTxt = '', spdShown = ''
   return {
     action: (label) => {
@@ -5094,6 +5524,15 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
       const dm = car.damage, inCar = !onFoot() && !twos.some((b) => !!b.sim) && !aboard()
       const hurt = !dm || dm.whole || !inCar ? 0 : dm.dead || dm.smoke >= 2 || dm.wheels.some((w) => w.jam || w.off) || dm.wheels.filter((w) => w.flat).length >= 2 ? 2 : 1
       if (hurt !== fixShown) { fixShown = hurt; fixEl.className = 'fix' + (hurt === 2 ? ' bad' : hurt === 1 ? ' on' : '') }
+      // (the fuel gauge: our own car's tank, in it — written when a whole per cent changes)
+      const pct = inCar ? Math.ceil(car.fuel * 100) : -1
+      if (pct !== fuelPct) {
+        fuelPct = pct
+        fuelEl.style.display = pct < 0 ? 'none' : ''
+        if (pct >= 0) fuelBar.style.transform = `scaleX(${(pct / 100).toFixed(2)})`
+        const low = pct >= 0 && pct <= FUEL.lowAt * 100
+        if (low !== fuelLow) { fuelLow = low; fuelEl.classList.toggle('low', low) }
+      }
     },
   }
 }

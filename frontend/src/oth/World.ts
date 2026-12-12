@@ -30,6 +30,8 @@ import { parklandOf, placeTrees, Trees, TREE_STRIDE } from './Trees'
 import { Water } from './Water'
 import { freshTowers, seatTowers } from './Regions'
 import { SHOPS } from './Shops'
+import { PUMPS } from './pumpDefs'
+import { FUEL_STN } from './Locations'
 import { Flowers } from './Flowers'
 import { Clutter } from './Clutter'
 import { Mist } from './Mist'
@@ -186,12 +188,12 @@ export class World {
     const placed = await step('places', () => placeThings(map, rocks, { data: treeAll, count: treeAll.length / TREE_STRIDE } as unknown as Trees))
     // THE REGIONS' FRESH TOWERS and THE REPAIR SHOPS (2026-11-28 — docs/PLAN_explore.md): landmarks like the others,
     // added before the new places are planned round them
-    if (id === 'valley') map.meta.landmarks = [...(map.meta.landmarks ?? []), ...freshTowers(map), ...SHOPS.map((s) => ({ id: s.id, kind: 'shop' as const, name: s.name, x: s.x, z: s.z, y: map.height(s.x, s.z), rot: s.rot, r: 9 }))]
+    if (id === 'valley') map.meta.landmarks = [...(map.meta.landmarks ?? []), ...freshTowers(map), ...SHOPS.map((s) => ({ id: s.id, kind: 'shop' as const, name: s.name, x: s.x, z: s.z, y: map.height(s.x, s.z), rot: s.rot, r: 9 })), ...(gameParams().get('pumps') === '0' ? [] : PUMPS.map((s) => ({ id: s.id, kind: 'fuel' as const, name: s.name, x: s.x, z: s.z, y: map.height(s.x, s.z), rot: s.rot, r: 9 })))]
     // (?sites=0: without the new places — the cost A/B)
     const plan = gameParams().get('sites') === '0' ? { sites: [], keep: [] } : await step('sites', () => planSites(map, rocks, placed.props, [...(map.meta.landmarks ?? []), ...placed.camps], 1000))
     // (the trees, bushes and stones kept off the fresh towers and the shops: their ground)
     // (and every tower: an old one given a new seat — Regions.ts — stands where the map planted trees)
-    if (id === 'valley') for (const l of map.meta.landmarks ?? []) if ((l.id >= 400 && l.id < 420) || l.kind === 'tower') (plan.keep as [number, number, number][]).push([l.x, l.z, l.kind === 'shop' ? 14 : 8])
+    if (id === 'valley') for (const l of map.meta.landmarks ?? []) if ((l.id >= 400 && l.id < 420) || l.kind === 'tower') (plan.keep as [number, number, number][]).push([l.x, l.z, l.kind === 'shop' || l.kind === 'fuel' ? 14 : 8])
     // (… and the LOOKOUTS at the roads' ends no join reached — roadjoin.ts, outland places the valley's own placement
     //  doesn't know: the cairn's ground, the deck's run out over the brink)
     for (const q of map.meta.outland?.places ?? []) if (q.id >= 500 && q.kind === 'view') (plan.keep as [number, number, number][]).push([q.x, q.z, 12], ...(q.deck ? [[q.x + Math.cos(q.rot ?? 0) * 14, q.z + Math.sin(q.rot ?? 0) * 14, 14] as [number, number, number]] : []))
@@ -290,6 +292,8 @@ export class World {
     props.colliders.push(...wplan.cols)
     const wardens = await step('wardens', () => new Wardens(wplan, atmos, shadow, tier, env.farGrid))
     wardens.horizon = horizon
+    // (THE PETROL STATIONS' aprons — Locations.fuelStation: out in the outland no paving keeps the blades off; their floors do)
+    for (const l of map.meta.landmarks ?? []) if (l.kind === 'fuel') { const A = FUEL_STN.apron, cr = Math.cos(l.rot), sr = Math.sin(l.rot); wplan.floors.push([l.x + A.x * cr + A.z * sr, l.z - A.x * sr + A.z * cr, A.hw, A.hd, l.rot]) }
     if (wplan.floors.length) { const f = grass.setFloors(wplan.floors, map.play); terrain.setFloors(f.tex, f.grid) }   // (no blades up through a platform, a plinth, a court; the paths and courts painted earth)
     wardens.light(landmarks.found)   // (the beacons reached before burn)
     wardens.restoreVaults()          // (the vaults opened before stand open)

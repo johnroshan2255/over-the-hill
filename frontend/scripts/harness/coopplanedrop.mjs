@@ -1,6 +1,8 @@
 // THE PILOT DROPS OUT MID-AIR (co-op — docs/PLANE.md §9.3; main.ts seatedCut / takeOverPlane, Remotes.ts planesGone):
 // A flies the Kestrel with B in the co-pilot's seat and C in the back; A's game closes in the air. B — the lowest seat
 // aboard — must have the controls within a few seconds: B's own Kestrel where A's was, flying as it flew; C sat in it.
+// (Since 2026-12-12 THE SERVER PICKS — docs/PLAN_fuel_chute.md §6.2: three aboard, one of the two at random, the same on
+//  every screen: "B" below is whichever took it, "C" the other.)
 // Then B puts it down off its bay, damaged, and gets out: C must see B's plane PARKED there, broken as B's is (slot 3,
 // `pdmg`).
 //   node scripts/harness/coopplanedrop.mjs <outdir>     env: PORT (the dev server, 5200), TIER (low)
@@ -36,7 +38,8 @@ const open = async (who) => {
   return { page, ctx }
 }
 const a = await open(A), b = await open(B), c = await open(C)
-const pa = a.page, pb = b.page, pc = c.page
+const pa = a.page
+let pb = b.page, pc = c.page
 await sleep(2500)
 let ok = true
 const check = (v, what, d = '') => { console.log(`${v ? 'PASS' : 'FAIL'}  ${what}${d ? '  (' + d + ')' : ''}`); if (!v) ok = false }
@@ -72,11 +75,16 @@ check(last.agl > 40, 'A climbed out with two aboard', `${last.agl.toFixed(0)} m 
 await a.ctx.close()
 const t0 = Date.now()
 let took = null
-for (let i = 0; i < 40; i++) {
+const both = [pb, pc]
+for (let i = 0; i < 40 && !took; i++) {
   await sleep(250)
-  const s = await pb.evaluate(() => { const o = window.__oth, s = o.plane.sim, m = o.world.map; return { flying: o.flying, x: s.p.x, y: s.p.y, z: s.p.z, agl: s.p.y - m.height(s.p.x, s.p.z), v: s.speed, eng: s.engine, p: o.passenger } })
-  if (s.flying) { took = { ...s, ms: Date.now() - t0 }; break }
+  for (const q of both) {
+  const s = await q.evaluate(() => { const o = window.__oth, s = o.plane.sim, m = o.world.map; return { flying: o.flying, x: s.p.x, y: s.p.y, z: s.p.z, agl: s.p.y - m.height(s.p.x, s.p.z), v: s.speed, eng: s.engine, p: o.passenger } })
+  if (s.flying) { took = { ...s, ms: Date.now() - t0 }; if (q === pc) both.reverse(); break }
+  }
 }
+// ("B" the one who took it)
+if (took && both[0] === pc) { const t = pb; pb = pc; pc = t }
 console.log('B after A dropped', JSON.stringify(took))
 check(!!took, 'B has the controls', took ? `${took.ms} ms after A's game closed` : 'never')
 if (took) {
