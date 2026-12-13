@@ -3360,12 +3360,17 @@ async function boot() {
       physics.follow(at.x, at.z)
       car.sim!.place(at.x, physics.surface(at.x, at.z, world.map.height(at.x, at.z)) + 0.6, at.z, at.heading)
       garageNear = s
-      shopRepair(s, 0)
+      // (Hank's price: half the garage's — HANK_SHARE)
+      shopRepair(s, -Math.floor((car.damage?.cost ?? 0) * (1 - HANK_SHARE)))
     }, 'Hank tows it in…')
   }
   // ---------------------------------------------------------------------------------------------- CALL HANK
   /** Hank is called only with no garage nearer than this (m) — nearer, the wheel offers the GPS to it. */
   const HANK_FAR = num('hankfar', 500)
+  /** HANK'S PRICE AND YOURS (2026-12-13 — the user: "for Hank it's half the amount, for you double"): a repair by Hank
+   *  (or his tow) is half the garage's; mended on the spot by yourself, double. */
+  const HANK_SHARE = 0.5, NOW_SHARE = 2
+  const hankPrice = (cost: number) => Math.ceil(cost * HANK_SHARE)
   /** What makes him worth calling: the car hurt, or under a third of a tank. */
   const hankNeeded = () => (!!car.damage && !car.damage.whole) || car.fuel < 0.35
   /** We may call him now: in our own car (not a wrecker, not a friend's), free to act, in the valley's world. */
@@ -3385,6 +3390,57 @@ async function boot() {
     toast(`Hank: "On my way from ${g.s.l.name} — about ${Math.max(10, Math.round(hank.eta / 5) * 5)} seconds."`, 4200)
     hankTxt = ''
   }
+  // THE DAMAGE CALL (2026-12-13 — the user: "if damage is like 60 % show an icon to call Hank or repair; for Hank it's
+  // half the amount, for you double"): from 60 % (Damage.percent — ?dmgcall= the share) a panel under the coins in our
+  // own car: CALL HANK (5 — half the garage's price; a garage within HANK_FAR: the GPS to it, as the wheel) and REPAIR
+  // HERE (6 — at once, stopped, double the garage's). Gone while Hank is out, a menu, the map, the wheel, a cut.
+  const DMG_CALL_AT = num('dmgcall', 0.6)
+  const SPANNER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg>'
+  const dmgCall = document.createElement('div')
+  dmgCall.className = 'oth-dmgcall'
+  const dcKeys = !isMobileDevice()
+  dmgCall.innerHTML = `<div class="h">${SPANNER}<b>Damage</b><em></em></div><button data-a="hank">${dcKeys ? '<kbd>5</kbd>' : ''}<span></span></button><button data-a="now">${dcKeys ? '<kbd>6</kbd>' : ''}<span></span></button>`
+  document.body.appendChild(dmgCall)
+  const dcPct = dmgCall.querySelector('em') as HTMLElement
+  const [dcHank, dcNow] = [...dmgCall.querySelectorAll('button')] as HTMLButtonElement[]
+  const repairHere = () => {
+    const dm = car.damage
+    if (!dm || dm.whole || dm.wrecked || dm.burning || kitBusy) return
+    if (Math.abs(car.speedKmh) > 5) { toast('Stop the car to repair it here', 2200); return }
+    const price = Math.ceil(dm.cost * NOW_SHARE)
+    if (journal.coins < price) { toast(`Repairing here is ${price} ◆ — you have ${journal.coins}. Hank does it for ${hankPrice(dm.cost)} ◆`, 3600); return }
+    journal.coins -= price; keepJournal(); readouts.coins(journal.coins, -price)
+    lastRepair = { cost: price, paid: price }
+    kitBusy = true
+    audio.toolwork(1.6)
+    toast('Repairing…', 1600)
+    setTimeout(() => { kitBusy = false; if (car.damage !== dm) return; dm.repair(); hurtSaid = false; audio.chime(); toast(`Repaired here   −${price} ◆`, 3000) }, 1600)
+  }
+  const dcShown = () => { const dm = car.damage; return !!dm && dm.percent >= DMG_CALL_AT && hankMay() && !hank.active && !kitBusy && !pause && !mapView.isOpen }
+  dcHank.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); callHank() })
+  dcNow.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); repairHere() })
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !dcShown() || (e.target as HTMLElement | null)?.tagName === 'INPUT') return
+    if (e.code === 'Digit5') { e.preventDefault(); callHank() } else if (e.code === 'Digit6') { e.preventDefault(); repairHere() }
+  })
+  let dcTxt = ''
+  setInterval(() => {
+    const on = dcShown()
+    dmgCall.classList.toggle('on', on)
+    if (!on) { dcTxt = ''; return }
+    const dm = car.damage!, g = nearestGarage(car.pos.x, car.pos.z), far = !g || g.d >= HANK_FAR
+    const half = hankPrice(dm.cost), dbl = Math.ceil(dm.cost * NOW_SHARE), moving = Math.abs(car.speedKmh) > 5
+    const hankLabel = !g ? 'No garage here' : far ? (dm.wrecked ? `Call Hank · tow ${half} ◆` : `Call Hank · ${half} ◆`) : `Garage ${Math.round(g.d / 10) * 10} m · GPS`
+    const nowLabel = dm.wrecked ? 'Wrecked — call Hank' : dm.burning ? 'On fire — get out' : moving ? `Stop · repair ${dbl} ◆` : `Repair here · ${dbl} ◆`
+    const key = `${Math.round(dm.percent * 100)}|${hankLabel}|${nowLabel}|${journal.coins >= dbl}`
+    if (key === dcTxt) return
+    dcTxt = key
+    dcPct.textContent = `${Math.round(dm.percent * 100)} %`
+    ;(dcHank.querySelector('span') as HTMLElement).textContent = hankLabel
+    ;(dcNow.querySelector('span') as HTMLElement).textContent = nowLabel
+    dcHank.disabled = !g
+    dcNow.disabled = dm.wrecked || dm.burning || moving || journal.coins < dbl
+  }, 200)
   /** HANK'S CARD (the pump's look): on his way — the time and CALL OFF; at your bonnet — REPAIR (or THE TOW for a
    *  burnt-out shell), FILL UP, a KIT, a CAN, DONE — a garage's and a pump's prices, nothing more. Y the first, N done,
    *  7 / 8 / 9 fill / kit / can. */
@@ -3412,11 +3468,11 @@ async function boot() {
     const dm = car.damage
     if (!hank.ready || hankBusy || !dm || dm.whole) return
     if (dm.wrecked) { towToShop(); return }
-    const cost = Math.min(dm.cost, journal.coins)
+    const cost = Math.min(hankPrice(dm.cost), journal.coins)
     hankWork(4.5, () => {
       if (car.damage !== dm) return
       hankPay(cost)
-      lastRepair = { cost: dm.cost, paid: cost }
+      lastRepair = { cost: hankPrice(dm.cost), paid: cost }
       dm.repair()
       hurtSaid = false
       audio.chime()
@@ -3501,10 +3557,10 @@ async function boot() {
       const g = nearestGarage(car.pos.x, car.pos.z)
       hankWhat.textContent = hankBusy ? 'At work' : 'Here'
       hankWhere.textContent = g ? `From ${g.s.l.name}` : ''
-      hankLine.textContent = 'The garage\'s prices — nothing for coming out.'
-      const hurt = !!dm && !dm.whole, cost = dm ? Math.min(dm.cost, journal.coins) : 0
+      hankLine.textContent = 'Repairs at half the garage\'s price — nothing for coming out.'
+      const hurt = !!dm && !dm.whole, full = dm ? hankPrice(dm.cost) : 0, cost = Math.min(full, journal.coins)
       hankBtns = [
-        ['Y', dm?.wrecked ? `Tow to ${g?.s.l.name ?? 'a garage'} · ${cost} ◆` : !hurt ? 'Nothing to repair' : cost < (dm?.cost ?? 0) ? `Repair · ${cost} ◆ (all you have)` : `Repair · ${cost} ◆`, hankRepair, !hurt || hankBusy],
+        ['Y', dm?.wrecked ? `Tow to ${g?.s.l.name ?? 'a garage'} · ${cost} ◆` : !hurt ? 'Nothing to repair' : cost < full ? `Repair · ${cost} ◆ (all you have)` : `Repair · ${cost} ◆`, hankRepair, !hurt || hankBusy],
         ['7', pct >= 99 ? 'Full' : `Fill · ${f.cost} ◆`, hankFill, pct >= 99 || hankBusy],
         ['8', (journal.kits ?? 0) >= KIT.carry ? `Kits ${journal.kits}/${KIT.carry}` : `Kit · ${KIT.price} ◆`, hankKit, (journal.kits ?? 0) >= KIT.carry || hankBusy],
         ['9', (journal.cans ?? 0) >= CAN.carry ? `Cans ${journal.cans}/${CAN.carry}` : `Can · ${CAN.price} ◆`, hankCanBuy, (journal.cans ?? 0) >= CAN.carry || hankBusy],
@@ -4300,7 +4356,7 @@ async function boot() {
         if (dm?.whole) hurtSaid = false
         else if (dm && !hurtSaid && !dm.dead && !onFoot && !riding && !flying && !cut && (dm.smoke >= 2 || dm.wheels.some((w) => w.jam || w.off) || dm.wheels.filter((w) => w.flat).length >= 2)) {
           hurtSaid = true
-          toast(`The car is badly damaged — menu › ${(journal.kits ?? 0) > 0 ? 'Use a repair kit' : `Repair kit (${KIT.price} ◆)`}, or a repair shop`, 5200)
+          toast(dm.percent >= DMG_CALL_AT ? 'The car is badly damaged — call Hank (half price) or repair it here (double), on the right' : `The car is badly damaged — menu › ${(journal.kits ?? 0) > 0 ? 'Use a repair kit' : `Repair kit (${KIT.price} ◆)`}, or a repair shop`, 5200)
         }
       }
     }

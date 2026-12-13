@@ -52,6 +52,19 @@
       .oth-fixbtn:hover { background: rgba(242, 169, 59, .92); color: #0b0b0d; }
       .oth-fixbtn:hover svg { color: #0b0b0d; }
       body.oth-cine-on .oth-fixbtn, body.oth-map-open .oth-fixbtn, body.oth-wheel-open .oth-fixbtn, body.oth-note-open .oth-fixbtn { visibility: hidden; }
+      /* THE DAMAGE CALL (2026-12-13, main.ts): from 60 % — CALL HANK (half) and REPAIR HERE (double), under the coins */
+      .oth-dmgcall { position: fixed; right: 16px; top: 116px; z-index: 5; display: none; flex-direction: column; gap: 4px; min-width: 210px; font: 700 14px 'Barlow Condensed', system-ui; letter-spacing: .08em; text-transform: uppercase; color: #f4efe6; }
+      .oth-dmgcall.on { display: flex; }
+      .oth-dmgcall .h { display: flex; align-items: center; gap: 6px; padding: 5px 10px 5px 8px; background: rgba(8, 8, 10, .82); border-left: 4px solid #e2543f; }
+      .oth-dmgcall .h svg { width: 20px; height: 20px; color: #e2543f; flex: none; }
+      .oth-dmgcall .h em { margin-left: auto; font-style: normal; color: #e2543f; font-size: 18px; }
+      .oth-dmgcall button { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0; border-radius: 0; background: rgba(8, 8, 10, .78); border-left: 4px solid #f2a93b; color: #f4efe6; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+      .oth-dmgcall button:hover:not(:disabled) { background: rgba(242, 169, 59, .92); color: #0b0b0d; }
+      .oth-dmgcall button:disabled { opacity: .5; cursor: default; }
+      .oth-dmgcall kbd { padding: 0 5px; background: #f4efe6; color: #0b0b0d; font: 700 12px/16px 'Barlow Condensed', system-ui; }
+      body.oth-cine-on .oth-dmgcall, body.oth-map-open .oth-dmgcall, body.oth-wheel-open .oth-dmgcall, body.oth-note-open .oth-dmgcall { visibility: hidden; }
+      body.touch .oth-dmgcall { top: 96px; right: 10px; min-width: 190px; font-size: 13px; }
+      body.touch .oth-dmgcall button { padding: 9px 10px; }
       /* THE SURVEY NOTES as a HUD PANEL (2026-11-29 — SurveyNote.ts; the user: "like the notes used in games, not a paper
          note"): the HUD's own look — near-black, square, condensed caps, amber; at the side, never over the road */
       .oth-notes { position: fixed; right: calc(14px + env(safe-area-inset-right)); top: calc(118px + env(safe-area-inset-top)); z-index: 6; width: min(330px, 46vw); padding: 0 0 10px; background: rgba(8, 8, 10, .82); border-right: 4px solid #f2a93b; color: #f4efe6; font: 600 15px/1.25 'Barlow Condensed', system-ui; letter-spacing: .06em; text-transform: uppercase; transform: translateX(calc(100% + 30px)); opacity: 0; visibility: hidden; transition: transform .28s cubic-bezier(.2, .9, .3, 1), opacity .2s, visibility 0s .28s; pointer-events: auto; cursor: pointer; }

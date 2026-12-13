@@ -9,6 +9,11 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
 
+## 000000000000 · THE DAMAGE CALL, NO BROWSER ZOOM (2026-12-13, night)
+
+- From 60 % damage (`Damage.percent` — the engine's health lost or the body's, the worse) a panel under the coins: CALL HANK (5 — half the garage's price; within 500 m of a garage the GPS to it) and REPAIR HERE (6 — at once, stopped, double). Hank's repair and tow at half everywhere (`HANK_SHARE`, `NOW_SHARE` in main.ts). `dmgcall.mjs`.
+- The user's screenshot "all zoomed": a touchpad pinch (Ctrl + wheel) zoomed the page — now prevented, and Ctrl + plus / minus / 0 (`src/main.ts`); `zoomcheck.mjs`.
+
 ## 00000000000 · THE MONITOR: EVERY PLAYER'S FPS, 1 % LOW, COUNTRY; TWO PAGES ONLY (2026-12-13, night)
 
 - `/monitor` (players) and `/health` (server), both behind the admin sign-in — the only two pages from outside (Caddy: `/v1/status`, `/healthz` loopback only; `/status`, `/readyz`, the split APIs gone). Each game reports (`frontend/src/net/report.ts` → `POST /v1/report` → `backend/src/reports.rs`): frames (avg, 1 % low, p99), load times, quality, renderer, GPU, browser / OS, screen, mode, car, errors, the country from the time zone. Checked end to end: `frontend/scripts/harness/reportcheck.mjs` (a game against a local server, the page signed in). backend/README.md «The health page». DEPLOY THE SERVER FIRST (the game's reports 404 on an old one — harmless).

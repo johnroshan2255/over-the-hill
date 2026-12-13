@@ -20,6 +20,14 @@ import { isMobileDevice } from './rendering/quality/DeviceProfile'
  * Straight into the game (no title): a dev / shot-harness URL (?tier= ?drive= ?x= …), or APPLY & RESTART / CONTINUE
  * after a reload (save.ts `requestContinue`).
  */
+// NO BROWSER ZOOM (2026-12-13 — the user's screenshot: the game "all zoomed, like 720p in 1080"): a touchpad pinch
+// comes as Ctrl + wheel and zoomed the whole page (the HUD off the screen, no zoom icon to say so) — the cameras'
+// wheel listeners are passive. Ctrl + wheel, Ctrl + plus / minus / 0 and Safari's gestures are the game's, never the
+// page's (the canvas's own wheel zoom still gets the event).
+window.addEventListener('wheel', (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault() }, { passive: false, capture: true })
+window.addEventListener('keydown', (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0'].includes(e.code)) e.preventDefault() }, { capture: true })
+for (const g of ['gesturestart', 'gesturechange', 'gestureend']) window.addEventListener(g, (e) => e.preventDefault(), { passive: false })
+
 // THE BENCHMARK (oth/Bench.ts — ?benchmark=1 | gpu): a fresh game every run — nothing loaded or saved, the opening film,
 // no companion, tour, tips or race offers, no frame-rate limit; the player's graphics settings kept
 {
