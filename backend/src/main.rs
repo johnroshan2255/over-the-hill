@@ -41,6 +41,7 @@ async fn main() -> anyhow::Result<()> {
             origins: opt("OVERHILL_ORIGINS").map(|v| v.split(',').map(|o| o.trim().trim_end_matches('/').to_string()).filter(|o| !o.is_empty()).collect()).unwrap_or_default(),
             admin: opt("OVERHILL_ADMIN"),
         },
+        health: overhill_server::health::HealthCfg::from_env(opt)?,
         // (the poses over UDP — udp.rs: "off"; an address to bind, and the one the browsers are given if it differs)
         udp: match opt("OVERHILL_UDP").as_deref() {
             Some("off" | "0") => overhill_server::UdpCfg::Off,

@@ -2605,6 +2605,12 @@ impl Hub {
         (rooms, players, w.len() as u32)
     }
 
+    /// The players in each room with anyone in (the health page — health.rs).
+    pub async fn room_sizes(&self) -> Vec<u32> {
+        let w = self.worlds.lock().await;
+        w.values().map(|h| h.online.load(Ordering::Relaxed)).filter(|&n| n > 0).collect()
+    }
+
     /// Players in `id` or on their way to it (matchmaking's count: the seats held count as taken).
     pub async fn filling(&self, id: &str, now: Instant) -> u32 {
         let n = self.online(id).await;

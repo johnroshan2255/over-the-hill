@@ -11,7 +11,9 @@ use std::{
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::health::DBM;
 use crate::util::now_ms;
+use std::sync::atomic::Ordering::Relaxed;
 use crate::world::{Rules, WorldInfo};
 
 enum Write {
@@ -107,16 +109,23 @@ impl Db {
         F: FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
     {
         let c = self.conn.clone();
-        Ok(tokio::task::spawn_blocking(move || f(&mut c.lock().unwrap())).await??)
+        DBM.ops.fetch_add(1, Relaxed);
+        let r = tokio::task::spawn_blocking(move || f(&mut c.lock().unwrap())).await?;
+        if let Err(e) = &r {
+            DBM.failed(e);
+        }
+        Ok(r?)
     }
 
     // ---- the worlds' things (write-behind)
 
     pub fn put(&self, world: &str, kind: &'static str, id: &str, data: String) {
+        DBM.queued.fetch_add(1, Relaxed);
         let _ = self.tx.send(Write::Put { world: world.into(), kind, id: id.into(), data });
     }
 
     pub fn del(&self, world: &str, kind: &'static str, id: &str) {
+        DBM.queued.fetch_add(1, Relaxed);
         let _ = self.tx.send(Write::Del { world: world.into(), kind, id: id.into() });
     }
 
@@ -292,6 +301,7 @@ impl Db {
     /// A player reported (written behind, with the rooms' things); `said`: their last lines of chat, one a line.
     #[allow(clippy::too_many_arguments)]
     pub fn report(&self, world: &str, reporter: &str, reporter_name: &str, reported: &str, reported_name: &str, why: &str, said: &str) {
+        DBM.queued.fetch_add(1, Relaxed);
         let _ = self.tx.send(Write::Report([world, reporter, reporter_name, reported, reported_name, why, said].map(String::from)));
     }
 
@@ -334,6 +344,7 @@ impl Db {
 
     /// A player's feats kept (written behind, with the rooms' things).
     pub fn put_feats(&self, player: &str, f: &crate::events::Feats) {
+        DBM.queued.fetch_add(1, Relaxed);
         let _ = self.tx.send(Write::Feats(player.into(), serde_json::to_string(f).expect("feats")));
     }
 
@@ -360,6 +371,23 @@ impl Db {
     }
 
     /// (the health page, the tests) the rooms closed so far.
+    /// THE HEALTH PAGE's (health.rs, every 30 s): the file, and the players and rooms stored — by the tables' last
+    /// rowid (no row is ever deleted from players; worlds' closed rooms are pruned: an upper bound), never a COUNT
+    /// over the whole table; the time a trivial query takes (the database answering).
+    pub fn file(&self) -> std::path::PathBuf {
+        self.path.as_ref().clone()
+    }
+
+    pub async fn health_counts(&self) -> anyhow::Result<(i64, i64, f64)> {
+        let t0 = std::time::Instant::now();
+        self.call(move |c| {
+            let p: i64 = c.query_row("SELECT COALESCE(MAX(rowid), 0) FROM players", [], |r| r.get(0))?;
+            let w: i64 = c.query_row("SELECT COALESCE(MAX(rowid), 0) FROM worlds", [], |r| r.get(0))?;
+            Ok((p, w, t0.elapsed().as_secs_f64() * 1000.0))
+        })
+        .await
+    }
+
     pub async fn closed_count(&self) -> anyhow::Result<u32> {
         self.call(move |c| c.query_row("SELECT COUNT(*) FROM worlds WHERE closed IS NOT NULL", [], |r| r.get(0))).await
     }
@@ -435,6 +463,8 @@ fn writer(conn: Arc<Mutex<Connection>>, rx: mpsc::Receiver<Write>) {
         if pending.is_empty() {
             return;
         }
+        let t0 = std::time::Instant::now();
+        let rows = pending.len() as u64;
         let mut c = conn.lock().unwrap();
         let r = (|| -> rusqlite::Result<()> {
             let tx = c.transaction()?;
@@ -453,14 +483,22 @@ fn writer(conn: Arc<Mutex<Connection>>, rx: mpsc::Receiver<Write>) {
             }
             tx.commit()
         })();
-        if let Err(e) = r {
-            tracing::error!("db write of {} rows failed: {e}", pending.len());
+        match &r {
+            Ok(()) => DBM.committed(rows, t0.elapsed()),
+            Err(e) => {
+                DBM.failed(e);
+                tracing::error!("db write of {} rows failed: {e}", pending.len());
+            }
         }
         pending.clear();
     };
     let mut last = std::time::Instant::now();
     loop {
-        match rx.recv_timeout(Duration::from_millis(250)) {
+        let got = rx.recv_timeout(Duration::from_millis(250));
+        if matches!(got, Ok(Write::Put { .. } | Write::Del { .. } | Write::Report(_) | Write::Feats(..))) {
+            DBM.taken.fetch_add(1, Relaxed);
+        }
+        match got {
             Ok(Write::Put { world, kind, id, data }) => {
                 pending.insert((world, kind, id), Some(data));
             }
@@ -473,7 +511,10 @@ fn writer(conn: Arc<Mutex<Connection>>, rx: mpsc::Receiver<Write>) {
                     "INSERT INTO reports (at, world, reporter, reporter_name, reported, reported_name, why, said) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                     params![now_ms() as i64, r[0], r[1], r[2], r[3], r[4], r[5], r[6]],
                 ) {
+                    DBM.failed(&e);
                     tracing::error!("a report not kept: {e}");
+                } else {
+                    DBM.single();
                 }
             }
             Ok(Write::Feats(player, data)) => {
@@ -482,7 +523,10 @@ fn writer(conn: Arc<Mutex<Connection>>, rx: mpsc::Receiver<Write>) {
                     "INSERT INTO feats (player, data, updated) VALUES (?1, ?2, ?3) ON CONFLICT(player) DO UPDATE SET data = excluded.data, updated = excluded.updated",
                     params![player, data, now_ms() as i64],
                 ) {
+                    DBM.failed(&e);
                     tracing::error!("a player's feats not kept: {e}");
+                } else {
+                    DBM.single();
                 }
             }
             Ok(Write::Flush(done)) => {
@@ -502,6 +546,7 @@ fn writer(conn: Arc<Mutex<Connection>>, rx: mpsc::Receiver<Write>) {
         if pending.is_empty() {
             last = std::time::Instant::now();
         }
+        DBM.pending.store(pending.len() as u64, Relaxed);
     }
 }
 

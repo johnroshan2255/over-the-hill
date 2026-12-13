@@ -1304,6 +1304,7 @@ dependencies = [
  "axum",
  "bytes",
  "futures-util",
+ "libc",
  "mimalloc",
  "rand 0.10.3",
  "reqwest",

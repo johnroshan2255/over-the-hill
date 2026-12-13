@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod db;
 pub mod events;
 pub mod filter;
+pub mod health;
 pub mod http;
 pub mod map;
 pub mod proto;
@@ -28,6 +29,8 @@ pub struct Config {
     pub limits: Limits,
     /// THE POSES OVER UDP (udp.rs).
     pub udp: UdpCfg,
+    /// The health page's sampling (health.rs).
+    pub health: health::HealthCfg,
 }
 
 /// Where the poses' UDP port is (udp.rs) — `OVERHILL_UDP` / `OVERHILL_UDP_PUBLIC`.
@@ -64,7 +67,7 @@ impl Default for Limits {
 impl Config {
     /// The server at `addr` on database `db` with the maps in `maps` — no backups, the default limits.
     pub fn new(addr: SocketAddr, db: PathBuf, maps: PathBuf) -> Config {
-        Config { addr, db, maps, backups: None, backup_keep: 7, limits: Limits::default(), udp: UdpCfg::Auto }
+        Config { addr, db, maps, backups: None, backup_keep: 7, limits: Limits::default(), udp: UdpCfg::Auto, health: Default::default() }
     }
 }
 
@@ -82,6 +85,7 @@ pub struct App {
     pub gate: http::Gate,
     /// The poses' UDP port (None: off — the WebSockets carry them).
     pub udp: Option<Arc<udp::Udp>>,
+    pub health: Arc<health::Health>,
 }
 
 pub struct Server {
@@ -121,7 +125,7 @@ pub async fn start(cfg: Config) -> anyhow::Result<Server> {
             }
         },
     };
-    let app = Arc::new(App { db: db::Db::open(&cfg.db)?, maps: Arc::new(map::Maps::new(cfg.maps)), hub: world::Hub::new(stats.clone()), stats, started: std::time::Instant::now(), draining: Default::default(), limits: cfg.limits.clone(), gate: Default::default(), udp });
+    let app = Arc::new(App { db: db::Db::open(&cfg.db)?, maps: Arc::new(map::Maps::new(cfg.maps)), hub: world::Hub::new(stats.clone()), stats, started: std::time::Instant::now(), draining: Default::default(), limits: cfg.limits.clone(), gate: Default::default(), udp, health: Arc::new(health::Health::new(cfg.health.clone())) });
     let router = http::router(app.clone());
     // (TCP_NODELAY: a 60-byte pose frame goes now, not held ~40 ms by Nagle waiting for more)
     let listener = axum::serve::ListenerExt::tap_io(listener, |tcp: &mut tokio::net::TcpStream| {
@@ -165,7 +169,7 @@ pub async fn start(cfg: Config) -> anyhow::Result<Server> {
             }
         })
     };
-    let mut chores = vec![sweeper, roller];
+    let mut chores = vec![sweeper, roller, health::spawn(app.clone())];
     // THE NIGHTLY COPY (docs/NEXT_coop.md §3): the database copied whole into `backups` once a day — at the start if
     // today's isn't there yet —, the copies older than `backup_keep` days dropped; and the rows of rooms closed more
     // than 30 days ago with them
@@ -176,12 +180,16 @@ pub async fn start(cfg: Config) -> anyhow::Result<Server> {
             loop {
                 every.tick().await;
                 match backup(&app.db, &dir, keep, util::now_ms()).await {
-                    Ok(Some(f)) => tracing::info!("the database copied to {}", f.display()),
+                    Ok(Some(f)) => {
+                        health::DBM.last_backup_ms.store(util::now_ms(), std::sync::atomic::Ordering::Relaxed);
+                        tracing::info!("the database copied to {}", f.display())
+                    }
                     Ok(None) => {}
                     Err(e) => tracing::error!("backup: {e:#}"),
                 }
-                if let Err(e) = app.db.prune_closed(30).await {
-                    tracing::error!("prune: {e:#}");
+                match app.db.prune_closed(30).await {
+                    Ok(_) => health::DBM.last_prune_ms.store(util::now_ms(), std::sync::atomic::Ordering::Relaxed),
+                    Err(e) => tracing::error!("prune: {e:#}"),
                 }
             }
         }));

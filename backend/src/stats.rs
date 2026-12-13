@@ -35,6 +35,8 @@ impl Default for Hist {
 pub struct Quant {
     pub n: u64,
     pub p50: f64,
+    /// (the health page's — health.rs)
+    pub p95: f64,
     pub p99: f64,
     pub max: f64,
 }
@@ -67,6 +69,24 @@ impl Hist {
     fn peek(&self) -> ([u64; BUCKETS], u64) {
         (std::array::from_fn(|i| self.b[i].load(Relaxed)), self.max.load(Relaxed))
     }
+
+    /// Read out and emptied (health.rs: the requests since its last sample).
+    pub fn take_quant(&self) -> Quant {
+        let (b, m) = self.take();
+        quant(&b, m)
+    }
+
+    /// Read out, not emptied (health.rs: its own histograms, read every few seconds).
+    pub fn read(&self) -> Quant {
+        let (b, m) = self.peek();
+        quant(&b, m)
+    }
+
+    /// How many took longer than `us` (by whole buckets: those whose lower edge is at or past it) — a tick late by
+    /// more than a tick is a tick missed (health.rs).
+    pub fn over(&self, us: f64) -> u64 {
+        (0..BUCKETS).filter(|&i| i > 0 && edge(i - 1) >= us).map(|i| self.b[i].load(Relaxed)).sum()
+    }
 }
 
 fn quant(b: &[u64; BUCKETS], max: u64) -> Quant {
@@ -85,7 +105,7 @@ fn quant(b: &[u64; BUCKETS], max: u64) -> Quant {
         }
         max as f64 / 1000.0
     };
-    Quant { n, p50: at(0.5), p99: at(0.99), max: max as f64 / 1000.0 }
+    Quant { n, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: max as f64 / 1000.0 }
 }
 
 #[derive(Default)]

@@ -294,6 +294,25 @@ never shows — a world's changes are coalesced (the last write of a row in 250 
 sled calls itself beta (its README: "use SQLite if reliability matters"), redb is newer still; Postgres earns its
 keep only when worlds spread over several machines.
 
+## The health page (2026-12-13 — `src/health.rs`, `src/health.html`)
+
+`/health` — the box, the process, the requests, the network, SQLite and the rooms, live (Server-Sent Events), with
+CPU / RAM / requests / p95 graphs over 1 h · 24 h · 7 d and warnings that need a sustained breach. The page holds no
+figures: they come from `/api/health/{system,requests,network,database,processes,game-server,history,stream}`, behind
+the admin token (`OVERHILL_ADMIN` — `Authorization: Bearer`, or the page's sign-in, which sets an HttpOnly cookie
+holding a hash of it: it never opens `/v1/admin/*`). `/healthz` (liveness, `ok`) and `/readyz` (not draining and
+the database answering) are public and say nothing else; `/monitor` is the players' page (`/status`).
+
+One task samples (5 s: `/proc` CPU, memory, disk I/O, network, sockets; 30 s: statvfs, the process walk, the
+database's probe and its rowid counts, the services by their port); the result is one snapshot handed to every
+dashboard. Requests are counted by a middleware per route PATTERN and method (atomics, a 40-bucket histogram each).
+Under sustained CPU ≥ 90 % the sampling halves and skips the process walk and socket tables. History in memory
+(~160 KB); on disk only with `OVERHILL_HEALTH_HISTORY=<file>` (the 1-minute and 5-minute rings, every 5 min).
+Settings: `OVERHILL_HEALTH=off`, `_FAST`, `_SLOW` (s), `_SUSTAIN` (samples), `_SERVICES=name=host:port,…`,
+`_LOGS=path,…`, `_WARN=cpu=80/95,ram=80/95,disk=80/95,steal=5/15,queue=70/90,errors=2/5,latency=50/200`. N/A where
+there is nothing to show: the server has no physics or WebTransport; other users' processes (Caddy's) are hidden by
+the service's sandbox (`ProtectProc=invisible`) — Caddy is checked on its port.
+
 ## Inside
 
 - `world.rs` — a live world: its members, poses, things and rules (every intent's checks are here).

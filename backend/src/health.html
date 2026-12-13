@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Beyond the Ridge — server health</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0b0c; --panel: #151517; --line: #232326; --ink: #e9e6df; --dim: #9a968c; --amber: #f0a020; --ok: #5fb56a; --warn: #f0a020; --bad: #e2543f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 500 15px/1.35 "Barlow Condensed", "Arial Narrow", system-ui, sans-serif; letter-spacing: .03em; }
+  header { display: flex; align-items: center; gap: 18px; padding: 12px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; flex-wrap: wrap; }
+  header h1 { font-size: 22px; margin: 0; text-transform: uppercase; letter-spacing: .06em; }
+  header h1 b { color: var(--amber); }
+  nav a { color: var(--dim); text-decoration: none; text-transform: uppercase; margin-right: 12px; padding: 4px 0; border-bottom: 2px solid transparent; }
+  nav a.on { color: var(--ink); border-color: var(--amber); }
+  #badge { text-transform: uppercase; padding: 3px 10px; font-weight: 700; background: #222; }
+  #badge.ok { background: var(--ok); color: #0b0b0c; } #badge.warning, #badge.draining { background: var(--warn); color: #0b0b0c; } #badge.critical { background: var(--bad); }
+  #age { color: var(--dim); font-size: 13px; margin-left: auto; }
+  main { padding: 14px 18px 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; }
+  section { background: var(--panel); padding: 10px 12px 12px; min-width: 0; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size: 13px; color: var(--dim); margin: 0 0 8px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+  .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 14px; }
+  .kv div span { display: block; color: var(--dim); font-size: 12px; text-transform: uppercase; }
+  .kv div b { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .bar { margin: 6px 0 2px; }
+  .bar .lab { display: flex; justify-content: space-between; font-size: 13px; text-transform: uppercase; }
+  .bar .lab em { font-style: normal; color: var(--dim); }
+  .bar .tr { height: 8px; background: #26262a; margin-top: 3px; }
+  .bar .fi { height: 8px; background: var(--ok); transition: width .4s; }
+  .fi.warning { background: var(--warn); } .fi.critical { background: var(--bad); }
+  .cores { display: flex; gap: 3px; margin-top: 8px; height: 34px; align-items: flex-end; }
+  .cores i { flex: 1; background: var(--amber); min-height: 1px; opacity: .85; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th { color: var(--dim); font-weight: 500; text-transform: uppercase; font-size: 12px; }
+  th:first-child, td:first-child { text-align: left; }
+  td.l { text-align: left; }
+  tr.mon td { color: var(--dim); }
+  .tag { font-size: 11px; padding: 0 5px; background: #26262a; color: var(--dim); text-transform: uppercase; }
+  .st { text-transform: uppercase; font-weight: 700; }
+  .st.running { color: var(--ok); } .st.stopped { color: var(--bad); } .st.degraded { color: var(--warn); } .st.unknown { color: var(--dim); }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+  .chart span { font-size: 12px; color: var(--dim); text-transform: uppercase; display: flex; justify-content: space-between; }
+  .chart canvas { width: 100%; height: 90px; display: block; background: #101012; }
+  .ranges button { background: #26262a; color: var(--dim); border: 0; padding: 3px 10px; font: inherit; text-transform: uppercase; cursor: pointer; }
+  .ranges button.on { background: var(--amber); color: #0b0b0c; }
+  .w { display: grid; grid-template-columns: 90px 1fr auto; gap: 2px 10px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .w .lv { text-transform: uppercase; font-weight: 700; }
+  .w .lv.warning { color: var(--warn); } .w .lv.critical { color: var(--bad); } .w.old { opacity: .5; }
+  .none { color: var(--dim); font-size: 13px; }
+  #login { max-width: 360px; margin: 12vh auto; background: var(--panel); padding: 22px; display: none; }
+  #login h2 { font-size: 16px; color: var(--ink); }
+  #login input { width: 100%; padding: 9px; background: #0b0b0c; color: var(--ink); border: 1px solid #333; font: inherit; margin: 8px 0; }
+  #login button { width: 100%; padding: 9px; background: var(--amber); color: #0b0b0c; border: 0; font: inherit; font-weight: 700; text-transform: uppercase; cursor: pointer; }
+  #login p { color: var(--dim); font-size: 13px; margin: 6px 0 0; }
+  #out { background: none; border: 0; color: var(--dim); font: inherit; text-transform: uppercase; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Beyond the Ridge <b>server</b></h1>
+  <nav><a href="/monitor">Players</a><a href="/health" class="on">Health</a></nav>
+  <span id="badge">…</span>
+  <span id="age"></span>
+  <button id="out" hidden>Sign out</button>
+</header>
+<form id="login">
+  <h2>Server health</h2>
+  <p id="lmsg">The admin token (OVERHILL_ADMIN on the server) opens this page.</p>
+  <input id="tok" type="password" autocomplete="current-password" placeholder="Admin token">
+  <button>Sign in</button>
+</form>
+<main id="dash" hidden>
+  <section class="wide"><h2>Server</h2><div class="kv" id="ov"></div></section>
+  <section><h2>CPU</h2><div id="cpu"></div></section>
+  <section><h2>Memory</h2><div id="mem"></div></section>
+  <section class="wide"><h2 style="display:flex;justify-content:space-between">History <span class="ranges" id="ranges"><button data-r="1h" class="on">1 h</button><button data-r="24h">24 h</button><button data-r="7d">7 d</button></span></h2>
+    <div class="charts">
+      <div class="chart"><span>CPU % <b id="c_cpu"></b></span><canvas id="g_cpu"></canvas></div>
+      <div class="chart"><span>RAM % <b id="c_ram"></b></span><canvas id="g_ram"></canvas></div>
+      <div class="chart"><span>Requests / s <b id="c_rps"></b></span><canvas id="g_rps"></canvas></div>
+      <div class="chart"><span>Response p95 ms <b id="c_p95"></b></span><canvas id="g_p95"></canvas></div>
+    </div></section>
+  <section class="wide"><h2>Warnings</h2><div id="warn"></div></section>
+  <section class="wide"><h2>HTTP requests</h2><div class="kv" id="req"></div><div id="routes" style="margin-top:10px;overflow-x:auto"></div></section>
+  <section><h2>Game server</h2><div class="kv" id="game"></div></section>
+  <section><h2>Telemetry (pose frames)</h2><div class="kv" id="tel"></div></section>
+  <section><h2>Database (SQLite)</h2><div class="kv" id="db"></div></section>
+  <section><h2>Disk</h2><div id="disk"></div></section>
+  <section class="wide"><h2>Network</h2><div class="kv" id="net"></div><div id="ifs" style="margin-top:10px;overflow-x:auto"></div></section>
+  <section><h2>Services</h2><div id="svc"></div></section>
+  <section><h2>Monitoring itself</h2><div class="kv" id="mon"></div></section>
+  <section class="wide"><h2>Processes</h2><div id="procs" style="overflow-x:auto"></div></section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const NA = "N/A";
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const num = (v, d = 1) => (v == null || Number.isNaN(v) ? NA : Number(v).toFixed(d));
+const pct = (v) => (v == null ? NA : num(v, 1) + " %");
+const ms = (v) => (v == null ? NA : (v >= 100 ? num(v, 0) : num(v, 2)) + " ms");
+const int = (v) => (v == null ? NA : Math.round(v).toLocaleString("en"));
+function bytes(v) { if (v == null) return NA; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (v >= 1024 && i < 4) { v /= 1024; i++; } return v.toFixed(i ? 1 : 0) + " " + u[i]; }
+const rate = (v) => (v == null ? NA : bytes(v) + "/s");
+function dur(s) { if (s == null) return NA; s = Math.floor(s); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; }
+function ago(t) { if (!t) return NA; const s = (Date.now() - t) / 1000; return s < 2 ? "now" : dur(s) + " ago"; }
+const when = (t) => (t ? new Date(t).toLocaleTimeString() : NA);
+const kv = (pairs) => pairs.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+const lvl = (v, w, c) => (v == null ? "" : v >= c ? "critical" : v >= w ? "warning" : "");
+function bar(label, p, detail, w = 80, c = 95) { return `<div class="bar"><div class="lab"><span>${esc(label)}</span><em>${esc(detail)}</em></div><div class="tr"><div class="fi ${lvl(p, w, c)}" style="width:${Math.max(0, Math.min(100, p || 0))}%"></div></div></div>`; }
+function table(cols, rows, cls) { return `<table><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${rows.map((r, i) => `<tr class="${cls ? cls(i) : ""}">${r.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</table>`; }
+
+let last = null, range = "1h", hist = [], es = null, lastAt = 0;
+
+function render(s) {
+  last = s; lastAt = Date.now();
+  const b = $("badge"); b.textContent = s.status || "?"; b.className = s.status || "";
+  const o = s.overview || {}, i = o.info || {};
+  $("ov").innerHTML = kv([["Hostname", i.hostname ?? NA], ["OS", i.os ?? NA], ["Kernel", i.kernel ?? NA], ["Arch", i.arch ?? NA], ["CPU", i.cpu_model ?? NA], ["Cores", i.cores ?? NA],
+    ["Server uptime", dur(o.uptime_s)], ["Game server uptime", dur(o.service_uptime_s)], ["Monitor uptime", dur(o.monitor_uptime_s)], ["Server time", when(o.server_time_ms)],
+    ["Load 1 / 5 / 15", o.load ? o.load.map((x) => x.toFixed(2)).join(" / ") : NA], ["Version", `${o.version ?? NA} · pid ${o.pid ?? NA}`]]);
+  const c = s.cpu;
+  $("cpu").innerHTML = c ? bar("Total", c.total, pct(c.total)) + kv([["User", pct(c.user)], ["System", pct(c.system)], ["Idle", pct(c.idle)], ["I/O wait", pct(c.iowait)], ["Steal (shared VPS)", pct(c.steal)], ["Game server process", pct(c.process)], ["Monitoring (own work)", pct(s.monitor?.cpu_pct)]])
+    + `<div class="cores" title="each core">${(c.cores || []).map((x) => `<i style="height:${Math.max(2, x)}%" title="${x.toFixed(0)} %"></i>`).join("")}</div>` : `<p class="none">${NA} — not Linux</p>`;
+  const m = s.memory;
+  $("mem").innerHTML = m ? bar("Used (total − available)", m.pct, `${bytes(m.used)} of ${bytes(m.total)}`) + (m.swap_total ? bar("Swap", m.swap_used * 100 / m.swap_total, `${bytes(m.swap_used)} of ${bytes(m.swap_total)}`) : "")
+    + kv([["Total", bytes(m.total)], ["Used", bytes(m.used)], ["Available", bytes(m.available)], ["Free", bytes(m.free)], ["Cache (reclaimable)", bytes(m.cached)], ["Buffers", bytes(m.buffers)], ["Swap", m.swap_total ? `${bytes(m.swap_used)} / ${bytes(m.swap_total)}` : "none"], ["Game server RSS", bytes(m.process_rss)], ["Monitor buffers", s.monitor ? s.monitor.history_kb + " KB" : NA]]) : `<p class="none">${NA}</p>`;
+  // warnings
+  const w = s.warnings || [];
+  $("warn").innerHTML = w.length ? w.map((x) => `<div class="w ${x.active ? "" : "old"}"><span class="lv ${x.level}">${x.level}</span><span>${esc(x.component)} — ${num(x.value, 1)} ${x.unit} (over ${x.threshold} ${x.unit})${x.active ? "" : " · cleared " + when(x.cleared_ms)}</span><span>${when(x.first_ms)} → ${when(x.last_ms)}</span></div>`).join("") : `<p class="none">None — every measure under its warning level.</p>`;
+  // requests
+  const r = s.requests || {}, L = r.latency || {}, lw = L.window || {}, la = L.all || {};
+  const codes = Object.entries(r.codes || {}).map(([k, v]) => `${k}: ${v}`).join("  ");
+  $("req").innerHTML = kv([["Received", int(r.received)], ["Completed", int(r.completed)], ["In flight", int(r.inflight)], ["Game req / s", num(r.rps, 2)], ["Peak req / s", num(r.rps_peak, 2)], ["Monitor req / s", num(r.monitor_rps, 2)],
+    ["Successful", int(r.ok)], ["Failed", int(r.failed)], ["Rejected (503)", int(r.rejected)], ["Rate-limited (429)", int(r.limited)], ["Timeouts", int(r.timeouts)], ["5xx rate (window)", r.error_rate == null ? "—" : pct(r.error_rate)],
+    ["Avg ≈ p50 (all)", ms(la.p50)], ["p95 (all)", ms(la.p95)], ["p99 (all)", ms(la.p99)], ["Max (all)", ms(la.max)], ["p95 (last interval)", lw.n ? ms(lw.p95) : "—"], ["Bytes in / out", `${bytes(r.bytes_in)} / ${bytes(r.bytes_out)}`], ["Status codes", codes || "—"]]);
+  const rt = r.routes || [];
+  $("routes").innerHTML = table(["Endpoint", "Method", "Total", "RPS", "In-flight", "p50", "P95 latency", "Max", "Errors"],
+    rt.map((x) => [`${esc(x.route)} ${x.monitor ? '<span class="tag">monitor</span>' : ""}`, x.method, int(x.total), num(x.rps, 2), x.inflight, ms(x.p50), ms(x.p95), ms(x.max), int(x.errors)]), (i) => (rt[i].monitor ? "mon" : ""));
+  // game
+  const g = s.game || {};
+  $("game").innerHTML = kv([["Players", int(g.players)], ["Rooms", int(g.rooms)], ["Players a room", (g.per_room || []).join(", ") || "—"], ["Tick rate", g.tick_hz + " Hz"], ["Tick p50 / p95", g.tick ? `${ms(g.tick.p50)} / ${ms(g.tick.p95)}` : NA],
+    ["Tick late p95", g.late ? ms(g.late.p95) : NA], ["Missed ticks (this minute)", int(g.missed_ticks)], ["Physics", NA + " (none on the server)"], ["Network processing p95", g.network ? ms(g.network.p95) : NA],
+    ["Messages in / s", num(g.messages_in_s, 1)], ["Messages out / s", num(g.messages_out_s, 1)], ["WebSocket clients", int(g.websockets)], ["WebRTC (UDP) players", g.webrtc == null ? NA : int(g.webrtc)], ["WebTransport", NA], ["Joins", int(g.joins)], ["Draining", g.draining ? "yes" : "no"]]);
+  const t = s.telemetry || {};
+  $("tel").innerHTML = kv([["Active sessions", int(t.sessions)], ["Sockets", int(t.sockets)], ["Frames / s", num(t.beats_s, 1)], ["Frames total", int(t.beats_total)], ["Processed", int(t.processed)], ["Duplicates", NA], ["Invalid", NA],
+    ["Dropped (flooding)", int(t.dropped)], ["Expired (rooms closed)", int(t.expired)], ["Write queue", `${int(t.queue)} / ${int(t.queue_cap)}`], ["Queue use", pct(t.queue_pct)], ["Last DB flush", ago(t.last_flush_ms)],
+    ["Processing p50 / p95", t.processing ? `${ms(t.processing.p50)} / ${ms(t.processing.p95)}` : NA], ["Dashboards (SSE)", int(t.sse)], ["Bandwidth in / out", `${num(t.kb_in_s, 1)} / ${num(t.kb_out_s, 1)} KB/s`]]);
+  const d = s.database || {}, f = d.files || {};
+  $("db").innerHTML = kv([["Available", d.available == null ? NA : d.available ? "yes" : "NO"], ["Probe", ms(d.probe_ms)], ["File", bytes(f.db)], ["WAL", bytes(f.wal)], ["Connections", d.pool ?? NA], ["Pending writes", int(d.pending)],
+    ["Rows written", int(d.rows_written)], ["Batches", int(d.batches)], ["Batch avg / max", `${ms(d.batch_avg_ms)} / ${ms(d.batch_max_ms)}`], ["Failed ops", int(d.failed)], ["SQLITE_BUSY", int(d.busy)], ["Last write", ago(d.last_write_ms)],
+    ["Last backup", ago(d.last_backup_ms)], ["Last cleanup", ago(d.last_prune_ms)], ["Players stored", int(d.players)], ["Rooms stored", int(d.sessions)]]);
+  const dk = s.disk || {};
+  $("disk").innerHTML = (dk.mounts || []).map((x) => bar(`${x.mount} (${x.fs})`, x.pct, `${bytes(x.used)} of ${bytes(x.used + x.available)} · inodes free ${int(x.inodes_free)}`)).join("") +
+    table(["Device", "Read", "Write", "Read IOPS", "Write IOPS", "Busy"], (dk.io || []).map((x) => [esc(x.device), rate(x.read_bps), rate(x.write_bps), num(x.read_iops, 1), num(x.write_iops, 1), pct(x.util)])) +
+    `<div class="kv" style="margin-top:8px">${kv([["Database", bytes(dk.files?.db)], ["WAL", bytes(dk.files?.wal)], ...((dk.files?.logs) || []).map((l) => ["Log " + String(l.path).split("/").pop(), l.size == null ? NA + " (no access)" : bytes(l.size)])])}</div>`;
+  const n = s.network || {}, h = n.host || {}, hh = h.host || {}, a = n.app || {};
+  $("net").innerHTML = kv([["Host in", rate(hh.rx_bps)], ["Host out", rate(hh.tx_bps)], ["Packets in / out", `${num(hh.rx_pps, 0)} / ${num(hh.tx_pps, 0)} /s`], ["Received", bytes(hh.rx_bytes)], ["Sent", bytes(hh.tx_bytes)], ["Errors / dropped", `${int(hh.errors)} / ${int(hh.dropped)}`],
+    ["TCP sockets", int(h.tcp)], ["Established", int(h.established)], ["Listening", int(h.listening)], ["UDP sockets", int(h.udp)], ["App: WebSockets in / out", `${num(a.ws_kb_in_s, 1)} / ${num(a.ws_kb_out_s, 1)} KB/s`], ["App: UDP datagrams in / out", `${num(a.udp_in_s, 0)} / ${num(a.udp_out_s, 0)} /s`], ["App: HTTP in / out", `${bytes(a.http_bytes_in)} / ${bytes(a.http_bytes_out)}`]]);
+  $("ifs").innerHTML = table(["Interface", "In", "Out", "Pkts in /s", "Pkts out /s", "Received", "Sent", "Errors", "Dropped"], (h.interfaces || []).map((x) => [esc(x.name), rate(x.rx_bps), rate(x.tx_bps), num(x.rx_pps, 0), num(x.tx_pps, 0), bytes(x.rx_bytes), bytes(x.tx_bytes), int(x.errors), int(x.dropped)]));
+  $("svc").innerHTML = table(["Service", "Check", "Status"], (s.services || []).map((x) => [esc(x.name), esc(x.check || ""), `<span class="st ${x.status}">${x.status}</span>`]));
+  const mo = s.monitor || {};
+  $("mon").innerHTML = kv([["Own work (CPU)", pct(mo.cpu_pct)], ["Sampling", `${mo.interval_s} s / ${mo.slow_interval_s} s`], ["Under pressure", mo.pressure ? "yes — slowed" : "no"], ["History buffers", mo.history_kb + " KB"], ["Routes tracked", int(mo.routes)], ["Dashboards", int(mo.sse)]]);
+  const p = s.processes;
+  $("procs").innerHTML = p ? `<p class="none">${p.visible} processes visible to the server (other users' are hidden by its sandbox — ProtectProc=invisible).</p>` +
+    `<div class="charts"><div><h2>Top CPU</h2>${ptab(p.by_cpu)}</div><div><h2>Top memory</h2>${ptab(p.by_mem)}</div></div>` : `<p class="none">${NA} — skipped under pressure, or not Linux</p>`;
+  if (range === "1h" && s.cpu) { hist.push([s.at_ms, s.cpu.total, s.memory?.pct ?? 0, r.rps ?? 0, lw.p95 ?? 0]); if (hist.length > 720) hist.shift(); draw(); }
+}
+function ptab(list) { return table(["Name", "PID", "CPU", "RSS", "Threads", "Uptime"], (list || []).map((x) => [esc(x.name), x.pid, pct(x.cpu), bytes(x.rss), x.threads, dur(x.uptime_s)])); }
+
+function line(id, k, color, fixed) {
+  const cv = $(id), r = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * r; cv.height = H * r;
+  const x = cv.getContext("2d"); x.scale(r, r); x.clearRect(0, 0, W, H);
+  const pts = hist.map((p) => p[k]).filter((v) => v != null);
+  if (pts.length < 2) return;
+  const max = fixed || Math.max(1e-6, ...pts) * 1.15;
+  x.strokeStyle = "#232326"; x.beginPath(); for (const f of [0.25, 0.5, 0.75]) { x.moveTo(0, H * f); x.lineTo(W, H * f); } x.stroke();
+  const t0 = hist[0][0], t1 = hist[hist.length - 1][0], sx = (t) => ((t - t0) / Math.max(1, t1 - t0)) * W, sy = (v) => H - (v / max) * (H - 4) - 2;
+  x.beginPath(); hist.forEach((p, i) => (i ? x.lineTo(sx(p[0]), sy(p[k])) : x.moveTo(sx(p[0]), sy(p[k])))); x.strokeStyle = color; x.lineWidth = 1.5; x.stroke();
+  x.lineTo(W, H); x.lineTo(0, H); x.closePath(); x.fillStyle = color + "22"; x.fill();
+  x.fillStyle = "#9a968c"; x.font = "11px sans-serif"; x.fillText(fixed ? "100" : max.toFixed(max < 10 ? 2 : 0), 3, 11);
+}
+function draw() {
+  line("g_cpu", 1, "#f0a020", 100); line("g_ram", 2, "#5fb56a", 100); line("g_rps", 3, "#6aa7e2"); line("g_p95", 4, "#e2543f");
+  const lastp = hist[hist.length - 1] || [];
+  $("c_cpu").textContent = pct(lastp[1]); $("c_ram").textContent = pct(lastp[2]); $("c_rps").textContent = num(lastp[3], 2); $("c_p95").textContent = ms(lastp[4]);
+}
+async function loadHistory() {
+  const res = await fetch(`/api/health/history?range=${range}`, { credentials: "same-origin" });
+  if (!res.ok) return;
+  const j = await res.json();
+  hist = j.points.map((p) => [p[0], p[1], p[2], p[3], p[4]]);
+  draw();
+}
+$("ranges").addEventListener("click", (e) => { const r = e.target.dataset?.r; if (!r) return; range = r; for (const b of $("ranges").children) b.classList.toggle("on", b.dataset.r === r); loadHistory(); });
+
+function start() {
+  $("login").style.display = "none"; $("dash").hidden = false; $("out").hidden = false;
+  loadHistory(); setInterval(() => { if (range !== "1h") loadHistory(); }, 60000);
+  es = new EventSource("/api/health/stream");
+  es.onmessage = (e) => { try { const s = JSON.parse(e.data); if (s.at_ms) render(s); } catch (err) { console.error(err); } };
+  es.onerror = () => { $("age").textContent = "reconnecting…"; };
+  setInterval(() => { if (lastAt) $("age").textContent = `updated ${Math.round((Date.now() - lastAt) / 1000)} s ago`; }, 1000);
+  addEventListener("resize", draw);
+}
+async function probe() {
+  const r = await fetch("/api/health/system", { credentials: "same-origin" });
+  if (r.ok) { render(await r.json()); return start(); }
+  $("login").style.display = "block";
+  if (r.status === 404) { $("lmsg").textContent = "No admin token is set on the server (OVERHILL_ADMIN) — this page is off."; $("tok").disabled = true; }
+}
+$("login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await fetch("/api/health/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: $("tok").value }), credentials: "same-origin" });
+  if (r.ok) { $("tok").value = ""; probe(); } else { $("lmsg").textContent = "Wrong token."; }
+});
+$("out").addEventListener("click", async () => { await fetch("/api/health/logout", { method: "POST", credentials: "same-origin" }); location.reload(); });
+probe();
+</script>
+</body>
+</html>

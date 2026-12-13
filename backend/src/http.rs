@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    App, catalog,
+    App, catalog, health,
     db::{PlayerRow, Session},
     filter,
     map::MAPS,
@@ -203,7 +203,22 @@ pub fn origin_matches(want: &str, origin: &str) -> bool {
 
 pub fn router(app: Shared) -> Router {
     Router::new()
-        .route("/health", get(|| async { "ok" }))
+        // THE HEALTH PAGE AND ITS API (health.rs): the page for anyone (it holds no figures), the figures behind the
+        // admin token; the liveness and readiness probes for machines; /monitor the players' page by another name
+        .route("/health", get(health::page))
+        .route("/healthz", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/api/health/login", post(health::login))
+        .route("/api/health/logout", post(health::logout))
+        .route("/api/health/system", get(health::api_system))
+        .route("/api/health/requests", get(health::api_requests))
+        .route("/api/health/network", get(health::api_network))
+        .route("/api/health/database", get(health::api_database))
+        .route("/api/health/processes", get(health::api_processes))
+        .route("/api/health/game-server", get(health::api_game))
+        .route("/api/health/history", get(health::api_history))
+        .route("/api/health/stream", get(health::api_stream))
+        .route("/monitor", get(status_page))
         .route("/status", get(status_page))
         .route("/v1/status", get(status))
         .route("/v1/catalog", get(|| async { Json(catalog::catalog_json()) }))
@@ -223,6 +238,8 @@ pub fn router(app: Shared) -> Router {
         .route("/v1/admin/ban", post(admin_ban))
         .route("/v1/admin/event", post(admin_event))
         .layer(cors(&app.limits.origins))
+        // (every request counted by its route — health.rs; outermost, so the refused and the preflights count too)
+        .layer(axum::middleware::from_fn_with_state(app.clone(), health::track))
         .with_state(app)
 }
 

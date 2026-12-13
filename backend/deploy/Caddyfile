@@ -13,10 +13,11 @@
 play.example.com {
 	encode zstd gzip
 
-	# (the API, the sockets, the health page: the server on its own port, on the loopback only — beyondtheridge.env)
+	# (the API, the sockets, the players' page and the health page and its API, the probes: the server on its own port,
+	#  on the loopback only — beyondtheridge.env)
 	# (the poses over UDP don't come through here: the browsers go straight to the server's UDP port — beyondtheridge.env
 	#  OVERHILL_UDP; the offer for it, POST /v1/worlds/{id}/rtc, does)
-	@server path /v1/* /health /status
+	@server path /v1/* /health /healthz /readyz /api/health/* /status /monitor
 	handle @server {
 		reverse_proxy 127.0.0.1:5280 {
 			# (a world's socket stays open for hours: never cut for standing quiet; a draining restart is given its time)
@@ -25,10 +26,18 @@ play.example.com {
 		}
 	}
 
-	# (the backend only — the user, 2026-12-11: the game is CrazyGames' to serve; anything else asked of this box is
-	#  not found)
+	# THE GAME ITSELF, FOR TESTING (2026-12-13 — the user: "for testing set up our game's frontend at the server"; till
+	# then the box served the backend only, the game CrazyGames' to serve): the production build copied to web/
+	# (frontend: `npx vite build`, then dist/ → /srv/beyondtheridge/web). Its models and WebAssembly are gzipped files
+	# the game unpacks itself (vite.config.ts) — served as they are. ~22 MB a new player: the box's bandwidth, not its
+	# CPU, is the limit (docs/CRAZYGAMES.md). The hashed assets cached for good, the page never.
 	handle {
-		respond 404
+		root * /srv/beyondtheridge/web
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-cache"
+		header / Cache-Control "no-cache"
+		file_server
 	}
 
 	log {
