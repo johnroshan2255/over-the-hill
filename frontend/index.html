@@ -329,6 +329,15 @@
       .oth-fs { right: calc(14px + env(safe-area-inset-right)); z-index: 26; }
       .oth-menubtn { right: calc(64px + env(safe-area-inset-right)); z-index: 12; }
       body.oth-fs-none .oth-menubtn { right: calc(14px + env(safe-area-inset-right)); }
+      /* THE CHAT BUTTON (2026-12-13, main.ts): beside the wheel's, in co-op with others in — C on a keyboard */
+      .oth-chatbtn { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: calc(114px + env(safe-area-inset-right)); z-index: 12; width: 42px; height: 42px; padding: 0; display: none; place-items: center; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .55); background: rgba(10, 10, 12, .28); color: #fff; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
+      .oth-chatbtn.on { display: grid; }
+      .oth-chatbtn:active { background: rgba(242, 169, 59, .85); border-color: #f2a93b; color: #120c04; transform: scale(.94); }
+      .oth-chatbtn kbd { position: absolute; right: -4px; bottom: -4px; padding: 0 4px; background: #f4efe6; color: #0b0b0d; font: 700 11px/14px 'Barlow Condensed', system-ui; }
+      body.oth-fs-none .oth-chatbtn { right: calc(64px + env(safe-area-inset-right)); }
+      body.touch .oth-chatbtn { top: calc(10px + env(safe-area-inset-top)); width: 40px; height: 40px; right: calc(106px + env(safe-area-inset-right)); }
+      body.touch.oth-fs-none .oth-chatbtn { right: calc(60px + env(safe-area-inset-right)); }
+      body.oth-cine-on .oth-chatbtn { visibility: hidden; }
       /* the API the game draws with: a small tag on the menu button's corner (amber WebGPU, grey WebGL2) */
       .oth-menubtn[data-api]::after { content: attr(data-api); position: absolute; left: -7px; bottom: -6px; padding: 2px 3px 1px; border-radius: 3px; background: #f2a93b; color: #120c04; font: 700 12px/1 'Barlow Condensed', system-ui; letter-spacing: .06em; pointer-events: none; }
       .oth-menubtn.gl2[data-api]::after { background: #9a9da3; }

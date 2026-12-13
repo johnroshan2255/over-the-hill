@@ -70,7 +70,7 @@ import type { Intro, IntroHost } from './Intro'
 import { COMP_SID, type TowCar, Winch } from './Winch'
 import { Wrecker, WRECKER } from './Wrecker'
 import { Hank, HankGhost } from './Hank'
-import { ActionWheel, ICONS } from './Wheel'
+import { ActionWheel, ICONS, iconSvg } from './Wheel'
 import { Say } from './Say'
 import { Chat } from './Chat'
 import { CoopEvents } from './Events'
@@ -3817,12 +3817,23 @@ async function boot() {
     say.close()
     chat.open()
   }
-  // (Enter: the line — not while building (Enter places), nor when something else took the key)
+  // (C or Enter: the line — 2026-12-13, the user: "make the key C for chat" — not while building (Enter places, C claims),
+  //  flying (C is the rudder), in a garage (C turns the view), typing, nor when something else took the key)
   window.addEventListener('keydown', (e) => {
-    if ((e.code !== 'Enter' && e.code !== 'NumpadEnter') || e.repeat || e.defaultPrevented || chat.isOpen || !canSay() || coop?.build.on) return
+    const enter = e.code === 'Enter' || e.code === 'NumpadEnter', c = e.code === 'KeyC' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !flying && !garage
+    if ((!enter && !c) || e.repeat || e.defaultPrevented || chat.isOpen || !canSay() || coop?.build.on || (e.target as HTMLElement | null)?.tagName === 'INPUT') return
     e.preventDefault()
     openChat()
   })
+  // THE CHAT BUTTON (2026-12-13 — the user: "on a phone and a laptop show a chat icon on screen" — off the wheel): a
+  // round button in the top-right corner beside the wheel's, wherever chat can be used
+  const chatBtn = document.createElement('button')
+  chatBtn.className = 'oth-chatbtn'
+  chatBtn.title = 'Chat (C)'
+  chatBtn.innerHTML = iconSvg(ICONS.chat, 22) + (isMobileDevice() ? '' : '<kbd>C</kbd>')
+  chatBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); openChat() })
+  document.body.appendChild(chatBtn)
+  setInterval(() => chatBtn.classList.toggle('on', canSay() && !chat.isOpen && !pause && !mapView.isOpen && !behindTitle && !garage), 250)
   const openSay = () => {
     if (!coop || coop.session.closed) return
     if (platform.disableChat) { toast('Chat is turned off', 2500); return }
@@ -4031,7 +4042,6 @@ async function boot() {
       // (co-op's quick phrases — Say.ts: with others in, and the platform's chat not disabled)
       { id: 'say', label: 'Say', icon: ICONS.say, key: 'T', run: () => openSay(), show: () => canSay() },
       // (typed chat — a phone's keyboard comes up with the line)
-      { id: 'chat', label: 'Chat', icon: ICONS.chat, key: 'Enter', run: () => openChat(), show: () => canSay() },
       { id: 'build', label: 'Build', icon: ICONS.flag, key: 'B', run: () => { if (coop) coop.build.toggle(); else toast('Building needs a co-op world — CO-OP on the title screen', 3500) }, on: () => !!coop?.build.on, show: () => DEV_TOOLS },
       { id: 'time', label: 'Time', icon: ICONS.time, key: 'G', run: press('KeyG'), show: () => DEV_TOOLS },
       { id: 'weather', label: 'Weather', icon: ICONS.weather, key: 'Shift G', run: press('KeyG', true), show: () => DEV_TOOLS },
@@ -4113,7 +4123,7 @@ async function boot() {
     })
   }
   // (CAMP — C: off in the game, the user 2026-12-13 — 'hide C in all, solo and co-op'; a developer's tool — devtools.ts)
-  window.addEventListener('keydown', (e) => { if (DEV_TOOLS && e.code === 'KeyC' && !e.repeat) openCamp() })
+  window.addEventListener('keydown', (e) => { if (DEV_TOOLS && e.code === 'KeyC' && e.shiftKey && !e.repeat) openCamp() })   // (Shift + C: C is CHAT since 2026-12-13)
   readouts.onCamp(openCamp)
   // the SIGNPOST you've stopped by (≤ 15 m): its boards — the nearest places, which way (from where you look) and how far
   const signHud = () => {
