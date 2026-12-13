@@ -391,8 +391,8 @@
   "wheelRadius": 0.38
  },
  "fortyfive": {
-  "bytes": 1895152,
-  "bytesSmall": 1738788,
+  "bytes": 1938708,
+  "bytesSmall": 1772552,
   "exhaust": [
    -0.62,
    0.33,
@@ -471,7 +471,7 @@
   "paintName": "Dune Beige",
   "paintNote": "Toyota's 416, under a white cab roof",
   "roofInner": 1.9,
-  "triangles": 29991,
+  "triangles": 30631,
   "wheelPos": [
    [
     -0.705,
@@ -844,8 +844,8 @@
   "wheelRadius": 0.36
  },
  "powerline": {
-  "bytes": 1949028,
-  "bytesSmall": 1781120,
+  "bytes": 1985520,
+  "bytesSmall": 1814256,
   "exhaust": [
    -0.62,
    0.39,
@@ -924,7 +924,7 @@
   "paintName": "Seawolf Submarine Green",
   "paintNote": "the Power Wagon's standard colour from 1946",
   "roofInner": 1.96,
-  "triangles": 30856,
+  "triangles": 31512,
   "wheelPos": [
    [
     -0.82,
@@ -1162,8 +1162,8 @@
   "wheelRadius": 0.39
  },
  "sierra": {
-  "bytes": 1721556,
-  "bytesSmall": 1557496,
+  "bytes": 1842044,
+  "bytesSmall": 1680060,
   "exhaust": [
    -0.62,
    0.36,
@@ -1242,7 +1242,7 @@
   "paintName": "Apple Red",
   "paintNote": "over a Frost White band: the square-body two-tone",
   "roofInner": 1.93,
-  "triangles": 27311,
+  "triangles": 27939,
   "wheelPos": [
    [
     -0.83,

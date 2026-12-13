@@ -743,6 +743,16 @@
       .oth-event.offer .oth-event-acts { display: flex; }
       .oth-event-acts button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 5px 8px 4px; border: 0; border-radius: 0; background: rgba(244, 239, 230, .12); color: #f4efe6; font: 600 14px 'Barlow Condensed', system-ui; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
       .oth-event-acts button.yes { background: #f2a93b; color: #120c04; }
+      /* HANK'S CARD (main.ts hankCard — docs/PLAN_hank.md): wider; his first offer a row of its own, the rest under it */
+      .oth-event.oth-hankcall { width: 340px; }
+      .oth-hankcall .oth-event-acts { flex-wrap: wrap; }
+      .oth-hankcall .oth-event-acts button { flex: 1 1 20%; white-space: nowrap; }
+      .oth-hankcall .oth-event-acts button.yes, .oth-hankcall .oth-event-acts button.wide { flex-basis: 100%; }
+      body.touch .oth-event.oth-hankcall { width: 300px; }
+      /* (a phone: one row of five, each label over two lines if it must — three rows ran into the GAS pad) */
+      body.touch .oth-hankcall .oth-event-acts { flex-wrap: nowrap; gap: 4px; }
+      body.touch .oth-hankcall .oth-event-acts button, body.touch .oth-hankcall .oth-event-acts button.yes, body.touch .oth-hankcall .oth-event-acts button.wide { flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.05; padding: 4px 2px; font-size: 12px; letter-spacing: .04em; }
+      body.touch .oth-hankcall > span { display: none; }
       .oth-event-acts kbd { padding: 0 5px; border: 1px solid currentColor; font: inherit; font-size: 12px; opacity: .8; }
       body.touch .oth-event-acts kbd { display: none; }
       body.touch .oth-event-acts button { min-height: 44px; padding: 8px 6px 7px; font-size: 14px; }

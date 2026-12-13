@@ -6,7 +6,7 @@
 //   2 its body's place made NaN
 //   3 a crash of NaN told to its damage (Damage.hit: left out) — the damage still numbers
 //   4 a landing of NaN (Damage.landing: left out)
-//   5 after all that, a garage: PAUSE › GARAGE shows a car on its turntable
+//   5 after all that, a garage (by its circle — the pause menu has none since 2026-12-12) shows the car in its bay
 // (needs a dev server — PORT, 5200 — ?save=0)   env: TIER (high)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
@@ -77,11 +77,12 @@ await p.evaluate(() => { for (let k = 0; k < 4; k++) window.__oth.car.damage.lan
 await after('4')
 check(warns.length === 2, `said in the console, once each time it happened (${warns.length})`)
 await p.screenshot({ path: `${dir}/4_driving.png` })
-console.log('— 5 · PAUSE › GARAGE —')
-await p.keyboard.press('Escape'); await sleep(700)
-await p.evaluate(() => [...document.querySelectorAll('.oh-front button, .oh-front .oh-item, .oh-front li')].find((e) => /^\s*garage\s*$/i.test(e.textContent))?.click())
+console.log('— 5 · a garage —')
+// (the pause menu has none since 2026-12-12 — docs/PLAN_hank.md: one by its circle)
+await p.evaluate(() => window.__oth.hank.intoGarage())
+await p.waitForFunction(() => window.__oth.garage?.ui, { timeout: 30000, polling: 200 }).catch(() => {})
 await sleep(3000)
-const st = await p.evaluate(() => { const s = window.__oth.menuStage; return s ? { model: !!s.show?.model } : null })
+const st = await p.evaluate(() => { const o = window.__oth, c = o.car; if (!o.garage?.ui) return null; let vis = 0, m = 0; c.root.traverse((x) => { if (x.isMesh) { m++; if (x.visible) vis++ } }); return { model: !!c.model && !c.loading && c.root.visible && vis > 3, vis, m, pos: [c.pos.x, c.pos.y, c.pos.z].map((v) => +v.toFixed(1)), at: o.garage.at } })
 await p.screenshot({ path: `${dir}/5_garage.png` })
 check(!!st?.model && (await state()).cam, `a car on the garage's turntable (${JSON.stringify(st)}), the camera a number`)
 check(errs.length === 0, errs.length ? `errors: ${errs.slice(0, 3).join(' | ')}` : 'nothing thrown')

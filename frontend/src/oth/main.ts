@@ -68,6 +68,8 @@ import { isleOf, isleWayUp } from './isle'
 // (the film's code fetched only when it plays — features.ts FILM_ON: off for players)
 import type { Intro, IntroHost } from './Intro'
 import { COMP_SID, type TowCar, Winch } from './Winch'
+import { Wrecker, WRECKER } from './Wrecker'
+import { Hank, HankGhost } from './Hank'
 import { ActionWheel, ICONS } from './Wheel'
 import { Say } from './Say'
 import { Chat } from './Chat'
@@ -106,6 +108,7 @@ import type { SkySet, WireWeapon } from '../net/wire'
 import { Builder } from './Bridges'
 import { START_SPOTS } from './start'
 import { coplanarLog } from '../assets/loadModels'
+import { DEV_TOOLS, urlParams } from '../devtools'
 
 /**
  * OVERHILL — the game: its own world and renderer. Boot: tier → map data → paint texture → atmosphere, terrain, grass,
@@ -236,7 +239,9 @@ async function boot() {
     skyNet.set?.(h, 'keep', false)
     clockHud.show()
   }
+  // (TIME AND WEATHER by hand — [ ] G Shift+G K and solo's T: a developer's tool — devtools.ts; the user 2026-12-13)
   window.addEventListener('keydown', (e) => {
+    if (!DEV_TOOLS) { if (e.code === 'KeyT' && !e.repeat && atmos.followed) openSay(); return }
     // ([ / ]: an hour back / on — from the hour it is running to, so the key held or tapped again steps on)
     if (e.code === 'BracketRight') timeTo(atmos.hourAsked + 1, 'near')
     if (e.code === 'BracketLeft') timeTo(atmos.hourAsked - 1, 'near')
@@ -440,7 +445,10 @@ async function boot() {
     const a = q.get('flightaids')
     if (a === 'off' || a === 'standard') plane.aids = a
   }
-  if (q.get('plane') !== '0' && map.meta.id === 'valley') void plane.load().then(async () => { await renderer.compileAsync(plane.root, camera, scene); scene.add(plane.root); remotePlane.make = () => plane.copy(); remotePlane.seats = () => plane.seats(); remotePlane.pilot = () => plane.pilotSpot(); remotePlane.hulls = plane.hullPoints; remotePlane.ours = () => plane.pos }).catch((e) => console.warn('the plane', e))
+  // (the plane behind the title, not after the start — 2026-12-13: loaded a moment into play, its compile froze the
+  //  game 3.5–4 s on WebGPU and WebGL2 alike — _planelate.mjs; here the loading hides it)
+  const loadPlane = () => void plane.load().then(async () => { await renderer.compileAsync(plane.root, camera, scene); scene.add(plane.root); remotePlane.make = () => plane.copy(); remotePlane.seats = () => plane.seats(); remotePlane.pilot = () => plane.pilotSpot(); remotePlane.hulls = plane.hullPoints; remotePlane.ours = () => plane.pos }).catch((e) => console.warn('the plane', e))
+  if (q.get('plane') !== '0' && map.meta.id === 'valley') loadPlane()
   /** In the plane, its pilot (Plane.ts) — the car parked where it was left. */
   let flying = false
   let two: Bike = moto
@@ -672,7 +680,7 @@ async function boot() {
     grounded: (): boolean => (flying ? plane.grounded : onFoot ? hero.isGrounded() : riding ? two.grounded() : car.grounded()),
   }
   // (B in solo play: building is co-op's — a world on the server holds the land)
-  addEventListener('keydown', (e: KeyboardEvent) => { if (e.code === 'KeyB' && !e.repeat && !coop && !pause && !document.querySelector('.oh-front')) toast('Building needs a co-op world — CO-OP on the title screen', 3500) })
+  addEventListener('keydown', (e: KeyboardEvent) => { if (DEV_TOOLS && e.code === 'KeyB' && !e.repeat && !coop && !pause && !document.querySelector('.oh-front')) toast('Building needs a co-op world — CO-OP on the title screen', 3500) })
   // CO-OP: the session (null: playing alone), and what we are this frame for it — Coop.ts
   let coop: Coop | null = null
   // THE DAILY CRATE on the lake's island (dailyCrate.ts — docs/CRATE.md): ◆ 200 a day — solo, once a day for this player;
@@ -888,6 +896,51 @@ async function boot() {
   }) : null
   winch.setLook(weaponMaterial(atmos, shadow, env.farGrid))
   scene.add(winch.group)
+  // THE WRECKER (Wrecker.ts — docs/WRECKER.md, 2026-12-12): one parked by every garage, anyone's — F by its door to
+  // drive it (your car left where it stands), I its wheel lift; your car brought in on it is delivered to the garage.
+  // ?wrecker=0: none.
+  const wrecker = new Wrecker({
+    car, scene, map: () => world.map, physics, atmos, shadow, farGrid: env.farGrid,
+    shops: () => (q.get('wrecker') === '0' || map.meta.id !== 'valley' ? null : shops),
+    onFoot: () => (onFoot && hero.state === 'move' && !cut && !passenger && !climb ? { x: hero.pos.x, z: hero.pos.z } : null),
+    free: () => driving && !onFoot && !riding && !flying && !cut && !pause && !garage && !film && !camHold && !mapView.isOpen && !!car.sim,
+    session: () => (coop && !coop.session.closed ? coop.session : null),
+    carOf: (sid) => coop?.remotes.carOf(sid) ?? null,
+    paintOf: (id) => loadSettings().paints[id] ?? null,
+    hitched: () => !!trailer?.hitched,
+    inGarage: () => !!garage,
+    toast: (m, ms) => toast(m, ms),
+    sound: (secs) => audio.hydraulic(secs),
+  })
+  scene.add(wrecker.group)
+  // CALL HANK (Hank.ts — docs/PLAN_hank.md, 2026-12-12 — the user: "if no garage is near … we call Hank: he comes with
+  // that car and repairs our car; petrol the same; it costs the same"): the wheel calls him (no garage within
+  // HANK_FAR), he drives a wrecker out by the roads, and at your bonnet his card offers a garage's and a pump's things
+  // at their prices (hankCard, below). Nothing exists while he isn't called.
+  const hankV = new GFX.Vector3()
+  const yawOf = (o: GFX.Object3D) => { hankV.set(0, 0, -1).applyQuaternion(o.quaternion); return Math.atan2(-hankV.x, -hankV.z) }
+  /** (Hank.ts) the cars he must not drive through: the companion's, the room's */
+  const hankOthers: { x: number; z: number; r: number }[] = []
+  const hank = new Hank({
+    map: () => world.map, physics, atmos, shadow, farGrid: env.farGrid, charUrl,
+    graph: () => RoadGraph.of(world.map.meta),
+    target: () => (car.model && car.id !== WRECKER && !wrecker.driving ? { x: car.pos.x, z: car.pos.z, heading: yawOf(car.root), hz: car.bodyBox.hz } : null),
+    eye: () => camera.position,
+    seen: (x, y, z) => {
+      if (camera.position.distanceTo(hankV.set(x, y, z)) > 520) return false
+      hankV.project(camera)
+      return hankV.z < 1 && Math.abs(hankV.x) < 1.2 && Math.abs(hankV.y) < 1.2
+    },
+    others: () => {
+      hankOthers.length = 0
+      if (companion?.carShown) { const p = companion.car.root.position; hankOthers.push({ x: p.x, z: p.z, r: 2.6 }) }
+      if (coop) for (const o of coop.remotes.cars()) hankOthers.push({ x: o.pos.x, z: o.pos.z, r: 2.6 })
+      return hankOthers
+    },
+  })
+  scene.add(hank.group)
+  /** (co-op) the others' Hanks, by whose they are */
+  const hankGhosts = new Map<number, HankGhost>()
   // THE MAP, THE RADAR and THE GPS (Nav.ts: the waypoint and the fastest way there — it lasts across worlds; the
   // chart, the map and the radar are each world's)
   const guide = new Guide()
@@ -922,7 +975,7 @@ async function boot() {
     if (!autopilot.on && (!driving || riding || onFoot)) { toast('Autopilot drives the 4×4 — get in first'); return }
     autopilot.toggle()
   }
-  window.addEventListener('keydown', (e) => { if (e.code === 'KeyO' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !pause) toggleAutopilot() })
+  window.addEventListener('keydown', (e) => { if (DEV_TOOLS && e.code === 'KeyO' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !pause) toggleAutopilot() })
   const chartSize = isMobileDevice() ? 768 : 1024
   /** (the game has begun: the title closed, the first frames steady) */
   let playStarted = false
@@ -1322,7 +1375,8 @@ async function boot() {
     chuteIn.fwd = Math.max(-1, Math.min(1, (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) + T.my))
     chuteIn.open = k.has('Space') || T.hop > 0
     const ground = physics.surface(c.p.x, c.p.z, map.height(c.p.x, c.p.z), c.p.y + 1), wl = map.waterAt(c.p.x, c.p.z)
-    const wet = wl !== null && wl > ground
+    // (deep enough to swim: a wetland's pool, under half a metre, is landed in and waded out of — MapData.wetLevel)
+    const wet = wl !== null && wl > ground + 0.6
     const was = c.phase
     c.step(dt, chuteIn, wet ? wl : ground)
     if (was === 'fall' && c.phase === 'open') { hero.play('chute_hang', { fade: 0.6 }); audio.chime() }
@@ -1801,7 +1855,16 @@ async function boot() {
       const t = towerNear()
       if (t) { startClimb(t); return }
       const o = otherCarNear()
-      if (o && friendFirst(o.d) && boardOther(o.sid)) return
+      // (a friend's car first — unless a wrecker's door (a garage's, or our own car's while we drive one) is nearer)
+      const wk = wrecker.action() ? wrecker.doorD() : Infinity
+      if (o && friendFirst(o.d) && !(wk < o.d) && boardOther(o.sid)) return
+      // (THE WRECKER — Wrecker.ts: a garage's, by its door; or, driving one, our own car by its door — nearer than the car
+      //  we have now: taken, then climbed into)
+      if (wrecker.action() && wrecker.doorD() < ownDoorD()) {
+        if (wrecker.nearOwn()) void wrecker.back(getIn)
+        else { const b = wrecker.near(); if (b) void wrecker.take(b, getIn) }
+        return
+      }
       getIn()
     } else getOut()
   }
@@ -1813,9 +1876,10 @@ async function boot() {
     if (onFoot) {
       if (hero.state !== 'move') return null
       { const t = towerNear(); if (t) return `Climb ${t.name}` }
-      { const o = otherCarNear(); if (o && friendFirst(o.d)) return `Ride with ${o.name}` }
+      { const o = otherCarNear(), wk = wrecker.action() ? wrecker.doorD() : Infinity; if (o && friendFirst(o.d) && !(wk < o.d)) return `Ride with ${o.name}` }
       if (fallenNear()) return 'Get on'
       if (plane.canBoard(hero.pos)) return 'Fly the Kestrel'
+      { const w = wrecker.action(); if (w && wrecker.doorD() < ownDoorD()) return w }
       for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) return 'Get on'
       const d = car.driverDoor
       const at = d ? toWorld(new GFX.Vector3(d.hinge.x - 0.4, d.hinge.y, d.hinge.z + d.length * 0.5)) : car.pos
@@ -2059,7 +2123,7 @@ async function boot() {
   const fixGo = () => {
     if (!fixTarget) return
     if (fixTarget.can) fuelFriend(fixTarget.sid, fixTarget.name)
-    else if (fixTarget.sid < 0) useKit(false)
+    else if (fixTarget.sid < 0) useKit()
     else fixFriend(fixTarget.sid, fixTarget.name)
   }
   fixBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fixGo() })
@@ -2091,6 +2155,10 @@ async function boot() {
     }
     if (can !== fixCan) { fixCan = can; fixPath.setAttribute('d', can ? ICONS.can : FIX_D) }
     let show = false
+    // (2026-12-12 — kits are no longer bought here: over our own car with none, nothing to offer; and never over Hank's
+    //  card — he mends it)
+    if (best && best.sid < 0 && !can && (journal.kits ?? 0) === 0) best = null
+    if (best && hankCard.classList.contains('on')) best = null
     if (best) {
       fixAt.set(best.pos.x, best.pos.y + 2.4, best.pos.z).project(camera)
       if (fixAt.z < 1 && Math.abs(fixAt.x) < 0.95 && Math.abs(fixAt.y) < 0.95) {
@@ -2208,8 +2276,8 @@ async function boot() {
   }
   const kitLabel = () => {
     const n = journal.kits ?? 0, dm = car.damage
-    if (!dm || dm.whole) return `Buy a repair kit · ${KIT.price} ◆ (${n}/${KIT.carry})`
-    return n > 0 ? `Use a repair kit (${n} left)` : `Buy a repair kit · ${KIT.price} ◆`
+    // (used, never bought here — 2026-12-12: kits are sold at a garage and by Hank, docs/PLAN_hank.md)
+    return n > 0 && dm && !dm.whole ? `Use a repair kit (${n} left)` : `Repair kits · ${n}/${KIT.carry}`
   }
   /** A PETROL CAN POURED (docs/PLAN_fuel_chute.md §5.3): a quarter tank, the car stopped, ~1.5 s of pouring. Bought at
    *  a pump (`pumpCard`) — none carried, where the nearest is. */
@@ -2365,33 +2433,20 @@ async function boot() {
   /** (the low-fuel warning said — again once it's been filled past it) */
   let fuelWarned = false, dryHint = 0
   /** No kit in the boot: said — and how to get one. */
-  const noKit = () => toast(`No repair kit — buy one: wheel › KIT (${KIT.price} ◆), or drive to a repair shop`, 3800)
-  /** A KIT IN THE BOOT, USED (2026-11-30 — the user: "I can repair the car without having a repair kit": with none, a
-   *  kit was bought and used in one press, from the wheel and the spanner alike). Now a repair takes a kit carried.
-   *  `buy` (the wheel's KIT): with none in the boot, one is bought into it — used by the next press; anywhere else
-   *  (the spanner over the car, the speedometer's spanner) no kit is no repair. */
-  const useKit = (buy = false) => {
+  const noKit = () => toast(`No repair kit — drive to a garage, or call Hank (the wheel): he comes in the wrecker`, 3800)
+  /** A KIT IN THE BOOT, USED (2026-11-30 — the user: "I can repair the car without having a repair kit"). A repair
+   *  takes a kit carried; none is bought here (2026-12-12 — the user: "we can easily … buy a repair kit": they are sold
+   *  at a garage and by Hank — docs/PLAN_hank.md). */
+  const useKit = () => {
     const dm = car.damage
     if (!dm || kitBusy || cut) return
     if (passenger) { toast('You are riding in a friend\'s car — get out by yours to use a kit on it', 3200); return }
     const n = journal.kits ?? 0
-    if (dm.whole) {
-      if (n >= KIT.carry) { toast(`You carry ${KIT.carry} repair kits already`, 2600); return }
-      if (journal.coins < KIT.price) { toast(`A repair kit is ${KIT.price} ◆ — you have ${journal.coins}`, 3000); return }
-      journal.coins -= KIT.price; journal.kits = n + 1; keepJournal(); readouts.coins(journal.coins, -KIT.price); readouts.kits(journal.kits)
-      toast(`Repair kit bought — ${journal.kits} in the boot`, 2600)
-      return
-    }
+    if (dm.whole) { toast('Nothing to repair', 2000); return }
     if (dm.burning) { toast('The engine is on fire — get out!', 2600); return }
-    if (dm.wrecked) { toast('A burnt-out shell — no kit mends that: menu › Tow to a repair shop', 3800); return }
+    if (dm.wrecked) { toast('A burnt-out shell — no kit mends that: call Hank (the wheel), he tows it to a garage', 3800); return }
     if (car.speedKmh > 5) { toast('Stop the car to use the repair kit', 2400); return }
-    if (n <= 0) {
-      if (!buy) { noKit(); return }
-      if (journal.coins < KIT.price) { toast(`A repair kit is ${KIT.price} ◆ — you have ${journal.coins} (menu › Tow to a repair shop)`, 3800); return }
-      journal.coins -= KIT.price; journal.kits = 1; keepJournal(); readouts.coins(journal.coins, -KIT.price); readouts.kits(journal.kits)
-      toast('Repair kit bought — KIT again to use it', 3000)
-      return
-    }
+    if (n <= 0) { noKit(); return }
     journal.kits = n - 1; keepJournal(); readouts.kits(journal.kits)
     // the work: the car held, the spanners heard, then mended
     kitBusy = true
@@ -2752,8 +2807,6 @@ async function boot() {
   //      GARAGE (below: the yellow circle on the apron)
   /** (the harness) the last repair's price and what was paid */
   let lastRepair: { cost: number; paid: number } | null = null
-  /** What the car's mending costs here, and towed (+ the truck). */
-  const towPrice = () => Math.min((car.damage?.cost ?? 0) + REWARD.tow, journal.coins)
   /** Mended at shop `s`: held in the bay, the door rolled down while the camera waits outside, the car mended, paid
    *  (what it costs, or all you have), the door up again. `extra`: the tow. */
   const shopRepair = (s: Shop, extra: number) => {
@@ -2817,7 +2870,11 @@ async function boot() {
     //  Ours shown as ours: its door down behind us)
     for (const sh of shops.list) shops.setBusy(sh, garage?.s === sh ? 'mine' : 'free')
     if (garage) return
-    const s = driving && !onFoot && !riding && !flying && !passenger && !cut && !camHold && !climb && !pause && !behindTitle && !mapView.isOpen && car.sim ? shops.markAt(car.pos.x, car.pos.z) : null
+    const free = driving && !onFoot && !riding && !flying && !passenger && !cut && !camHold && !climb && !pause && !behindTitle && !mapView.isOpen && car.sim
+    // (our car on another player's wrecker — co-op, Wrecker.ts: their truck backed onto the circle delivers us, as ours
+    //  does in solo)
+    const lift = free ? wrecker.lifterAt : null
+    const s = free ? shops.markAt(car.pos.x, car.pos.z) ?? (lift ? shops.markAt(lift.x, lift.z) : null) : null
     garageQuiet -= dt
     if (!s) { garageNear = null; return }
     if (garageQuiet > 0) garageNear = s
@@ -2825,6 +2882,16 @@ async function boot() {
     if (car.speedKmh > 25) { if (garageSlowT <= 0) { toast('Slow down to drive into the garage', 1800); garageSlowT = 3 } return }
     // (TOWING someone in — Winch.ts, their line on our car: the circle is theirs; we drive on over it and it opens for them)
     if (winch.towing) { if (garageSlowT <= 0) { toast('Towing — drive on over the circle: the garage opens for the car on your line', 3200); garageSlowT = 6 } return }
+    // THE WRECKER (Wrecker.ts): our car up on its lift — DELIVERED: we're in it, in the garage; another's car on it —
+    // their game opens theirs (our truck on the circle, them in their seat), and our lift lets go when it does; the
+    // wrecker alone — it's the garage's, not ours to tune
+    if (wrecker.driving) {
+      if (wrecker.carryingOwn) { garageNear = s; void wrecker.deliver(s).then((ok) => { if (ok) void enterGarage(s) }); return }
+      if (wrecker.carryingOther) { if (garageSlowT <= 0) { toast('Delivering — stop on the circle: the garage opens for its driver in their seat', 3200); garageSlowT = 6 } return }
+      if (garageSlowT <= 0) { toast('The wrecker stays out — bring a car in on its lift (I)', 3200); garageSlowT = 6 }
+      garageNear = s
+      return
+    }
     garageNear = s
     void enterGarage(s)
   }
@@ -2947,7 +3014,7 @@ async function boot() {
   }
   const callVehicle = () => {
     if (!callable()) return
-    if (car.damage?.wrecked) { toast('Your car is a burnt-out shell — menu › Tow to a repair shop', 3800); return }
+    if (car.damage?.wrecked) { toast('Your car is a burnt-out shell — call Hank (the wheel): he tows it to a garage', 3800); return }
     const at = callSpot()
     if (!at) { toast('No room for the car here — try a clearer spot', 3000); return }
     // (out of where it stood — held or settling —, set down beside you, then parked again: it settles on its wheels)
@@ -3269,18 +3336,185 @@ async function boot() {
   const carHeight = (): number => { const m = car.model; return m ? Math.max(1.2, Math.min(3.2, m.half.y * 2)) : 1.8 }
   /** (the map's fog made a slice a frame once the world's in — Regions.warm) */
   let fogWarm = false
-  /** THE TOW (the wheel): the car taken to the nearest shop (one in a region you've opened, if any) and mended there. */
-  const towToShop = () => {
-    const p = car.pos
-    const s = shops.nearest(p.x, p.z, (q) => regions.open(q.l.x, q.l.z)) ?? shops.nearest(p.x, p.z)
-    if (!s || !car.sim) return
+  /** The garage he'd come from — the nearest in a region you've opened (any, if none) — and its door's spot. */
+  const nearestGarage = (x: number, z: number) => {
+    const s = shops.nearest(x, z, (g) => regions.open(g.l.x, g.l.z)) ?? shops.nearest(x, z)
+    if (!s) return null
     const at = shops.spot(s)
+    return { s, at, d: Math.hypot(at.x - x, at.z - z) }
+  }
+  /** THE TOW — Hank's, for a burnt-out shell (no roadside fix): onto his wrecker, a fade, and in the nearest garage,
+   *  mended there AT THE GARAGE'S PRICE (2026-12-12 — the user: "it costs the same"; the tow's extra before). */
+  const towToShop = () => {
+    const p = car.pos, g = nearestGarage(p.x, p.z)
+    if (!g || !car.sim) return
+    const { s, at } = g
     void fadeAround(() => {
+      hank.reset()
+      // (on foot by it — a burning car throws you out: you ride in with Hank, at its wheel in the garage — else you
+      //  were left where it burned, the car 700 m off)
+      if (onFoot) { hero.hide(); onFoot = false; car.unpark(); winch.keysOn = true }
       physics.follow(at.x, at.z)
       car.sim!.place(at.x, physics.surface(at.x, at.z, world.map.height(at.x, at.z)) + 0.6, at.z, at.heading)
       garageNear = s
-      shopRepair(s, REWARD.tow)
-    }, 'The tow truck…')
+      shopRepair(s, 0)
+    }, 'Hank tows it in…')
+  }
+  // ---------------------------------------------------------------------------------------------- CALL HANK
+  /** Hank is called only with no garage nearer than this (m) — nearer, the wheel offers the GPS to it. */
+  const HANK_FAR = num('hankfar', 500)
+  /** What makes him worth calling: the car hurt, or under a third of a tank. */
+  const hankNeeded = () => (!!car.damage && !car.damage.whole) || car.fuel < 0.35
+  /** We may call him now: in our own car (not a wrecker, not a friend's), free to act, in the valley's world. */
+  const hankMay = () => driving && !riding && !flying && !passenger && !cut && !garage && !film && !!car.sim && !wrecker.driving && car.id !== WRECKER && (!onFoot || hero.pos.distanceTo(car.pos) < 30)
+  const callHank = () => {
+    if (hank.active) return
+    if (!hankMay()) { toast('Hank comes to your own car — be in it, or by it', 2800); return }
+    const p = car.pos, g = nearestGarage(p.x, p.z)
+    if (!g) { toast('No garage on this map — no Hank here', 2600); return }
+    if (g.d < HANK_FAR) {
+      guide.set({ world: world.id, x: g.at.x, z: g.at.z, name: g.s.l.name }, ride.pos)
+      toast(`${g.s.l.name} is ${Math.round(g.d / 10) * 10} m away — GPS set: drive into its yellow circle`, 3600)
+      return
+    }
+    if (!hank.call(g.at.x, g.at.z)) { toast('Hank can\'t find a road to you — drive nearer one and call again', 3200); return }
+    audio.radio()
+    toast(`Hank: "On my way from ${g.s.l.name} — about ${Math.max(10, Math.round(hank.eta / 5) * 5)} seconds."`, 4200)
+    hankTxt = ''
+  }
+  /** HANK'S CARD (the pump's look): on his way — the time and CALL OFF; at your bonnet — REPAIR (or THE TOW for a
+   *  burnt-out shell), FILL UP, a KIT, a CAN, DONE — a garage's and a pump's prices, nothing more. Y the first, N done,
+   *  7 / 8 / 9 fill / kit / can. */
+  let hankTxt = '', hankBusy = false
+  const hankCard = document.createElement('div'), hankWhat = document.createElement('em'), hankWhere = document.createElement('small'), hankLine = document.createElement('span'), hankActs = document.createElement('div')
+  hankCard.className = 'oth-event offer oth-pump oth-hankcall oth-solo'   // (oth-solo: not the room's event card)
+  { const t = document.createElement('b'); t.textContent = 'Hank'; hankActs.className = 'oth-event-acts'; hankCard.append(t, hankWhat, hankWhere, hankLine, hankActs) }
+  document.body.append(hankCard)
+  /** the card's buttons now: [key, label, go, off] */
+  let hankBtns: [string, string, () => void, boolean][] = []
+  const hankPay = (cost: number): boolean => {
+    if (cost > journal.coins) return false
+    journal.coins -= cost; keepJournal(); readouts.coins(journal.coins, -cost)
+    return true
+  }
+  /** At work (s): the car held, the spanners heard — `done` after. */
+  const hankWork = (secs: number, done: () => void) => {
+    hankBusy = true
+    holdCar('hank', true)
+    hank.startWork()
+    audio.toolwork(secs)
+    setTimeout(() => { hankBusy = false; holdCar('hank', false); hank.endWork(); done(); hankTxt = '' }, secs * 1000)
+  }
+  const hankRepair = () => {
+    const dm = car.damage
+    if (!hank.ready || hankBusy || !dm || dm.whole) return
+    if (dm.wrecked) { towToShop(); return }
+    const cost = Math.min(dm.cost, journal.coins)
+    hankWork(4.5, () => {
+      if (car.damage !== dm) return
+      hankPay(cost)
+      lastRepair = { cost: dm.cost, paid: cost }
+      dm.repair()
+      hurtSaid = false
+      audio.chime()
+      toast(cost > 0 ? `Hank mended it   −${cost} ◆` : 'Hank mended it', 3000)
+    })
+  }
+  const hankFill = () => {
+    if (!hank.ready || hankBusy) return
+    const { share, cost } = pumpFill()
+    if (car.fuel >= 0.99) { toast('The tank is full', 2000); return }
+    if (share < 0.01) { toast(`Not enough ◆ — a full tank is ${FUEL.pricePerTank} ◆`, 2800); return }
+    hankWork(1 + share * 2, () => {
+      hankPay(cost)
+      car.fuel = Math.min(1, car.fuel + share)
+      fuelWarned = car.fuel <= FUEL.lowAt
+      audio.chime()
+      toast(`Hank filled her up — the tank ${Math.round(car.fuel * 100)} %, ${cost} ◆`, 2800)
+    })
+  }
+  const hankKit = () => {
+    if (!hank.ready || hankBusy) return
+    const n = journal.kits ?? 0
+    if (n >= KIT.carry) { toast(`You carry ${KIT.carry} repair kits already`, 2200); return }
+    if (!hankPay(KIT.price)) { toast(`A repair kit is ${KIT.price} ◆ — you have ${journal.coins}`, 2600); return }
+    journal.kits = n + 1; keepJournal(); readouts.kits(journal.kits)
+    audio.chime(); toast(`Repair kit bought from Hank — ${journal.kits} in the boot`, 2400); hankTxt = ''
+  }
+  const hankCanBuy = () => {
+    if (!hank.ready || hankBusy) return
+    const n = journal.cans ?? 0
+    if (n >= CAN.carry) { toast(`You carry ${CAN.carry} cans already`, 2200); return }
+    if (!hankPay(CAN.price)) { toast(`A can is ${CAN.price} ◆ — you have ${journal.coins}`, 2600); return }
+    journal.cans = n + 1; keepJournal(); readouts.cans(journal.cans)
+    audio.chime(); toast(`Petrol can bought from Hank — ${journal.cans} carried`, 2400); hankTxt = ''
+  }
+  const hankDone = () => { if (hankBusy) return; hank.dismiss(); hankTxt = '' }
+  hankActs.addEventListener('pointerdown', (e) => e.stopPropagation())
+  hankActs.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null
+    const i = b ? [...hankActs.children].indexOf(b) : -1
+    if (i >= 0 && !b!.disabled) hankBtns[i]?.[2]()
+  })
+  window.addEventListener('keydown', (e) => {
+    if (!hankCard.classList.contains('on') || e.repeat || pumpAt) return
+    const k = e.code === 'KeyY' ? 'Y' : e.code === 'KeyN' ? 'N' : e.code === 'Digit7' ? '7' : e.code === 'Digit8' ? '8' : e.code === 'Digit9' ? '9' : ''
+    const b = k ? hankBtns.find((x) => x[0] === k) : null
+    if (!b) return
+    e.stopImmediatePropagation(); e.preventDefault()
+    if (!b[3]) b[2]()
+  }, true)
+  /** (co-op) our Hank told to the room: eight times a second while his truck moves (~40 bytes each, ~30 s a call), twice while he stands, once more
+   *  when he's gone */
+  let hankSent = 0, hankWas = 0
+  const hankSend = (dt: number) => {
+    const S = coop && !coop.session.closed ? coop.session : null
+    if (!S) return
+    const w = hank.wire()
+    if (!w.state && !hankWas) return
+    if ((hankSent -= dt) > 0 && w.state === hankWas) return
+    hankSent = w.state && w.v > 0.1 ? 0.125 : 0.5
+    hankWas = w.state
+    S.hank(w)
+  }
+  const hankWatch = () => {
+    // (gone with what he came to: a garage opened, a wrecker taken, the film)
+    if (hank.active && (garage || wrecker.driving || film)) hank.reset()
+    const near = hank.active && !pause && !behindTitle && !mapView.isOpen && !camHold && (hank.state === 'coming' || ((hank.ready || hank.state === 'working') && ride.pos.distanceTo(car.pos) < 25))
+    hankCard.classList.toggle('on', near)
+    if (!near) return
+    const dm = car.damage, pct = Math.round(car.fuel * 100), f = pumpFill()
+    const key = `${hank.state}|${Math.round(hank.eta)}|${dm?.cost ?? -1}|${dm?.wrecked}|${pct}|${journal.kits}|${journal.cans}|${journal.coins}|${hankBusy}`
+    if (key === hankTxt) return
+    hankTxt = key
+    const kb = !document.body.classList.contains('touch')
+    if (hank.state === 'coming') {
+      hankWhat.textContent = `${Math.max(1, Math.round(hank.eta))} s`
+      hankWhere.textContent = 'On his way in the wrecker'
+      hankLine.textContent = 'Wait by your car — he comes to it.'
+      hankBtns = [['N', 'Call off', hankDone, false]]
+    } else {
+      const g = nearestGarage(car.pos.x, car.pos.z)
+      hankWhat.textContent = hankBusy ? 'At work' : 'Here'
+      hankWhere.textContent = g ? `From ${g.s.l.name}` : ''
+      hankLine.textContent = 'The garage\'s prices — nothing for coming out.'
+      const hurt = !!dm && !dm.whole, cost = dm ? Math.min(dm.cost, journal.coins) : 0
+      hankBtns = [
+        ['Y', dm?.wrecked ? `Tow to ${g?.s.l.name ?? 'a garage'} · ${cost} ◆` : !hurt ? 'Nothing to repair' : cost < (dm?.cost ?? 0) ? `Repair · ${cost} ◆ (all you have)` : `Repair · ${cost} ◆`, hankRepair, !hurt || hankBusy],
+        ['7', pct >= 99 ? 'Full' : `Fill · ${f.cost} ◆`, hankFill, pct >= 99 || hankBusy],
+        ['8', (journal.kits ?? 0) >= KIT.carry ? `Kits ${journal.kits}/${KIT.carry}` : `Kit · ${KIT.price} ◆`, hankKit, (journal.kits ?? 0) >= KIT.carry || hankBusy],
+        ['9', (journal.cans ?? 0) >= CAN.carry ? `Cans ${journal.cans}/${CAN.carry}` : `Can · ${CAN.price} ◆`, hankCanBuy, (journal.cans ?? 0) >= CAN.carry || hankBusy],
+        ['N', 'Done', hankDone, hankBusy],
+      ]
+    }
+    hankActs.replaceChildren(...hankBtns.map(([k, label, , off], i) => {
+      const b = document.createElement('button')
+      if (i === 0) b.className = hank.state !== 'coming' ? 'yes' : 'wide'
+      b.innerHTML = (kb ? `<kbd>${k}</kbd>` : '') + label
+      b.disabled = off
+      return b
+    }))
   }
 
   /** (`?lodeye=0`: the scope as a bare lens — the A/B of LodEye.ts) */
@@ -3366,6 +3600,8 @@ async function boot() {
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'KeyV' || e.repeat || pause) return
     if (!e.shiftKey) { if (driving) { fpp = !fpp; look.yaw = look.pitch = 0; look.footYaw = hero.heading; if (!fpp) chase.snap() } return }
+    // (the free camera: a developer's tool — devtools.ts; back to play always allowed)
+    if (!DEV_TOOLS && driving) return
     driving = !driving
     if (!driving) {
       const d = camera.getWorldDirection(new GFX.Vector3())
@@ -3388,7 +3624,7 @@ async function boot() {
   document.getElementById('drive')?.querySelector('.spd')?.before(apBtn)
   let apKey = ''
   const apHud = () => {
-    const show = autopilot.on || (!!guide.waypoint && !!guide.route && driving && !riding && !onFoot)
+    const show = DEV_TOOLS && (autopilot.on || (!!guide.waypoint && !!guide.route && driving && !riding && !onFoot))
     const st = autopilot.state
     const html = !show ? '' : autopilot.on ? `<kbd>O</kbd>Autopilot<small>${st === 'back' ? 'backing up' : st === 'stop' ? 'stopping' : st === 'round' ? 'going round' : st === 'slope' ? 'easing off the slope' : 'on'}</small>` : '<kbd>O</kbd>Autopilot'
     const key = html + autopilot.on
@@ -3475,7 +3711,9 @@ async function boot() {
     saveDamage(car.damageLogs())
     if (car.id) { fuelLevels[car.id] = car.fuel; saveFuel(fuelLevels) }
     if (Number.isNaN(safe.x) || coop) return
-    saveProgress({ v: 1, map: map.meta.id, car: car.id, x: safe.x, z: safe.z, heading: safe.heading, hour: atmos.hour, travelled, playSeconds, savedAt: Date.now(), camp: myCamp, camps: { ...camps, [world.id]: myCamp }, damage: car.damageLogs() })
+    const dmgLogs = car.damageLogs()
+    delete dmgLogs[WRECKER]
+    saveProgress({ v: 1, map: map.meta.id, car: wrecker.ownId === WRECKER ? DEFAULT_VEHICLE : wrecker.ownId, x: safe.x, z: safe.z, heading: safe.heading, hour: atmos.hour, travelled, playSeconds, savedAt: Date.now(), camp: myCamp, camps: { ...camps, [world.id]: myCamp }, damage: dmgLogs })
   }
   addEventListener('pagehide', save)
   // A LOST GRAPHICS DEVICE (2026-11-18, the user: "yes do it"): the page is RELOADED and the journey continued from
@@ -3664,7 +3902,7 @@ async function boot() {
   /** (the pause menu's garage) the ride chosen, taken as the menu closes */
   let rideAfterMenu: { r: 'car' | 'moto'; carId: string } | null = null
   const applySettings = (st: Settings, key: keyof Settings) => {
-    const url = new URLSearchParams(location.search)
+    const url = urlParams()
     if (key === 'gearbox' || key === 'aids' || key === 'offroadAssist') car.setDriving({ manual: st.gearbox === 'manual', aids: st.aids, offroadAssist: st.offroadAssist })
     else if (key === 'paints') car.setPaint(st.paints[car.id] ?? null)
     else if (key === 'sound') audio.muted = !st.sound || platform.muteAudio
@@ -3694,6 +3932,8 @@ async function boot() {
     setPaused(true)
   })
   // THE ACTION WHEEL (Wheel.ts): top right beside full screen, Q on a keyboard — everything that isn't driving
+  /** (the harness reads what it shows — wheelIds) */
+  let actionWheel: ActionWheel | null = null
   {
     // (a key the game already listens for, pressed and let go — the keys' held sets see it come and go)
     const press = (code: string, shiftKey = false) => () => {
@@ -3701,24 +3941,27 @@ async function boot() {
       window.dispatchEvent(new KeyboardEvent('keyup', { code, shiftKey }))
     }
     const keyboard = !document.body.classList.contains('touch')
-    const wheel = new ActionWheel([
+    const wheel = actionWheel = new ActionWheel([
       { id: 'pause', label: 'Pause', icon: ICONS.pause, key: 'Esc', run: () => setPaused(true) },
       { id: 'map', label: 'Map', icon: ICONS.map, key: 'Tab', run: () => mapView.toggle() },
       ...(radar ? [{ id: 'radar', label: 'Minimap', icon: ICONS.radar, key: 'N', run: toggleRadar, on: () => radarOn }] : []),
 
       { id: 'winch', label: () => winch.label(), icon: ICONS.winch, key: 'E', run: () => winch.button(), show: () => driving && !riding && !onFoot && !flying && !cut },
       { id: 'unhook', label: 'Unhook', icon: ICONS.winch, key: 'hold E', run: () => winch.unhook(), show: () => winch.attached && driving && !riding && !onFoot && !cut },
+      { id: 'lift', label: () => wrecker.label(), icon: ICONS.lift, key: 'I', run: () => wrecker.press(), show: () => wrecker.driving && driving && !riding && !onFoot && !flying && !cut && !!wrecker.prompt() },
       { id: 'callcar', label: 'Call vehicle', short: 'Call car', icon: ICONS.car, key: 'X', run: () => callVehicle(), show: () => callShown },
-      { id: 'autopilot', label: () => (autopilot.on ? 'Autopilot off' : 'Autopilot'), icon: ICONS.pilot, key: 'O', run: toggleAutopilot, on: () => autopilot.on, show: () => driving && !riding && !onFoot },
+      { id: 'autopilot', label: () => (autopilot.on ? 'Autopilot off' : 'Autopilot'), icon: ICONS.pilot, key: 'O', run: toggleAutopilot, on: () => autopilot.on, show: () => DEV_TOOLS && driving && !riding && !onFoot },
       { id: 'reset', label: 'Reset', icon: ICONS.reset, key: 'R', run: () => { if (flying) plane.reset(); else if (riding) two.reset(); else car.reset() }, show: () => driving && !onFoot },
       // (car damage — Damage.ts: shown once there is something to mend)
       // (2026-11-28: mended at a REPAIR SHOP now — GTA's; the wheel calls the tow truck that takes you to the nearest)
-      { id: 'kit', label: kitLabel, short: () => { const n = journal.kits ?? 0; return !car.damage || car.damage.whole ? `Buy kit (${n})` : n > 0 ? `Use kit (${n})` : `Buy kit · ${KIT.price} ◆` }, icon: ICONS.kit, run: () => useKit(true), show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && !kitBusy && !!car.damage && (!car.damage.whole || (journal.kits ?? 0) < KIT.carry) },
+      { id: 'kit', label: kitLabel, short: () => `Use kit (${journal.kits ?? 0})`, icon: ICONS.kit, run: () => useKit(), show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && !kitBusy && !!car.damage && !car.damage.whole && !car.damage.wrecked && (journal.kits ?? 0) > 0 },
       // (PETROL — a can carried, the tank not full: poured)
       { id: 'jump', label: () => 'Jump — parachute', short: () => 'Jump', icon: ICONS.chute, run: () => { if (flying) jumpFromPlane(); else { const h = passengerHost(); if (h) jumpFromSeat(h) } }, show: () => (journal.chutes ?? 0) > 0 && ((flying && !plane.grounded && !plane.sim.inWater) || (!!passenger && passenger.phase === 'seated' && inAir())) },
       { id: 'can', label: () => `Use petrol can (${journal.cans ?? 0})`, short: () => `Use can (${journal.cans ?? 0})`, icon: ICONS.can, run: useCan, show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && !canBusy && (journal.cans ?? 0) > 0 && car.fuel < 0.98 },
       { id: 'pumpgps', label: 'GPS: nearest petrol pump', short: 'GPS · pump', icon: ICONS.can, run: () => { const p = pumps.nearest(ride.pos.x, ride.pos.z); if (!p) return; guide.set({ world: world.id, x: p.p.x, z: p.p.z, name: p.p.name }, ride.pos); toast(`GPS set: ${p.p.name}, ${(p.d / 1000).toFixed(1)} km — stop in its yellow circle`, 3200) }, show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && car.fuel < 0.35 && !pumpAt },
-      { id: 'repair', label: () => `Tow to a repair shop · ${towPrice()} ◆`, short: () => `Tow · ${towPrice()} ◆`, icon: ICONS.repair, run: towToShop, show: () => driving && !riding && !onFoot && !flying && !cut && !!car.damage && !car.damage.whole },
+      // (CALL HANK — docs/PLAN_hank.md: no garage within HANK_FAR and the car hurt or low; nearer, the GPS to the garage)
+      { id: 'hank', label: () => (hank.state === 'coming' ? `Hank · ${Math.max(1, Math.round(hank.eta))} s — call off` : hank.active ? 'Send Hank home' : 'Call Hank'), short: () => (hank.state === 'coming' ? `Hank · ${Math.max(1, Math.round(hank.eta))} s` : hank.active ? 'Hank · home' : 'Call Hank'), icon: ICONS.repair, run: () => { if (hank.active) hank.dismiss(); else callHank() }, show: () => hank.active || (hankMay() && hankNeeded() && (nearestGarage(car.pos.x, car.pos.z)?.d ?? 0) >= HANK_FAR) },
+      { id: 'garagegps', label: 'GPS: nearest garage', short: 'GPS · garage', icon: ICONS.repair, run: callHank, show: () => !hank.active && hankMay() && !!car.damage && !car.damage.whole && (nearestGarage(car.pos.x, car.pos.z)?.d ?? Infinity) < HANK_FAR },
       // (THE PLANE mended at a strip's hangar — stopped in its yard; or R anywhere: towed in, the tow on top)
       { id: 'planefix', label: () => `Repair the Kestrel · ${plane.repairCost()} ◆`, short: () => `Repair · ${plane.repairCost()} ◆`, icon: ICONS.repair, run: () => plane.repair(), show: () => flying && !!plane.yard && plane.canLeave && plane.repairCost() > 0 },
       { id: 'lights', label: 'Lights', icon: ICONS.lights, key: 'L', run: press('KeyL'), show: () => !riding && !onFoot },
@@ -3730,13 +3973,13 @@ async function boot() {
       { id: 'say', label: 'Say', icon: ICONS.say, key: 'T', run: () => openSay(), show: () => canSay() },
       // (typed chat — a phone's keyboard comes up with the line)
       { id: 'chat', label: 'Chat', icon: ICONS.chat, key: 'Enter', run: () => openChat(), show: () => canSay() },
-      { id: 'build', label: 'Build', icon: ICONS.flag, key: 'B', run: () => { if (coop) coop.build.toggle(); else toast('Building needs a co-op world — CO-OP on the title screen', 3500) }, on: () => !!coop?.build.on },
-      { id: 'time', label: 'Time', icon: ICONS.time, key: 'G', run: press('KeyG') },
-      { id: 'weather', label: 'Weather', icon: ICONS.weather, key: 'Shift G', run: press('KeyG', true) },
+      { id: 'build', label: 'Build', icon: ICONS.flag, key: 'B', run: () => { if (coop) coop.build.toggle(); else toast('Building needs a co-op world — CO-OP on the title screen', 3500) }, on: () => !!coop?.build.on, show: () => DEV_TOOLS },
+      { id: 'time', label: 'Time', icon: ICONS.time, key: 'G', run: press('KeyG'), show: () => DEV_TOOLS },
+      { id: 'weather', label: 'Weather', icon: ICONS.weather, key: 'Shift G', run: press('KeyG', true), show: () => DEV_TOOLS },
       { id: 'sound', label: () => (audio.muted ? 'Sound off' : 'Sound'), icon: () => (audio.muted ? ICONS.mute : ICONS.sound), key: 'M', run: press('KeyM') },
       // (the views — on every device: a phone has no V — 2026-11-05, the user)
       { id: 'view', label: () => (fpp ? 'Third person' : 'First person'), short: () => (fpp ? '3rd person' : '1st person'), icon: () => (fpp ? ICONS.tpp : ICONS.eye), key: 'V', run: press('KeyV'), show: () => driving },
-      { id: 'freecam', label: () => (driving ? 'Free camera' : 'Back to play'), short: () => (driving ? 'Free cam' : 'Back'), icon: ICONS.camera, key: 'Shift V', run: press('KeyV', true), on: () => !driving },
+      { id: 'freecam', label: () => (driving ? 'Free camera' : 'Back to play'), short: () => (driving ? 'Free cam' : 'Back'), icon: ICONS.camera, key: 'Shift V', run: press('KeyV', true), on: () => !driving, show: () => DEV_TOOLS || !driving },
     ], keyboard)
     // (its second mode — the small button under the ring: the weapons you've found; a sector puts that one in your hands)
     const WICON: Record<string, string> = { pistol: ICONS.pistol, ak47: ICONS.rifle, sniper: ICONS.scope }
@@ -3810,7 +4053,8 @@ async function boot() {
       ],
     })
   }
-  window.addEventListener('keydown', (e) => { if (e.code === 'KeyC' && !e.repeat) openCamp() })
+  // (CAMP — C: off in the game, the user 2026-12-13 — 'hide C in all, solo and co-op'; a developer's tool — devtools.ts)
+  window.addEventListener('keydown', (e) => { if (DEV_TOOLS && e.code === 'KeyC' && !e.repeat) openCamp() })
   readouts.onCamp(openCamp)
   // the SIGNPOST you've stopped by (≤ 15 m): its boards — the nearest places, which way (from where you look) and how far
   const signHud = () => {
@@ -3913,7 +4157,7 @@ async function boot() {
     if (coop && companion) { companion.dispose(); companion = null }
     companion?.update(dt)
     // (in the garage the physics runs only while the car settles onto its wheels — then nothing needs it)
-    if ((garage && !garage.leaving && garage.settle <= 0) || (film && !filmHeld)) { /* paused (the film: the car and the companion stand — once it runs: held, the car settles on its wheels) */ } else physics.pw.advance(dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); plane.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); trailer?.fixed(fdt) })
+    if ((garage && !garage.leaving && garage.settle <= 0) || (film && !filmHeld)) { /* paused (the film: the car and the companion stand — once it runs: held, the car settles on its wheels) */ } else physics.pw.advance(dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); plane.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); wrecker.fixed(fdt); trailer?.fixed(fdt) })
     car.update(physics.pw.alpha)
     moto.update(physics.pw.alpha, dt)
     plane.update(physics.pw.alpha, dt)
@@ -4017,7 +4261,9 @@ async function boot() {
       // readouts.prompt(onFoot && act ? ['F', act] : gather?.prompt ?? (canCamp() ? ['C', c ? `Rest at ${c.name}` : 'Pitch camp'] : null))
       // (the rope's prompt TAPPABLE — a phone has no E: tapped, it does what it says)
       const wp = onFoot ? null : winch.prompt()
-      readouts.prompt(onFoot && act ? ['F', act] : wp ?? gather?.prompt ?? null, wp ? () => winch.button() : null)
+      // (the wrecker's lift — I; its prompt tapped on a phone)
+      const wk = onFoot || wp ? null : wrecker.prompt()
+      readouts.prompt(onFoot && act ? ['F', act] : wp ?? wk ?? gather?.prompt ?? null, wp ? () => winch.button() : wk ? () => wrecker.press() : null)
       ui.action(act)
     }
     dust.update(dt, car)
@@ -4044,7 +4290,7 @@ async function boot() {
           { dryHint = 8; toast(`Out of petrol${(journal.cans ?? 0) > 0 ? ` — wheel › Use can (${journal.cans})` : ` — a friend's can, the tow, or a pump${nearestPumpTxt()}`}`, 4800) }
         }
       }
-      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && !flying && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — menu › Tow to a repair shop' : 'The engine is dead — menu › Use a repair kit, or tow to a repair shop', 4200) }
+      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && !flying && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — call Hank (the wheel): he tows it to a garage' : 'The engine is dead — the wheel › Use a repair kit, or call Hank', 4200) }
       // (badly hurt — the engine smoking, a wheel jammed, gone or two flat: told once what mends it)
       {
         const dm = car.damage
@@ -4160,6 +4406,11 @@ async function boot() {
     // (not while a scene holds the camera — the reveal: hidden then, and its fog redrawn for nothing as the region opened)
     radar?.update(dt, radarOn && driving && !mapView.isOpen && !camHold, ride.speedKmh, !radarOn && driving && !mapView.isOpen && !camHold)
     winch.update(dt, camera)
+    wrecker.update(dt)
+    hank.update(dt)
+    for (const g of hankGhosts.values()) g.update(dt)
+    hankWatch()
+    hankSend(dt)
     // (the clock run to an hour: the shadows fade out, the bake asked for the hour it ends on — TerrainShadow.update)
     if (!garage?.light) shadow.update(atmos.uniforms.uSunDir.value, dt, atmos.sweeping ? atmos.lightAt(atmos.hourAsked, runSun) : null)
     // (the trees' see-through round what the camera follows — Trees.seeThrough: the car, the bike, the walker; off in
@@ -4204,6 +4455,9 @@ async function boot() {
     hero.cull(view, world.horizon)
     if (charHidden) hero.root.visible = hero.shadowMesh.visible = false
     coop?.cull(view, world.horizon, camera)
+    wrecker.cull(view, world.horizon)
+    if (hank.active) hank.cull(view, world.horizon, camera.position)
+    for (const g of hankGhosts.values()) g.cull(view, world.horizon, camera.position)
     companion?.cull(view, world.horizon, camera, innerWidth, innerHeight)
     dust.cull(view, world.horizon)
     damageFx?.cull(view, world.horizon)
@@ -4286,6 +4540,16 @@ async function boot() {
         hurtSaid = false
         audio.chime()
         toast(`${session.remotes.get(e.sid)?.name ?? 'A friend'} repaired your car with their kit`, 3600)
+      })
+      // (A FRIEND'S HANK — Hank.ts HankGhost: their truck and him drawn as told; gone with them)
+      session.on((e) => {
+        if (e.t === 'hank' && e.sid !== session.me.sid) {
+          let g = hankGhosts.get(e.sid)
+          if (!g && e.state) { g = new HankGhost({ map: () => world.map, physics, atmos, shadow, farGrid: env.farGrid, charUrl }); hankGhosts.set(e.sid, g); scene.add(g.group) }
+          if (!g) return
+          g.tell(e)
+          if (!e.state) { g.remove(); hankGhosts.delete(e.sid) }
+        } else if (e.t === 'left') { const g = hankGhosts.get(e.sid); if (g) { g.remove(); hankGhosts.delete(e.sid) } }
       })
       // (a friend's petrol can poured into our car — fuelFriend there: a quarter tank here)
       session.on((e) => {
@@ -4424,7 +4688,7 @@ async function boot() {
       coop.worldParts = () => ({ rocks: world.rocks, grass: world.grass })
       coop.build.obstacle = (x, z) => (world.trees.nearest(x, z, 4.5) ? 'Too close to a tree — its branches would hide your flag' : world.rocks.biggestNear(x, z, 1.5) ? 'Not on a boulder' : '')
       gather = new Gather(session, () => ({ id: world.id, map: world.map, trees: world.trees, rocks: world.rocks, grass: world.grass }), physics, hero, atmos, shadow, env.farGrid, toast,
-        () => onFoot && driving && !cut && !pause && !coop?.build.on, () => trailer)
+        () => DEV_TOOLS && onFoot && driving && !cut && !pause && !coop?.build.on, () => trailer)   // (felling, mining: a developer's tool — devtools.ts)
       scene.add(gather.group)
       // THE CLAIMS' GROUND (GroundEdits.ts — step 5: shaped, paved, ponds)
       ground = new GroundEdits(session, () => world, physics)
@@ -5094,8 +5358,41 @@ async function boot() {
     giveCoins: (n: number) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
     get carsOwned() { return [...(journal.cars ?? [])] },
     towToShop,
+    /** (the harness — hanktest.mjs, coophank.mjs) Hank: ours, his card, the call; the others' as drawn here */
+    hank: {
+      get info() { return hank.info },
+      call: () => callHank(),
+      dismiss: () => hank.dismiss(),
+      reset: () => hank.reset(),
+      get card() { return hankCard.classList.contains('on') ? hankCard.innerText.replace(/\s+/g, ' ') : null },
+      press: (k: string) => { const b = hankBtns.find((x) => x[0] === k); if (b && !b[3]) { b[2](); return true } return false },
+      get ghosts() { return [...hankGhosts.entries()].map(([sid, g]) => ({ sid, x: +g.x.toFixed(1), z: +g.z.toFixed(1), afoot: g.afoot, working: g.working, loaded: g.loaded, drawn: !!g.rc?.root.visible })) },
+      garage: () => { const g = nearestGarage(car.pos.x, car.pos.z); return g ? { name: g.s.l.name, x: g.at.x, z: g.at.z, d: g.d } : null },
+      /** (harnesses) straight into a garage — the one named, else the nearest — as its circle does: the pause menu has none
+       *  since 2026-12-12 */
+      intoGarage: (name?: string) => { const s = name ? shops.list.find((q) => q.l.name === name) : nearestGarage(car.pos.x, car.pos.z)?.s; if (s && !garage) void enterGarage(s); return !!s },
+      get far() { return HANK_FAR },
+      along: (back: number) => hank.along(back),
+      /** (hankcost.mjs) the object itself — its update timed, its group hidden for the A/B */
+      obj: hank,
+      /** a road node between min and max m from the nearest garage, dry — every `step`th looked at from `from` */
+      roadSpot: (min: number, max: number, from = 0, step = 7) => {
+        const G = RoadGraph.of(world.map.meta)
+        for (let i = from; i < G.size; i += step) {
+          const x = G.x[i], z = G.z[i], g = nearestGarage(x, z)
+          if (g && g.d >= min && g.d <= max && world.map.waterAt(x, z) === null) return { x, z, i, d: Math.round(g.d), garage: g.s.l.name }
+        }
+        return null
+      },
+      get busy() { return hankBusy },
+      /** what a pump would ask to fill the tank now */
+      fillCost: () => pumpFill().cost,
+    },
     useKit,
     get kits() { return journal.kits ?? 0 },
+    set kits(n: number) { journal.kits = n; keepJournal(); readouts.kits(n) },
+    /** (the harness) the action wheel's items shown now, by id */
+    get wheelIds() { return actionWheel?.list().map((it) => it.id) ?? [] },
     howTo, objectives, note, questLog, tour,
     /** (the harness) the survey notes: a region's as it stands; one filled — its land explored, its places marked found */
     survey: {
@@ -5153,7 +5450,7 @@ async function boot() {
       chute: () => (chute ? { phase: chute.phase, y: chute.p.y, agl: chute.p.y - world.map.height(chute.p.x, chute.p.z), v: chute.v.length(), vy: chute.v.y, open: chute.open, x: chute.p.x, z: chute.p.z, h: chute.heading } : null),
       chuteKeys, jump: () => jumpFromPlane(), handing: () => handing,
       chuteShops: () => chuteShops.list.map((s) => ({ name: s.name, x: s.x, z: s.z })), chuteCard: () => (chuteCard.classList.contains('on') ? chuteCard.innerText.replace(/\s+/g, ' ') : null), chuteBuy: () => chuteBuy(), chuteGate: () => ({ pause: !!pause, behindTitle, map: mapView.isOpen, garage: !!garage, camHold: !!camHold, driving, cut: !!cut, at: chuteAt?.name ?? null }),
-      comp: () => (companion ? { mode: companion.mode, chute: companion.chuting ? { phase: companion.chute.phase, x: companion.chute.p.x, y: companion.chute.p.y, z: companion.chute.p.z } : null, x: companion.hero.pos.x, z: companion.hero.pos.z } : null),
+      comp: () => (companion ? { mode: companion.mode, chute: companion.chuting ? { phase: companion.chute.phase, x: companion.chute.p.x, y: companion.chute.p.y, z: companion.chute.p.z } : null, x: companion.hero.pos.x, z: companion.hero.pos.z, car: companion.carShown ? { x: companion.car.root.position.x, z: companion.car.root.position.z } : null, inCar: companion.mode } : null),
       rigs: () => ({ me: chuteRig.canopy.visible, pack: chuteRig.pack.visible, comp: compRig.canopy.visible }),
       useCan, get busy() { return canBusy || pumpBusy },
       get pumps() { return pumps.list.map((q) => ({ name: q.name, x: q.x, z: q.z, kind: q.l.kind, drawn: q.mesh.visible })) },
@@ -5166,6 +5463,7 @@ async function boot() {
     },
     rain,
     winch,
+    wrecker,
     /** (the harness) the crates by the roads (Crates.ts) */
     get crates() { return crates },
     tyreTracks,
@@ -5386,7 +5684,7 @@ function fadeThrough(mid: () => void): void {
 function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear: string; readonly sim: unknown }, twos: Bike[], hero: Character, onFoot: () => boolean, doAct: () => void, fix: () => void, aboard: () => boolean): { update: (driving: boolean, time: string) => void; action: (label: string | null) => void } {
   const box = document.createElement('div')
   box.id = 'drive'
-  box.innerHTML = '<div class="spd"><u class="fix" title="Car damaged — tap: a repair kit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg></u><b>0</b><span>km/h</span><i></i><em></em><div class="fuel" title="Petrol"><div></div></div></div><div class="help">W A S D drive · Space handbrake · Shift boost · E winch · F get out · R reset · Tab map · J quests · Alt cursor · O autopilot · Q menu · Esc pause</div>'
+  box.innerHTML = '<div class="spd"><u class="fix" title="Car damaged — tap: a repair kit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg></u><b>0</b><span>km/h</span><i></i><em></em><div class="fuel" title="Petrol"><div></div></div></div><div class="help">W A S D drive · Space handbrake · Shift boost · E winch · F get out · R reset · Tab map · J quests · Alt cursor' + (DEV_TOOLS ? ' · O autopilot' : '') + ' · Q menu · Esc pause</div>'
   // THE GEARS (2026-11-08, the user: "the manual gear shift — arrows for it in game; on mobile a small gear section"):
   // with the Manual gearbox, a small box by the speed — ▲ up, the gear, ▼ down — clicked or tapped (the keys X / Z
   // shown beside them on a keyboard); hidden on the bike, on foot and with the automatic

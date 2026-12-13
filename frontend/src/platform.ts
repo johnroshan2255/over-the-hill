@@ -1,3 +1,4 @@
+import { urlParams } from './devtools'
 /**
  * THE PLATFORM — CRAZYGAMES (2026-11-29, docs.crazygames.com/requirements: the SDK's GAMEPLAY START is what the
  * initial download is measured to — without it the TOTAL size counts, ≤ 50 MB, and ours is ~107 MB; their device
@@ -61,10 +62,10 @@ export const platform = {
 let sdk: CgSdk | null = null
 let ready: Promise<void> | null = null
 // (their docs: "locally you can use ?disableChat=true to force this" — taken here too, SDK or none: the tests)
-try { if (new URLSearchParams(location.search).get('disableChat') === 'true') platform.disableChat = true } catch { /* (no page) */ }
+try { if (urlParams().get('disableChat') === 'true') platform.disableChat = true } catch { /* (no page) */ }
 const wanted = (() => {
   try {
-    const q = new URLSearchParams(location.search)
+    const q = urlParams()
     if (q.get('sdk') === '0') return false
     return q.get('sdk') === '1' || window.top !== window.self
   } catch { return true } // (a cross-origin parent throws on window.top access in some browsers: framed)

@@ -1,5 +1,5 @@
 // carousel.mjs [outDir] — THE GARAGE'S CAROUSEL SLIDES ONE WAY (2026-12-06 — the user: "when I click the arrow it moves but
-// it's jiggling — it must be smooth, no back and forth; if I move left it must go left, or right"). PAUSE › GARAGE, the
+// it's jiggling — it must be smooth, no back and forth; if I move left it must go left, or right"). A GARAGE (by its circle; the pause menu had one till 2026-12-12), the
 // VEHICLE tab; the › arrow clicked N times, then ‹ N times, at a player's pace (and once quickly, many presses in a row);
 // the strip's scroll position read EVERY FRAME. Checks:
 //   - pressing › it never goes back left, pressing ‹ never right (more than half a pixel)
@@ -24,8 +24,11 @@ p.on('pageerror', (e) => errs.push(e.message))
 await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=low&save=0&sound=0&tips=0&tour=0&solorace=0`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready, { timeout: 240000, polling: 500 })
 await sleep(2000)
-await p.keyboard.press('Escape'); await sleep(700)
-check(await p.evaluate(() => { const bt = [...document.querySelectorAll('.oh-front button, .oh-front .oh-item, .oh-front li')].find((e) => /^\s*garage\s*$/i.test(e.textContent)); if (bt) { bt.click(); return true } return false }), 'PAUSE › GARAGE opened')
+// (a garage — the pause menu has none since 2026-12-12: docs/PLAN_hank.md — its VEHICLE tab)
+check(await p.evaluate(() => window.__oth.hank.intoGarage()), 'a garage opened')
+await p.waitForFunction(() => window.__oth.garage?.ui, { timeout: 30000, polling: 200 })
+await sleep(1500)
+await p.evaluate(() => window.__oth.garageUi.go('Vehicle'))
 await p.waitForFunction(() => document.querySelector('.gx-strip .gx-tile'), { timeout: 30000, polling: 200 })
 await sleep(2500)
 // (the strip's place every frame, and where the car looked at is)

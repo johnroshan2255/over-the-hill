@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 /**
  * PERF MARKS (2026-11-08, the user: "make a tool in game that will mark places with sudden fps drops — then drive around
  * all the places and you'll see why the drop happened"). On (F9 — it stays on across loads — or ?perfmark=1), it
@@ -69,7 +70,7 @@ export class PerfMarks {
   private readonly tag: HTMLDivElement
 
   constructor(private readonly onMark: (m: PerfMark, merged: boolean) => void) {
-    const q = new URLSearchParams(location.search)
+    const q = urlParams()
     this.on = q.get('perfmark') === '1' || (q.get('perfmark') !== '0' && localStorage.getItem(ON_KEY) === '1')
     // (?hitchms=: a hitch's floor — 40 ms; a harness uncapped in headless Chrome sees the browser's own ~46 ms frames
     //  twice a second, standing still: scripts/harness/perfmarks.mjs runs at 70)

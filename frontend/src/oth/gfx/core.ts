@@ -1,3 +1,4 @@
+import { urlParams } from '../../devtools'
 import * as pc from 'playcanvas'
 import { unpacked } from './gltf'
 import { installPipelineDedupe } from './pipedupe'
@@ -25,7 +26,7 @@ export function gfx(): Gfx {
 
 export async function initGfx(canvas: HTMLCanvasElement, o: { api?: 'webgl2' | 'webgpu'; antialias: boolean; samples?: number; powerPreference?: 'high-performance' | 'low-power' }): Promise<Gfx> {
   // (?api=webgpu-only: no fallback — a debug switch, so a failed WebGPU start shows its error)
-  const types = o.api === 'webgpu' ? (new URLSearchParams(location.search).get('api') === 'webgpu-only' ? [pc.DEVICETYPE_WEBGPU] : [pc.DEVICETYPE_WEBGPU, pc.DEVICETYPE_WEBGL2]) : [pc.DEVICETYPE_WEBGL2]
+  const types = o.api === 'webgpu' ? (urlParams().get('api') === 'webgpu-only' ? [pc.DEVICETYPE_WEBGPU] : [pc.DEVICETYPE_WEBGPU, pc.DEVICETYPE_WEBGL2]) : [pc.DEVICETYPE_WEBGL2]
   const device = await pc.createGraphicsDevice(canvas, {
     deviceTypes: types,
     antialias: o.antialias,
@@ -55,7 +56,7 @@ export async function initGfx(canvas: HTMLCanvasElement, o: { api?: 'webgl2' | '
   if (device.isWebGPU) await fastWgsl(device)
   // (one pipeline per description — scene.ts; ?pipedupe=0: PlayCanvas's own, the A/B)
   const wgpu = (device as unknown as { wgpu?: GPUDevice }).wgpu
-  if (wgpu && new URLSearchParams(location.search).get('pipedupe') !== '0') installPipelineDedupe(wgpu)
+  if (wgpu && urlParams().get('pipedupe') !== '0') installPipelineDedupe(wgpu)
   // (REVERSED-Z — depth.ts: the float depth buffer, the clip range, the shaders' projection; ?revz=0 the standard depth)
   initDepth(device)
   const opts = new pc.AppOptions()
@@ -114,7 +115,7 @@ async function fastWgsl(device: pc.GraphicsDevice): Promise<void> {
   //  once — and from the start of every session after, before the first shader. `?fallback=1`: loaded at the start.)
   let real: { glslang: Glslang; twgsl: Twgsl } | null = null
   const stored = (() => { try { return localStorage.getItem(FALLBACK_KEY) === '1' } catch { return false } })()
-  if (!naga || stored || new URLSearchParams(location.search).get('fallback') === '1') real = await loadFallback()
+  if (!naga || stored || urlParams().get('fallback') === '1') real = await loadFallback()
   const compile = (src: string, type: string) => real!.glslang.compileGLSL(src, type), convert = (code: unknown) => real!.twgsl.convertSpirV2WGSL(code)
   const glslang: Glslang = { compileGLSL: () => null }, tw: Twgsl = { convertSpirV2WGSL: () => '' }
   d.glslang = glslang; d.twgsl = tw
@@ -165,7 +166,7 @@ function wgslKey(stage: string, src: string): string {
   return `${stage[0]}${src.length}:${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`
 }
 async function keptWgsl(): Promise<KeptWgsl | null> {
-  if (new URLSearchParams(location.search).get('wgslcache') === '0' || typeof indexedDB === 'undefined') return null
+  if (urlParams().get('wgslcache') === '0' || typeof indexedDB === 'undefined') return null
   const db = await new Promise<IDBDatabase | null>((res) => {
     try { const r = indexedDB.open(WGSL_DB, 1); r.onupgradeneeded = () => r.result.createObjectStore('w'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null) } catch { res(null) }
   })

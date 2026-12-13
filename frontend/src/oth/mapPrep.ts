@@ -10,11 +10,13 @@ import { pathField, planPaths } from './paths'
 import { gradeJoins, planJoins } from './roadjoin'
 import { START_SPOTS } from './start'
 import { isleBox, isleBridge, isleHeight, isleMask, isleOf, isleRoads } from './isle'
-import { VALLEY_REGIONS } from './Regions'
+import { OUTLAND_REGIONS, VALLEY_REGIONS } from './Regions'
 import { SHOPS } from './shopDefs'
+import { PUMPS } from './pumpDefs'
 import AIRSTRIPS from './airstrips.json'
 import { OCROP_LO } from './ocrop'
 import { keep, kept, keyOf, warmKept, type KeptPrep } from './prepCache'
+import { WET_A, WET_LIP, WET_MARGIN, WET_RIM, WET_VW, wetDepth, wetOfA, wetSigned, wetV } from './wet'
 
 /** Everything MapData and Terrain need, the arrays transferable. */
 export interface PreparedMap {
@@ -33,6 +35,10 @@ export interface PreparedMap {
   mask: Uint8Array
   trail: Uint8Array
   mud: Uint8Array
+  /** The wetlands' water — a sheet a tile (carveWetlands; Water.ts draws them). */
+  wetSheets: WetSheet[]
+  wetLvBox: WetLv
+  wetLvFar: WetLv
   /** The tracks' and the shores' distance fields (4 m cells over the box). */
   fields: { n: number; track: Float32Array; river: Float32Array }
   /** Which ground the STILL water owns, how deep it is, how near, and the river's own water (RGBA8 on the mask's 4 m
@@ -617,6 +623,25 @@ function blurGrid(src: Float32Array, n: number, r: number): Float32Array {
   }
   return a
 }
+/** (wetlands') blurGrid on a grid f times coarser — each f × f block averaged, blurred r / f, read back bilinear. */
+function blurCoarse(src: Float32Array, n: number, f: number, r: number): Float32Array {
+  const c = Math.ceil(n / f), a = new Float32Array(c * c), w = new Float32Array(c * c)
+  const ci = new Int32Array(n)
+  for (let i = 0; i < n; i++) ci[i] = (i / f) | 0
+  for (let j = 0; j < n; j++) { const row = ci[j] * c, o = j * n; for (let i = 0; i < n; i++) { const q = row + ci[i]; a[q] += src[o + i]; w[q]++ } }
+  for (let q = 0; q < a.length; q++) a[q] /= w[q] || 1
+  const b = blurGrid(a, c, Math.max(1, Math.round(r / f))), out = new Float32Array(n * n)
+  const I0 = new Int32Array(n), U = new Float32Array(n)
+  for (let i = 0; i < n; i++) { const fx = Math.min(c - 1.001, Math.max(0, (i + 0.5) / f - 0.5)); I0[i] = Math.floor(fx); U[i] = fx - I0[i] }
+  for (let j = 0; j < n; j++) {
+    const j0 = I0[j], v = U[j], o = j * n, r0 = j0 * c
+    for (let i = 0; i < n; i++) {
+      const u = U[i], k = r0 + I0[i]
+      out[o + i] = (b[k] * (1 - u) + b[k + 1] * u) * (1 - v) + (b[k + c] * (1 - u) + b[k + c + 1] * u) * v
+    }
+  }
+  return out
+}
 /** (the same) a smooth value noise, 0 … 1, a lattice cell a unit */
 function valueNoise(x: number, z: number, s: number): number {
   const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz)
@@ -738,6 +763,431 @@ export function landDryness(meta: MapMeta, innerH: Float32Array, mask: Uint8Arra
   for (let q = 0; q < N; q++) {
     const t = cl((Sb[q] - T) / 0.06 * 0.5 + 0.5, 0, 1)
     mask[q * 4 + 1] = Math.round(t * t * (3 - 2 * t) * 255)
+  }
+}
+
+/** THE WETLANDS' ENCODING in the world grid's normals' A (2026-12-12 — docs/PLAN_wetland.md): it held the outland's
+ *  dryness alone (outlandDryness); a wet hollow is never golden, so one channel carries both, smooth read bilinear —
+ *  A ≥ WET_A: the dryness, (A − WET_A) / (1 − WET_A) the old value; A < WET_A: the wetness, 1 − A / WET_A. Terrain.ts
+ *  (WET_GLSL) and MapData (farDry / farWet) read it so. */
+export { WET_A } from './wet'
+/** How far (m) (x, z) lies from the edge of a road, a narrow way or a track (the road field, the tracks' field) — 99 past
+ *  their reach: the wetlands keep off them (wetlands' zone, carveWetlands' pools). */
+function roadGap(meta: MapMeta, road: PreparedMap['road'], fields: PreparedMap['fields'], x: number, z: number): number {
+  let d = 99
+  const RS = road.n > 2 ? (2 * road.half) / road.n : 0
+  if (RS) {
+    const i = Math.floor((x + road.half) / RS), j = Math.floor((z + road.half) / RS)
+    if (i >= 0 && j >= 0 && i < road.n && j < road.n) { const v = road.tex[(j * road.n + i) * 2]; if (v < 255) d = Math.min(d, (v / 255) * 2 * ROAD_REACH - ROAD_REACH) }
+  }
+  const ih = -meta.inner.origin, fx = Math.round((x + ih) / 4), fz = Math.round((z + ih) / 4)
+  if (fx >= 0 && fz >= 0 && fx < fields.n && fz < fields.n) d = Math.min(d, fields.track[fz * fields.n + fx] - (meta.trails?.hw ?? 3))
+  return d
+}
+/** A wetland's water sheet, one tile's: its vertices (x, y, z) and its triangles. */
+export interface WetSheet { pos: Float32Array; idx: Uint32Array; dep: Float32Array }
+/** The wetlands' water: its sheets, and its level over the ground at every corner of their cells (cm) — the box's on its
+ *  4 m cells (the mask's grid), the outland's on its 8 m grid (MapData.wetLevel). */
+export interface WetCarve { sheets: WetSheet[]; lvBox: WetLv; lvFar: WetLv }
+/** A wetland's levels on a grid of mp × mp corners, kept only where there's water (2026-12-13, the RAM of a 4 GB
+ *  Chromebook — the outland's whole grid was 4 MB for a few per cent of it): in blocks of 32 × 32, idx the block's
+ *  place in data (−1: none — every corner WET_NONE). */
+export interface WetLv { mp: number; idx: Int32Array; data: Int8Array }
+export const WET_LV_NONE: WetLv = { mp: 0, idx: new Int32Array(0), data: new Int8Array(0) }
+export function wetLvPack(O: Int8Array, mp: number): WetLv {
+  const nb = (mp + 31) >> 5, idx = new Int32Array(nb * nb).fill(-1)
+  let k = 0
+  for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
+    let any = false
+    for (let j = bj * 32; j < Math.min(mp, bj * 32 + 32) && !any; j++) for (let i = bi * 32; i < Math.min(mp, bi * 32 + 32); i++) if (O[j * mp + i] !== WET_NONE) { any = true; break }
+    if (any) idx[bj * nb + bi] = k++
+  }
+  const data = new Int8Array(k * 1024).fill(WET_NONE)
+  for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
+    const b = idx[bj * nb + bi]
+    if (b < 0) continue
+    for (let j = bj * 32; j < Math.min(mp, bj * 32 + 32); j++) for (let i = bi * 32; i < Math.min(mp, bi * 32 + 32); i++) data[b * 1024 + (j & 31) * 32 + (i & 31)] = O[j * mp + i]
+  }
+  return { mp, idx, data }
+}
+/** the corner (I, J)'s level offset (cm), WET_NONE where there's none */
+export function wetLvGet(L: WetLv, I: number, J: number): number {
+  const b = L.idx[(J >> 5) * ((L.mp + 31) >> 5) + (I >> 5)]
+  return b === undefined || b < 0 ? WET_NONE : L.data[b * 1024 + (J & 31) * 32 + (I & 31)]
+}
+/** an older kept copy (a whole Int8Array grid) as blocks */
+export function wetLvOf(x: WetLv | Int8Array | undefined): WetLv {
+  if (!x) return WET_LV_NONE
+  if (x instanceof Int8Array) return x.length ? wetLvPack(x, Math.round(Math.sqrt(x.length))) : WET_LV_NONE
+  return x
+}
+/** (a corner with no sheet) */
+export const WET_NONE = -128
+/**
+ * THE WETLANDS' POOLS DUG, AND THEIR WATER (2026-12-13 — the user's screenshot: "see its not water, just blue colour with a
+ * white border … each watery place must be in a basin … add actual water"): after wetlands() has written the zones (the
+ * box's mud R, the world grid's A), the pools are made REAL — LEVEL WATER in dug basins:
+ * - the WATER'S LEVEL: the ground smoothed (three boxes of 5 points on the box's 4 m cells, of 3 on the outland's 8 m —
+ *   ~20 m, ~24 m across), less WET_MARGIN, worked out only at the sheet's own vertices: a pool lies level over the bumps;
+ * - its BED: every point of the height grid in a pool (wet.ts — the pattern past WET_VW, the box's with its 13 m islands,
+ *   the outland's its 47 m pools alone) dug to the level less wetDepth — to WET_DEPTH at its heart;
+ * - its BANKS: every other point under the water's sheet raised to the level + WET_LIP where it dips under it — the clay's
+ *   lip: the water never shows where no pool is;
+ * - the SHEET: a cell of the smoothed grid (the box's 4 m, the outland's 8 m) with a pool point in it, and one round it;
+ *   its vertices the level — the very grid it's made on, so the sheet and the rule above agree to the millimetre. In tiles
+ *   of 2 km (Water.ts draws each, culled to the view).
+ * Before the normals, the pyramid and everything that reads the heights. Returns the sheets.
+ */
+export function carveWetlands(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, farRaw: Uint16Array, farH: Float32Array, mud: Uint8Array, odry: Uint8Array | undefined, road: PreparedMap['road'], fields: PreparedMap['fields'], lap: (what: string) => void = () => {}): WetCarve {
+  const sheets: WetSheet[] = [], out: WetCarve = { sheets, lvBox: WET_LV_NONE, lvFar: WET_LV_NONE }
+  const T = 1024, Mk = meta.mask, mn = Mk.n   // (tiles of 1 km: Water.updateWet draws those within its reach)
+  const ih = meta.inner.origin + (meta.inner.n - 1) * meta.inner.step
+  wetV(0, 0, 0, true); lap('wet:paint')
+  /**
+   * One grid's pools: `g` the height grid (raw, H), the water's level on the grid of its sheet's cells (s points of g a
+   * cell — 2 in the box, 1 out: the box's 4 m cells, the outland's 8 m), `zoneAt(i, j)` a point's zone (0: none), `fine` the box's pattern, `inside` the grid's own
+   * ground (x, z).
+   */
+  const pools = (g: Grid, raw: Uint16Array, H: Float32Array, s: number, reach: number, zoneAt: (i: number, j: number) => number, fine: boolean, inside: (x: number, z: number) => boolean, dryAt: (I: number, J: number) => void) => {
+    const n = g.n, k16 = 65535 / g.range, m = Math.floor((n - 1) / s), cs = g.step * s
+    // THE POOLS' POINTS: their depth under the level (in 1 / 400 m; 0 none)
+    const D = new Uint8Array(n * n), cells = new Uint8Array(m * m), list: number[] = []
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const zone = zoneAt(i, j)
+      if (zone < 0.02) continue
+      const x = g.origin + i * g.step, z = g.origin + j * g.step
+      if (!inside(x, z)) continue
+      // (a point a little short of the waterline dug too, a few cm: between two points the ground is a straight line, so
+      //  the water's edge drawn lies between them — a grid point past the paint's edge carries the water out to it, never
+      //  a strip of the paint's pool left dry between two points that both fell short. The 8 m grid's reach the wider)
+      const v = wetV(x, z, zone, fine)
+      if (v <= WET_VW - reach) continue
+      // (never within a sheet cell and a metre of a road's edge: the water drawn between a dug point and the next reaches a
+      //  cell — every road and track stays dry)
+      if (roadGap(meta, road, fields, x, z) < cs + 1) continue
+      D[j * n + i] = Math.max(12, Math.round(wetDepth(v) * 400))
+      // (the cells this point is in or a corner of)
+      const I = Math.floor(i / s), J = Math.floor(j / s), Ia = i % s ? I : I - 1, Ja = j % s ? J : J - 1
+      for (let JJ = Math.max(0, Ja); JJ <= Math.min(m - 1, J); JJ++) for (let II = Math.max(0, Ia); II <= Math.min(m - 1, I); II++) if (!cells[JJ * m + II]) { cells[JJ * m + II] = 1; list.push(JJ * m + II) }
+    }
+    // (only those: a cell with no point dug has no water in it — the ground round a pool, a road by it, never raised)
+    lap(fine ? 'wet:poolsbox' : 'wet:poolsfar')
+    // THE LEVEL at every corner of the sheet's cells: the ground there (H every s points) under three box filters of 2s + 1
+    // (one kernel of 6s + 1 a side, its weights the three boxes' — the edges clamped), less the margin
+    const r = s, R = 3 * r, w1 = new Float64Array(2 * R + 1), mp = m + 1
+    {
+      let c = new Float64Array(2 * R + 1)
+      for (let k = -r; k <= r; k++) c[k + R] = 1
+      for (let p = 1; p < 3; p++) {
+        const o = new Float64Array(2 * R + 1)
+        for (let a = 0; a <= 2 * R; a++) if (c[a]) for (let k = -r; k <= r; k++) { const t = a + k; if (t >= 0 && t <= 2 * R) o[t] += c[a] }
+        c = o
+      }
+      let t = 0
+      for (let a = 0; a <= 2 * R; a++) t += c[a]
+      for (let a = 0; a <= 2 * R; a++) w1[a] = c[a] / t
+    }
+    // (separable, both passes kept as they're asked: a row's sum serves the 2R + 1 levels over and under it)
+    const L = new Float32Array(mp * mp).fill(NaN), HP = new Float32Array(mp * mp).fill(NaN)
+    const hp = (I: number, J: number) => {
+      const k = J * mp + I
+      let h = HP[k]
+      if (h === h) return h
+      h = 0
+      const o = J * s * n
+      if (I >= R && I + R < mp) for (let a = -R; a <= R; a++) h += w1[a + R] * H[o + (I + a) * s]
+      else for (let a = -R; a <= R; a++) h += w1[a + R] * H[o + Math.min(mp - 1, Math.max(0, I + a)) * s]
+      return (HP[k] = h)
+    }
+    const level = (I: number, J: number) => {
+      let v = L[J * mp + I]
+      if (v === v) return v
+      v = 0
+      for (let b = -R; b <= R; b++) v += w1[b + R] * hp(I, Math.min(mp - 1, Math.max(0, J + b)))
+      return (L[J * mp + I] = v - WET_MARGIN)
+    }
+    // WATER LIES LEVEL (2026-12-13 — the user's screenshot: "it works against gravity, how is water on a slope?" — the
+    // level was the ground smoothed ~12 m: a marsh on a gentle slope a tilted sheet). Now the pools are split into
+    // BODIES, each FLAT: grown from the lowest cell over its neighbours (8-connected) while their ground stays within
+    // WET_STEP of where it began — a marsh on a slope is a flight of level pools; where two bodies meet, a GRASS STRIP
+    // between them (the zone taken out at their shared corners — dryAt: the paint, the tyres, the island trees see it
+    // dry). A body's level at the low third of its rim's ground (its lower rim banked up a little); its ground more than
+    // WET_ISLE over the level an island.
+    void level
+    const WET_STEP = 0.8, WET_ISLE = 0.6
+    // (each cell's own body's level: the sheet drawn from it — a body flat to its edge, never tilted to a neighbour's)
+    const cellLv = new Float32Array(m * m)
+    {
+      const comp = new Int32Array(m * m).fill(-1), lvOf: number[] = [], stack: number[] = [], mine: number[] = [], rim: number[] = []
+      const inCell = (I: number, J: number) => I >= 0 && J >= 0 && I < m && J < m && cells[J * m + I] === 1
+      const hAt = (I: number, J: number) => H[Math.min(n - 1, J * s) * n + Math.min(n - 1, I * s)]
+      const hc = (c: number) => { const I = c % m, J = (c - I) / m; return (hAt(I, J) + hAt(I + 1, J) + hAt(I, J + 1) + hAt(I + 1, J + 1)) * 0.25 }
+      const order = list.map((c) => [hc(c), c] as [number, number]).sort((p, q) => p[0] - q[0])
+      for (const [h0, c0] of order) {
+        if (comp[c0] >= 0) continue
+        const id = lvOf.length
+        comp[c0] = id; stack.push(c0); mine.length = 0; rim.length = 0
+        while (stack.length) {
+          const c = stack.pop()!, I = c % m, J = (c - I) / m
+          mine.push(c)
+          for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+            if (!di && !dj) continue
+            const I2 = I + di, J2 = J + dj, c2 = J2 * m + I2
+            if (inCell(I2, J2) && comp[c2] < 0 && hc(c2) <= h0 + WET_STEP) { comp[c2] = id; stack.push(c2) }
+          }
+        }
+        // (its rim: the corners of its cells with a cell round them not of this body)
+        const ofMe = (I: number, J: number) => inCell(I, J) && comp[J * m + I] === id
+        for (const c of mine) {
+          const I = c % m, J = (c - I) / m
+          for (let bb = 0; bb <= 1; bb++) for (let aa = 0; aa <= 1; aa++) {
+            const X = I + aa, Y = J + bb
+            if (!ofMe(X - 1, Y - 1) || !ofMe(X, Y - 1) || !ofMe(X - 1, Y) || !ofMe(X, Y)) rim.push(hAt(X, Y))
+          }
+        }
+        rim.sort((p, q) => p - q)
+        lvOf.push((rim.length ? rim[Math.floor(rim.length * 0.3)] : h0) - WET_MARGIN)
+      }
+      // each corner: its body's level — where bodies meet, the higher, and dry (the strip between two pools)
+      for (const c of list) {
+        const I = c % m, J = (c - I) / m, lv = lvOf[comp[c]]
+        cellLv[c] = lv
+        for (let bb = 0; bb <= 1; bb++) for (let aa = 0; aa <= 1; aa++) {
+          const k = (J + bb) * mp + I + aa, X = I + aa, Y = J + bb
+          if (L[k] === L[k]) { if (Math.abs(L[k] - lv) > 1e-3) { L[k] = Math.max(L[k], lv); dryAt(X, Y) } continue }   // (L is float32: the same body's level within a millimetre)
+          L[k] = lv
+          if (hAt(X, Y) > lv + WET_ISLE) dryAt(X, Y)
+        }
+      }
+    }
+    // THE GROUND UNDER THE SHEET: a pool's point dug to the level less its depth; every other raised to the level + the lip
+    const Lat = (I: number, J: number, u: number, v: number) => {   // (the level within cell I, J: bilinear on its corners)
+      const k = J * mp + I
+      return (L[k] * (1 - u) + L[k + 1] * u) * (1 - v) + (L[k + mp] * (1 - u) + L[k + mp + 1] * u) * v
+    }
+    for (const c of list) {
+      const I = c % m, J = (c - I) / m
+      for (let b = 0; b <= s; b++) for (let a = 0; a <= s; a++) {
+        const i = I * s + a, j = J * s + b, q = j * n + i, lv = Lat(I, J, a / s, b / s)
+        // (the signed depth, smooth over the waterline — wet.ts wetSigned: the shore where the pattern crosses it; a road's
+        //  verge and the ground outside the grid's own a bank as before)
+        let sd = -WET_LIP
+        const zone = zoneAt(i, j)
+        if (zone >= 0.02) {
+          const x = g.origin + i * g.step, z = g.origin + j * g.step
+          if (inside(x, z)) {
+            sd = wetSigned(wetV(x, z, zone, fine))
+            if (sd > -WET_LIP && !D[q] && roadGap(meta, road, fields, x, z) < cs + 1) sd = -WET_LIP
+          }
+        }
+        // (a marsh is SHALLOW: under a level body the ground can lie metres down — its bed filled to 65 cm at most, a wade)
+        const y = sd > 0 ? Math.max(lv - 0.65, Math.min(H[q], lv - sd)) : Math.max(H[q], lv + Math.min(0.15, Math.max(0.004, -sd)))
+        if (y === H[q]) continue
+        raw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k16)))
+        H[q] = raw[q] / k16 + g.min
+      }
+    }
+    lap(fine ? 'wet:digbox' : 'wet:digfar')
+    // THE WATER'S LEVEL KEPT where it's drawn (MapData.wetLevel — the tyres, the placers, the swimmer: the water as the
+    // sheet lies, to the centimetre): at every corner of the sheet's cells, the level over the ground as dug, in cm
+    // (−127 … 127; WET_NONE where no sheet is)
+    const O = new Int8Array(mp * mp).fill(WET_NONE)
+    for (const c of list) {
+      const I = c % m, J = (c - I) / m
+      for (let b = 0; b <= 1; b++) for (let a = 0; a <= 1; a++) {
+        const k = (J + b) * mp + I + a
+        if (O[k] === WET_NONE) O[k] = Math.max(-127, Math.min(127, Math.round((L[k] - H[(J + b) * s * n + (I + a) * s]) * 100)))
+      }
+    }
+    if (fine) out.lvBox = wetLvPack(O, mp); else out.lvFar = wetLvPack(O, mp)
+    // THE SHEETS, in tiles of T m — the level at L's own points
+    const per = Math.max(1, Math.round(T / cs)), tiles = new Map<number, number[]>()
+    for (const c of list) { const I = c % m, J = (c - I) / m, key = Math.floor(J / per) * 4096 + Math.floor(I / per); const l = tiles.get(key); if (l) l.push(c); else tiles.set(key, [c]) }
+    for (const [key, cl] of tiles) {
+      const I0 = (key % 4096) * per, J0 = Math.floor(key / 4096) * per, w = per + 1
+      const vid = new Int32Array(w * w).fill(-1), pos = new Float32Array((cl.length * 4 + 8) * 3), dep = new Float32Array(cl.length * 4 + 8), idx = new Uint32Array(cl.length * 6)
+      let nv = 0, ni = 0
+      // (a corner shared within one body, one vertex; where two bodies meet each its own, at its own level)
+      const vert = (I: number, J: number, lv: number) => {
+        const l = (J - J0) * w + (I - I0)
+        if (vid[l] >= 0 && Math.abs(pos[vid[l] * 3 + 1] - lv) < 1e-3) return vid[l]
+        if (nv * 3 + 3 > pos.length) return vid[l] >= 0 ? vid[l] : 0
+        const id = nv++
+        pos[id * 3] = g.origin + I * cs; pos[id * 3 + 1] = lv; pos[id * 3 + 2] = g.origin + J * cs; dep[id] = lv - H[J * s * n + I * s]
+        if (vid[l] < 0) vid[l] = id
+        return id
+      }
+      for (const c of cl) {
+        const I = c % m, J = (c - I) / m, lv = cellLv[c]
+        const a = vert(I, J, lv), b = vert(I + 1, J, lv), cc = vert(I, J + 1, lv), d = vert(I + 1, J + 1, lv)
+        // (a cell all island — its four corners over the level: no water to draw)
+        if (dep[a] < 0 && dep[b] < 0 && dep[cc] < 0 && dep[d] < 0) continue
+        idx[ni++] = a; idx[ni++] = cc; idx[ni++] = b; idx[ni++] = b; idx[ni++] = cc; idx[ni++] = d
+      }
+      if (ni) sheets.push({ pos: pos.slice(0, nv * 3), idx: idx.slice(0, ni), dep: dep.slice(0, nv) })
+    }
+    lap(fine ? 'wet:sheetbox' : 'wet:sheetfar')
+  }
+  // THE BOX: its 2 m ground, the level on the mask's 4 m grid (the ground there, smoothed ~8 m), the zone the mud's R
+  const G = meta.inner, gn = G.n
+  if (G.step * 2 === Mk.step && G.origin === Mk.origin && (gn - 1) / 2 + 1 === mn) {
+    const zoneAt = (i: number, j: number) => {
+      const I = i >> 1, J = j >> 1, u = (i & 1) * 0.5, v = (j & 1) * 0.5, k = (J * mn + I) * 2
+      const a = mud[k], b = I + 1 < mn ? mud[k + 2] : a, c = J + 1 < mn ? mud[k + mn * 2] : a, d = I + 1 < mn && J + 1 < mn ? mud[k + mn * 2 + 2] : a
+      if (a < 5 && b < 5 && c < 5 && d < 5) return 0
+      return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) / 255
+    }
+    pools(G, innerRaw, innerH, 2, 0.023, zoneAt, true, (x, z) => Math.abs(x) < ih - 8 && Math.abs(z) < ih - 8, (I, J) => { if (I < mn && J < mn) mud[(J * mn + I) * 2] = 0 })
+  }
+  // THE OUTLAND: its 8 m ground, the level on that same grid (smoothed ~16 m), the zone the world grid's A — its own
+  // ground only, outside the box
+  if (odry) {
+    const F = meta.far, fn = F.n, wa = Math.round(WET_A * 255)
+    pools(F, farRaw, farH, 1, 0.13, (i, j) => { const a = odry[j * fn + i]; return a >= wa ? 0 : wetOfA(a / 255) }, false, (x, z) => !(Math.abs(x) < ih + 8 && Math.abs(z) < ih + 8), (I, J) => { if (I < fn && J < fn && odry[J * fn + I] < wa) odry[J * fn + I] = wa })
+  }
+  return out
+}
+
+/**
+ * THE WETLANDS (2026-12-12 — docs/PLAN_wetland.md; the user: "some places land and some places watery … in the lower
+ * areas, not high … 30 % of the place like that"): where the land lies LOW and FLAT — the valley floors and the basins:
+ * under the land a kilometre round, gentle (≤ ~10°), under ~600 m — a third of it (SHARE) taken as wetland, the most
+ * hollow first, the rest of the pick a slow 420 m / 140 m wander so it comes in patches, not a ruled line. Its value
+ * (0 … 1: how far into a wetland) is the zone; the ground's paint breaks it into water, channels and grass islands
+ * (Terrain.ts wetShape). Kept off the places — the garages, the pumps, the strips, the towers, the bays, the bridges'
+ * ends, the Wardens' courts and vales, the lakes and ponds (their own water) — and a road's bed only shallow (a crossing
+ * wet, not a pond). Into the box's mud (R — the brown marsh and mud holes it held are gone) and the world grid's A (the
+ * outland's — signed with its dryness, WET_A). Once at load (the worker; kept with the preparation), nothing a frame.
+ */
+export function wetlands(meta: MapMeta, farH: Float32Array, innerH: Float32Array, mask: Uint8Array, mud: Uint8Array, odry: Uint8Array | undefined, orock: Uint8Array, road: PreparedMap['road'], fields: PreparedMap['fields'], share = 0.75, lap: (what: string) => void = () => {}): void {
+  const F = meta.far, fn = F.n, m = (fn + 1) >> 1, st = 2 * F.step, M = m * m
+  const ih = meta.inner.origin + (meta.inner.n - 1) * meta.inner.step, play = meta.outland?.play ?? ih
+  const cl = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
+  const sm = (a: number, b: number, x: number) => { const t = cl((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
+  // the heights on a 16 m grid — the box's own inside it (what is drawn)
+  const H = new Float32Array(M)
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+    const x = F.origin + i * st, z = F.origin + j * st
+    H[j * m + i] = Math.abs(x) < ih - 8 && Math.abs(z) < ih - 8 ? sampleGrid(innerH, meta.inner, x, z) : farH[Math.min(fn - 1, 2 * j) * fn + Math.min(fn - 1, 2 * i)]
+  }
+  lap('wet:h')
+  // (σ ≈ 64 m, 256 m, ~1 km — the two wide ones on a coarser grid: their detail is far coarser than 16 m)
+  const Hb = blurCoarse(H, m, 2, 4), Hc = blurCoarse(H, m, 2, 16), Hd = blurCoarse(H, m, 4, 60)
+  lap('wet:blur')
+  // the places kept dry: [x, z, r] — dry within r, wet allowed from r + 40
+  const keep: [number, number, number][] = [
+    ...SHOPS.map((s) => [s.x, s.z, 70] as [number, number, number]),
+    ...PUMPS.map((s) => [s.x, s.z, 60] as [number, number, number]),
+    ...(meta.landmarks ?? []).map((l) => [l.x, l.z, l.r + 30] as [number, number, number]),
+    ...(meta.outland?.places ?? []).filter((q) => q.kind !== 'bog').map((q) => [q.x, q.z, (q.kind === 'worldtree' ? 200 : q.r) + 30] as [number, number, number]),
+    ...(meta.outland?.zones ?? []).filter((q) => q.kind !== 'bog').map((q) => [q.x, q.z, q.r + 20] as [number, number, number]),
+    ...(meta.bridges ?? []).flatMap((b) => [[b.x0, b.z0, 45], [b.x1, b.z1, 45]] as [number, number, number][]),
+    ...[...VALLEY_REGIONS, ...OUTLAND_REGIONS].flatMap((r) => (r.fresh ? [[r.fresh.x, r.fresh.z, 50]] : r.seat ? [[r.seat.x, r.seat.z, 50]] : []) as [number, number, number][]),
+    ...Object.values(START_SPOTS).flatMap((s) => [...(s.spawn ? [[s.spawn.x, s.spawn.z, 60]] : []), ...(s.starters ?? []).map(([x, z]) => [x, z, 25])] as [number, number, number][]),
+    ...(AIRSTRIPS.strips as { x: number; z: number; heading: number; length: number; width: number }[]).flatMap((s) => {
+      const ux = Math.sin((s.heading * Math.PI) / 180), uz = Math.cos((s.heading * Math.PI) / 180), out: [number, number, number][] = []
+      for (let t = -s.length / 2 - 40; t <= s.length / 2 + 40; t += 30) out.push([s.x + ux * t, s.z + uz * t, s.width / 2 + 40])
+      return out
+    }),
+    ...(meta.outland?.lakes ?? []).map((l) => [l.x, l.z, l.r + 50] as [number, number, number]),
+  ]
+  const W = meta.water
+  // (each lake / pond: its turn worked out once; R2 — past it, never near)
+  const ell = (W ? [W.lake, ...(W.ponds ?? [])].filter(Boolean).map((e) => e!) : []).map((L) => ({ cx: L.cx, cz: L.cz, c: Math.cos(L.rot), s: Math.sin(L.rot), rx: L.rx + 60, rz: L.rz + 60, R2: (1.3 * Math.max(L.rx, L.rz) + 80) ** 2 }))
+  // (the places' keep stamped once on the grid — each circle over its own cells, not every cell asking every circle)
+  const K = new Float32Array(M).fill(1)
+  for (const [kx, kz, r] of keep) {
+    const R = r + 40, i0 = Math.max(0, Math.floor((kx - R - F.origin) / st)), i1 = Math.min(m - 1, Math.ceil((kx + R - F.origin) / st))
+    const j0 = Math.max(0, Math.floor((kz - R - F.origin) / st)), j1 = Math.min(m - 1, Math.ceil((kz + R - F.origin) / st))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const d2 = (F.origin + i * st - kx) ** 2 + (F.origin + j * st - kz) ** 2
+      if (d2 < R * R) K[j * m + i] *= sm(r, R, Math.sqrt(d2))
+    }
+  }
+  const S = new Float32Array(M), E = new Float32Array(M), vals = new Float32Array(M)
+  let len = 0
+  for (let j = 1; j < m - 1; j++) for (let i = 1; i < m - 1; i++) {
+    const k = j * m + i, h = H[k], x = F.origin + i * st, z = F.origin + j * st
+    if (Math.abs(x) > play - 420 || Math.abs(z) > play - 420) continue   // (not in the map's red edge — Edge.ts, 300 m in from its line)
+    if (Math.abs(Math.max(Math.abs(x), Math.abs(z)) - ih) < WET_RIM) continue   // (nor across the box's edge — its 2 m pools and the outland's 8 m ones never meet: wet.ts)
+    const ax = H[k + 1] - H[k - 1], az = H[k + m] - H[k - m], bx = Hb[k + 1] - Hb[k - 1], bz = Hb[k + m] - Hb[k - m]
+    const sl = Math.sqrt(ax * ax + az * az) / (2 * st), slb = Math.sqrt(bx * bx + bz * bz) / (2 * st)
+    const low = Hc[k] - h, valley = Hd[k] - h
+    // (the low country: gentle, under the land a kilometre round, not high)
+    // (2026-12-13: FLATTER ground only — ≤ ~6°, gone by ~9°: a marsh's water lies level; the bigger pools' sheet on 10° tilted
+    //  metres across one)
+    let e = (1 - sm(0.1, 0.16, sl)) * (1 - sm(0.07, 0.12, slb)) * sm(-14, -6, valley) * (1 - sm(560, 620, h))
+    e *= K[k]
+    if (e <= 0) continue
+    for (const L of ell) {
+      if (e <= 0) break
+      const dx = x - L.cx, dz = z - L.cz
+      if (dx * dx + dz * dz > L.R2) continue
+      const u = (dx * L.c + dz * L.s) / L.rx, v = (-dx * L.s + dz * L.c) / L.rz
+      e *= sm(1, 1.25, Math.sqrt(u * u + v * v))
+    }
+    if (e <= 0) continue
+    E[k] = e
+    const wander = (valueNoise(x / 420, z / 420, 211) - 0.5) + 0.5 * (valueNoise(x / 140, z / 140, 212) - 0.5)
+    S[k] = 0.35 * cl(low / 5, -1, 1.5) + 0.3 * cl(valley / 30, -1, 1.5) - 3 * sl + wander
+    if (e > 0.5) vals[len++] = S[k]
+  }
+  lap('wet:score')
+  if (!len) return
+  const T = quantileOf(vals, len, 1 - share)
+  // the zone: how far into a wetland, 0 … 1 (its edge ~0.1 of the score wide)
+  const Z = new Float32Array(M)
+  for (let k = 0; k < M; k++) if (E[k] > 0) Z[k] = sm(T - 0.02, T + 0.06, S[k]) * sm(0.1, 0.4, E[k])
+  // (the outland's BOG — wilds.py's zone, a named place: a wetland whatever its slope, whole at its middle)
+  for (const B of (meta.outland?.zones ?? []).filter((q) => q.kind === 'bog')) {
+    const i0 = Math.max(0, Math.floor((B.x - B.r - F.origin) / st)), i1 = Math.min(m - 1, Math.ceil((B.x + B.r - F.origin) / st))
+    const j0 = Math.max(0, Math.floor((B.z - B.r - F.origin) / st)), j1 = Math.min(m - 1, Math.ceil((B.z + B.r - F.origin) / st))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const d = Math.hypot(F.origin + i * st - B.x, F.origin + j * st - B.z) / B.r
+      if (d < 1) Z[j * m + i] = Math.max(Z[j * m + i], Math.min(1, (1 - d * d) * 1.4))
+    }
+  }
+  const Zs = blurGrid(Z, m, 1)
+  const zAt = (x: number, z: number) => {
+    const fx = cl((x - F.origin) / st, 0, m - 1.001), fz = cl((z - F.origin) / st, 0, m - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * m + i
+    return (Zs[k] * (1 - u) + Zs[k + 1] * u) * (1 - v) + (Zs[k + m] * (1 - u) + Zs[k + m + 1] * u) * v
+  }
+  // a ROAD'S BED kept DRY — the wetland begins a few metres off its edge (the GPS, the events, the races and a road car's
+  // way through: never bogged on a road) — the signed distance to its edge (roadField), the box's
+  // tracks' to their centre line (fields.track)
+  const roadK = (x: number, z: number) => sm(0.5, 7, roadGap(meta, road, fields, x, z))
+  lap('wet:zone')
+  // the box: the mud's R (its 4 m grid) — the old marsh and mud holes gone with it (kept for the seeded placers: placeMud)
+  const G = meta.mask, gn = G.n
+  if (mud.length === gn * gn * 2) for (let j = 0; j < gn; j++) for (let i = 0; i < gn; i++) {
+    const x = G.origin + i * G.step, z = G.origin + j * G.step, w = zAt(x, z)
+    const q = j * gn + i
+    // (never on ROCK — the mask's R: a pool painted on a grey slab)
+    mud[q * 2] = w > 0.002 ? Math.round(w * roadK(x, z) * (1 - sm(0.2, 0.4, mask[q * 4] / 255)) * 255) : 0
+    // (a wetland's islands GREEN, as the pictures' — never the gold: its dryness out)
+    if (w > 0.002) mask[q * 4 + 1] = Math.round(mask[q * 4 + 1] * (1 - sm(0, 0.3, w)))
+  }
+  // the outland: the world grid's A, signed with the dryness
+  lap('wet:box')
+  // (most of the land dry: its dryness moved up by a table; the road asked only in a wetland)
+  const LUT = new Uint8Array(256)
+  for (let v = 0; v < 256; v++) LUT[v] = Math.round((WET_A + (1 - WET_A) * (v / 255)) * 255)
+  // (the world grid is the zone's at half its step: a point the zone's own, or between two — no division, no clamp)
+  if (odry) for (let j = 0; j < fn; j++) {
+    let j0 = j >> 1, v = (j & 1) * 0.5
+    if (j0 > m - 2) { j0 = m - 2; v = 1 }
+    for (let i = 0; i < fn; i++) {
+    let i0 = i >> 1, u = (i & 1) * 0.5
+    if (i0 > m - 2) { i0 = m - 2; u = 1 }
+    const k = j0 * m + i0, q = j * fn + i
+    const z0 = (Zs[k] * (1 - u) + Zs[k + 1] * u) * (1 - v) + (Zs[k + m] * (1 - u) + Zs[k + m + 1] * u) * v
+    if (z0 <= 0) { odry[q] = LUT[odry[q]]; continue }
+    const x = F.origin + i * F.step, z = F.origin + j * F.step
+    const w = z0 * roadK(x, z) * (1 - sm(0.25, 0.5, orock[q] / 255)), d = odry[q] / 255   // (never on the outland's bare rock)
+    // (the dryness's value above WET_A, the wetness's below it — blended over the zone's first 0.15)
+    const t = sm(0, 0.15, w)
+    odry[q] = Math.round(cl((WET_A + (1 - WET_A) * d) * (1 - t) + WET_A * (1 - w) * t, 0, 1) * 255)
+    }
   }
 }
 
@@ -1935,7 +2385,7 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; wet?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
   const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
   if (useKept) warmKept()
   const metaText = await (await fetch(`${base}/meta.json`)).text()
@@ -2036,12 +2486,30 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   lap('odry')
   outcropRock(meta, farH, orock, vales, courts)   // (the outland's outcrops: the slope's rock in, kept off the places — ocrop.ts; after the dryness, which reads the rock as it was)
   lap('okeep')
-  const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock, odry)
-  lap('normals')
-  onProgress?.(0.8)
+  // (the roads' field and the mud before the wetlands: they read the one and write the other)
   const road = roadField(meta)
   if (meta.paths?.lines.length && road.n > 2) pathField(road.tex, road.n, road.half, ROAD_STEP, meta.paths.lines)
   lap('roadField')
+  const mud = new Uint8Array(u)
+  // (the box's old mud kept for the seeded placers — Places, Sites: MapData.placeMudAt — whichever way the wetlands go)
+  if (mud.length === meta.mask.n * meta.mask.n * 2) { const P = new Uint8Array(mud.length / 2); for (let q = 0; q < P.length; q++) P[q] = mud[q * 2]; meta.placeMud = P }
+  // THE WETLANDS (docs/PLAN_wetland.md): into the box's mud and the world grid's A — before the normals carry it; ?wet=0 the A/B
+  let wetSheets: WetSheet[] = [], wetLvBox: WetLv = WET_LV_NONE, wetLvFar: WetLv = WET_LV_NONE
+  if (o.wet !== false) {
+    wetlands(meta, farH, innerH, mask, mud, odry, orock, road, fields, 0.75, lap)
+    // (… their pools DUG, and the water in them — before the normals, the water's owner, the pyramid)
+    ;({ sheets: wetSheets, lvBox: wetLvBox, lvFar: wetLvFar } = carveWetlands(meta, innerRaw, innerH, farRaw, farH, mud, odry, road, fields, lap))
+    lap('wet:dig')
+  } else {
+    for (let k = 0; k < mud.length; k += 2) mud[k] = 0   // (?wet=0: neither the wetlands nor the old mud)
+    // (… and the outland's dryness signed as the wetlands sign it — above WET_A: read raw, every green hollow came out a
+    //  wetland and the dryness lower, bushes and all — the A/B measured against another country)
+    if (odry) for (let q = 0; q < odry.length; q++) odry[q] = Math.round((WET_A + (1 - WET_A) * (odry[q] / 255)) * 255)
+  }
+  lap('wet')
+  const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock, odry)
+  lap('normals')
+  onProgress?.(0.8)
   const { tex: water, body: waterBody } = waterOwner(meta, innerH)
   lap('water')
   onProgress?.(0.9)
@@ -2051,9 +2519,9 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   // (the stream roads' stone walls thinned: the stones gone are rock in the mask — Rocks.ts places the rest)
   if (o.walls !== false) wallsToRock(meta, mask)
   lap('walls')
-  const trail = new Uint8Array(t), mud = new Uint8Array(u)
-  if (useKept) { await keep(base, { key, meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry, courts, vales }); lap('keep') }
-  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, fields, water, waterBody, pyramid, courts, vales, ms }
+  const trail = new Uint8Array(t)
+  if (useKept) { await keep(base, { key, meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry, courts, vales, wetSheets, wetLvBox, wetLvFar }); lap('keep') }
+  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, wetSheets, wetLvBox, wetLvFar, fields, water, waterBody, pyramid, courts, vales, ms }
 }
 
 /** A KEPT preparation (prepCache.ts) made whole: the normals, the road field, the water and the pyramid made again
@@ -2073,7 +2541,7 @@ function fromKept(k: KeptPrep, leaf: number, ms: Record<string, number>, lap: (s
   lap('pyramid')
   onProgress?.(1)
   ms.fromKept = 1
-  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, fields, water, waterBody, pyramid, courts: k.courts as PreparedMap['courts'], vales: k.vales as PreparedMap['vales'], ms }
+  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, wetSheets: k.wetSheets ?? [], wetLvBox: wetLvOf(k.wetLvBox), wetLvFar: wetLvOf(k.wetLvFar), fields, water, waterBody, pyramid, courts: k.courts as PreparedMap['courts'], vales: k.vales as PreparedMap['vales'], ms }
 }
 
 /**
@@ -2266,6 +2734,6 @@ export function grovePools(meta: MapMeta, raw: Uint16Array): number {
 
 /** Every array buffer in a prepared map (posted from the worker without a copy). */
 export function transferables(p: PreparedMap): ArrayBuffer[] {
-  const a = [p.innerRaw, p.farRaw, p.innerH, p.farH, p.innerNormals, p.farNormals, p.road.tex, p.mask, p.trail, p.mud, p.fields.track, p.fields.river, p.water, p.waterBody, ...p.pyramid.minH, ...p.pyramid.maxH]
+  const a = [p.innerRaw, p.farRaw, p.innerH, p.farH, p.innerNormals, p.farNormals, p.road.tex, p.mask, p.trail, p.mud, p.fields.track, p.fields.river, p.water, p.waterBody, ...p.pyramid.minH, ...p.pyramid.maxH, ...p.wetSheets.flatMap((s) => [s.pos, s.idx, s.dep]), p.wetLvBox.idx, p.wetLvBox.data, p.wetLvFar.idx, p.wetLvFar.data].filter((x) => x.buffer.byteLength)
   return [...new Set(a.map((x) => x.buffer as ArrayBuffer))]
 }

@@ -288,7 +288,7 @@ export class Clutter {
       //  mask only reached 0.45 here, the ground paints rock from ~0.22 — its noise ±0.2 —, and out of the box the mask
       //  is the outland's, which the clutter never asked: Terrain.ts / MapData.outlandMaskAt, its bare patches too)
       const rockHere = map.inBox(x, z) ? this.mk[0] : map.outlandMaskAt(x, z, this.mo)[0]
-      if (rockHere > ROCK_BARE) continue
+      if (rockHere > ROCK_BARE || map.drowned(x, z)) continue   // (… nor in a wetland's water or on its clay)
       let k: Kind
       if (this.mk[0] > 0.45 || sl > 0.45) { if (rnd() > 0.3) continue; k = 'stones' } // (thin on bare rock: evenly sprinkled, they read as dice)
       else if (way < 6 && pick < 0.4) k = LOOK && pick < 0.16 ? 'boulder' : 'stones'

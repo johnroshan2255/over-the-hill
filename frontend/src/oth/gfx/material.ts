@@ -1,7 +1,7 @@
 import * as pc from 'playcanvas'
 import { gfx } from './core'
 import { depth } from './depth'
-import { Color, Matrix3, Matrix4, Vector2, Vector3, Vector4 } from './math'
+import { Color, Matrix3, Matrix4, Vector2, Vector3, Vector4, sceneGraph } from './math'
 import { Texture } from './texture'
 
 /**
@@ -412,6 +412,7 @@ export class Material {
   readonly gpu = new Map<string, pc.ShaderMaterial>()
   disposed = false
   dispose(): void {
+    sceneGraph.ver++
     this.disposed = true
     for (const m of this.gpu.values()) m.destroy()
     this.gpu.clear()

@@ -1482,6 +1482,37 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
       }
     }
   }
+  // THE WETLANDS' ISLANDS WOODED (2026-12-13 — the user: "in the land between those watery places add trees, so that I can
+  //  use the winch to escape"): a tree on most islands and banks between the pools — a winch's knot within a rope's
+  //  reach of anyone stuck in one. Last of all, each spot hashed (no rnd() draw): no tree above moves. A 14 m grid over
+  //  the wetland zone; dry ground 1.5 m clear of the water all round; off the roads, the rock, the steep.
+  yield* wetIsleTrees(map, out, part, rect)
+}
+function* wetIsleTrees(map: MapData, out: number[], part: 'all' | 'box' | 'out', rect?: [number, number, number, number]): Generator<void, void, void> {
+  if (gameParams().get('wettrees') === '0') return
+  const G = 14, half = map.half, play = map.play - 80, hw = map.meta.trails.hw
+  const h01 = (x: number, z: number, k: number) => ((((Math.imul(Math.floor(x) + k * 7919, 73856093) ^ Math.imul(Math.floor(z) - k * 104729, 19349663)) >>> 0) % 10007) / 10007)
+  const mk: [number, number, number, number] = [0, 0, 0, 0]
+  // (a tile at the map's edge runs to ±1e9 — World.outlandJob: held to the playable land)
+  const [rx0, rz0, rx1, rz1] = rect ?? (part === 'box' ? [-half, -half, half, half] : [-play, -play, play, play])
+  const x0 = Math.max(-play, rx0), z0 = Math.max(-play, rz0), x1 = Math.min(play, rx1), z1 = Math.min(play, rz1)
+  for (let gz = Math.ceil(z0 / G) * G; gz < z1; gz += G, yield) for (let gx = Math.ceil(x0 / G) * G; gx < x1; gx += G) {
+    const inBox = Math.abs(gx) < half && Math.abs(gz) < half
+    if ((part === 'box' && !inBox) || (part === 'out' && inBox)) continue
+    // (in a wetland, or on an ISLAND — 2026-12-13: a marsh lies level, its higher ground an island with the zone taken
+    //  out — water within 10 m of it)
+    if (map.wetZone(gx, gz) < 0.3 && !(map.drowned(gx + 10, gz) || map.drowned(gx - 10, gz) || map.drowned(gx, gz + 10) || map.drowned(gx, gz - 10))) continue
+    if (h01(gx, gz, 1) > 0.55) continue
+    const x = gx + (h01(gx, gz, 2) - 0.5) * G * 0.9, z = gz + (h01(gx, gz, 3) - 0.5) * G * 0.9
+    if (map.drowned(x, z) || map.drowned(x + 1.5, z) || map.drowned(x - 1.5, z) || map.drowned(x, z + 1.5) || map.drowned(x, z - 1.5)) continue
+    if (map.trailDist(x, z) < hw + 3 || map.roadEdge(x, z) < 3 || map.pathEdge(x, z) < 2) continue
+    if (Math.hypot(map.height(x + 3, z) - map.height(x - 3, z), map.height(x, z + 3) - map.height(x, z - 3)) / 6 > 0.5) continue
+    if (inBox) { map.placeMask(x, z, mk); if (mk[0] > ROCK_BARE || mk[2] > 0.75) continue }
+    // (the marsh's own trees: birch and aspen — gold, orange — and alder-green oak; a spruce now and then)
+    const k = h01(x, z, 4), sp = k < 0.35 ? 3 : k < 0.6 ? 4 : k < 0.85 ? 6 : 0
+    const H = (sp === 0 ? 9 : 7.5) + 6 * h01(x, z, 5)
+    out.push(x, map.height(x, z) - 0.3, z, H, h01(x, z, 6) * Math.PI * 2, sp, h01(x, z, 7), h01(x, z, 8))
+  }
 }
 /** The parkland's groves (x, z, reach) — Trees.placeTrees makes them, Bushes.placeBushes rings them. */
 const PARK = new WeakMap<MapData, [number, number, number][]>()

@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 /**
  * DIRT RELIEF (2026-12-09 — the user: "make the dirt place has a dirt shader / texture like we have rock … now dirt and
  * rain on ground is like a plane sheet"): the bare earth — the tracks and roads, the Wardens' worn paths and yards —
@@ -19,7 +20,7 @@
  * uRain, uTime) before it; OTH_ROCK_RELIEF (HIGH / ULTRA on PCs — tier.rockRelief) for the relief; the rings
  * everywhere it rains.
  */
-const DIRT_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).get('dirt') === '0'
+const DIRT_OFF = typeof location !== 'undefined' && urlParams().get('dirt') === '0'
 export const DIRT_ON = !DIRT_OFF
 
 export const DIRT_RELIEF_GLSL = /* glsl */ `

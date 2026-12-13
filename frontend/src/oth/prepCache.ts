@@ -31,6 +31,10 @@ export interface KeptPrep {
   odry?: Uint8Array
   courts: unknown[]
   vales: unknown[]
+  /** (mapPrep.carveWetlands — the wetlands' water sheets) */
+  wetSheets?: { pos: Float32Array; idx: Uint32Array; dep: Float32Array }[]
+  wetLvBox?: import('./mapPrep').WetLv | Int8Array
+  wetLvFar?: import('./mapPrep').WetLv | Int8Array
 }
 
 const DB = 'oth-prep', STORE = 'maps'

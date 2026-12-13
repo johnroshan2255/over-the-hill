@@ -8,6 +8,7 @@ import { fmtDist, fmtTime, type Guide, type Waypoint } from './Nav'
 import type { WorldId } from './World'
 import type { Regions } from './Regions'
 import { MapFog } from './MapFog'
+import { urlParams } from '../devtools'
 
 /**
  * THE MAP and THE COMPASS (2026-10-27, the user: "add those" — OTH's map with its highlighted places; 2026-11-03, the
@@ -409,7 +410,7 @@ export class MapView {
     this.css = css
     // (the fog's volume, made the first time there's fog to draw — MapFog; null: no WebGL2, the flat fog)
     if (this.fog === undefined && this.o.regions) {
-      this.fog = new URLSearchParams(location.search).get('mapfog') === '0' ? null : MapFog.make(document.body.classList.contains('touch'))
+      this.fog = urlParams().get('mapfog') === '0' ? null : MapFog.make(document.body.classList.contains('touch'))
       if (this.fog) { this.fog.canvas.className = 'oth-map-fog'; this.stack.insertBefore(this.fog.canvas, this.canvas) }
     }
     const k = S / 640

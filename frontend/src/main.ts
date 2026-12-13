@@ -1,3 +1,4 @@
+import { urlParams } from './devtools'
 import { asset } from './paths'
 import { continueRequested, eraseRequested, requestContinue, requestErase } from './save'
 import { COOP_ON, coopRequested, requestCoop } from './net/api'
@@ -22,7 +23,7 @@ import { isMobileDevice } from './rendering/quality/DeviceProfile'
 // THE BENCHMARK (oth/Bench.ts — ?benchmark=1 | gpu): a fresh game every run — nothing loaded or saved, the opening film,
 // no companion, tour, tips or race offers, no frame-rate limit; the player's graphics settings kept
 {
-  const u = new URLSearchParams(location.search)
+  const u = urlParams()
   if (u.has('benchmark')) {
     for (const [k, v] of [['save', '0'], ['intro', '1'], ['companion', 'off'], ['solorace', '0'], ['tour', '0'], ['fpscap', '0'], ['ride', 'car']]) u.set(k, v)
     // (a CONTINUE left asked for in this tab — a setting's APPLY & RESTART — never taken: it loaded the saved game, away
@@ -32,7 +33,7 @@ import { isMobileDevice } from './rendering/quality/DeviceProfile'
     history.replaceState(null, '', `${location.pathname}?${u}${location.hash}`)
   }
 }
-const url = new URLSearchParams(location.search)
+const url = urlParams()
 const status = document.getElementById('status')!
 // (overhill.direct: once, straight in — a setting changed on the title that builds the world differently, oth/main.ts)
 // (a NEW GAME asked for on the title — save.ts: the progress erased before anything reads it, and straight in)

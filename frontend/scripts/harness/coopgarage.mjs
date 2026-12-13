@@ -7,7 +7,7 @@
 //   3 both come out at the same moment: each car on the apron, clear of the other's (on both screens), neither moved by
 //     the other — no overlap
 //   4 Asha's car left parked on the apron's first spot: Ravi in and out again — set down clear of it
-//   5 Ravi's PAUSE › GARAGE meanwhile: an upgrade bought there, his car retuned
+//   5 Ravi's pause menu: no GARAGE (2026-12-12 — docs/PLAN_hank.md: a car is mended at a garage or by Hank)
 //   6 Ravi's tab closed while he's in it: Asha's copy says he's in none
 // Needs the server (cd backend && cargo run) and the dev server.   env: PORT (5200)
 import puppeteer from 'puppeteer-core'
@@ -44,15 +44,21 @@ const direct = async (acct, id, who) => {
   return p
 }
 /** set down on shop `name`'s apron, facing its door, 17.5 m out — then W till the garage takes it (or `ms` passes) */
-const driveIn = async (p, name, ms = 6000) => {
+const driveIn = async (p, name, ms = 9000) => {
   await p.evaluate((name) => {
     const o = window.__oth, s = o.shops.list.find((q) => q.l.name === name), c = o.car, at = o.shops.local(s, 0, 0, 17.5)
     c.physics.follow(at.x, at.z); c.sim.place(at.x, o.height(at.x, at.z) + 0.6, at.z, s.l.rot)
   }, name)
   await sleep(2500)
-  await p.keyboard.down('KeyW')
+  // (rolled in under 12 km/h — 2026-12-12: the cars pull harder off the line now; flat out from 17.5 m one crossed the
+  //  circle over 25 km/h — "slow down" — and stopped just past it, as a player would who came in too fast)
   const t0 = Date.now()
-  while (Date.now() - t0 < ms) { await sleep(100); if (await p.evaluate(() => !!window.__oth.garage)) break }
+  while (Date.now() - t0 < ms) {
+    const v = await p.evaluate(() => (window.__oth.garage ? -1 : window.__oth.car.speedKmh))
+    if (v < 0) break
+    if (v < 12) await p.keyboard.down('KeyW'); else await p.keyboard.up('KeyW')
+    await sleep(100)
+  }
   await p.keyboard.up('KeyW')
   await sleep(2500)
 }
@@ -77,6 +83,7 @@ await driveIn(A, 'Summit Repairs')
 await A.waitForFunction(() => window.__oth.garage?.ui, { timeout: 15000, polling: 200 }).catch(() => {})
 const ga = await A.evaluate(() => window.__oth.garage)
 check(!!ga?.ui, `Asha in its garage (${ga?.name})`)
+if (!ga?.ui) { console.log('  (why)', JSON.stringify(await A.evaluate(() => { const o = window.__oth, s = o.shops.list.find((q) => q.l.name === 'Summit Repairs'), c = o.shops.local(s, 0, 0, 0); return { car: [o.car.pos.x, o.car.pos.z].map(Math.round), circle: [c.x, c.z].map(Math.round), kmh: o.car.speedKmh, toast: document.querySelector('.oth-toast')?.textContent, wrecker: o.wrecker?.info ?? null, gate: o.garageGate, onFoot: o.onFoot, cut: !!o.fuel?.gate?.cut } }))); await A.screenshot({ path: `${out}/1_notin.png` }) }
 await sleep(1500)
 const s1 = await shop(R, 'Summit Repairs')
 check(s1.busy === 'free' && s1.door === 0 && !s1.red, `Ravi sees it open to him: its door up, its circle not red (${JSON.stringify(s1)})`)
@@ -122,21 +129,12 @@ await sleep(3500)
   await R.screenshot({ path: `${out}/4_ravi_out_past_her.png` })
 }
 
-console.log("\n— 5 · Ravi's pause-menu garage —")
+console.log("\n— 5 · Ravi's pause menu: NO garage in co-op either (2026-12-12 — docs/PLAN_hank.md) —")
 {
   await R.keyboard.press('Escape'); await sleep(800)
-  const opened = await R.evaluate(() => { const b = [...document.querySelectorAll('.oh-item')].find((e) => /garage/i.test(e.textContent)); b?.click(); return !!b })
-  await sleep(1500)
-  check(opened && (await R.evaluate(() => !!document.querySelector('.gx.gx-pause'))), 'PAUSE › GARAGE open')
-  const c0 = await R.evaluate(() => ({ coins: window.__oth.coins, peak: window.__oth.car.sim.drivetrain?.R?.power?.peakPower }))
-  await R.keyboard.press('Tab'); await sleep(300)
-  const tab = await R.evaluate(() => document.querySelector('.gx-tab.on')?.textContent)
-  await R.keyboard.press('ArrowDown'); await sleep(200)
-  await R.keyboard.press('Enter'); await sleep(600)
-  await R.screenshot({ path: `${out}/5_ravi_pause_garage.png` })
-  const c1 = await R.evaluate(() => ({ coins: window.__oth.coins, peak: window.__oth.car.sim.drivetrain?.R?.power?.peakPower }))
-  check(tab === 'Upgrade' && c0.coins - c1.coins === 350 && c1.peak > c0.peak, `Stage 1 bought from the pause menu: −${c0.coins - c1.coins} ◆, ${(c0.peak / 1000).toFixed(0)} → ${(c1.peak / 1000).toFixed(0)} kW`)
-  await R.keyboard.press('Escape'); await sleep(500)
+  const items = await R.evaluate(() => [...document.querySelectorAll('.oh-front .oh-item')].map((e) => e.textContent.trim()))
+  check(items.length > 0 && !items.some((t) => /garage/i.test(t)), 'PAUSE: no GARAGE — a car is mended at a garage or by Hank', items.join(' · '))
+  await R.screenshot({ path: `${out}/5_ravi_pause.png` })
   await R.keyboard.press('Escape'); await sleep(800)
   check(await R.evaluate(() => !document.querySelector('.oh-front')), 'back in the game')
 }

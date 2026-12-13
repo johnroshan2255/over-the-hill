@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import { asset } from '../paths'
 import * as GFX from './gfx'
 import type RAPIER from '@dimforge/rapier3d-compat'
@@ -78,7 +79,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`
 
-const FLAT = typeof location === 'undefined' || new URLSearchParams(location.search).get('flat') !== '0'
+const FLAT = typeof location === 'undefined' || urlParams().get('flat') !== '0'
 const PALETTE: Record<string, [number, number, number]> = {
   stone: [0.3, 0.3, 0.32], block: [0.33, 0.33, 0.34], rock: [0.3, 0.3, 0.32], bark: [0.3, 0.25, 0.2], shingle: [0.2, 0.175, 0.155], planks: [0.34, 0.28, 0.22],
   barn: [0.3, 0.2, 0.15], door: [0.22, 0.17, 0.13], tin: [0.34, 0.37, 0.38], iron: [0.08, 0.08, 0.085], birch: [0.66, 0.64, 0.58],

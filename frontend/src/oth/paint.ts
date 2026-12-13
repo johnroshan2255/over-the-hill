@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 /**
  * THE PALETTE + the ground's paint, shared by the terrain and the grass (a blade takes the colour of the ground it
  * grows from). Colours are linear albedo, CALIBRATED against Over-the-Hill screenshots with scripts/oth/compare.py
@@ -22,7 +23,7 @@ export const PLANT_VALUE_GLSL = /* glsl */ `const float PLANT_VALUE = ${PLANT_VA
 const GOLD_VALUE = 0.66
 
 /** `?fieldpaint=0`: the meadows without their painted clumps (the A/B — groundPaint). */
-const NO_FIELDPAINT = typeof location !== 'undefined' && new URLSearchParams(location.search).get('fieldpaint') === '0'
+const NO_FIELDPAINT = typeof location !== 'undefined' && urlParams().get('fieldpaint') === '0'
 
 export const PAINT_GLSL = /* glsl */ `
 ${NO_FIELDPAINT ? '#define NO_FIELDPAINT' : ''}

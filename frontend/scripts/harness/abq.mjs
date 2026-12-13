@@ -17,6 +17,9 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   boxedge: ['valley', false, 672, -2015, 2.5, 0, -0.08], gorge: ['valley', false, -4520, -1600, 35, 2.35, -0.45], tarn: ['valley', false, 5430, -4020, 30, 2.356, -0.35], giant: ['valley', false, 2200, 250, 3, 2.3, 0.0], ring: ['valley', false, -330, -4190, 3, 0.4, -0.02],   // (the box's rim on a road; a gorge's walls — 2026-11-11)
   forest: ['valley', false, 260, 640, 2.2, 0.6, -0.05], fortGate: ['valley', false, 4160.0, -1155.3, 3, 0.0915, -0.12],   // (a Warden fort's gate from inside: the masonry, its camp, a watchtower — the look, 2026-11-13)
   lake: ['valley', false, -160, -1320, 3, -1.2, -0.04],
+  // (THE WETLANDS — 2026-12-12, docs/PLAN_wetland.md: one in the valley from a car's height, one in the outland from 26 m up, the
+  //  valley's from a hill 90 m up — '?wet=0' the A/B)
+  wet: ['valley', false, 186.0, -1125.8, 1.7, 0.8, -0.12], wetair: ['valley', false, 3500, 2300, 30, 0.8, -0.6], wetfar: ['valley', false, -231.6, -1252.6, 90, 0.8, -0.45],
   ocrop: ['valley', false, 4540, -1800, 3, 3.1, -0.1],   // (the outland's outcrops — ocrop.ts, 2026-12-08: the rock field by Stillwater Field from a car's height)
   hill: ['valley', false, -385, -171, 40, 0, -0.22], air400: ['valley', false, -1180, -645, 400, 0.5, -0.6],
   edge: ['valley', false, 6074, -4700, 3, -1.5708, -0.04],   // (the map's edge 30 m off, looking at it: the tint and the barrier — Edge.ts, 2026-12-07)

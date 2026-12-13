@@ -221,7 +221,7 @@ export class Flowers {
     const map = this.map
     if (map.wayEdge(x, z) < 1.5 || !this.open(x, z)) return false
     map.maskAt(x, z, this.mk)
-    if (this.mk[2] > 0.3) return false
+    if (this.mk[2] > 0.3 || map.drowned(x, z)) return false   // (water; a wetland's water and clay)
     if ((map.inBox(x, z) ? this.mk[0] : map.outlandMaskAt(x, z, this.mo)[0]) > ROCK_BARE) return false
     const y = map.height(x, z)
     if (map.lakeShore(x, z, y, 0.8)) return false

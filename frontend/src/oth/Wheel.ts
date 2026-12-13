@@ -43,6 +43,8 @@ export const ICONS = {
   car: 'M3 12l2.2-5h13.6L21 12v4.5H3z M3 12h18 M7 16.5v2.5M17 16.5v2.5',
   moto: 'M5 14.5a3 3 0 1 0 0.01 0z M19 14.5a3 3 0 1 0 0.01 0z M5 17.5l4-5h5.5l2-3.5h2.5 M9 12.5 7.5 9h3.5 M14.5 12.5 19 17.5 M11 12.5l2 3h3',
   winch: 'M12 2v9 M12 11a4 4 0 1 0 4 4 M16 15l-2.2-1.6 M8.5 2h7',
+  /** the wrecker's wheel lift: its boom, the lift down behind, a wheel in its cradle (Wrecker.ts) */
+  lift: 'M3 17V8l5-3h5v12 M13 9h4v8 M13 17h8 M17.5 14.5a2.5 2.5 0 1 0 0.01 0z M6 20a2 2 0 1 0 0.01 0z',
   reset: 'M4.5 12a7.5 7.5 0 1 0 2.4-5.5 M4.5 4v5h5',
   /** a spanner (REPAIR) */
   repair: 'M14.5 6.5a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3z M17 4.5l-2.5 2.5 2.5 2.5 2.5-2.5',
@@ -126,7 +128,8 @@ export class ActionWheel {
     this.sel = -1
     this.build()
   }
-  private list(): WheelItem[] { return (this.mode === 'weapons' && this.weapons ? this.weapons() : this.items).filter((it) => it.show?.() ?? true) }
+  /** the items shown now (a harness reads their ids — menucheck.mjs, hanktest.mjs) */
+  list(): WheelItem[] { return (this.mode === 'weapons' && this.weapons ? this.weapons() : this.items).filter((it) => it.show?.() ?? true) }
 
   open(): void {
     this.shown = this.list()

@@ -18,6 +18,7 @@ import { group, Groups, PhysicsWorld } from '../src/physics/PhysicsWorld'
 import { TruckSim, type Controls, type TruckTune } from '../src/gameplay/vehicle/VehicleSim'
 import { SPECS } from '../src/gameplay/vehicle/specs'
 import CARS from '../src/gameplay/vehicle/cars.json'
+import WRECKER from '../src/gameplay/vehicle/wrecker.json'
 import { resolveSpec, type VehicleSpec } from '../src/gameplay/vehicle/drivetrain/spec'
 import { Surf, type SurfaceMix } from '../src/gameplay/vehicle/drivetrain/tyre'
 import { notFor, partDef, upgradedSpec, type Part, type Upgrades } from '../src/gameplay/vehicle/upgrades'
@@ -35,6 +36,7 @@ const MODELS: Record<string, Model> = {
   ...Object.fromEntries(Object.entries(CARS as unknown as Record<string, Model>).map(([id, c]) => [id, { wheelPos: c.wheelPos, wheelRadius: c.wheelRadius, half: c.half }])),
   g500: { wheelPos: [[-0.918, 0.483, -1.448], [0.918, 0.482, -1.448], [-0.914, 0.482, 1.448], [0.914, 0.482, 1.448]], wheelRadius: 0.482, half: { x: 1.1, y: 0.96, z: 2.34 } },
   e30: { wheelPos: [[-0.719, 0.3, -1.285], [0.719, 0.3, -1.285], [-0.719, 0.3, 1.285], [0.719, 0.3, 1.285]], wheelRadius: 0.3, half: { x: 0.857, y: 0.605, z: 2.159 } },
+  wrecker: { wheelPos: WRECKER.wheelPos as [number, number, number][], wheelRadius: WRECKER.wheelRadius, half: WRECKER.half },
 }
 
 /** Flat ground, with a ramp rising toward −Z from z = −4 when `deg` is given. */

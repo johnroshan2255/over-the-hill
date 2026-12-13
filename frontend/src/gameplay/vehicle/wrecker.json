@@ -1,0 +1,540 @@
+{
+ "base": "Ford F-350 Regular Cab DRW (1992\u201396), cab & chassis, 137 in WB, light-duty self-loading wrecker body (Holmes 440 / Vulcan 810 class)",
+ "bytes": 3302588,
+ "bytesSmall": 3118692,
+ "dualOffset": 0.1225,
+ "dualRear": true,
+ "exhaust": [
+  -0.62,
+  0.326,
+  2.91
+ ],
+ "gauges": [
+  {
+   "a0": 3.4907,
+   "face": "black",
+   "k": 0,
+   "kind": "fuel",
+   "max": 1,
+   "r": 0.021,
+   "red": 0,
+   "sweep": -3.8397,
+   "unit": ""
+  },
+  {
+   "a0": 2.4435,
+   "face": "black",
+   "k": 1,
+   "kind": "temp",
+   "max": 1,
+   "r": 0.021,
+   "red": 0,
+   "sweep": -1.7453,
+   "unit": ""
+  },
+  {
+   "a0": 3.927,
+   "face": "black",
+   "k": 2,
+   "kind": "speed",
+   "max": 85,
+   "r": 0.05,
+   "red": 0,
+   "sweep": -4.7124,
+   "unit": "mph"
+  },
+  {
+   "a0": 3.927,
+   "face": "black",
+   "k": 3,
+   "kind": "rpm",
+   "max": 6000,
+   "r": 0.044,
+   "red": 4600,
+   "sweep": -4.7124,
+   "unit": ""
+  },
+  {
+   "a0": 2.4435,
+   "face": "black",
+   "k": 4,
+   "kind": "oil",
+   "max": 1,
+   "r": 0.02,
+   "red": 0,
+   "sweep": -1.7453,
+   "unit": ""
+  },
+  {
+   "a0": 2.4435,
+   "face": "black",
+   "k": 5,
+   "kind": "volt",
+   "max": 1,
+   "r": 0.02,
+   "red": 0,
+   "sweep": -1.7453,
+   "unit": ""
+  }
+ ],
+ "half": {
+  "x": 1.215,
+  "y": 0.944,
+  "z": 2.853
+ },
+ "hip": 1.016,
+ "hub": [
+  -0.44229,
+  1.306,
+  -0.82
+ ],
+ "length": 5.7062,
+ "name": "Wrecker",
+ "paint": "#e2961c",
+ "paintName": "Wrecker Amber",
+ "paintNote": "the tow fleets\u2019 yellow-orange, as the reference picture",
+ "rig": {
+  "wr_arm_L": {
+   "axis": [
+    0.0,
+    -0.01745,
+    0.99985
+   ],
+   "pivot": [
+    -0.66,
+    1.54985,
+    3.00693
+   ],
+   "range": [
+    0.0,
+    3.1416
+   ],
+   "rides": "wr_wing_L",
+   "rig": "turn",
+   "work": 1.5708
+  },
+  "wr_arm_R": {
+   "axis": [
+    0.0,
+    0.01745,
+    -0.99985
+   ],
+   "pivot": [
+    0.66,
+    1.54985,
+    3.00693
+   ],
+   "range": [
+    0.0,
+    3.1416
+   ],
+   "rides": "wr_wing_R",
+   "rig": "turn",
+   "work": 1.5708
+  },
+  "wr_beacon_L": {
+   "axis": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "pivot": [
+    -0.48,
+    2.141,
+    0.37
+   ],
+   "rig": "spin"
+  },
+  "wr_beacon_R": {
+   "axis": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "pivot": [
+    0.48,
+    2.141,
+    0.37
+   ],
+   "rig": "spin"
+  },
+  "wr_bin_L": {
+   "axis": [
+    -0.0,
+    -1.0,
+    0.0
+   ],
+   "pivot": [
+    -1.028,
+    0.93,
+    0.316
+   ],
+   "range": [
+    0.0,
+    1.75
+   ],
+   "rig": "turn"
+  },
+  "wr_bin_R": {
+   "axis": [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   "pivot": [
+    1.028,
+    0.93,
+    0.316
+   ],
+   "range": [
+    0.0,
+    1.75
+   ],
+   "rig": "turn"
+  },
+  "wr_boom": {
+   "axis": [
+    -1.0,
+    -0.0,
+    0.0
+   ],
+   "pivot": [
+    0.0,
+    1.16,
+    0.95
+   ],
+   "range": [
+    0.0,
+    0.61
+   ],
+   "rig": "turn"
+  },
+  "wr_boom_ext": {
+   "dir": [
+    0.0,
+    0.40674,
+    0.91355
+   ],
+   "range": [
+    0.0,
+    0.7
+   ],
+   "rides": "wr_boom",
+   "rig": "slide"
+  },
+  "wr_boom_ram": {
+   "aim": [
+    0.0,
+    1.46625,
+    1.90829
+   ],
+   "aim_rides": "wr_boom",
+   "pivot": [
+    0.0,
+    1.04,
+    1.45
+   ],
+   "rig": "aim"
+  },
+  "wr_boom_rod": {
+   "aim": [
+    0.0,
+    1.04,
+    1.45
+   ],
+   "pivot": [
+    0.0,
+    1.46625,
+    1.90829
+   ],
+   "rides": "wr_boom",
+   "rig": "aim"
+  },
+  "wr_cable": {
+   "aim": [
+    0.0,
+    2.03193,
+    2.70401
+   ],
+   "aim_rides": "wr_boom_ext",
+   "pivot": [
+    0.0,
+    1.224,
+    0.6
+   ],
+   "rig": "stretch"
+  },
+  "wr_ctl_1": {
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "pivot": [
+    -1.07,
+    0.85,
+    2.4
+   ],
+   "range": [
+    -0.3,
+    0.3
+   ],
+   "rig": "turn",
+   "works": "boom"
+  },
+  "wr_ctl_2": {
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "pivot": [
+    -1.07,
+    0.85,
+    2.5
+   ],
+   "range": [
+    -0.3,
+    0.3
+   ],
+   "rig": "turn",
+   "works": "boom_ext"
+  },
+  "wr_ctl_3": {
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "pivot": [
+    -1.07,
+    0.85,
+    2.6
+   ],
+   "range": [
+    -0.3,
+    0.3
+   ],
+   "rig": "turn",
+   "works": "lift"
+  },
+  "wr_ctl_4": {
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "pivot": [
+    -1.07,
+    0.85,
+    2.7
+   ],
+   "range": [
+    -0.3,
+    0.3
+   ],
+   "rig": "turn",
+   "works": "lift_ext"
+  },
+  "wr_drum": {
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "pivot": [
+    0.0,
+    1.12,
+    0.6
+   ],
+   "rig": "spin"
+  },
+  "wr_hatch_R": {
+   "axis": [
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "pivot": [
+    1.028,
+    1.054,
+    2.565
+   ],
+   "range": [
+    0.0,
+    1.6
+   ],
+   "rig": "turn"
+  },
+  "wr_hook": {
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "eye": [
+    0.0,
+    1.20093,
+    2.79501
+   ],
+   "pivot": [
+    0.0,
+    1.94093,
+    2.79501
+   ],
+   "range": [
+    -0.6,
+    0.6
+   ],
+   "rides": "wr_boom_ext",
+   "rig": "turn"
+  },
+  "wr_lift": {
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "deploy": 1.7022,
+   "pivot": [
+    0.0,
+    0.58,
+    2.99
+   ],
+   "range": [
+    0.0,
+    1.8222
+   ],
+   "rig": "turn"
+  },
+  "wr_lift_ext": {
+   "dir": [
+    0.0,
+    0.99985,
+    0.01745
+   ],
+   "range": [
+    0.0,
+    0.5
+   ],
+   "rides": "wr_lift",
+   "rig": "slide"
+  },
+  "wr_lift_head": {
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "cradle": [
+    0.0,
+    2.09977,
+    3.01653
+   ],
+   "pivot": [
+    0.0,
+    1.47986,
+    3.00571
+   ],
+   "range": [
+    -0.4,
+    0.4
+   ],
+   "rides": "wr_lift_ext",
+   "rig": "turn"
+  },
+  "wr_lift_ram": {
+   "aim": [
+    0.0,
+    0.58384,
+    2.77003
+   ],
+   "aim_rides": "wr_lift",
+   "pivot": [
+    0.0,
+    0.7,
+    2.26
+   ],
+   "rig": "aim"
+  },
+  "wr_lift_rod": {
+   "aim": [
+    0.0,
+    0.7,
+    2.26
+   ],
+   "pivot": [
+    0.0,
+    0.58384,
+    2.77003
+   ],
+   "rides": "wr_lift",
+   "rig": "aim"
+  },
+  "wr_sheave": {
+   "axis": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "pivot": [
+    0.0,
+    1.94093,
+    2.70401
+   ],
+   "rides": "wr_boom_ext",
+   "rig": "spin"
+  },
+  "wr_wing_L": {
+   "dir": [
+    -1.0,
+    0.0,
+    -0.0
+   ],
+   "range": [
+    0.0,
+    0.3
+   ],
+   "rides": "wr_lift_head",
+   "rig": "slide"
+  },
+  "wr_wing_R": {
+   "dir": [
+    1.0,
+    0.0,
+    -0.0
+   ],
+   "range": [
+    0.0,
+    0.3
+   ],
+   "rides": "wr_lift_head",
+   "rig": "slide"
+  }
+ },
+ "roofInner": 1.896,
+ "triangles": 51369,
+ "wheelPos": [
+  [
+   -0.85,
+   0.386,
+   -1.74
+  ],
+  [
+   0.85,
+   0.386,
+   -1.74
+  ],
+  [
+   -0.755,
+   0.386,
+   1.74
+  ],
+  [
+   0.755,
+   0.386,
+   1.74
+  ]
+ ],
+ "wheelRadius": 0.386
+}

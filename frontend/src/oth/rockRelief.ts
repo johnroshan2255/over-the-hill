@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 /**
  * ROCK RELIEF (HIGH / ULTRA on PCs and laptops — `tier.rockRelief`): the user's reference — a rock's surface CRUMPLED
  * into small sharp creases and chipped facets that the sun picks out; only the light changes, the rock keeps its
@@ -11,7 +12,7 @@
  * rock and scree (Terrain.ts) and the boulders (Rocks.ts); needs ATMOS_GLSL (uNoise) before it.
  */
 /** `?relieffine=0` (the A/B): the fine creases' read on every relief pixel, as before 2026-11-16. */
-const FINE_ALWAYS = typeof location !== 'undefined' && new URLSearchParams(location.search).get('relieffine') === '0'
+const FINE_ALWAYS = typeof location !== 'undefined' && urlParams().get('relieffine') === '0'
 
 export const ROCK_RELIEF_GLSL = /* glsl */ `
 ${FINE_ALWAYS ? '#define RELIEF_FINE_ALWAYS' : ''}

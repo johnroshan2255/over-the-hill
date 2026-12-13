@@ -7,6 +7,7 @@ import { group, Groups, PhysicsWorld } from '../src/physics/PhysicsWorld'
 import { TruckSim, type Controls, type TruckTune } from '../src/gameplay/vehicle/VehicleSim'
 import { SPECS } from '../src/gameplay/vehicle/specs'
 import CARS from '../src/gameplay/vehicle/cars.json'
+import WRECKER from '../src/gameplay/vehicle/wrecker.json'
 import { resolveSpec, type VehicleSpec } from '../src/gameplay/vehicle/drivetrain/spec'
 import { Surf, type SurfaceMix } from '../src/gameplay/vehicle/drivetrain/tyre'
 
@@ -26,6 +27,8 @@ const MODELS: Record<string, { wheelPos: [number, number, number][]; wheelRadius
   g500: { wheelPos: [[-0.918, 0.483, -1.448], [0.918, 0.482, -1.448], [-0.914, 0.482, 1.448], [0.914, 0.482, 1.448]], wheelRadius: 0.482, half: { x: 1.1, y: 0.96, z: 2.34 } },
   e30: { wheelPos: [[-0.719, 0.3, -1.285], [0.719, 0.3, -1.285], [-0.719, 0.3, 1.285], [0.719, 0.3, 1.285]], wheelRadius: 0.3, half: { x: 0.857, y: 0.605, z: 2.159 } },
   van: { wheelPos: [[-0.591, 0.255, -0.92], [0.601, 0.255, -0.92], [-0.6, 0.255, 0.92], [0.59, 0.255, 0.92]], wheelRadius: 0.255, half: { x: 0.817, y: 0.739, z: 1.689 } },
+  // (the garages' wrecker: scripts/oth/wrecker.py writes its measures — docs/WRECKER.md)
+  wrecker: { wheelPos: WRECKER.wheelPos as [number, number, number][], wheelRadius: WRECKER.wheelRadius, half: WRECKER.half },
 }
 
 /** Ground, with an optional ramp rising toward −Z from z = −4. */
@@ -68,6 +71,7 @@ function run(p: PhysicsWorld, t: TruckSim, seconds: number, ctl: Partial<Control
 const deg = (r: number) => (r * 180) / Math.PI
 /** Hottest tread surface of the car (°C, Drivetrain TYRE). */
 const hottest = (s: TruckSim) => Math.max(...s.drivetrain!.treadT)
+const treads = (s: TruckSim) => s.drivetrain!.treadT.map((x) => x.toFixed(0)).join(" ")
 /** The foot brake the game applies with both pedals (Car BURN_BRAKE: W + S / the touch brake-stand). */
 const BURN_BRAKE = 0.75
 function turned(s: TruckSim): { step: () => void; total: () => number } {
@@ -75,7 +79,8 @@ function turned(s: TruckSim): { step: () => void; total: () => number } {
   return { step: () => { let d = s.heading - prev; d = Math.atan2(Math.sin(d), Math.cos(d)); sum += d; prev = s.heading }, total: () => sum }
 }
 
-for (const id of Object.keys(SPECS) as (keyof typeof SPECS)[]) {
+// (CARS=a,b: those cars only — as upfeel.test.ts)
+for (const id of (process.env.CARS ? process.env.CARS.split(',') : Object.keys(SPECS)) as (keyof typeof SPECS)[]) {
   const spec = SPECS[id]
   const RS = resolveSpec(spec, MODELS[id])
   const red = RS.power.wRedline * 30 / Math.PI
@@ -133,6 +138,7 @@ for (const id of Object.keys(SPECS) as (keyof typeof SPECS)[]) {
     })
     const top = t.speed * 3.6
     const pub = spec.published ?? {}
+    console.log(`TOP   ${id}: ${top.toFixed(0)} km/h flat out after 80 s (${D.gearLabel}, ${D.rpm.toFixed(0)} rpm), 0–100 ${Number.isNaN(t100) ? 'never' : t100.toFixed(1) + ' s'}`)
     if (pub.zeroTo100) check(`${id}: 0–100 km/h within 15 % of the published ${pub.zeroTo100} s`, Math.abs(t100 / pub.zeroTo100 - 1) < 0.15, `${t100.toFixed(1)} s`)
     if (pub.topSpeed) check(`${id}: top speed within 10 % of the published ${pub.topSpeed} km/h`, Math.abs(top / pub.topSpeed - 1) < 0.1, `${top.toFixed(0)} km/h in ${D.gearLabel} at ${D.rpm.toFixed(0)} rpm`)
     check(`${id}: never past the redline (${red.toFixed(0)} rpm)`, maxRpm < red * 1.03, `max ${maxRpm.toFixed(0)} rpm`)
@@ -298,7 +304,7 @@ for (const id of Object.keys(SPECS) as (keyof typeof SPECS)[]) {
     }
     lat.sort((a, b) => a - b)
     const g50 = lat[lat.length >> 1] / 9.81
-    check(`${id}: 30 s cornering at its limit (${g50.toFixed(2)} g) only warms the tyres (< 110 °C, no fire)`, g50 > 0.6 && hot < 110 && !t.drivetrain!.burning, `${hot.toFixed(0)} °C`)
+    check(`${id}: 30 s cornering at its limit (${g50.toFixed(2)} g) only warms the tyres (< 110 °C, no fire)`, g50 > 0.6 && hot < 110 && !t.drivetrain!.burning, `${hot.toFixed(0)} °C; FL FR RL RR at the end ${treads(t)}`)
     p.dispose()
   }
   {

@@ -30,6 +30,11 @@ export interface AxleSpec {
   /** THE COMPOUND (the garage's tyres — gameplay/vehicle/upgrades.ts): × the tyre's grip [on the road, off it] — the
    *  car's own tread kept, a better rubber on it. Default [1, 1]. */
   grip?: [number, number]
+  /** TWIN TYRES each side (a dually's rear — the wrecker, 2026-12-12): gripping and spinning as one wheel, but two
+   *  tyres' rubber to heat — their heat capacity and cooling doubled (Drivetrain.thermal); without it the wrecker's
+   *  outer rear reached 168 °C in the suite's 30 s at the limit, 101 °C with it. Their spin inertia is the one wheel's
+   *  (doubled, the low-range crawl's assist stalled on a 35° slope). */
+  twin?: boolean
 }
 
 export interface VehicleSpec {
@@ -154,6 +159,8 @@ export interface ResolvedAxle {
   grip: [number, number]
   /** Wheel spin inertia (kg·m²). */
   inertia: number
+  /** Twin tyres each side (AxleSpec `twin`): two tyres' heat capacity and cooling. */
+  twin: boolean
   /** Anti-roll bar rate (N/m of left-right travel difference). */
   arb: number
   /** Axle position along the car (m) and track (m). */
@@ -260,6 +267,7 @@ export function resolveSpec(spec: VehicleSpec, geo: ChassisGeometry): Resolved {
       brake: a.brake ?? 'disc',
       grip: a.grip ?? [1, 1],
       inertia: 0.6 * mw * r * r,
+      twin: !!a.twin,
       arb: 0,
       z: axleZ[i],
       track: track[i],

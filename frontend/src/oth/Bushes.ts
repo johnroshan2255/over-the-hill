@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 import { parklandOf } from './Trees'
@@ -369,11 +370,11 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
   // flanks, thinner up the hills and gone by 600 m, none on a slope a bush couldn't hold, on a road, in a lake or in
   // the snow; and a hedge of them along both verges of every road. A 13 m grid, each cell on its own seed (nothing in
   // the box moves; most cells turned away by the noise before the ground is asked). ?obush=0: none (the A/B).
-  if (part !== 'box' && map.play > map.half + 100 && new URLSearchParams(location.search).get('obush') !== '0') {
+  if (part !== 'box' && map.play > map.half + 100 && urlParams().get('obush') !== '0') {
     const GO = 13, ho = map.play - 60, hb = map.half - 50, sn = map.meta.outland?.snow
     // (2026-11-17 — the outland as the valley: half the valley's bushes / km² out there; now as many — the thickets
     //  fuller and the open country's scatter thicker. ?oveg=0: as it was)
-    const OVEG = new URLSearchParams(location.search).get('oveg') !== '0'
+    const OVEG = urlParams().get('oveg') !== '0'
     const vn = (x: number, z: number, c: number, salt: number) => {
       const fx = x / c, fz = z / c, ix = Math.floor(fx), iz = Math.floor(fz), u0 = fx - ix, w0 = fz - iz, u = u0 * u0 * (3 - 2 * u0), w = w0 * w0 * (3 - 2 * w0)
       const h = (a: number, b: number) => cellSeed(a, b, salt) / 4294967296

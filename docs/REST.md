@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §000000 below (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §00000000 below (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,111 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 0000000000 · UNDER 20 MB, THE DEVELOPER'S TOOLS OFF IN PRODUCTION (2026-12-13, evening — committed with the wrecker, Hank, the wetlands)
+
+- **The download to `gameplayStart` 22.12 → 19.85 MB gzipped** (`cgdownload.mjs` on a `build:test` copy — it needs `?sdk=1`): the character's and the clip files' rotation keys as normalized shorts (`scripts/oth/animquant.mjs` — run it again after any Blender export of them; `Character.ts floats` reads both; 0.97 → 0.52 MB), the tyre loops MP3 (the loop trimmed past the encoder's silence — `Audio.ts loopOf`), the wind bed q1, the announcer's lines and the ambience beds 5 s after the sound begins. The plane loaded after the start was TRIED and dropped: its compile froze play 3.5–4 s (`_planelate.mjs`). Left: the first visit's title load (~16 s on the laptop: the map's preparation 8.6 s, the shaders 4.9 s), the box's slow route to India (Cloudflare 6–7 MB/s against it).
+- **`src/devtools.ts` — `DEV_TOOLS`**: on under `npm run dev` and in `npm run build:test` (`--mode devtools`, `.env.devtools`), OFF in a plain `vite build` (the box, CrazyGames). Off: every URL parameter ignored but `disableChat` (`urlParams()` — every reader goes through it), no AUTOPILOT (O, the wheel, its button, the help line), FREE CAMERA (Shift V), BUILD (B), TIME / WEATHER (G, Shift G, K, [ ], solo's T — T stays SAY in co-op), CAMP (C), no felling / mining in co-op. **The harnesses that pass URL parameters want `npm run build:test`** on the preview (or the dev server). `devtoolscheck.mjs`: the production build in play — the wheel, the parameters ignored.
+
+## 000000000 · THE UPGRADES CHECKED, THE HEALTH PAGE, THE GAME ON THE BOX (2026-12-13, later)
+
+- **Upgrades, every car × every part × every level** (`npm run test:upfeel`, VERBOSE=1): 372 checks, 0 failures, 22 cars,
+  221 s — each level better than the one below at what it is for (engine / gearbox: a 20 s drag; tyres: dirt cornering
+  g; suspension: jolts + air on rough dirt; brakes: 100 → 0; lockers: a cross-axle climb on ice). Averages stock → L1 /
+  L2 / L3: engine +2.6 / 5.1 / 8.1 % ground in 20 s (top speed ~+10 %); tyres +8.7 / 18.8 / 31.6 % grip; brakes 16 / 22 /
+  24 % shorter; suspension's jolts roughly halved at max; lockers turn 2–20 m up a 12° ice climb into 90–110 m. Three cars'
+  TOP speed does not move with the engine (Powerline, Woodbox, Eighty-Eight: on the limiter in top gear — they gain
+  pull, not speed). `npm run test:upgrades` passes. The drivetrain test prints each car's top speed (`TOP` lines).
+- **Top speeds** (the sim, flat out 80 s): 104 (Powerline) … 226 km/h (e30) — far above Over the Hill's ~27–36 km/h
+  caps; the user looked at a slower plan and decided to KEEP them.
+- **The health page** (committed 3311e5c, deployed through `main`): backend/README.md «The health page» —
+  `/health`, `/api/health/*`, `/healthz`, `/readyz`, `/monitor`; signed in with OVERHILL_ADMIN (on the box in
+  /etc/beyondtheridge.env — `ssh btr sudo grep OVERHILL_ADMIN /etc/beyondtheridge.env`).
+- **The game served from the box for testing**: https://139-99-97-108.sslip.io/ — Caddy's `handle` serves
+  /srv/beyondtheridge/web (the production build of the working tree, uncommitted work in it); the box's old Caddyfile
+  kept at /etc/caddy/Caddyfile.before-web. To update: `npx vite build`, dist/ → web/. Bandwidth (~22 MB a new player)
+  is the limit, not the box. CrazyGames stays the plan for launch.
+
+## 00000000 · REAL WATER, ISLAND TREES, 4 GB CHROMEBOOKS — AND EVERYTHING CHECKED AGAIN (2026-12-13, on the Windows laptop — NOT committed)
+
+The user (from the game, mid-build): *"see its not water, just blue color with white border … each watery place must be
+in a basin … add actual water"*; then *"do all … check memory leak and fps drop in all places … reduce RAM usage so that
+a 4 GB RAM Chromebook can play this in ULTRA; if water costs more reduce it to 20 % or 15 % … in the land between those
+watery places add trees so that I can use the winch to escape … all working on solo, co-op … at least 40 fps"*.
+
+- **REAL WATER IN BASINS** (docs/PLAN_wetland.md «Real water in basins»): the pools DUG into the heights at load, a
+  level water SHEET in them (the game's pond water, its own cheap look, 1 km tiles drawn within 1.2 km — past it the
+  beds painted the water's teal), the banks raised round them, the level kept where it's drawn (`MapData.wetLevel`:
+  the tyres, the placers, the parachute, the swimmer). No water on any road (0 of 57 576 points), no place wet.
+- **THE SHARE CUT to ~19 %** of the low country (`share 0.75`; water + clay 9.5 %) — the cost asked for it.
+- **TREES ON THE ISLANDS** (`Trees.ts wetIsleTrees`): birch, aspen, oak, a spruce now and then, between the pools,
+  never in the water — a winch's knot by a stuck car. (An edge tile's ±1e9 bounds hung the outland's placing once:
+  held to the play area.)
+- **The cost**: ULTRA within noise to +0.22 ms in the wetland views, +0.32 at the spawn's view over them; the phone
+  profile within its noise; the heap +5 MB, the GPU +7 MB; the load ~0.9 s once in the worker.
+- **4 GB CHROMEBOOKS** (docs/PERF.md 2026-12-13): **no leak** (`ramtotal.mjs`: ten places twice, heap 496 → 497 MB);
+  the ground cache's atlas held to 512 on any machine of ≤ 4 GB whatever the level picked (−114 MB of shared memory,
+  `quality.ts smallMemory`, `?mem=4`); the wetland levels sparse; the scene's walk skips settled hidden subtrees
+  (−1.5 … −1.7 ms a frame at CPU 3×, the same picture, `?skiphid=0`); the horizon's slices sized to the frame.
+  **40 fps at ULTRA is NOT reached** on the stand-in (production, CPU 3×): 30.8 fps standing, 18.8 driving (were 29.8 /
+  17.0) — the CPU's frame (physics, the draws, the scene); what it would take is in PERF.md — a project, the user's
+  go-ahead, and a real Chromebook's numbers first (`?benchmark=1` on it).
+
+**Checked** (everything against the dev server; co-op each against a fresh local release server — `coopsuite.sh`):
+`npm test` (wire 186/186), `tsc`; SOLO — `hanktest` 37, `wreckertest` 36, `fueltest` 18, `chutetest` 26,
+`menucheck` 17, `newgame` 14, `introcheck` (all pass), `garagetest` 18, `solorace` 22, `cratecheck` 21,
+`callcar` 15, `edgecheck`, `planetest`, `knollpad`, `wetdrive` (the e30 bogs, the offroader and the powerline wade
+and back out), `wetshots` (the census); CO-OP — `coopwet` 6, `coophank` 22, `coopwrecker` 25, `coopfuel` 8,
+`coopchute` 20, `towtest` 23, `winchtest` 18, `coopdoor` 34, `coopvanish` 3, `coophost` 15, `coopsession` 32,
+`coopgarage` 17, `coopcrate` 15, `coopkeepdamage` 6, `damagenextday` 10, `coopram4` 26 (it failed on the committed
+code), `coopram` / `compram` all but the frame mark while two cars are held together (as on the committed code). The
+scene skip's own re-run: `npm test`, `garagetest`, `wreckertest`, `hanktest`, `menucheck`, `chutetest`, `coophank`,
+`coopgarage`, `coopwet`, `coopwrecker`, `damagenextday` — all pass. No server panics.
+**Harnesses fitted** (the game unchanged): `garagetest` counts the scene after the car settles at the shop (the
+airstrip's things went a frame later); `introcheck` without the LOOK list (gone since 2026-12-10, "shorten Hank's
+speech") and its continued game marked CONTINUE as the title does; `coopram` / `coopram4` / `compram` find a spot with
+no tree within 9 m from the trees' own list, up to 800 m out (the physics holds only the trees near the car — Ravi's
+car was set down on a trunk). `filmstart.mjs` needs Python — none on this laptop (the film is off for players).
+**New tools**: `ramtotal.mjs`, `cbfps.mjs`, `cpuprof.mjs` (`CALLERS=`), `Renderer.texList()`; `memmap.mjs` on Windows.
+
+**Left, in order:** the user's eye on the water and the islands; commit (with the wrecker — the other session's files
+as before); deploy the server first (`hank` 86 / 113), then the client; the CrazyGames zip from that commit; the
+Chromebook's 40 fps — a real device's numbers, then the renderer / physics project (PERF.md).
+
+## 0000000 · CALL HANK, NO GARAGE IN THE MENUS, AND THE WETLANDS (2026-12-12 → 13, on the Windows laptop — NOT committed)
+
+Two pieces, both BUILT solo and co-op, both checked, neither committed (the user's call — and with the other session's
+WRECKER, which Hank drives: docs/WRECKER.md; commit them together). **DEPLOY THE SERVER FIRST**: `hank` is on the wire
+(86 / 113).
+
+- **CALL HANK** (docs/PLAN_hank.md): no GARAGE in the pause menu, the title's garage sells no kit, the wheel's KIT only
+  uses one; ≥ 500 m from a garage the wheel offers CALL HANK — the wrecker driven to you along the GPS's route from out
+  of view, Hank at your bonnet: repair, fill, kit, can at the garage's prices; a burnt-out car towed to the garage.
+  Co-op: `HankGhost`. `hanktest.mjs` 37/37, `coophank.mjs` 22/22, `menucheck.mjs`; its cost in PLAN_hank.md's table.
+- **THE WETLANDS** (docs/PLAN_wetland.md — the user: "remove the dirt road and its texture … some places land and some
+  watery … in the lower areas … 30 % … if users get stuck, others with powerful cars can help"; their choice: the mud
+  only, every road kept): ~30 % of the low country, valley and outland — teal water round grass islands, a red clay
+  bank, a white line, reeds; never on rock, the roads, the places, the lakes' shores, the edge. A road car bogs, a 4 × 4
+  wades, a winch pulls you out. The brown mud, the mires, the Bog's mud GONE. `?wet=0` the A/B.
+
+**Checked:** `npm test`, `test:wire` (186), `tsc`; `wetshots.mjs` (the census + shots against the user's four pictures),
+`wetdrive.mjs`, `coopwet.mjs` 6/6; `hanktest`, `cratecheck`, `firstminute`, `solorace` 22/22; the WHOLE CO-OP SUITE
+(`coopsuite.sh`, now with `coopwet`) — every test passes but the two that fail on the committed code too (`coopram`'s
+frame mark while two cars are held together, `coopram4`'s thrown car and heap) — what failed on the way and why:
+- `coopsession`, `coophost`, `coopstrangers`, `coop` once each in a full run, all passing alone (`coophost` twice):
+  timing with four tabs loading at once — the spots round the host are dry (0.00 mud);
+- `coopall` 276/287 — its 11 one chain: the public convoy left Pia's car held, so she missed the drop race after it
+  (the same convoy flake as §000000's 4); the public convoy + drop race alone: every check good;
+- HARNESSES fitted to the wetlands (the game unchanged): `towtest` looked for 120 m of flat, open, treeless ground in the
+  valley — all of it is wetland now: it searches the whole map, dry ground only (and repairs and fills the three cars
+  before its hill); `coopwet`'s spot: 30 m of water ahead, dry and level 6–36 m behind, no boulder on the way; `solorace`
+  starts on the start's road (a new game's knoll is off every road — no race offered there, wetlands or not).
+
+**The cost:** nothing a frame — `abq.mjs "|wet=0"` (interleaved, the views `wet` / `wetair` / `wetfar` / `spawn`): see
+docs/PLAN_wetland.md «The cost». The load: ~0.4 s once at a cold preparation (kept by `prepCache` after).
+
+**Left, in order:** the user's eye on it; commit (with the wrecker); deploy the server, then the client; the CrazyGames
+zip rebuilt from that commit.
 
 ## 000000 · PETROL, THE PARACHUTE AND THE CO-OP FIXES — docs/PLAN_fuel_chute.md BUILT (2026-12-12, on the Windows laptop)
 

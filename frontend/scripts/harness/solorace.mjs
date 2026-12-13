@@ -24,6 +24,10 @@ const errs = []
 p.on('pageerror', (e) => { if (!/AudioContext/.test(e.message)) errs.push(e.message) })
 await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=${process.env.TIER || 'low'}&dpr=fixed&time=0&hour=12&weather=clear&sound=0&save=0&tips=0&tour=0`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready, { timeout: 240000, polling: 500 })
+// (on the start's road — a new game begins on the ridge's knoll (start.ts, since 2026-12-09), off every road: a route from
+//  there opens with a slow leg down off it, and every race's average fell under the race's floor — nothing offered there;
+//  in play the offers wait till you're on a road)
+await p.evaluate(() => { const o = window.__oth, m = o.world.map, P = o.car.pos; let best = null, bd = 1e9; for (const L of m.meta.trails.lines) for (const [x, z] of L) { const d = Math.hypot(x - P.x, z - P.z); if (d > 150 && d < bd) { bd = d; best = [x, z] } } o.car.physics.follow(best[0], best[1]); o.car.placeAt(best[0], best[1], 0) })
 await sleep(3000)
 const st = () => p.evaluate(() => { const s = window.__oth.soloRace.state; return s ? { ...s } : null })
 const card = () => p.evaluate(() => { const c = [...document.querySelectorAll('.oth-event:not(.oth-pump)')].find((e) => e.classList.contains('on')); return c ? { title: c.querySelector('b').textContent, where: c.querySelector('small').textContent, line: c.querySelector('span').textContent, clock: c.querySelector('em').textContent, offer: c.classList.contains('offer') } : null })

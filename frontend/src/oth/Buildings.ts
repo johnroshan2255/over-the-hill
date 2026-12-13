@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import { asset } from '../paths'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
@@ -28,7 +29,7 @@ export function loadPlaces(atmos: Atmosphere, shadow: TerrainShadow, farGrid: GF
     const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).loadAsync(placesUrl)
     const parts = gltfParts(gltf, new Set(Object.keys(PLACES_META.buildings).flatMap((n) => [n, `${n}${FAR}`])))
     // (?zeps=: the parts kept for a harness to scan — zfightmodels.mjs)
-    if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('zeps')) ((globalThis as { __othModels?: Record<string, unknown> }).__othModels ??= {}).places = { parts, ms: 0 }
+    if (typeof location !== 'undefined' && urlParams().has('zeps')) ((globalThis as { __othModels?: Record<string, unknown> }).__othModels ??= {}).places = { parts, ms: 0 }
     const mats: Places['mats'] = {}
     await Promise.all(Object.entries(PLACES_META.materials).map(async ([name, d]) => { mats[name] = await kitMaterial(d, atmos, shadow, farGrid, { VCOL_FULL: '' }) }))
     return { parts, mats }

@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
 import { PAINT_GLSL } from './paint'
@@ -9,7 +10,7 @@ import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { separateCoplanar } from './coplanar'
 
 /** ?coplanar=0: the builder's pieces left in one plane where they lie (the A/B — coplanar.ts) */
-const COPLANAR = typeof location === 'undefined' || new URLSearchParams(location.search).get('coplanar') !== '0'
+const COPLANAR = typeof location === 'undefined' || urlParams().get('coplanar') !== '0'
 
 /**
  * BRIDGES — Over-the-Hill plank bridges where the tracks cross the river (scripts/oth/terrain.py places them, the

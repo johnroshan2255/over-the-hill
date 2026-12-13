@@ -96,25 +96,16 @@ const waitList = async (first) => {
 const mouse = async (dx, dy) => { const x0 = 640, y0 = 360; await p.mouse.move(x0, y0); for (let k = 1; k <= 12; k++) { await p.mouse.move(x0 + (dx * k) / 12, y0 + (dy * k) / 12); await sleep(16) } await sleep(150) }
 const ticked = async () => (await step())?.list.map((i) => `${i.done ? '☑' : '☐'} ${i.label}`).join(' · ')
 const listGone = async () => { for (let k = 0; k < 40; k++) { const s = await step(); if (!s || !s.list.length) return true; await sleep(150) } return false }
-// the LOOK list
-let L = await waitList('Look left')
-check(!!L, 'the LOOK list up: ' + (L?.list.map((i) => i.label).join(' · ') ?? '—'))
-await shot('3_look')
-// (never held back: W drives the car while the list is up)
+// (no LOOK list since 2026-12-10 — the user: "shorten Hank's speech"; the camera learnt by using it — Tour.ts script)
+// (never held back: W drives the car while the first list is up)
+let L = await waitList('Drive')
 const sp0 = await p.evaluate(() => Math.abs(window.__oth.car.sim.speed))
 await p.keyboard.down('KeyW'); await sleep(1200); await p.keyboard.up('KeyW')
 const sp1 = await p.evaluate(() => Math.abs(window.__oth.car.sim.speed))
 check(sp1 > sp0 + 1, `the game never held back: W drives while the list is up (${sp0.toFixed(1)} → ${sp1.toFixed(1)} m/s)`)
 await p.keyboard.down('KeyS'); await sleep(1500); await p.keyboard.up('KeyS')
-await mouse(-220, 0); await mouse(220, 0); await mouse(220, 0); await mouse(-220, 0)
-await mouse(0, -120); await mouse(0, 120); await mouse(0, 120); await mouse(0, -120)
-await p.mouse.move(640, 360)
-await p.mouse.wheel({ deltaY: -120 }); await sleep(200); await p.mouse.wheel({ deltaY: 120 }); await sleep(300)
-console.log('   ', await ticked())
-await shot('4_look_done')
-check(await listGone(), 'every LOOK item ticked — the list away')
 // the DRIVE list
-L = await waitList('Drive')
+L = (await step())?.list.length ? await step() : await waitList('Drive')
 check(!!L, 'the DRIVE list up: ' + (L?.list.map((i) => i.label).join(' · ') ?? '—'))
 await shot('5_drive')
 await p.keyboard.down('KeyW'); await sleep(1400); await p.keyboard.up('KeyW')
@@ -138,6 +129,9 @@ check(!end.open && end.fresh && end.mark === 'done', `the quest given — "${end
 
 // ---- 3 CONTINUED: no film, no helper
 await sleep(2500) // (the autosave)
+// (CONTINUE as the title's button marks it — save.ts setContinue: the game loaded, not a new one; ?intro=1 plays the film
+//  in any game that isn't continued since the film went off for players, 2026-12-10)
+await p.evaluate(() => { window.__oth.save?.(); sessionStorage.setItem('overhill.continue', '1') })
 await p.goto(URL, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 600000, polling: 300 })
 await sleep(2500)

@@ -23,6 +23,7 @@ import { vehicleDef } from '../gameplay/vehicle/catalogue'
 import { CYCLE } from './Climb'
 import type { PlaneCopy } from './Plane'
 import { CHUTE, ChuteRig } from './Chute'
+import { urlParams } from '../devtools'
 
 /** A blow told of their car (`dent`), done to the copy we draw: a crash, a round, a hard landing, its going up, the repair. */
 function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy: number, dz: number, dv: number, kind: DentKind): void {
@@ -147,7 +148,7 @@ const newShove = (): Shove => ({ sx: 0, sz: 0, cx: 0, cz: 0, sent: 0, on: false,
  *  (its brakes on), along them rolling (driven); its turn, eased away (s) */
 const PUSH_SLIDE = 6.5, PUSH_STOOD = 5, PUSH_ROLL = 1.2, PUSH_SPIN = 0.45
 /** `?push=0`: another's car a wall to ours, as before 2026-12-11 (the A/B) */
-export const PUSH_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('push') !== '0'
+export const PUSH_ON = typeof location === 'undefined' || urlParams().get('push') !== '0'
 
 /** A car someone can sit in, as drawn here: where it is, its doors, its seats. */
 export interface SeatHost { car: SeatCar; seats: SeatSpot[]; speed: number; id: string; half: { x: number; z: number }; roof?: number }
@@ -239,6 +240,11 @@ export class Remotes {
     const a = this.avatars.get(sid), m = a?.car.model
     if (!a || !m || !a.car.root.userData.on) return null
     return { root: a.car.root, dims: m, name: `${a.r.name}'s` }
+  }
+  /** THE WRECKER (Wrecker.ts): a player's car itself as drawn here — its rig posed, a lift under it; null if not drawn. */
+  carOf(sid: number): RemoteCar | null {
+    const a = this.avatars.get(sid)
+    return a && a.car.model && a.car.root.userData.on ? a.car : null
   }
   /** A player's walker (on foot, drawn), for the hook in their hand. */
   walker(sid: number): Character | null { const h = this.avatars.get(sid)?.hero; return h?.visible ? h : null }

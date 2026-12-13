@@ -1,3 +1,4 @@
+import { urlParams } from '../../devtools'
 import * as pc from 'playcanvas'
 
 /**
@@ -43,7 +44,7 @@ export const depth = {
 const exact = new WeakMap<pc.Mat4, [number, number]>()
 
 export function initDepth(device: pc.GraphicsDevice): void {
-  depth.reversed = new URLSearchParams(location.search).get('revz') !== '0'
+  depth.reversed = urlParams().get('revz') !== '0'
   ;(window as unknown as { __othDepth: typeof depth }).__othDepth = depth
   if (!depth.reversed) { depth.buffer = 'standard'; return }
   const wgpu = (device as unknown as { wgpu?: GPUDevice }).wgpu

@@ -3,6 +3,7 @@ import { lodEye } from './LodEye'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
 import type { MapData } from './MapData'
 import { ROAD_REACH, ROAD_STEP } from './mapPrep'
+import { WET_A_GLSL } from './wet'
 import { PATH_HW, PATH_REACH } from './paths'
 import { PAINT_GLSL } from './paint'
 import { NFAR_DECL, OCROP_GLSL, OCROP_HI, OCROP_LO, OCROP_MAX, ocropDefines } from './ocrop'
@@ -13,9 +14,10 @@ import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { gameParams } from '../settings'
 import { GroundCache } from './GroundCache'
 import { createPaveTexture, PAVE_FRAME_GLSL } from './paveTex'
+import { urlParams } from '../devtools'
 
 /** ?zones=0: the outland's boulder field, bog and flower meadows unpainted (the A/B). */
-const ZONES_ON = () => new URLSearchParams(location.search).get('zones') !== '0'
+const ZONES_ON = () => urlParams().get('zones') !== '0'
 
 /** The paving's texture (paveTex.ts): made once, shared by every world. */
 let paveTex: GFX.DataTexture | null = null
@@ -132,12 +134,9 @@ export class Terrain {
       // (the outland's bog — x, z, reach — and its flower meadows, up to three)
       // (?zones=0: no boulder field's bed, bog or flower meadows painted — the A/B)
       uStony: { value: (() => { const Z = ZONES_ON() ? map.meta.outland?.zones?.find((q) => q.kind === 'rocks') : undefined; return Z ? new GFX.Vector4(Z.x, Z.z, Z.r * 1.12, 0) : new GFX.Vector4(0, 0, 0, 0) })() },
-      // (the MIRES on the outland's roads — MapData.findMires: x, z, radius; twelve vec4s, no arrays in the gfx layer)
       // (the look, round 6 — the Wardens' trodden PATHS and COURTS, Grass.setFloors' grid: the ground cache's bake paints
       //  them as earth; setFloors)
       uFloors: { value: new GFX.DataTexture(new Float32Array(18), 1, 18, GFX.RedFormat, GFX.FloatType) }, uFloorGrid: { value: new GFX.Vector4(0, 48, 0, 0) },
-      ...Object.fromEntries(Array.from({ length: 12 }, (_, k) => { const M = map.mires[k]; return [`uMire${k}`, { value: M ? new GFX.Vector4(M.x, M.z, M.r, 0) : new GFX.Vector4(0, 0, 0, 0) }] })),
-      uBog: { value: (() => { const Z = ZONES_ON() ? map.meta.outland?.zones?.find((q) => q.kind === 'bog') : undefined; return Z ? new GFX.Vector4(Z.x, Z.z, Z.r, 0) : new GFX.Vector4(0, 0, 0, 0) })() },
       // (2026-11-12, docs/NEXT_outland.md §2 "flowers": five more than wilds.py's three — MORE_MEADOWS, by the lakes
       //  and on the shoulders; ?meadows=0: the three)
       ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map((k) => { const M = ZONES_ON() && map.meta.outland?.meadows ? [...map.meta.outland.meadows.slice(0, 3), ...(gameParams().get('meadows') === '0' ? [] : MORE_MEADOWS)][k] : undefined; return [`uMeadow${k}`, { value: M ? new GFX.Vector4(M.x, M.z, M.r, 0) : new GFX.Vector4(0, 0, 0, 0) }] })),
@@ -505,6 +504,9 @@ float outlandBare(vec4 nf, vec4 mid) {
   return smoothstep(OBARE_T, OBARE_T + 0.12, nf.b + (mid.g - 0.5) * 0.3 + (mid.b - 0.5) * 0.15);
 #endif
 }
+// (the last outlandMask's wetland zone, 0 … 1 — the world grid's A below WET_A: mapPrep.wetlands; read after it)
+float gWetO = 0.0;
+${WET_A_GLSL}
 vec4 outlandMask(vec2 xz, float steep, float h, vec4 big, vec4 mid) {
   float rock = smoothstep(0.1, 0.24, steep + (big.b - 0.5) * 0.12) + smoothstep(700.0, 1100.0, h) * smoothstep(0.04, 0.14, steep);
   float forest = smoothstep(0.52, 0.62, big.r + mid.g * 0.25) * (1.0 - smoothstep(560.0, 820.0, h + (mid.r - 0.5) * 160.0));
@@ -520,8 +522,10 @@ vec4 outlandMask(vec2 xz, float steep, float h, vec4 big, vec4 mid) {
   //  the gold and the green BY THE LAND — sunny faces, rises and slopes gold, hollows green — baked at load into the
   //  world grid's normals' A, soft about 0.5 (mapPrep.outlandDryness; the box's mask the same, landDryness); still 30 %
   //  gold. The same fetch as the bare patches'; ?landdry=0 the noise as it was)
+  // (THE WETLANDS share the channel — mapPrep.WET_A: above it the dryness, below it the wetness; gWetO the latter)
+  gWetO = clamp(1.0 - nf.a / WET_A, 0.0, 1.0);
 #ifdef OTH_LANDDRY
-  return vec4(clamp(rock, 0.0, 1.0), smoothstep(0.44, 0.56, nf.a), 0.0, forest);
+  return vec4(clamp(rock, 0.0, 1.0), smoothstep(0.44, 0.56, (nf.a - WET_A) / (1.0 - WET_A)), 0.0, forest);
 #else
   return vec4(clamp(rock, 0.0, 1.0), smoothstep(0.525, 0.645, big.g), 0.0, forest);
 #endif
@@ -549,8 +553,27 @@ float lakeDepth(vec2 xz, float h) {
 }
 // THE OUTLAND'S BOG and its FLOWER MEADOWS (meta.outland.zones / meadows — what mud.bin's two channels hold inside the
 // box): the mud thick at the bog's middle, broken by the paint's noise; the flowers in patches inside each meadow
-uniform vec4 uBog; uniform vec4 uStony; uniform vec4 uMeadow0; uniform vec4 uMeadow1; uniform vec4 uMeadow2; uniform vec4 uMeadow3; uniform vec4 uMeadow4; uniform vec4 uMeadow5; uniform vec4 uMeadow6; uniform vec4 uMeadow7;
-float bogMud(vec2 xz, float n) { if (uBog.z <= 0.0) return 0.0; float d = distance(xz, uBog.xy) / uBog.z; return d < 1.0 ? clamp((1.0 - d * d) * (0.45 + 1.1 * n), 0.0, 1.0) : 0.0; }
+uniform vec4 uStony; uniform vec4 uMeadow0; uniform vec4 uMeadow1; uniform vec4 uMeadow2; uniform vec4 uMeadow3; uniform vec4 uMeadow4; uniform vec4 uMeadow5; uniform vec4 uMeadow6; uniform vec4 uMeadow7;
+// THE WETLANDS' SHAPE (2026-12-12 — docs/PLAN_wetland.md, the user's four pictures): the zone (0 … 1 — mapPrep.wetlands:
+// the box's mud R, the outland's gWetO) broken by two of the paint's noises (~47 m and ~13 m) into WATER — channels and
+// pools winding round grass islands, more water toward the zone's heart — and round it a BANK of wet clay, ~1–2 m.
+// x: the water (its edge ~0.3 m), y: the bank (0 … 1, the water inside it), z: the white line along the water's edge.
+// The grass's bake reads the same; MapData.wetAt is the CPU's copy (the tyres, the placers).
+// fine: the valley's box (1) — its 2 m ground dug with the 13 m islands too; the outland (0) — its 8 m ground, the 47 m
+// pools alone (wet.ts wetV; mapPrep.carveWetlands digs the same)
+// (the noise read at its own level, never a mip: the pools are DUG where the CPU's sharp copy says — a blurred read in the
+//  ground cache's coarse rings lost the islands, and painted pool over the dry ground between)
+vec4 wetShape(vec2 xz, float zone, float fine) {
+  if (zone < 0.02) return vec4(0.0);
+  // (2026-12-13 ONE MARSH, NOT PUDDLES — wet.ts wetV, the same to the digit: the zone sharpened, its heart ~70 % water)
+  float zc = smoothstep(0.1, 0.35, zone);
+  float a = textureLod(uNoise, xz * (1.0 / 188.0) + vec2(0.13, 0.71), 0.0).g;   // (wet.ts WET_TILE_OUT)
+  if (fine > 0.5) a += (textureLod(uNoise, xz * (1.0 / 47.0) + vec2(0.29, 0.47), 0.0).r - 0.5) * 0.3;   // (WET_TILE_BOX: islets)
+  float v = zc + (a - 0.5) * 3.1 - (1.0 - zc) * 0.5;
+  if (fine > 0.5 && v > 0.3) v += (textureLod(uNoise, xz * (1.0 / 13.0) + vec2(0.57, 0.29), 0.0).r - 0.5) * 0.45;
+  // (w: how deep toward the pool's heart, 0 … 1 — wet.ts wetDepth's ramp; z the white line, ~0.5 m, at the waterline)
+  return vec4(smoothstep(0.615, 0.625, v), smoothstep(0.56, 0.6, v), smoothstep(0.603, 0.61, v) * (1.0 - smoothstep(0.618, 0.628, v)), smoothstep(0.62, 0.8, v));
+}
 // (the BOULDER FIELD's bed — the zone 'rocks': bare grey stone under its boulders, whole at its middle, broken into
 //  islands of grass toward its rim)
 float stonyAt(vec2 xz, float n) { if (uStony.z <= 0.0) return 0.0; float d = distance(xz, uStony.xy) / uStony.z; return d < 1.0 ? smoothstep(0.44, 0.6, n * 0.62 + 0.78 * (1.0 - d * d)) : 0.0; }
@@ -595,27 +618,8 @@ float pathCentre(vec2 xz) {
   pathTry(d, vec3(-1.0, 1.0, 1.0), best, sg); pathTry(d, vec3(-1.0, 1.0, -1.0), best, sg); pathTry(d, vec3(-1.0, -1.0, 1.0), best, sg); pathTry(d, vec3(-1.0, -1.0, -1.0), best, sg);
   return abs(mix(mix(d.x, sg.x * d.y, t.x), mix(sg.y * d.z, sg.z * d.w, t.x), t.y)) * PATH_REACH;
 }
-// THE MIRES (MapData.findMires — 2026-11-12, the user: "dirt roads … a mixture of mud and watery, slippery places"):
-// where a road crosses a low hollow it turns to mud. mireK: how deep into a mire xz is (0 outside all twelve — most of
-// the land: twelve squared distances and out); mireMud: the mud there — whole on the road and out over its verges
-// (ragged: the paint's noise moves the edge ±1.5 m), and in WALLOWS in the grass beside it (the noise's blobs, more of
-// them toward the middle) — what mud.bin holds inside the box.
-uniform vec4 uMire0; uniform vec4 uMire1; uniform vec4 uMire2; uniform vec4 uMire3; uniform vec4 uMire4; uniform vec4 uMire5;
-uniform vec4 uMire6; uniform vec4 uMire7; uniform vec4 uMire8; uniform vec4 uMire9; uniform vec4 uMire10; uniform vec4 uMire11;
-float mireOne(vec4 M, vec2 xz) { vec2 d = xz - M.xy; return M.z > 0.0 ? max(0.0, 1.0 - dot(d, d) / (M.z * M.z)) : 0.0; }
-float mireK(vec2 xz) {
-  return max(max(max(max(mireOne(uMire0, xz), mireOne(uMire1, xz)), max(mireOne(uMire2, xz), mireOne(uMire3, xz))), max(max(mireOne(uMire4, xz), mireOne(uMire5, xz)), max(mireOne(uMire6, xz), mireOne(uMire7, xz)))),
-    max(max(mireOne(uMire8, xz), mireOne(uMire9, xz)), max(mireOne(uMire10, xz), mireOne(uMire11, xz))));
-}
-// (w: how wet the land is — uWet; in the rain a mire GROWS: its whole mud nearer its rim, out further over the verges,
-//  more wallows — 2026-12-01, docs/NEXT_outland.md §4; MapData.mudAt the same for the tyres)
-float mireMud(float k, float rd, float n, float n2, float w) {
-  float core = smoothstep(0.0, 0.35 - 0.15 * w, k);
-  float onRoad = 1.0 - smoothstep(uRoadG.z + 0.6, uRoadG.z + 4.2 + 2.5 * w, rd + (n - 0.5) * 3.0);
-  float wallow = smoothstep(0.6 - 0.12 * w, 0.7 - 0.12 * w, n2 + k * 0.2) * smoothstep(0.1, 0.5, k) * 0.9;
-  // (never over 0.78: past ~0.8 the ground takes mud for a marsh's open water — the whole road one pool)
-  return clamp(core * max(onRoad, wallow) * (0.8 + 0.4 * n), 0.0, 0.78);
-}
+// (THE MIRES — the outland roads' mud holes, mireK / mireMud — and the bog's mud, bogMud: gone 2026-12-12 with the
+//  brown mud, the wetlands in their place — wetShape, docs/PLAN_wetland.md)
 // (how much snow has FALLEN here, 0 … 1 — before the slope sheds any: the grass's bake asks this: no blade in the snow's
 //  country, on a face too steep to stay white either)
 float snowFall(vec2 xz, float h, float nBig, float nMid, float nFine, float nMid2, out float line) {
@@ -785,7 +789,7 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
     m = mix(m, mo, rim);
   }
   vec4 trailT = box ? texture(uTrail, gridUv(uInGrid, xz)) : vec4(1.0, 0.0, 0.0, 0.0); // (R the track, B A the mud, flowers)
-  if (rim > 0.0) trailT.ba = mix(trailT.ba, vec2(bogMud(xz, p.mid.r), meadowAt(xz, p.mid.b)), rim); // (the outland's bog and flower meadows)
+  if (rim > 0.0) trailT.ba = mix(trailT.ba, vec2(gWetO, meadowAt(xz, p.mid.b)), rim); // (the outland's wetlands — gWetO, its mask's — and flower meadows)
   float trail = trailT.r * 8.0;
   float thw = uTrailHW;
   // (an outland road, where it's nearer than a track of the box: the same earth, its own width)
@@ -793,8 +797,6 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   if (rd - uRoadG.z < trail - thw) { trail = rd; thw = uRoadG.z; outRoad = 1.0; }
   // (a NARROW WAY — paths.ts: the same earth, one car wide)
   { float pd = pathCentre(xz); if (pd - PATH_HW < trail - thw) { trail = pd; thw = PATH_HW; outRoad = 0.0; } }
-  // (the outland's MIRES: mud on the road and round it — ROAD_GLSL mireMud)
-  if (rim > 0.0) { float mk = mireK(xz); if (mk > 0.0) trailT.b = max(trailT.b, rim * mireMud(mk, rd, p.fine.r, texture(uNoise, xz * 0.034 + 0.21).g, uWet)); }   // (the wallows: round blotches ~15 m — the noise's G; its B is streaks)
   Ground g = groundPaint(xz, m, h, steep, p, foot, trail, thw, farG ? 0.0 : farDots); // (painted shrub dots only beyond the real bushes)
   vec3 col = g.col;
   // (a road of the outland is not one earth from end to end: grey GRAVEL as it climbs — whole by ~560 m — and darker,
@@ -865,29 +867,30 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   //  speckle of the drift's colour beyond the blades is gone; s.flower stays 0 — the ground cache's slot unused.)
   s.flower = 0.0;
   float mudA = 0.0, mudPool = 0.0;
-  if (mud > 0.01) {
-    // (2026-11-12, the user: "that brown colour thing does not look like a real one" — it was one dark brown, flat.
-    //  REAL MUD is two things: a WET core — near black-brown, glossy, churned into clods and smears — and a DRYING
-    //  rim, paler clay; and it holds WATER: long thin pools in the wheels' ruts, round ones in its dips, in any
-    //  weather — the sky in them (the puddles' pass, s.bog). The marsh, the mud holes and the outland's mires alike.)
-    mudA = smoothstep(0.1, 0.45, mud + (p.mid.r - 0.5) * 0.3);
-    float pn = texture(uNoise, xz * 0.085).g;                       // (the pools: ~12 m)
-    vec4 ch = texture(uNoise, xz * 0.47 + vec2(0.37, 0.11));        // (the churn: ~2 m)
-    float wetK = smoothstep(0.3, 0.72, mud + (pn - 0.5) * 0.45);
-    vec3 MUDC = mix(vec3(0.2, 0.125, 0.062) * (0.86 + 0.28 * ch.r), vec3(0.085, 0.05, 0.026) * (0.78 + 0.5 * ch.g), wetK);   // (BROWN: warm clay … dark wet earth)
-    MUDC *= 1.0 - 0.24 * smoothstep(0.55, 0.8, ch.r);               // (clods, the smears' shadows)
-    MUDC *= 1.0 + 0.18 * smoothstep(0.62, 0.9, texture(uNoise, xz * vec2(0.31, 0.11)).b) * (1.0 - wetK);   // (dry crusts, dragged)
-    // the RUTS (on a track or a road: the wheels' lines either side of the middle — a road's two pairs): deeper, darker
-    float off = abs(trail);
-    float rutK = g.trail > 0.05 ? max(1.0 - smoothstep(0.16, 0.5, abs(off - (outRoad > 0.5 ? 0.95 : 0.85))), outRoad * (1.0 - smoothstep(0.16, 0.5, abs(off - 2.05)))) : 0.0;
-    MUDC *= 1.0 - 0.3 * rutK;
-    col = mix(col, MUDC, mudA);
-    rough = mix(rough, mix(0.7, 0.4, wetK), mudA);                    // (no hard sheen: a sky-grey glaze read as tarmac)
+  if (mud > 0.02) {
+    // THE WETLANDS (2026-12-12 — docs/PLAN_wetland.md, the user's four pictures; the brown mud they took the place of):
+    // channels and pools round grass islands (wetShape), a band of wet reddish CLAY round them; since 2026-12-13 the
+    // pools DUG (mapPrep.carveWetlands) and REAL WATER in them (Water.ts addWetland — the ponds' own: its depth, the sky,
+    // its foam line at the waterline): painted here only the clay and the dark SILT of the bed it lies over. Baked with
+    // the ground (the cache): nothing a frame.
+    vec4 wsh = wetShape(xz, mud, box ? 1.0 : 0.0);
+    vec4 ch = texture(uNoise, xz * 0.47 + vec2(0.37, 0.11));        // (the clay's grain: ~2 m)
+    float nearW = smoothstep(0.55, 0.95, wsh.y);                   // (darker, wetter clay toward the water)
+    vec3 CLAY = mix(vec3(0.25, 0.15, 0.095), vec3(0.17, 0.095, 0.06), nearW) * (0.88 + 0.24 * ch.r);
+    CLAY *= 1.0 - 0.16 * smoothstep(0.58, 0.82, ch.g);              // (footprints, tyre smears)
+    // (the pool's bed MURKY TEAL — the water's own colour from above: under the sheet it's hardly seen through the murk;
+    //  past the sheet's reach — Water.ts WET_FAR, the far ground and the cache's outer rings — it IS the water)
+    // (2026-12-13 — "what the hell is this blue sheets": one flat teal read as paint. Now the shallows a lighter green-olive
+    //  silt, the heart a dark blue-teal — the water's depth seen through it near, and past the sheet's reach its look)
+    vec3 BED = mix(vec3(0.12, 0.25, 0.19), vec3(0.03, 0.13, 0.15), wsh.w) * (0.86 + 0.28 * ch.b);
+    mudA = wsh.y;
+    col = mix(col, CLAY, wsh.y * (1.0 - wsh.x));
+    col = mix(col, BED, wsh.x);
+    // (the pictures' WHITE LINE along the water's edge — baked: the far wetlands keep it where the sheet's own foam is gone)
+    col = mix(col, vec3(0.6, 0.66, 0.66) * (0.9 + 0.2 * ch.r), wsh.z * 0.85 * (1.0 - g.rock));
+    rough = mix(rough, mix(0.6, 0.35, wsh.x), wsh.y);
     s.flower *= 1.0 - mudA;
-    // … and the standing water: the ruts' (broken along their length by a slow noise), the dips' (the wet core's)
-    float rutW = rutK * smoothstep(0.46, 0.56, texture(uNoise, xz * 0.027 + 0.5).r + wetK * 0.12);
-    float dips = smoothstep(0.66, 0.72, pn + wetK * 0.12) * wetK;
-    mudPool = max(rutW, dips) * mudA;
+    // (no mirror painted on it now: the water over it is real — s.bog stays 0, the puddles' pass not taken for it)
   }
   // (round 5's standing pools and wet gloss in the wheel lines are GONE — 2026-11-13, the user: "remove water on the
   //  road". The damp stretches stay as darker earth, paint.ts trackDamp; the mires' mud keeps its own pools.)
@@ -922,7 +925,7 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   }
 #endif
   // the puddles' inputs: the bog (thick mud: water at any weather) and the ruts' pools' noise (filled by the rain)
-  s.bog = max(smoothstep(0.8, 0.92, mud + (texture(uNoise, xz * 0.05).g - 0.5) * 0.3), mudPool);
+  s.bog = mudPool;   // (the wetlands' water — any weather)
   // (2026-12-12 — the user: "when rain, the road gets the dirt texture; only dirt places need it": the rain's pools, their
   //  damp rims and rings on the dirt places — the worn paths, the yards — and flat rock; a track or a road only darkens)
   s.pudN = pud && (trodE > 0.2 || (g.rock > 0.3 && g.trail < 0.2)) ? texture(uNoise, xz * 0.085).g + texture(uNoise, xz * 0.31).r * 0.16 : 0.0;
@@ -1324,13 +1327,19 @@ void main() {
     // (dark muddy water: the bed shows through, the sky in it at a glance; the bed LIT — at night the water dark too)
     // (a MUD pool — s.bog — is TURBID: from above it's milky brown, paler than the wet mud round it, not a black
     //  hole; and it takes more of the sky at a glance than a film of rain does)
+    // (2026-12-12: the WETLANDS' water — s.bog — CLEAR and shallow, teal over its pale bed as in the user's pictures)
     float tb = s.bog * 0.75;
-    vec3 mirror = mix(mix(c * 0.3, c * 0.14, pDeep), c * vec3(1.7, 1.5, 1.22), tb) + skyColor(reflect(-V, Nw)) * mix(fr * 0.55, 0.1 + 0.62 * pow(1.0 - max(V.y, 0.0), 3.0), tb) + headlight(vec3(0.5), vec3(0.0, 1.0, 0.0), vWorld) * 0.6;
+    // (the sky in it worked out ONCE — 2026-12-13: three skyColor()s of one direction a water pixel, two blended away)
+    vec3 skyR = skyColor(reflect(-V, Nw));
+    vec3 mirror = mix(mix(c * 0.3, c * 0.14, pDeep), c * vec3(0.62, 1.02, 1.0), tb) + skyR * mix(fr * 0.55, 0.1 + 0.62 * pow(1.0 - max(V.y, 0.0), 3.0), tb) + headlight(vec3(0.5), vec3(0.0, 1.0, 0.0), vWorld) * 0.6;
 #ifdef OTH_LOOK
     // (round 4 — the roads' audit: under the look's pale sky the mires' pools mirrored it near white and read as snow
     //  lying on the road: a mud pool takes less of the sky, and that sky browned by the silt in it)
-    mirror = mix(mirror, mix(mix(c * 0.3, c * 0.14, pDeep), c * vec3(1.5, 1.3, 1.05), tb) + skyColor(reflect(-V, Nw)) * vec3(0.62, 0.52, 0.4) * mix(fr * 0.45, 0.06 + 0.3 * pow(1.0 - max(V.y, 0.0), 3.0), tb), s.bog);
+    mirror = mix(mirror, mix(mix(c * 0.3, c * 0.14, pDeep), c * vec3(0.6, 0.98, 0.96), tb) + skyR * vec3(0.7, 0.82, 0.86) * mix(fr * 0.45, 0.06 + 0.3 * pow(1.0 - max(V.y, 0.0), 3.0), tb), s.bog);
 #endif
+    // (the WETLANDS' water — s.bog: clear, shallow, TEAL over its silt as in the user's pictures; the sky in it only
+    //  at a glance, and tinted by the water)
+    mirror = mix(mirror, c + skyR * vec3(0.6, 0.8, 0.8) * (0.03 + 0.35 * pow(1.0 - max(V.y, 0.0), 5.0)), s.bog);
     mirror += skyColor(vec3(0.0, 1.0, 0.0)) * ringLit * 0.55;
     c = mix(c, mirror, pud * 0.9);
   }

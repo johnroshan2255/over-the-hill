@@ -758,8 +758,9 @@ export class Drivetrain {
    */
   private thermal(dt: number, w: WheelIn[]): void {
     for (let i = 0; i < this.n; i++) {
-      const wi = w[i], r = this.R.axles[i >> 1].radius
-      const sz = (r / 0.39) * (r / 0.39)
+      const wi = w[i], ax = this.R.axles[i >> 1], r = ax.radius
+      // (a twin pair — a dually's rear: two tyres' rubber, twice the capacity and the cooling)
+      const sz = (r / 0.39) * (r / 0.39) * (ax.twin ? 2 : 1)
       const P = this.accP[i] / SUBSTEPS
       this.slideP[i] = P
       const Ta = this.airT[i]

@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 const { mergeGeometries } = GFX
 import { carDetailFor, driverDoor, holdVehicle, loadVehicle, type CarDoor, type CockpitPart, type TruckModel } from '../assets/loadModels'
@@ -20,6 +21,7 @@ import type { OthPhysics } from './Physics'
 import type { Tier } from './quality'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { CarGear } from './Gear'
+import { Rig } from './Rig'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import { group, Groups, STATIC_MESH_FILTER } from '../physics/PhysicsWorld'
 import { START_SPOTS } from './start'
@@ -118,6 +120,11 @@ export class Vehicle {
     window.addEventListener('blur', () => this.keys.clear())
   }
 
+  /** THE RIG of a car that has one (the wrecker — Rig.ts, Wrecker.ts); null for every other car. */
+  rig: Rig | null = null
+  /** a dually's rear pair: each wheel this far either side of its hub (0: one wheel) */
+  private dual = 0
+  private readonly dualM = [new GFX.Matrix4(), new GFX.Matrix4()]
   /** PARKED while the rider is on the bike (main.ts, B): the engine off, no keys, the body held where it stands — a
    *  fixed obstacle the bike can ride into (kinematic: the physics streams its ground round the bike now, the car
    *  must not fall through ground it unloaded). */
@@ -645,11 +652,17 @@ export class Vehicle {
     this.anim = new CockpitAnim(this.parts)
     this.root.add(ck)
     const wheelMat = own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, WHEEL: '' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.wheel) }))
-    this.wheelMesh = new GFX.InstancedMesh(truck.wheel, wheelMat, 4)
+    // (a DUALLY — the wrecker: two wheels on each rear hub, the same wheel drawn twice — catalogue `dualRear`)
+    this.dual = look.dualRear ?? 0
+    this.wheelMesh = new GFX.InstancedMesh(truck.wheel, wheelMat, this.dual ? 6 : 4)
     this.wheelMesh.frustumCulled = false
     this.wheelMesh.instanceMatrix.setUsage(GFX.DynamicDrawUsage)
     this.root.add(this.wheelMesh)
     for (let k = 0; k < 4; k++) this.wheels.push(new GFX.Object3D()) // (each wheel's pose: update() → the instances)
+    // THE RIG (a wrecker's boom, wheel lift, drum, lockers, beacons — Rig.ts): posed by its owner (Wrecker.ts)
+    this.rig?.dispose()
+    this.rig = truck.rig.length ? new Rig(truck.rig, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: true }))) : null
+    if (this.rig) this.root.add(this.rig.group)  // (its parts the model's — kept with it; its merged rest pose its own)
     this.shadowSize.set(truck.half.x * 2 + 1.0, 1, truck.half.z * 2 + 1.2)
     this.made = madeMeshes(made, this.root)
   }
@@ -1235,6 +1248,8 @@ export class Vehicle {
       m.scale.setScalar(wd && wd.off ? 1e-5 : 1)
       m.updateMatrix()
       this.wheelMesh!.setMatrixAt(k, m.matrix)
+      // (a dually's rear hub: the pair either side of it)
+      if (this.dual && k >= 2) { dualPair(m, right, this.dual, this.dualM); this.wheelMesh!.setMatrixAt(k, this.dualM[0]); this.wheelMesh!.setMatrixAt(k + 2, this.dualM[1]) }
     })
     this.wheelMesh!.instanceMatrix.needsUpdate = true
     // the contact shadow: its grid laid on the ground under the body (world-space vertices, turned with the car)
@@ -1283,7 +1298,7 @@ export class Vehicle {
     // (dust off a dry track in a minute or so; MUD out of a bog much sooner, and darker)
     const gain = (dt / 70) * speed * dirt, mudGain = (dt / 22) * speed * bog
     if (gain + mudGain > 0) {
-      if (mudGain > gain) this.coatTo.setRGB(0.27, 0.2, 0.13)
+      if (mudGain > gain) this.coatTo.setRGB(0.3, 0.17, 0.1)   // (the wetlands' red-brown clay — 2026-12-12)
       else this.coatTo.setRGB(0.55, 0.45, 0.33)
       this.coatColor.lerp(this.coatTo, Math.min(1, (gain + mudGain) / Math.max(this.coat, 0.05)))
     }
@@ -1660,7 +1675,15 @@ class DoorSet {
 }
 
 /** ?grain=0 (the cost A/B — scripts/harness/abgpu.mjs): the vehicles' paint grain off. */
-export const GRAIN_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).get('grain') === '0'
+/** A DUALLY'S REAR PAIR: the hub's wheel matrix `m` moved out and in by `d` (car space) — the outer one, the inner one. */
+const _dT = new GFX.Matrix4()
+function dualPair(m: GFX.Object3D, right: boolean, d: number, out: GFX.Matrix4[]): void {
+  const s = right ? 1 : -1
+  out[0].multiplyMatrices(_dT.makeTranslation(s * d, 0, 0), m.matrix)
+  out[1].multiplyMatrices(_dT.makeTranslation(-s * d, 0, 0), m.matrix)
+}
+
+export const GRAIN_OFF = typeof location !== 'undefined' && urlParams().get('grain') === '0'
 
 /** Paint per car on this map: the off-roader in rust red (the shelved G500 too), the shelved E30 in cream. */
 // (muted, a little faded — worn paint, not a toy's: 2026-11-10, the user: "too cartoonish")
@@ -2108,6 +2131,10 @@ function startOf(map: MapData): { x: number; z: number; heading: number } {
  */
 export class RemoteCar {
   readonly root = new GFX.Group()
+  /** ITS RIG (a wrecker's — Rig.ts): posed by Wrecker.ts as its driver's is; null for every other car. */
+  rig: Rig | null = null
+  private dual = 0
+  private readonly dualM = [new GFX.Matrix4(), new GFX.Matrix4()]
   readonly shadow: GFX.Mesh
   id = ''
   private readonly uniforms: Record<string, GFX.IUniform>
@@ -2295,9 +2322,14 @@ export class RemoteCar {
     shellLook.add(this.root, glassGeo, glasses, 3)
     this.doorSet = doorsOn ? new DoorSet(truck, this.root, u.uDoorHide.value as GFX.Vector4, shellLook, { body: bodies, glass: glasses }, bodyGeo, glassGeo, where, dm?.doorsOff ?? null) : null
     if (dm) dm.doorOpen = (k) => this.doorSet?.open[k] ?? 0
-    this.wheelMesh = new GFX.InstancedMesh(truck.wheel, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, WHEEL: '' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.wheel) })), 4)
+    this.dual = look.dualRear ?? 0
+    this.wheelMesh = new GFX.InstancedMesh(truck.wheel, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, WHEEL: '' }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(truck.wheel) })), this.dual ? 6 : 4)
     this.wheelMesh.frustumCulled = false
     this.wheelMesh.instanceMatrix.setUsage(GFX.DynamicDrawUsage)
+    // (its RIG — a wrecker's: posed as its driver's is, from what the wire says — Wrecker.ts)
+    this.rig?.dispose()
+    this.rig = truck.rig.length ? new Rig(truck.rig, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: true }))) : null
+    if (this.rig) this.root.add(this.rig.group)
     // (its lamps — Lamps.ts: the lenses' own faces lit, at night)
     this.lamps?.dispose()
     this.lamps = new CarLamps(truck)
@@ -2409,6 +2441,7 @@ export class RemoteCar {
       this.wheel.scale.setScalar(wd && wd.off ? 1e-5 : 1)
       this.wheel.updateMatrix()
       this.wheelMesh!.setMatrixAt(k, this.wheel.matrix)
+      if (this.dual && k >= 2) { dualPair(this.wheel, right, this.dual, this.dualM); this.wheelMesh!.setMatrixAt(k, this.dualM[0]); this.wheelMesh!.setMatrixAt(k + 2, this.dualM[1]) }
     })
     this.wheelMesh.instanceMatrix.needsUpdate = true
     if (this.wheelPivot) {
@@ -2489,6 +2522,8 @@ export class RemoteCar {
     this.shadow.geometry.dispose()
     this.lamps?.dispose()
     this.ckTex?.dispose()
+    this.rig?.dispose()
+    this.rig = null
     freeMade(this.made)
     this.made = null
     holdVehicle(this.model, -1)

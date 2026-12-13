@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
 import { Character, type FightClip } from './Character'
@@ -35,10 +36,10 @@ const TOW_MASS = 1900
  * means to be each step, his car SENT there (a push of at most PHYS_A m/s², its front wheels steered for a point
  * ahead). STUCK or TIPPED so: helped on as before for a few seconds (`scriptT`). `?compcar=old`: never (the A/B).
  */
-const COMP_PHYS = typeof location === 'undefined' || new URLSearchParams(location.search).get('compcar') !== 'old'
+const COMP_PHYS = typeof location === 'undefined' || urlParams().get('compcar') !== 'old'
 /** His car's two solids — his driving's and the physics' — each KEPT while the other is the one in the world (`kept`,
  *  `kin`); `?compkeep=0`: each made again every meeting, as it was first built (the A/B: compcarcost.mjs). */
-const COMP_KEEP = typeof location === 'undefined' || new URLSearchParams(location.search).get('compkeep') !== '0'
+const COMP_KEEP = typeof location === 'undefined' || urlParams().get('compkeep') !== '0'
 /** How far off your car is looked at (m), the two cars' centres touching (about, m), how long at rest before his car is
  *  his driving's again (s). */
 const PHYS_NEAR = 16, PHYS_TOUCH = 5.2, PHYS_LINGER = 0.8

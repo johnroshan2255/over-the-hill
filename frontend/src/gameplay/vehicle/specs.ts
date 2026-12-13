@@ -144,6 +144,25 @@ export const SPECS = {
     axles: [{ suspension: 'solid-leaf', steered: true, tyre: '7.00-16', tyreKind: 'mt', brake: 'drum', travel: 0.28, springHz: 1.1 }, { suspension: 'solid-leaf', tyre: '7.00-16', tyreKind: 'mt', brake: 'drum', travel: 0.28, springHz: 1.1 }],
     brakes: { abs: false }, aero: { cd: 0.62, frontalArea: 2.6 }, aids: 'std',
   },
+  // THE WRECKER (2026-12-12 — docs/WRECKER.md; not in the garage: parked by the garages, anyone's): a 1994 Ford F-350
+  // 4×4 Regular Cab dually, cab and chassis, under a light self-loading wrecker body (Holmes 440 / Vulcan 810 class).
+  // 460 (7.5 L) V8 ~245 hp (183 kW) @ 4000 / 556 N·m @ 2200; E4OD 4-speed automatic 2.71 / 1.54 / 1.00 / 0.71, R 2.18;
+  // 4.10 axles; Borg-Warner 1356 part-time transfer, low 2.69; Dana 60 front and Sterling 10.25 rear on leaves; twin
+  // 215/85R16 LTs behind (drawn as two — catalogue `dualRear`); rear-wheel ABS only (abs: false); the chassis ~2700 kg
+  // and the body, boom and wheel lift ~700 → ~3400 kg, 48 % on the front (the lift hangs behind the axle). A brick:
+  // Cd 0.6 × 4.2 m². ✓ the engine, box and axles (Ford's 1994 sheets); e the body's weight (the class's).
+  wrecker: {
+    class: 'pickup', published: { topSpeed: 145 }, mass: { kerb: 3400, frontShare: 0.48, comHeight: 0.9 },
+    power: { kind: 'petrol', peakPower: 183, powerRpm: 4000, peakTorque: 556, torqueRpm: [2000, 2800], redline: 4600, idle: 650 },
+    transmission: { kind: 'auto', ratios: [2.71, 1.54, 1.0, 0.71], reverse: 2.18, final: 4.1 },
+    drive: { layout: 'part-time-4WD', low: 2.69 },
+    axles: [
+      { suspension: 'solid-leaf', steered: true, tyre: '215/85R16', tyreKind: 'at', brake: 'disc', travel: 0.2, springHz: 1.4 },
+      // (a wrecker's rear: leaves and overloads for its lift's load — stiff empty)
+      { suspension: 'solid-leaf', tyre: '215/85R16', tyreKind: 'at', brake: 'drum', travel: 0.18, springHz: 1.9, twin: true },
+    ],
+    brakes: { abs: false }, aero: { cd: 0.6, frontalArea: 4.2 }, aids: 'std',
+  },
   // GUARDIAN — Land Rover Defender 90 200Tdi: 2.5 turbo-diesel 107 bhp / 265 N·m @ 1800, LT77 5-speed, LT230 PERMANENT 4WD
   // (lockable centre, high 1.211, low 3.32), 3.54 axles; coil-sprung beams; ~1700 kg. ✓ 137 km/h, 0–100 18.6 s.
   guardian: {

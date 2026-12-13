@@ -772,3 +772,21 @@ player's car was a wall (a kinematic proxy: no end of weight). Now — all of it
   a parachute stays in; one with jumps; two aboard), `coopplanedrop.mjs` (the pilot's tab closed in the air).
 - Deploy THE SERVER FIRST: an old server answers `fuel` and `pilot` with an `err` (a jump still works: an old server
   leaves the passengers to the lowest-seat fallback after 2.5 s).
+
+## 19 · CALL HANK in co-op (2026-12-12) — `hank` on the wire, docs/PLAN_hank.md
+
+- **Anyone may call their own Hank** (the garage's man in the wrecker — `Hank.ts`): the caller's game drives him (the
+  route, the stop, the walk, the work), the room only draws him. `hank` — intent 113 → event 86 (`sid`): `state` (0 gone,
+  1 driving, 2 on foot, 3 at work), the truck's `x z h v`, the walker's `wx wz wh`; 8 a second while the truck moves, 2
+  otherwise, one `state 0` when he goes (~40 bytes each; a call ~30 s of driving each way).
+- **The server** (`world.rs`) relays it to the others and keeps each member's last one (`Member.hank`), told to a
+  newcomer in the join's catch-up — he is seen standing there; it drops one with a state over 3, a value not finite or
+  over 1e5, |v| over 40, or the truck over 2 km from the caller's pose (state ≠ 0); a member leaving takes theirs with
+  them (`left`: the others remove the ghost).
+- **The others** (`HankGhost`): the truck dead-reckoned from the last message and eased to it (0.08 m off the caller's
+  line, ≤ 1.4 m behind on the run — `coophank.mjs`), the door clips on state changes, the walk eased, the work's clip.
+  The caller's car mended reaches the room as a garage repair does (`dm.onRepair` → the `repair` dent).
+- A caller's Hank stops short of the others' cars on his way in (`HankHost.others`).
+- The wrecker itself (anyone drives it, its lift — `lift`, 85 / 112): docs/WRECKER.md.
+- **DEPLOY THE SERVER FIRST:** an old server does not know `hank` (the caller's own Hank works; the room just
+  doesn't see him).

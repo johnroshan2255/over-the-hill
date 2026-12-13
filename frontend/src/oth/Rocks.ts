@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 const { ConvexGeometry, mergeVertices, toCreasedNormals } = GFX
@@ -265,7 +266,10 @@ export class Rocks {
       for (let j = Math.floor((k[1] - rr) / KC); j <= Math.floor((k[1] + rr) / KC); j++) for (let i = Math.floor((k[0] - rr) / KC); i <= Math.floor((k[0] + rr) / KC); i++) { const q = this.key(i, j); const l = kh.get(q); if (l) l.push(k); else kh.set(q, [k]) }
     }
     const cands = (r: Inst) => (r.s * 0.4 <= 24 ? kh.get(this.key(Math.floor(r.x / KC), Math.floor(r.z / KC))) ?? [] : keep)
-    const out = (r: Inst) => cands(r).some(([x, z, rr]) => (r.x - x) ** 2 + (r.z - z) ** 2 < (rr + r.s * 0.4) ** 2)
+    this.removeIf((r: Inst) => cands(r).some(([x, z, rr]) => (r.x - x) ** 2 + (r.z - z) ** 2 < (rr + r.s * 0.4) ** 2))
+  }
+  /** Every stone `out` says so of taken off (its grids, the crags' too). */
+  removeIf(out: (r: Inst) => boolean): void {
     const gone = new Set(this.all.filter(out))
     if (!gone.size) return
     const kept = this.all.filter((r) => !gone.has(r))
@@ -469,7 +473,7 @@ export class Rocks {
     // gullies' sides: a hillside to pick a way through), a lone boulder now and then on the open floors; none over
     // 780 m (the high faces are the terrain's own rock), on a road or its verge, or in a lake. A 60 m grid, each cell
     // on its own seed, AFTER every stone of the valley's (its one random sequence is as it was). ?orocks=0: none.
-    if (map.play > map.half + 100 && OMODELS && new URLSearchParams(location.search).get('orocks') !== '0') {
+    if (map.play > map.half + 100 && OMODELS && urlParams().get('orocks') !== '0') {
       const ho = map.play - 80, hb = map.half - 40
       for (let gz = -ho; gz < ho; gz += 60) for (let gx = -ho; gx < ho; gx += 60) {
         if (gx > -hb && gx < hb && gz > -hb && gz < hb) { gx = hb; continue }
@@ -488,7 +492,7 @@ export class Rocks {
     // THE BOULDER FIELD (meta.outland.zones `rocks` — the user: "offroad places"): a round of ground thick with stones,
     // boulders 1.3–3.4 m across with rubble between them, a 5 m grid's cells two in three filled at its middle — no line
     // through it: a way to be picked (its bed bare stone: Terrain.ts `stonyAt`; no tree stands in it: Trees.ts)
-    if (map.play > map.half + 100 && OMODELS && new URLSearchParams(location.search).get('orocks') !== '0' && new URLSearchParams(location.search).get('zones') !== '0') {
+    if (map.play > map.half + 100 && OMODELS && urlParams().get('orocks') !== '0' && urlParams().get('zones') !== '0') {
       for (const Z of map.meta.outland?.zones ?? []) {
         if (Z.kind !== 'rocks') continue
         for (let gz = Z.z - Z.r; gz < Z.z + Z.r; gz += 5) for (let gx = Z.x - Z.r; gx < Z.x + Z.r; gx += 5) {

@@ -241,6 +241,12 @@ function readGlb(buf: ArrayBuffer): { json: any; bin: ArrayBuffer } {
 }
 function floats(json: any, bin: ArrayBuffer, i: number): Float32Array {
   const a = json.accessors[i], bv = json.bufferViews[a.bufferView], n = ({ SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 } as Record<string, number>)[a.type]
+  // (the rotation keys as NORMALIZED SHORTS — scripts/oth/animquant.mjs, 2026-12-13: half the bytes, ≈ 0.004°)
+  if (a.componentType === 5122) {
+    const at = (bv.byteOffset ?? 0) + (a.byteOffset ?? 0), s = new Int16Array(bin.slice(at, at + a.count * n * 2)), o = new Float32Array(s.length)
+    for (let k = 0; k < s.length; k++) o[k] = Math.max(-1, s[k] / 32767)
+    return o
+  }
   return new Float32Array(bin.slice((bv.byteOffset ?? 0) + (a.byteOffset ?? 0), (bv.byteOffset ?? 0) + (a.byteOffset ?? 0) + a.count * n * 4))
 }
 

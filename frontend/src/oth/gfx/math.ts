@@ -519,6 +519,11 @@ export class Clock {
 /** The camera contract the math needs (Vector3.project / unproject). */
 interface Camera { matrixWorld: Matrix4; matrixWorldInverse: Matrix4; projectionMatrix: Matrix4; projectionMatrixInverse: Matrix4 }
 
+/** THE SCENE GRAPH'S VERSION (2026-12-13 — Scene.sync's walk on a slow CPU): bumped by every child added or removed
+ *  (scene.ts Object3D), every geometry, material or mesh disposed — while it stands, nothing has left any scene and no
+ *  mesh's buffers went, so a hidden subtree already made, warmed and in its layer needn't be walked again. (Here, in
+ *  math.ts: geometry.ts, material.ts and scene.ts all import it — no cycle.) */
+export const sceneGraph = { ver: 0 }
 const _v = new Vector3(), _x = new Vector3(), _y = new Vector3(), _z = new Vector3()
 const _q = new Quaternion(), _m = new Matrix4()
 const _zero = new Vector3(), _one = new Vector3(1, 1, 1)

@@ -1,3 +1,4 @@
+import { urlParams } from './devtools'
 import { WEAPONS_ON } from './oth/features'
 /**
  * SETTINGS — what the player picks in the menus (GARAGE, SETTINGS), kept in this browser (localStorage) and handed to
@@ -164,7 +165,7 @@ export function gameParams(): URLSearchParams {
   if (s.companion !== 'off') p.set('companion', s.companion)
   if (s.damage === false) p.set('damage', '0')
   if (s.flightAids !== 'full') p.set('flightaids', s.flightAids)
-  for (const [k, v] of new URLSearchParams(location.search)) p.set(k, v)
+  for (const [k, v] of urlParams()) p.set(k, v)
   gpCache = { key, p }
   return p
 }

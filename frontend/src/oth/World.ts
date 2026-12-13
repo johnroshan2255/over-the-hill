@@ -202,6 +202,10 @@ export class World {
     // THE WARDENS' COUNTRY (Wardens.ts): its ruins planned now, so the trees, bushes and stones keep off them
     const wrec = await wardensRec
     const wplan = await step('wardens plan', () => planWardens(map, rocks, wrec))
+    // (THE WETLANDS dried round what was placed after them — the camps, the new sites, the Wardens' — MapData.dryAround)
+    map.dryAround([...placed.camps.map((c) => [c.x, c.z, c.r + 8] as const), ...plan.sites.map((s) => [s.x, s.z, s.r + 8] as const), ...plan.keep, ...wplan.keep])
+    // (… and then THE WETLANDS' WATER laid in their pools — Water.addWetland: what dryAround left of it)
+    water.addWetland(map)
     const wk = new Map<number, [number, number, number][]>()
     for (const k of wplan.keep) { const h = Math.floor(k[0] / 64) * 4096 + Math.floor(k[1] / 64); const l = wk.get(h); if (l) l.push(k); else wk.set(h, [k]) }
     const wardenOpen = (x: number, z: number) => {
@@ -224,10 +228,14 @@ export class World {
       for (const [kx, kz, r] of pk.get(Math.floor(x / 64) * 4096 + Math.floor(z / 64)) ?? []) if ((x - kx) ** 2 + (z - kz) ** 2 <= r * r) return false
       return true
     }
-    const open = (x: number, z: number) => placeOpen(x, z) && wardenOpen(x, z) && map.pathEdge(x, z) > 1.2
+    // (… and never in a wetland's water or on its clay — mapPrep.wetlands, the ground's own shape: taken out after the
+    //  placing, which draws on as ever — 2026-12-12)
+    const open = (x: number, z: number) => placeOpen(x, z) && wardenOpen(x, z) && map.pathEdge(x, z) > 1.2 && !map.drowned(x, z)
     const keepEvery = (a: ArrayLike<number>, stride: number) => { const o: number[] = []; for (let i = 0; i < a.length; i += stride) if (open(a[i], a[i + 2])) for (let k = 0; k < stride; k++) o.push(a[i + k]); return new Float32Array(o) }
     rocks.removeWithin(plan.keep)
     rocks.removeWithin(wplan.keep)
+    // (the stones in a wetland's water — not the crags: they stand out of it)
+    rocks.removeIf((r) => !r.crag && map.wetAt(r.x, r.z)[0] > 0.4)
     // (the alleys came after the stones: a stone in one taken out)
     { const ps = map.meta.paths; if (ps) rocks.removeWithin(ps.lines.flatMap((L, i) => (ps.kind[i] === 'alley' ? L.map(([x, z]) => [x, z, 2.6] as [number, number, number]) : []))) }
     // (and the small things on it: pebbles, logs, stumps — never a sign, a camp's)
@@ -466,6 +474,8 @@ export class World {
       const objs = [this.grass.group, this.rocks.group, this.trees.group, this.bushes.group, this.props.group, this.water.group, this.falls.group, this.bridges.group, this.glow?.group, this.birds?.mesh, this.wardens?.group, this.clutter?.group, this.flowers?.group, this.mist?.mesh, this.wonders?.group, this.airstrips?.group, this.isle?.group].filter((o): o is GFX.Object3D => !!o)
       this.focusWas = objs.map((o) => [o, o.visible])
       for (const o of objs) o.visible = false
+      // (the horizon isn't kept up in here: forgotten, nothing hidden by it — built whole on the first frame out)
+      this.horizon.reset()
     } else {
       for (const [o, v] of this.focusWas!) o.visible = v
       this.focusWas = null
@@ -486,6 +496,7 @@ export class World {
     this.landmarks.update(dt, carX, carZ)
     this.horizon.update(camera.position)
     this.terrain.update(camera)
+    this.water.updateWet(camera.position)
     this.grass.update(camera)
     this.rocks.update(camera)
     this.trees.update(camera)

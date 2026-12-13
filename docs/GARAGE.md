@@ -274,3 +274,17 @@ Now both places are kept and put back AT ONCE, then the strip alone slides from 
 middle (as far as its ends let it) — at once when first drawn. `carousel.mjs`: › and ‹ eight times, slowly and quickly,
 the strip read every frame — never back the other way (was 764 px), its biggest step 26 – 42 px a frame, the car
 looked at the one asked for and in the middle.
+
+## No garage from the menus (2026-12-12 — docs/PLAN_hank.md §2)
+
+The user: "now we can easily press ESC, go to the garage and buy a repair kit … remove the garage option from the main
+menu, so the user must go to a garage or call Hank to repair. Same for solo and co-op."
+- The PAUSE menu has no GARAGE (solo and co-op): in a game this screen opens only at a garage's yellow circle.
+- The TITLE's GARAGE stays (the cars looked at, one picked before PLAY), but its REPAIR tab sells no repair kit — the
+  kit row only in a garage (`Garage.ts`, `where === 'shop'`); its words send you to a garage or to Hank.
+- The DRIVING tab's three settings (Gearbox, Driving aids, Off-road assist) are in SETTINGS › PLAY too (`DRIVING`).
+- Out in the world: no garage near → CALL HANK on the wheel (docs/PLAN_hank.md §3); he mends, fills, sells kits and cans
+  at the garage's prices.
+- Harnesses: `menucheck.mjs`; the ones that came in by the pause menu now come by a circle or `__oth.hank.intoGarage()`.
+- Found on the way: a car set in a garage from far off was hidden on its turntable at HIGH / ULTRA — the horizon is not
+  kept up in a garage, the one from outside was 1.7 km off; `Horizon.reset` on `World.focus` (nothing hidden inside).

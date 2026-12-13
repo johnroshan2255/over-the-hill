@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import type { MapData, MapMeta } from './MapData'
 import type { WorldId } from './World'
 
@@ -154,7 +155,7 @@ export class RoadGraph {
    *  legs off the tracks into the destination's ends worked out first, and the search ended once the next node's time
    *  is no less than the best way found through one of them — every node after it is no sooner. The same route.
    *  `?navstop=0` (or false here): the whole graph, as before — the A/B. */
-  static early = typeof location === 'undefined' || new URLSearchParams(location.search).get('navstop') !== '0'
+  static early = typeof location === 'undefined' || urlParams().get('navstop') !== '0'
 
   /** The graph of a map's tracks (built once per meta). */
   static of(meta: MapMeta): RoadGraph {
@@ -407,6 +408,8 @@ function offRoad(ax: number, az: number, bx: number, bz: number, map?: MapData, 
     if (grade > 0.7) return Infinity
     map.maskAt(x, z, mk)
     let f = 1 + 4 * grade * grade + 1.6 * mk[3] + 0.8 * mk[0]
+    // (a WETLAND's water and clay — mapPrep.wetlands: slow, a road car sticks in it — gone round where it can, 2026-12-12)
+    f += 4 * map.mudAt(x, z)
     if (mk[2] > 0.86 && !map.bridgeAt(x, z)) {
       const lv = map.waterLevel(x, z)
       if (lv !== null && lv - h > 1.1) return Infinity

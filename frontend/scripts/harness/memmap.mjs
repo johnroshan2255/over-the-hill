@@ -5,8 +5,8 @@
 //   node scripts/harness/memmap.mjs        env: DEPTH (3) TOP (40) TIER (ultra) UNDER (only the paths starting so) QS (more params)
 import puppeteer from 'puppeteer-core'
 const DEPTH = Number(process.env.DEPTH || 3), TOP = Number(process.env.TOP || 40), UNDER = process.env.UNDER || ''
-const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 600000,
-  args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio', '--enable-precise-memory-info', '--js-flags=--expose-gc'], defaultViewport: { width: 1920, height: 1080 } })
+const b = await puppeteer.launch({ executablePath: process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 600000,
+  args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : 'metal'}`, '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio', '--enable-precise-memory-info', '--js-flags=--expose-gc'], defaultViewport: { width: 1920, height: 1080 } })
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { try { await b.close() } catch {} process.exit(130) })
 const p = await b.newPage()
 await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=${process.env.TIER || 'ultra'}&hour=12&dpr=fixed&time=0&weather=clear&world=${process.env.WORLD || 'valley'}&sound=0&save=0${process.env.QS ? '&' + process.env.QS : ''}`, { waitUntil: 'load' })

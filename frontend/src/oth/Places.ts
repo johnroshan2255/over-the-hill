@@ -98,7 +98,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
    *  of rocks / trees (by clear m), off the landmarks' pads, and `spacing` m from the same kind. */
   const free = (x: number, z: number, o: { clear: number; maxSlope: number; offTrack: number; spacing: number; kind: PropKind | 'camp'; onRock?: boolean }) => {
     if (Math.abs(x) > half - 60 || Math.abs(z) > half - 60) return false
-    if (map.waterLevel(x, z) !== null || map.bridgeAt(x, z) !== null || map.mudAt(x, z) > 0.3 || map.onIsle(x, z)) return false
+    if (map.waterLevel(x, z) !== null || map.bridgeAt(x, z) !== null || map.placeMudAt(x, z) > 0.3 || map.onIsle(x, z)) return false
     if (slope(x, z) > o.maxSlope) return false
     map.placeMask(x, z, mk)
     if (mk[0] > 0.35 && !o.onRock) return false

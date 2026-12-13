@@ -29,6 +29,8 @@ export class Water {
   /** The still water's material for a pool of its own (its depth per vertex: aUV.x) — the outland's lakes (Wonders). */
   readonly poolMaterial: () => GFX.ShaderMaterial
   private readonly still: GFX.ShaderMaterial
+  /** The wetlands' water's material (addWetland): the still water's, its sheet wherever it lies — no owner to ask. */
+  private readonly wetMaterial: GFX.ShaderMaterial
   /** The players' ponds (GroundEdits.ts): a disc each, at its level (eased up as it fills). */
   private readonly dug = new Map<string, GFX.Mesh>()
 
@@ -54,6 +56,11 @@ export class Water {
     })
     const still = material(false), flowing = material(true)
     this.still = still
+    this.wetMaterial = new GFX.ShaderMaterial({
+      glslVersion: GFX.GLSL3, uniforms,
+      defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), WET_SHEET: '', ...wcut() },
+      vertexShader: VERT_WET, fragmentShader: FRAG, transparent: true, depthWrite: false, side: GFX.DoubleSide,
+    })
     // A POOL OF ITS OWN (the outland's lakes — Wonders.addLakes): the still water's own shader, its depth from the
     //  pool's shape (aUV.x)
     this.poolMaterial = () => new GFX.ShaderMaterial({
@@ -114,6 +121,41 @@ export class Water {
     m.renderOrder = 5
     this.group.add(m)
     this.dug.set(id, m)
+  }
+  /**
+   * THE WETLANDS' WATER (2026-12-13 — the user: "see its not water, just blue colour … each watery place must be in a
+   * basin … add actual water"): the pools dug at load (mapPrep.carveWetlands) and THE PONDS' OWN WATER in them — its
+   * depth from the height grid under each pixel, the shallows clear over the silt, the sky by Fresnel, the ripples, the
+   * sun's glint, the thin foam line at the waterline (stillLook). A sheet a 2 km tile, WET_MARGIN under the ground as it
+   * was: the banks stand over it and the depth test drops it there before it's shaded. Once, after MapData.dryAround
+   * (World); the arrays let go once on the GPU. One draw a tile in view.
+   */
+  /** The wetlands' sheets, each a tile (mapPrep: 1 km), drawn only within WET_FAR of the camera (World.update). */
+  private readonly wet: GFX.Mesh[] = []
+  updateWet(cam: GFX.Vector3): void {
+    for (const m of this.wet) {
+      const s = m.geometry.boundingSphere!
+      m.visible = Math.hypot(s.center.x - cam.x, s.center.y - cam.y, s.center.z - cam.z) - s.radius < WET_FAR
+    }
+  }
+  addWetland(map: MapData): number {
+    let n = 0
+    if (gameParams().get('wetsheet') === '0') return 0
+    for (const S of map.wetSheets) {
+      const g = new GFX.BufferGeometry()
+      g.setAttribute('position', new GFX.BufferAttribute(S.pos, 3))
+      g.setAttribute('aDep', new GFX.BufferAttribute(S.dep, 1))
+      g.setIndex(new GFX.BufferAttribute(S.idx, 1))
+      g.computeBoundingSphere()
+      g.releasable = true
+      const m = new GFX.Mesh(g, this.wetMaterial)
+      m.renderOrder = 5
+      this.group.add(m)
+      this.wet.push(m)
+      n += S.idx.length / 3
+    }
+    if (gameParams().get('wetkeep') !== '1') map.wetSheets = []
+    return n
   }
   setDugLevel(id: string, y: number): void { const m = this.dug.get(id); if (m) m.position.y = y }
   removeDug(id: string): void {
@@ -302,6 +344,22 @@ void main() {
 }
 `
 
+// (the wetlands' sheets: their vertices where they lie, no flow, no ribbon's place)
+/** How far the wetlands' water is drawn (m): faded out from 0.7 of it; past it the pools' painted beds are the water. */
+export const WET_FAR = 1200
+const VERT_WET = /* glsl */ `
+in float aDep;
+out vec3 vWorld;
+out vec2 vFlow;
+out vec4 vUV;
+void main() {
+  vWorld = position;
+  vFlow = vec2(0.0);
+  vUV = vec4(aDep, 0.0, 0.0, 0.0);   // (the depth at the vertex — mapPrep: the level over the ground as dug)
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+}
+`
+
 const FRAG = /* glsl */ `
 ${FRAG_OUT}
 ${ATMOS_GLSL}
@@ -362,10 +420,20 @@ void main() {
 #endif
   // the ground the still water owns (mapPrep.ts waterOwner): the lake and the ponds draw only there, the ribbons only
   // off it — and a ribbon's outer edge fades out (where its bank is under the water: never a straight cut)
+#if defined(STILL_POOL) || defined(WET_SHEET)
+  vec4 ow = vec4(1.0, 0.5, 0.0, 0.0);   // (a pool of its own, a wetland's: the owner mask not asked)
+#else
   vec4 ow = texture(uOwn, ((xz - uOwnGrid.z) / uOwnGrid.y + 0.5) / uOwnGrid.x);
+#endif
 #ifdef WC_DEPTH
   float depth = 2.0;
+#elif defined(WET_SHEET)
+  // (2026-12-13: a wetland's depth READ HERE from the ground as dug — its 4 m vertices' depths drew straight-edged pale
+  //  patches and lines across a pool where a corner stood on a bank; the shore exact, curved, wherever the ground meets it)
+  float depth = vWorld.y - terrainHeight(xz);
 #elif defined(STILL_POOL)
+  // (the depth at the vertices, between them interpolated — no height read a pixel: a wetland's sheet and its ground
+  //  lie on one grid, so its waterline is where the two meet)
   float depth = vUV.x;
 #elif defined(OTH_WATER) && !defined(RAPIDS)
   // (Over the Hill's still water: its depth from the owner mask's G — the lake's and the ponds' own depth, baked on the
@@ -373,6 +441,11 @@ void main() {
   float depth = (ow.g * 255.0 - 128.0) * (1.0 / 64.0);
 #else
   float depth = vWorld.y - terrainHeight(xz);
+#endif
+#ifdef WET_SHEET
+  // (a marsh's water is MURKY — peat, silt and weed: a wetland's pool, 2–48 cm, lit as the pond water three times as deep;
+  //  as clear as that it read as bare mud from anywhere above it. Its waterline where it is: the depth only scaled)
+  depth *= 3.0;
 #endif
 // (the wet bank above the waterline: the TERRAIN draws it — Terrain.ts uShore; this sheet lies under the bank there)
   if (depth < 0.0) discard;
@@ -383,14 +456,14 @@ void main() {
   float keep = (1.0 - own) * (1.0 - smoothstep(0.8, 1.0, abs(vUV.z)));
   keep *= 1.0 - vUV.w * smoothstep(0.3, 0.9, ow.a); // (a stream fades out in the river it joins: never a second layer)
   keep *= smoothstep(0.0, 8.0, vUV.x); // (and every ribbon fades in from its source — over a creek running into it, at a fall's foot — never a square cut)
-#elif defined(STILL_POOL)
+#elif defined(STILL_POOL) || defined(WET_SHEET)
   float keep = 1.0;
 #else
   float keep = own;
 #endif
   if (keep < 0.004) discard;
   vec3 V = normalize(uCamPos - vWorld);
-#if defined(WC_SUN) || defined(OTH_WATER)
+#if defined(WC_SUN) || defined(OTH_WATER) || defined(WET_SHEET)
   float sun = 1.0;
 #else
   float sun = sunVisibility(xz);
@@ -430,11 +503,22 @@ void main() {
   vec4 st = stillLook(xz, depth, V, sun, dcam, 1.0, shoreM);
   vec3 c = st.rgb;
   float alpha = st.a;
+#elif defined(WET_SHEET)
+  // A WETLAND'S WATER IS THE PONDS' OWN (2026-12-13 — the user: "we already have water in the game … make it like that"):
+  // the lake's and the ponds' look — its colour by depth, ripples, the sky, the foam line lapping at the waterline —
+  // still (no current); only the sun's shadow not read (sun 1)
+  vec4 st = stillLook(xz, depth, V, sun, dcam, 0.0, shoreM);
+  vec3 c = st.rgb;
+  float alpha = st.a;
 #else
   vec4 st = stillLook(xz, depth, V, sun, dcam, 1.0, shoreM);
   vec3 c = st.rgb;
   float alpha = st.a;
 #endif
+#endif
+#ifdef WET_SHEET
+  // (faded out toward its reach — WET_FAR: past it the ground's own paint is the water, Terrain.ts BED)
+  keep *= 1.0 - smoothstep(${WET_FAR * 0.7}.0, ${WET_FAR}.0, dcam);
 #endif
 #ifdef WC_ATMOS
   gl_FragColor = vec4(c, alpha * keep);

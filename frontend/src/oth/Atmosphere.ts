@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { gameParams } from '../settings'
 
@@ -410,9 +411,9 @@ export class Atmosphere {
 
 /** The valley's clearer air and deeper shade (2026-11-06): 1 on; `?light=0` 0 — as before (the A/B). */
 /** The valley's fog density (`?fog=`: 1 the default, 0 none — the old clear air — 2 twice as thick). */
-const FOG_K = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('fog') ?? 1) : 1
-const VALLEY_LIGHT = typeof location !== 'undefined' && new URLSearchParams(location.search).get('light') === '0' ? 0 : 1
-const QS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams()
+const FOG_K = typeof location !== 'undefined' ? Number(urlParams().get('fog') ?? 1) : 1
+const VALLEY_LIGHT = typeof location !== 'undefined' && urlParams().get('light') === '0' ? 0 : 1
+const QS = typeof location !== 'undefined' ? urlParams() : new URLSearchParams()
 /** THE LOOK (2026-11-13: the warm height haze here, the grade in gfx/material.ts, the vignette in Glow.ts): 1 on;
  *  `?look=0` the look before — the A/B. `?hz=` scales the haze's density (1 the default). */
 export const LOOK = QS.get('look') === '0' ? 0 : 1

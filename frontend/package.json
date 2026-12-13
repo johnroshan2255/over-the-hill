@@ -8,6 +8,7 @@
     "dev:box": "vite --port 5200 --mode box",
     "dev:lan": "LAN=1 vite --host --port 5300",
     "build": "tsc --noEmit && vite build",
+    "build:test": "vite build --mode devtools",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --port 5200",
     "preview:box": "vite preview --port 5200 --mode box",

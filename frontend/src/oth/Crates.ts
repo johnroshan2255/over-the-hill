@@ -198,7 +198,7 @@ export class Crates {
     for (const r of [0, 3, 6, 9, 12, 14]) for (let k = 0; k < (r ? 10 : 1); k++) {
       const a = (k / 10) * Math.PI * 2, x = s.tx + Math.cos(a) * r, z = s.tz + Math.sin(a) * r, y = map.height(x, z)
       const w = map.waterLevel(x, z)
-      if ((w !== null && y < w + 0.5) || map.lakeShore(x, z, y, 0.5)) continue
+      if ((w !== null && y < w + 0.5) || map.lakeShore(x, z, y, 0.5) || map.drowned(x, z)) continue
       const sl = Math.hypot(map.height(x + 0.8, z) - map.height(x - 0.8, z), map.height(x, z + 0.8) - map.height(x, z - 0.8)) / 1.6
       if (sl > 0.5) continue
       if (map.trackDist(x, z) < 5 || map.roadEdge(x, z) < 2.5 || map.pathEdge(x, z) < 1.5) continue
@@ -218,7 +218,7 @@ export class Crates {
       const y = map.height(x, z)
       // dry, and not the lake's bank; not steep; off every track and road; clear of trunks, boulders and buildings
       const w = map.waterLevel(x, z)
-      if ((w !== null && y < w + 0.5) || map.lakeShore(x, z, y, 0.5)) continue
+      if ((w !== null && y < w + 0.5) || map.lakeShore(x, z, y, 0.5) || map.drowned(x, z)) continue
       const sx = map.height(x + 0.8, z) - map.height(x - 0.8, z), sz = map.height(x, z + 0.8) - map.height(x, z - 0.8)
       if (Math.hypot(sx, sz) / 1.6 > 0.3) continue
       if (map.trackDist(x, z) < s.hw + 2.5 || map.trailDist(x, z) < Math.min(7.5, s.hw + 2.5) || map.roadEdge(x, z) < 2.5 || map.pathEdge(x, z) < 1.5) continue

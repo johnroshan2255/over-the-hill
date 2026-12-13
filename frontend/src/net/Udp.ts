@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import { type Account, rtcAnswer } from './api'
 
 /**
@@ -29,7 +30,7 @@ const RETRY_MS = [3000, 10000, 30000]
 /** (a backed-up channel — the browser's own send buffer: a pose that would wait behind others goes on the socket) */
 const BUFFERED_MAX = 4096
 
-export const UDP_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('udp') !== '0'
+export const UDP_ON = typeof location === 'undefined' || urlParams().get('udp') !== '0'
 
 export type UdpState = 'off' | 'opening' | 'live' | 'quiet' | 'failed' | 'none'
 

@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import EVENTS from '../../../proto/events.json'
 import * as GFX from './gfx'
 import { GroundRing } from './GroundRing'
@@ -121,7 +122,7 @@ export class SoloRace {
   private readonly v = new GFX.Vector3()
   /** (the harness) how the last one ended */
   last: 'won' | 'late' | 'declined' | 'lapsed' | 'off' | null = null
-  readonly enabled = typeof location === 'undefined' || new URLSearchParams(location.search).get('solorace') !== '0'
+  readonly enabled = typeof location === 'undefined' || urlParams().get('solorace') !== '0'
 
   constructor(private readonly h: SoloRaceHost) {
     this.card.append(this.title, this.clock, this.where, this.line, this.acts)

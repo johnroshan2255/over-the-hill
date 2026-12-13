@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK } from './Atmosphere'
 import type { MapData } from './MapData'
@@ -150,7 +151,7 @@ export class Glow {
     this.group.add(this.shafts, this.glare)
     // (the VIGNETTE is a CSS gradient over the canvas — the page's compositor blends it with the frame for free; drawn
     //  in WebGL it was a full-screen blend over every MSAA sample: 0.11 ms at 1080p. The WebGL one stays for ?vignette=gl)
-    if (new URLSearchParams(location.search).get('vignette') === 'gl') this.group.add(this.vignette)
+    if (urlParams().get('vignette') === 'gl') this.group.add(this.vignette)
     else {
       // (one on the page however many worlds are built: the next is built while this one plays — Crossing.ts)
       const v = (this.overlay = vignette ??= document.createElement('div'))

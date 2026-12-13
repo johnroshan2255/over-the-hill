@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import { airstripKit } from './AirstripKit'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
@@ -68,8 +69,8 @@ export function pavePatch(map: MapData, fp: Uint8Array, x0: number, z0: number, 
   return reach
 }
 /** ?models=0: the valley's buildings as the boxes they were (an A/B). */
-const MODELS_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).get('models') === '0'
-const PAVE_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).get('pave') === '0'
+const MODELS_OFF = typeof location !== 'undefined' && urlParams().get('models') === '0'
+const PAVE_OFF = typeof location !== 'undefined' && urlParams().get('pave') === '0'
 
 export class Landmarks {
   readonly group = new GFX.Group()

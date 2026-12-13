@@ -68,6 +68,8 @@ const before = await p.evaluate(() => {
 })
 check(!before.whole && before.cost > 0, `the car crashed: a ${before.cost} ◆ repair`)
 await sleep(2500)
+// (counted once settled at the shop: the airstrip's own things, where the pull ran, go a frame after the car leaves)
+before.kids = await p.evaluate(() => window.__oth.scene.children.filter((c) => !c.userData.marker).length)
 const outsideMs = await frameMs()
 await shot('2a_apron')
 await p.keyboard.down('KeyW')

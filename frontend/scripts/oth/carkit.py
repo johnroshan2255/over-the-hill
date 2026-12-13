@@ -268,7 +268,12 @@ def build(P, out, log=print):
         panel(bm, [V(-HW + TH + 0.002, REAR, SILL), V(HW - TH - 0.002, REAR, SILL), V(HW - TH - 0.002, REAR, BELT), V(-HW + TH + 0.002, REAR, BELT)], (0, 1, 0), TH, PAINT, INNER)       # the tail (between the sides)
     else:
         bx(bm, V(0, (DF + CABR) / 2, (SILL + 0.004 + S0) / 2), (HW, (DF - CABR) / 2, (S0 - SILL - 0.004) / 2), PAINT)              # the cab's floor
-        panel(bm, [V(HW, CABR, S0), V(-HW, CABR, S0), V(-HW, CABR, BELT), V(HW, CABR, BELT)], (0, 1, 0), TH, PAINT, INNER)   # the cab's back
+        # the cab's sides behind the doors (the B-pillar, door → back) and its back between them (2026-12-12, the user:
+        # "why is the door not fully there" — a pickup's cab had nothing between its door and its back wall: a slot into
+        # the cabin, sill to roof; a wagon's quarter panels have always closed it)
+        for sx in (-1, 1): panel(bm, [V(sx * HW, y, z) for y, z in [(SIDE_END, S0), (CABR, S0), (CABR, BELT), (SIDE_END, BELT)]], (-sx, 0, 0), TH, PAINT, INNER)
+        CI = HW - TH - 0.002
+        panel(bm, [V(CI, CABR, S0), V(-CI, CABR, S0), V(-CI, CABR, BELT), V(CI, CABR, BELT)], (0, 1, 0), TH, PAINT, INNER)   # the cab's back
         # the bed: its sides round the back arches, its front wall, the tail, the floor over the axle
         for sx in (-1, 1):
             q = [(BED_F, SILL), (BED_F, BEDZ), (REAR, BEDZ), (REAR, SILL), *reversed(arch(-AY))]
@@ -322,11 +327,10 @@ def build(P, out, log=print):
     bm, _ = new_bm()
     ring(bm, chamfer([wp(-1, 0), wp(1, 0), wp(1, TT), wp(-1, TT)], 0.006), W_SCREEN, -wn, 0.04, PAINT, INNER, TRIM)
     ring(bm, chamfer([rp(0.95, 0), rp(-0.95, 0), rp(-0.95, TT), rp(0.95, TT)], 0.006), W_BACK, -rn, 0.04, TOPM, INNER, TRIM)   # (between the sides' frames)
-    if WAGON:
-        for sx in (-1, 1):
-            o = chamfer(spts(sx, [(SIDE_END, BELT), (REAR, BELT), (rear_y(TOPZ), TOPZ), (SIDE_END, TOPZ)]), 0.006)
-            if sidew: ring(bm, o, chamfer(spts(sx, sidew), 0.05), -SN(sx), 0.04, TOPM, INNER, TRIM)
-            else: panel(bm, o, -SN(sx), 0.04, TOPM, INNER)
+    for sx in (-1, 1):                                                       # the sides behind the doors, belt → roof (a pickup's B-pillar too)
+        o = chamfer(spts(sx, [(SIDE_END, BELT), (RB, BELT), (rear_y(TOPZ), TOPZ), (SIDE_END, TOPZ)]), 0.006)
+        if sidew: ring(bm, o, chamfer(spts(sx, sidew), 0.05), -SN(sx), 0.04, TOPM, INNER, TRIM)
+        else: panel(bm, o, -SN(sx), 0.04, TOPM, INNER)
     parts.append(finish(bm, 'frames', 0.01, 1))
     bm, _ = new_bm()
     sheet(bm, [q - wn * GLASS_IN for q in W_SCREEN], GLASS, wn)
@@ -398,6 +402,7 @@ def build(P, out, log=print):
         bar(bm, V(sx * (ROOF_HW + 0.006), WS_TOP - 0.02, ROOF - 0.035), V(sx * (ROOF_HW + 0.006), RT + 0.04, ROOF - 0.035), 0.03, 0.035, STEEL)   # the gutter
         if not WD: band(bm, sx, FRONT - 0.03, DF + 0.004, sx * (HW + 0.002))
         band(bm, sx, (SIDE_END if WAGON else BED_F) - 0.004, REAR + 0.03, sx * (HW + 0.002))
+        if not WAGON: band(bm, sx, SIDE_END - 0.004, CABR + 0.004, sx * (HW + 0.002))                       # (a pickup: across the cab's side behind the door)
         for yc in (AY, -AY): bx(bm, V(sx * min(TRK + 0.02, HW - 0.15), yc - AB - 0.06, SILL - 0.15), (0.14, 0.008, 0.13), UNDER)                               # the mud flaps
         if not g('wing_round'): bx(bm, V(sx * (HW + 0.004), FRONT - 0.16, FEND_F - WD - 0.14), (0.006, 0.05, 0.03), AMBER)                                                  # the side marker
     bar(bm, V(-0.74 * HW, COWL + 0.1, BELT - 0.03), V(-0.74 * HW, COWL + 0.02, BELT + 0.8), 0.01, 0.01, UNDER, X)                               # the aerial
@@ -942,6 +947,8 @@ def paint_texture(objs, paint_mat, sill, path, size=2048, log=print):
 
 
 def export(out, textured=False):
+    from assetkit import patch_gltf_vertex_colors
+    patch_gltf_vertex_colors()      # (Blender 5.2's exporter set every material's colours but the first to 1.0 — docs/ZFIGHT.md)
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=True, export_yup=True, export_normals=True, export_texcoords=textured,
                               export_materials='EXPORT', export_apply=True, export_extras=True, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=True,
                               **(dict(export_image_format='JPEG', export_jpeg_quality=86) if textured else {}))

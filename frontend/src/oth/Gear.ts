@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { separateMeshes } from './coplanar'
 import gearUrl from '../assets/models/gear/gear.glb?url'
@@ -39,7 +40,7 @@ export function loadGear(): Promise<void> {
         col[i * 3] = C ? C.getX(i) : 1; col[i * 3 + 1] = C ? C.getY(i) : 1; col[i * 3 + 2] = C ? C.getZ(i) : 1
       }
       // (NOTHING IN ONE PLANE — the bar's lamps on its tube, the jack's and the shovel's plates: 2 mm apart, coplanar.ts)
-      if (!/[?&]coplanar=0/.test(location.search)) separateMeshes([{ pos, idx: null }], 0.002)
+      if (urlParams().get('coplanar') !== '0') separateMeshes([{ pos, idx: null }], 0.002)
       out.set(o.name, { pos, nor, col })
     })
     pieces = out

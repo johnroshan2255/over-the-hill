@@ -79,6 +79,11 @@ export const TIERS: Record<TierName, Tier> = {
 /** `?tier=`, else ULTRA on every device (2026-10-26: the user plays it in ULTRA; `?tier=low` etc. to compare). The
  *  rock relief stays off on phones and tablets (the user: "in laptops and high-end devices") — `?relief=1` forces it on,
  *  `?relief=0` off. */
+/** A machine of 4 GB of RAM or less (navigator.deviceMemory — Chrome rounds it, 0.25 … 8); ?mem=N says so for a test. */
+export function smallMemory(): boolean {
+  const m = Number(gameParams().get('mem')) || (navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8
+  return m <= 4
+}
 export function pickTier(): Tier {
   const p = gameParams() // (the Graphics settings, under the page's URL)
   const q = p.get('tier') as TierName | null
@@ -123,6 +128,11 @@ export function pickTier(): Tier {
     Object.assign(out, { weakGpu: true, msaa: p.get('aa') !== '0', msaaSamples: Number(p.get('msaa')) || 2, groundCache: Math.min(out.groundCache, 512), dpr: Math.min(out.dpr, 1) })
     if (relief !== '1') out.rockRelief = false
   }
+  // SMALL MEMORY (2026-12-13, the user: "a 4 GB RAM Chromebook can play this in ULTRA"): the browser says 4 GB or less
+  // (navigator.deviceMemory; ?mem=4 to test) — WHATEVER the level picked, the ground cache's smaller atlas: at ULTRA's 1024
+  // its four targets are 152 MB of the GPU's memory, the system's own RAM on these machines (512: 38 MB; the finest texel
+  // 3 → 6 cm, under a pixel at their 1× screens). The look is the level's; only the memory is the machine's.
+  if (smallMemory()) out.groundCache = Math.min(out.groundCache, 512)
   // ANTI-ALIASING PICKED BY HAND (SETTINGS › GRAPHICS: 2× / 4× — ?aa=1&msaa=): on whatever the tier or the device said
   if (p.get('aa') === '1') { out.msaa = true; const n = Number(p.get('msaa')); if (n === 2 || n === 4) out.msaaSamples = n }
   const pave = p.get('pave')

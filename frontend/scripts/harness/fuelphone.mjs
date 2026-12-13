@@ -1,5 +1,5 @@
 // fuelphone.mjs [outDir] — THE PUMP'S AND THE PARACHUTE'S CARDS ON A PHONE HELD SIDEWAYS (2026-12-12 — docs/PLAN_fuel_chute.md
-// §5.3, §6.1): an emulated phone (touch, landscape, W × H — 780 × 360 by default, as cardclear.mjs), the car stopped in a
+// §5.3, §6.1; Hank's card — docs/PLAN_hank.md): an emulated phone (touch, landscape, W × H — 780 × 360 by default, as cardclear.mjs), the car stopped in a
 // shop's pump circle, then in Stillwater Field's parachute circle; checked: the card up, on the screen, clear of the door
 // and the pads, its buttons a thumb's size and clear of the pads; the HUD's cans and parachute shown and on the screen;
 // the fuel gauge under the speed. A frame of each.    (a dev server — PORT, 5200; ?save=0)   env: W, H
@@ -58,6 +58,14 @@ await p.evaluate((q) => window.__oth.car.placeAt(q.x, q.z, 0), cs)
 await p.waitForFunction(() => window.__oth.fuel.chuteCard(), { timeout: 15000, polling: 200 }).catch(() => {})
 await sleep(800)
 await cardCheck('.oth-pump.on', `the parachute (${cs.name})`, '2_chute')
+// 3 · HANK'S CARD (docs/PLAN_hank.md): far from a garage, the car hurt; called; at the bonnet
+const hs = await p.evaluate(() => window.__oth.hank.roadSpot(700, 1400))
+await p.evaluate((s) => { const o = window.__oth; o.car.placeAt(s.x, s.z, 0) }, hs)
+await sleep(2500)
+await p.evaluate(() => { const o = window.__oth; o.car.damage.hit(0, 0.6, -2.1, 0, 0, 1, 12, 'crash'); o.giveCoins(2000); o.hank.call() })
+await p.waitForFunction(() => window.__oth.hank.info.state === 'ready', { timeout: 240000, polling: 500 }).catch(() => {})
+await sleep(800)
+await cardCheck('.oth-hankcall.on', 'Hank', '3_hank')
 check(errs.length === 0, `no page errors${errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''}`)
 console.log(ok ? '\nALL PASS' : '\nSOME FAILED')
 await b.close()

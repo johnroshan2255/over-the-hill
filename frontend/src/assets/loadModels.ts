@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from '../oth/gfx'
 const { GLTFLoader, mergeGeometries } = GFX
 import hullUrl from './models/vehicles/boat_hull.lod0.glb?url'
@@ -10,7 +11,7 @@ import { separateMeshes } from '../oth/coplanar'
  *  tyre's tread blocks, the chassis rails, a door's skins, the paint over the underbody — held 2 mm apart (coplanar.ts;
  *  2 mm is the depth buffer's step at ~90 m from the chase camera: a car's never drawn bigger than a few pixels there).
  *  Per car: its id, the pairs, the ms. (?coplanar=0: as modelled) */
-const SEP = typeof location === 'undefined' || new URLSearchParams(location.search).get('coplanar') !== '0'
+const SEP = typeof location === 'undefined' || urlParams().get('coplanar') !== '0'
 export const coplanarLog: [string, number, number][] = []
 function separateGeos(geos: (GFX.BufferGeometry | null | undefined)[], gap = 0.002): number {
   if (!SEP) return 0
@@ -28,7 +29,7 @@ function separateGeos(geos: (GFX.BufferGeometry | null | undefined)[], gap = 0.0
 /** (the harness) per car loaded: its id, the body's triangles cut under the cabin and the pieces added, the cabin's under
  *  the body, the ms it took */
 /** (`?cabcut=0`: the A/B — the body's faces left under the cabin, as they were) */
-const CAB_CUT = typeof location === 'undefined' || new URLSearchParams(location.search).get('cabcut') !== '0'
+const CAB_CUT = typeof location === 'undefined' || urlParams().get('cabcut') !== '0'
 export const underCabinLog: [string, number, number, number, number, number][] = []
 
 /**
@@ -116,6 +117,28 @@ export interface TruckModel {
   /** TOW HOOKS (scripts/blender/vehicle_hooks.py: `hook_F` / `hook_R`, their fairlead plates in the body), front and
    *  rear; null = the model has none. */
   hooks: { front: TowHook | null; rear: TowHook | null }
+  /** THE WRECKER'S RIG (scripts/oth/wrecker.py — docs/WRECKER.md): its moving parts (`wr_*` nodes with a `rig` extra) —
+   *  the boom, the wheel lift, its arms, the drum, the lockers, the beacons —, each in CAR SPACE as it stands at rest
+   *  (the truck as driven), with how it moves (oth/Rig.ts poses them). Empty for every other car. */
+  rig: RigPart[]
+}
+
+/** One moving part of a rig (wrecker.py's `mover`): `turn` / `spin` about `axis` at `pivot`, `slide` along `dir`, `aim`
+ *  (a ram's half: turned at `pivot` to point at `aim`, carried by `aimRides`), `stretch` (a cable: from `pivot` to `aim`,
+ *  its length fitted). `rides`: the part it's carried on. Points in car space (m), directions unit. `ex`: the rest of
+ *  its extras (`deploy`, `cradle`, `eye`, `works`, `work`). */
+export interface RigPart {
+  name: string
+  kind: 'turn' | 'slide' | 'spin' | 'aim' | 'stretch'
+  geo: GFX.BufferGeometry
+  rides: string | null
+  aimRides: string | null
+  pivot: [number, number, number] | null
+  axis: [number, number, number] | null
+  dir: [number, number, number] | null
+  aim: [number, number, number] | null
+  range: [number, number] | null
+  ex: Record<string, unknown>
 }
 
 /** A detachable tow hook: geometry with its EYE (where the rope ties on) at the origin, where it hangs stowed (m, truck
@@ -796,6 +819,9 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
   const brakeParts = new Map<string, GFX.BufferGeometry[]>()
   // Tow hooks (`hook_F` / `hook_R`, vehicle_hooks.py): kept out of the body and its collider — the game takes them off.
   const hookParts = new Map<'F' | 'R', { geo: GFX.BufferGeometry; eye: GFX.Vector3; fairlead: GFX.Vector3 }>()
+  // THE RIG (a wrecker's `wr_*` parts with a `rig` extra): kept out of the body, its collider and its measured length
+  // (the folded wheel lift stands behind the tail — counted, it shrank the truck)
+  const rigParts: { name: string; geo: GFX.BufferGeometry; ex: Record<string, unknown> }[] = []
   // Untextured parts: on a textured model their UVs are pointed at a neutral texel once the map is known.
   const flat: GFX.BufferGeometry[] = []
   let map: GFX.Texture | null = null
@@ -846,6 +872,17 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     if (typeof m.extras.rim === 'number') rim = m.extras.rim as number
     if (mm && !map) map = mm
     const textured = !!mm
+    if (typeof m.extras.rig === 'string') {
+      const paint = def.paintRegex ? (def.paintRegex.test(m.mat.name) ? 1 : 2) : 1
+      const g = paintGeometry(m.geo, textured ? new GFX.Color(1, 1, 1) : color, textured, paint, vertexAo)
+      if (!textured) flat.push(g)
+      // (its node's name — a multi-material part's primitives come as `<mesh>|<node>`, a copy's with Blender's `.001`)
+      const nm = /wr_[A-Za-z0-9_]+?(?=\.\d+|\||$)/.exec(m.name.split('|').pop() ?? '')?.[0] ?? /wr_[A-Za-z0-9_]+?(?=\.\d+|\||$)/.exec(m.name)?.[0] ?? m.name
+      const was = rigParts.find((r) => r.name === nm)
+      if (was) was.geo = mergeGeometries([was.geo, g], false)!
+      else rigParts.push({ name: nm, geo: g, ex: m.extras })
+      continue
+    }
     // Door insides / cabin interior: dark trim, never painted (textured: the texture darkened).
     const inner = /inner|interior/i.test(m.mat.name)
     // (1 the paint — tinted; 2 the rest of the BODYWORK — the roof, trim, bumpers, mirrors: untinted, but the paint's
@@ -1021,6 +1058,24 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     return { geo: h.geo, eye: h.eye.toArray() as [number, number, number], fairlead: h.fairlead.toArray() as [number, number, number] }
   }
   const hooks = { front: hook('F'), rear: hook('R') }
+  // THE RIG into car space (as the body): its points normalised and shifted, its directions turned
+  const toCar = new GFX.Matrix4().multiplyMatrices(shift, norm), v3 = new GFX.Vector3()
+  const point = (v: unknown): [number, number, number] | null => (Array.isArray(v) && v.length === 3 ? (v3.set(v[0] as number, v[1] as number, v[2] as number).applyMatrix4(toCar).toArray() as [number, number, number]) : null)
+  const unit = (v: unknown): [number, number, number] | null => (Array.isArray(v) && v.length === 3 ? (v3.set(v[0] as number, v[1] as number, v[2] as number).applyMatrix4(turn).normalize().toArray() as [number, number, number]) : null)
+  const rig: RigPart[] = rigParts.map(({ name, geo, ex }) => {
+    geo.applyMatrix4(toCar)
+    zeroTyre(geo)
+    geo.computeBoundingSphere()
+    const kind = (['turn', 'slide', 'spin', 'aim', 'stretch'] as const).find((k) => k === ex.rig) ?? 'turn'
+    const rest: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(ex)) if (!['rig', 'rides', 'aim_rides', 'pivot', 'axis', 'dir', 'aim', 'range'].includes(k)) rest[k] = ['cradle', 'eye'].includes(k) ? point(v) : v
+    return {
+      name, kind, geo,
+      rides: typeof ex.rides === 'string' ? ex.rides : null, aimRides: typeof ex.aim_rides === 'string' ? ex.aim_rides : null,
+      pivot: point(ex.pivot), axis: unit(ex.axis), dir: unit(ex.dir), aim: point(ex.aim),
+      range: Array.isArray(ex.range) ? [ex.range[0] as number, ex.range[1] as number] : null, ex: rest,
+    }
+  })
   if (steeringWheel) pivot.applyMatrix4(shift)
   // Doors: into door space (hinge at the origin). Closed-door bounds still count for the body box below.
   const outline = new GFX.Box3()
@@ -1104,12 +1159,12 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     },
     get collider() {
       // (?carmesh=exact — the A/B: the render mesh as the collider, as before 2026-12-06)
-      const exact = typeof location !== 'undefined' && new URLSearchParams(location.search).get('carmesh') === 'exact'
+      const exact = typeof location !== 'undefined' && urlParams().get('carmesh') === 'exact'
       return (collider ??= exact ? this.mesh : collisionMesh(this.mesh))
     },
     get hulls() {
       // (?hulls=old — the A/B: the 92-piece hulls of before 2026-11-29, hulls.ts)
-      const old = typeof location !== 'undefined' && new URLSearchParams(location.search).get('hulls') === 'old'
+      const old = typeof location !== 'undefined' && urlParams().get('hulls') === 'old'
       return (hulls ??= bodyHulls(this.mesh, wheelPos.map((hub) => ({ hub, radius: fl.r, halfWidth: tyreHalfWidth })), 0.3, old ? { maxGap: 0.004, cell: 0.4 } : {}))
     },
     map,
@@ -1125,6 +1180,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     dials,
     controls,
     hooks,
+    rig,
   }
 }
 

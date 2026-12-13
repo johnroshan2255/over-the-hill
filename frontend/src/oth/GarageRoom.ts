@@ -2,10 +2,11 @@ import * as GFX from './gfx'
 import { separateMeshes } from './coplanar'
 import { webpTexture } from './assetMat'
 import outsideUrl from '../assets/textures/garage/outside.webp?url'
+import { urlParams } from '../devtools'
 
 /** (NOTHING IN ONE PLANE — CLAUDE.md: the room's pieces laid on each other — a board on a wall, a drawer on a chest —
  *  held 3 mm apart, as the builder's are: coplanar.ts; `?coplanar=0` the A/B; the pairs found counted in `stats`) */
-const SEP = typeof location === 'undefined' || new URLSearchParams(location.search).get('coplanar') !== '0'
+const SEP = typeof location === 'undefined' || urlParams().get('coplanar') !== '0'
 let coplanarPairs = 0
 
 /**

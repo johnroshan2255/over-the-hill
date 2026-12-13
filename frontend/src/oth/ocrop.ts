@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 /**
  * THE OUTLAND'S OUTCROPS (2026-12-08 — the user, of the outland's bare rock lying flat in the grass, a grey sheet a
  * track ran across: "never make rock texture plane / flat — make it like the valley: the valley's rock texture and the
@@ -125,5 +126,5 @@ export const NFAR_DECL = /* glsl */ `
 uniform sampler2D uNFar;
 #endif`
 /** ?ocrop=0: the outland's rock flat as before (the A/B). */
-export const OCROP_ON = typeof location === 'undefined' || new URLSearchParams(location.search).get('ocrop') !== '0'
-export function ocropDefines(): Record<string, string> { return OCROP_ON ? { OTH_OCROP: '', ...(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ocropn') === '1' ? { OTH_OCROP_N1: '' } : {}), ...(typeof location !== 'undefined' && new URLSearchParams(location.search).get('ocn3') === '0' ? { OTH_OCROP_3X: '' } : {}) } : {} }
+export const OCROP_ON = typeof location === 'undefined' || urlParams().get('ocrop') !== '0'
+export function ocropDefines(): Record<string, string> { return OCROP_ON ? { OTH_OCROP: '', ...(typeof location !== 'undefined' && urlParams().get('ocropn') === '1' ? { OTH_OCROP_N1: '' } : {}), ...(typeof location !== 'undefined' && urlParams().get('ocn3') === '0' ? { OTH_OCROP_3X: '' } : {}) } : {} }

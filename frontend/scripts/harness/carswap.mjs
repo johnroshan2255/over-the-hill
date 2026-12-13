@@ -2,8 +2,9 @@
 // and then i switched back to my previous car — it was damaged, so persist the damage until it's repaired. also when i
 // switch back to other vehicles the game got stuck: the car was not showing, in the garage no cars showing"):
 //   1 the Offroader crashed (a repair's price)
-//   2 PAUSE › GARAGE › VEHICLE: another car bought, the menu closed — the car swapped in; driven a bit
-//   3 PAUSE › GARAGE again: a car on the turntable; VEHICLE › the Offroader picked, the menu closed — back in it, drawn,
+//   2 A GARAGE › VEHICLE (2026-12-12: the pause menu has no GARAGE — docs/PLAN_hank.md): another car bought, out — the
+//     car swapped in; driven a bit
+//   3 a garage again: the car in its bay; VEHICLE › the Offroader picked, the menu closed — back in it, drawn,
 //     driving, ITS DAMAGE as it was left (the same price)
 //   4 again to the new car and back once more — each time drawn, driving, the Offroader's damage kept
 //   5 SAVED AND LOADED: the journey saved, the page loaded again (Continue) — the Offroader's damage still there; then a
@@ -44,44 +45,73 @@ const carNow = () => p.evaluate(() => {
   return { id: c.id, loading: c.loading, sim: !!c.sim, model: !!c.model, visible: c.root.visible, inScene, meshes, vis, cost: c.damage?.cost ?? null, whole: c.damage?.whole ?? null, kmh: c.speedKmh, x: c.pos.x, z: c.pos.z, dented: [...c.dented.keys()] }
 })
 const drawn = (s) => s.sim && s.model && s.visible && s.inScene && s.vis > 3 && !s.loading
-const drive = async (ms) => { await p.keyboard.down('KeyW'); await sleep(ms); await p.keyboard.up('KeyW'); await sleep(800) }
-/** PAUSE › GARAGE › VEHICLE: car `id` picked (bought if it must be), the garage and the menu closed */
-const pauseGarage = async (id, label) => {
-  await p.keyboard.press('Escape'); await sleep(700)
-  const opened = await p.evaluate(() => { const bt = [...document.querySelectorAll('.oh-front button, .oh-front .oh-item, .oh-front li')].find((e) => /^\s*garage\s*$/i.test(e.textContent)); if (bt) { bt.click(); return true } return false })
-  check(opened, `${label}: PAUSE › GARAGE opened`)
+// (driven from where the game set the car down — the knoll's pad, open ground ahead: out of a garage the car faces
+//  whatever stands by its door — at Summit Repairs a birch, which dented it — 2026-12-12)
+let home = null
+const drive = async (ms) => {
+  await p.evaluate((h) => { const o = window.__oth, c = o.car; c.physics.follow(h.x, h.z); c.sim.place(h.x, o.height(h.x, h.z) + 0.4, h.z, h.h) }, home)
   await sleep(2500)
-  const stage = await p.evaluate(() => { const st = window.__oth.menuStage; return st ? { id: st.id, model: !!st.show?.model } : null })
-  await shot(`${label}_stage`)
-  // the VEHICLE tab; the car's tile (the catalogue's order): a click looks at it, the next picks it — a car not ours
-  // asks first, the next confirms the buy
-  const r = await p.evaluate(() => {
-    const tab = [...document.querySelectorAll('.gx-tab')].find((e) => /^\s*vehicle\s*$/i.test(e.textContent))
-    tab?.click()
-    return !!tab
+  await p.keyboard.down('KeyW'); await sleep(ms); await p.keyboard.up('KeyW'); await sleep(800)
+}
+/** Into Summit Repairs' garage by its yellow circle: rolled in slowly, its screen up */
+const intoShop = async (label) => {
+  await p.evaluate(() => {
+    const o = window.__oth, sh = o.shops.list.find((q) => q.l.name === 'Summit Repairs'), c = o.car
+    // (away from it first: a garage opens once the car has left its circle and come back)
+    const off = o.shops.local(sh, 0, 0, 90)
+    c.physics.follow(off.x, off.z); c.sim.place(off.x, o.height(off.x, off.z) + 0.6, off.z, sh.l.rot)
   })
-  await sleep(600)
+  await sleep(2500)
+  await p.evaluate(() => {
+    const o = window.__oth, sh = o.shops.list.find((q) => q.l.name === 'Summit Repairs'), c = o.car
+    const at = o.shops.local(sh, 0, 0, 17.5)
+    c.physics.follow(at.x, at.z); c.sim.place(at.x, o.height(at.x, at.z) + 0.6, at.z, sh.l.rot)
+  })
+  await sleep(2500)
+  // (rolled in slowly — over 25 km/h the garage says "slow down" and the car goes on past its circle)
+  for (let i = 0; i < 80 && !(await p.evaluate(() => !!window.__oth.garage)); i++) {
+    const v = await p.evaluate(() => window.__oth.car.speedKmh)
+    if (v < 12) await p.keyboard.down('KeyW'); else await p.keyboard.up('KeyW')
+    await sleep(100)
+  }
+  await p.keyboard.up('KeyW')
+  await p.waitForFunction(() => window.__oth.garage?.ui, { timeout: 20000, polling: 200 }).catch(() => {})
+  await sleep(1500)
+  check(await p.evaluate(() => !!window.__oth.garage?.ui), `${label}: in the garage, its screen up`)
+  if (!(await p.evaluate(() => !!window.__oth.garage?.ui))) { await shot(`${label}_notin`); console.log('  state:', JSON.stringify(await p.evaluate(() => { const o = window.__oth, sh = o.shops.list.find((q) => q.l.name === 'Summit Repairs'); return { car: [Math.round(o.car.pos.x), Math.round(o.car.pos.z)], kmh: o.car.speedKmh, garage: !!o.garage, busy: sh.busy, door: sh.door, front: !!document.querySelector('.oh-front'), held: o.car.held, fade: !!document.querySelector('.oth-fade'), gate: o.garageGate } }))) }
+}
+// (2026-12-12 — docs/PLAN_hank.md: the pause menu has no GARAGE any more — in a game a car is changed in a garage, by
+//  its yellow circle: the same VEHICLE tab, the same pick; the name kept for the steps below)
+const pauseGarage = async (id, label) => {
+  await intoShop(label)
+  const stage = await p.evaluate(() => { const g = window.__oth.garage; return g ? { id: g.driven, model: !!window.__oth.garageRoom } : null })
+  await shot(`${label}_stage`)
+  await p.evaluate(() => window.__oth.garageUi.go('Vehicle')); await sleep(600)
+  // the car's tile (the catalogue's order): a click looks at it, the next picks it — a car not ours asks first, the
+  // next confirms the buy
   const i = VEH.indexOf(id)
   const tile = () => p.evaluate((i) => { const t = document.querySelectorAll('.gx-carousel .gx-tile')[i]; if (!t) return null; t.click(); return t.textContent }, i)
   const t0 = await tile()
   await sleep(1500)
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 4; k++) {
     if (await p.evaluate((id) => JSON.parse(localStorage.getItem('overhill.settings.v1') ?? '{}').car === id, id)) break
-    await tile(); await sleep(700)
+    await tile(); await sleep(900)
   }
   const sel = { i, tile: t0 }
   await sleep(800)
   await shot(`${label}_picked`)
   const picked = await p.evaluate(() => JSON.parse(localStorage.getItem('overhill.settings.v1') ?? '{}').car)
-  // close the garage, then the menu
-  await p.keyboard.press('Escape'); await sleep(900)
-  if (await p.evaluate(() => !!document.querySelector('.oh-front'))) { await p.keyboard.press('Escape'); await sleep(900) }
+  // out of the garage
+  await p.keyboard.press('Escape')
+  await p.waitForFunction(() => !window.__oth.garage, { timeout: 30000, polling: 200 }).catch(() => {})
   await p.waitForFunction((id) => window.__oth.car.id === id && !window.__oth.car.loading, { timeout: 30000, polling: 200 }, id).catch(() => {})
   await sleep(2500)
-  return { stage, tab: r, sel, picked }
+  return { stage, tab: true, sel, picked }
 }
 
 // ---- 1 crashed
+home = await p.evaluate(() => { const o = window.__oth, c = o.car, f = new o.car.root.position.constructor(0, 0, -1).applyQuaternion(c.root.quaternion); return { x: c.pos.x, z: c.pos.z, h: Math.atan2(-f.x, -f.z) } })
+console.log('  home:', JSON.stringify(home))
 console.log('— 1 · the Offroader crashed —')
 await p.evaluate(() => { window.__oth.journal.coins = 9000 })
 const first = (await carNow()).id
@@ -90,7 +120,7 @@ await sleep(1500)
 const s1 = await carNow()
 check(!s1.whole && s1.cost > 0, `${first} crashed: a ${s1.cost} ◆ repair`)
 // ---- 2 another bought in the pause menu's garage
-console.log('— 2 · PAUSE › GARAGE: another car bought —')
+console.log('— 2 · A GARAGE: another car bought —')
 const other = process.env.OTHER || VEH.find((v) => v !== first && !['offroader'].includes(v))
 let r = await pauseGarage(other, '2')
 console.log(`  stage ${JSON.stringify(r.stage)}, tile ${r.sel.i} (${r.sel.tile}), saved car ${r.picked}, coins ${await p.evaluate(() => window.__oth.coins)}`)
@@ -101,7 +131,7 @@ s = await carNow()
 check(s.kmh > 5 || Math.hypot(s.x - s1.x, s.z - s1.z) > 5, `driven: ${s.kmh.toFixed(0)} km/h`)
 await shot('2_driving')
 // ---- 3 back to the first
-console.log('— 3 · PAUSE › GARAGE: back to the first car —')
+console.log('— 3 · A GARAGE: back to the first car —')
 r = await pauseGarage(first, '3')
 check(!!r.stage?.model, `the garage's turntable shows a car (${JSON.stringify(r.stage)})`)
 s = await carNow()
@@ -143,32 +173,6 @@ await shot('5_continued')
 
 // ---- 6 a shop's garage: the car in the bay swapped as you look
 console.log("— 6 · a shop's garage —")
-const intoShop = async (label) => {
-  await p.evaluate(() => {
-    const o = window.__oth, sh = o.shops.list.find((q) => q.l.name === 'Summit Repairs'), c = o.car
-    // (away from it first: a garage opens once the car has left its circle and come back)
-    const off = o.shops.local(sh, 0, 0, 90)
-    c.physics.follow(off.x, off.z); c.sim.place(off.x, o.height(off.x, off.z) + 0.6, off.z, sh.l.rot)
-  })
-  await sleep(2500)
-  await p.evaluate(() => {
-    const o = window.__oth, sh = o.shops.list.find((q) => q.l.name === 'Summit Repairs'), c = o.car
-    const at = o.shops.local(sh, 0, 0, 17.5)
-    c.physics.follow(at.x, at.z); c.sim.place(at.x, o.height(at.x, at.z) + 0.6, at.z, sh.l.rot)
-  })
-  await sleep(2500)
-  // (rolled in slowly — over 25 km/h the garage says "slow down" and the car goes on past its circle)
-  for (let i = 0; i < 80 && !(await p.evaluate(() => !!window.__oth.garage)); i++) {
-    const v = await p.evaluate(() => window.__oth.car.speedKmh)
-    if (v < 12) await p.keyboard.down('KeyW'); else await p.keyboard.up('KeyW')
-    await sleep(100)
-  }
-  await p.keyboard.up('KeyW')
-  await p.waitForFunction(() => window.__oth.garage?.ui, { timeout: 20000, polling: 200 }).catch(() => {})
-  await sleep(1500)
-  check(await p.evaluate(() => !!window.__oth.garage?.ui), `${label}: in the garage, its screen up`)
-  if (!(await p.evaluate(() => !!window.__oth.garage?.ui))) { await shot(`${label}_notin`); console.log('  state:', JSON.stringify(await p.evaluate(() => { const o = window.__oth, sh = o.shops.list.find((q) => q.l.name === 'Summit Repairs'); return { car: [Math.round(o.car.pos.x), Math.round(o.car.pos.z)], kmh: o.car.speedKmh, garage: !!o.garage, busy: sh.busy, door: sh.door, front: !!document.querySelector('.oh-front'), held: o.car.held, fade: !!document.querySelector('.oth-fade'), gate: o.garageGate } }))) }
-}
 const shopPick = async (id, label) => {
   await p.evaluate(() => window.__oth.garageUi.go('Vehicle')); await sleep(600)
   // (looked through the cars quickly — each brought into the bay — then the one wanted, picked)
@@ -200,7 +204,7 @@ check(s.kmh > 5, `driving: ${s.kmh.toFixed(0)} km/h`)
 await shot('6_out')
 // (the pause menu's garage after the shop's: its turntable's car)
 r = await pauseGarage(first, '6c')
-check(!!r.stage?.model, `PAUSE › GARAGE after the shop: the turntable shows a car (${JSON.stringify(r.stage)})`)
+check(!!r.stage?.model, `a garage again after the shop: the car in its bay (${JSON.stringify(r.stage)})`)
 s = await carNow()
 check(s.id === first && drawn(s), 'still in it, drawn')
 // ---- 7 a car whose model won't load (its download fails): never stuck
@@ -227,7 +231,7 @@ await drive(2000)
 check((await carNow()).kmh > 5, 'driving')
 r = await pauseGarage(bad, '7b')
 s = await carNow()
-check(s.id === first && drawn(s) && !s.loading, `PAUSE › GARAGE › the ${bad}: it won't load — still in the ${first}, drawn, and nothing left waiting (loading ${s.loading})`)
+check(s.id === first && drawn(s) && !s.loading, `a garage › the ${bad}: it won't load — still in the ${first}, drawn, and nothing left waiting (loading ${s.loading})`)
 // (the menu still opens: not stuck)
 await p.keyboard.press('Escape'); await sleep(800)
 check(await p.evaluate(() => !!document.querySelector('.oh-front')), 'the pause menu opens')

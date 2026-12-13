@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 /**
  * WHAT'S IN THE GAME (2026-11-29, the user: "no trailers in the game, and no guns or fights — comment those"): switched
  * off whole, their code kept. Off: no weapon is found, given or loaded from an old save; no pick-ups in the ruins; the
@@ -22,6 +23,6 @@ export const WEAPONS_ON = false
  * here. `?intro=1` plays it for a test — and the benchmark (Bench.ts), which measures through it.
  */
 // (the benchmark's own switch read too: src/main.ts adds its intro=1 to the address after this is read)
-export const FILM_ON = false || (typeof location !== 'undefined' && (new URLSearchParams(location.search).get('intro') === '1' || new URLSearchParams(location.search).has('benchmark')))
+export const FILM_ON = false || (typeof location !== 'undefined' && (urlParams().get('intro') === '1' || urlParams().has('benchmark')))
 
-export const MOTO_ON = false || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('moto') === '1')
+export const MOTO_ON = false || (typeof location !== 'undefined' && urlParams().get('moto') === '1')

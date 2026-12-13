@@ -10,6 +10,7 @@ import { SHADOW_GLSL } from './TerrainShadow'
 import { PAVE_FRAME_GLSL } from './paveTex'
 import { NFAR_DECL, ocropDefines } from './ocrop'
 import { gameParams } from '../settings'
+import { urlParams } from '../devtools'
 
 /**
  * GRASS — the Over-the-Hill carpet: low-poly TUFTS of thick pointed blades (a quad + a tip, 5 vertices; the far ring a
@@ -35,7 +36,7 @@ const REF_FAN = 11
  *  showing between the tufts. Unlike a lower tier's budget, the blades are NOT widened to make up for it.
  *  2026-12-02, the user again: "let's say now it's 100 % — reduce 30 % from it, make it 70 %": 0.7 of the 0.7 → 0.49.
  *  `?grassamt=` sets it (the A/B: 0.7 the field before). */
-const AMOUNT = Number(new URLSearchParams(location.search).get('grassamt') ?? 0.49) || 0.49
+const AMOUNT = Number(urlParams().get('grassamt') ?? 0.49) || 0.49
 
 /** The grass's ring in a lens: this much smaller. */
 export const LENS_THIN = 1.5
@@ -175,7 +176,7 @@ export class Grass {
   constructor(private readonly map: MapData, atmos: Atmosphere, terrain: Terrain, tier: Tier, rockFootprint: GFX.Texture, renderer: GFX.WebGLRenderer) {
     const GLADE = gladeOn()
     this.glade = GLADE
-    const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT * (GLADE ? Number(new URLSearchParams(location.search).get('gladeamt') ?? 1) || 1 : 1)
+    const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT * (GLADE ? Number(urlParams().get('gladeamt') ?? 1) || 1 : 1)
     const mg = map.meta.mask
     this.d0.value = this.d0Full = D0
     const t = terrain.uniforms
@@ -191,7 +192,7 @@ export class Grass {
       uTrail: { value: map.trailTex },
       uTrailHW: { value: map.meta.trails.hw },
             uRoad: t.uRoad, uRoadG: t.uRoadG, uSnowAt: t.uSnowAt,       // (the outland's roads and early snow: the field's bake keeps the grass off them)
-      ...Object.fromEntries(Object.entries(t).filter(([k]) => /^uLake|^uBog$|^uStony$|^uMeadow|^uMire/.test(k))),   // (… its lakes, its bog, its flower meadows)
+      ...Object.fromEntries(Object.entries(t).filter(([k]) => /^uLake|^uStony$|^uMeadow/.test(k))),   // (… its lakes, its bog, its flower meadows)
       uMaskGrid: { value: new GFX.Vector4(mg.n, mg.step, mg.origin, 0) },
       uD0: this.d0,
       uThin: this.thin,
@@ -209,7 +210,7 @@ export class Grass {
     this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...ocropDefines(), ...(paved ? { OTH_PAVE: '' } : {}), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}), ...gcut() })
     Object.assign(uniforms, this.field.uniforms)
     // (?grass=glade: the cotton the tufts grow out of — the near ring's reach)
-    if (GLADE && !/cotton/.test(new URLSearchParams(location.search).get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
+    if (GLADE && !/cotton/.test(urlParams().get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
     // (2026-10-27, 400 fps at 1080p: each ring is built at its INNER edge's density and the rank cull thins it outward —
     //  the culled tufts still cost a vertex each; the near ring (to 0.25 R) split in two halves those: its outer half
     //  built at half the density, straight blades)
@@ -221,7 +222,7 @@ export class Grass {
     //  keeps the coverage)
     // (?gladeseg= the near rings' segments, ?gladefan= the blades a tuft × the tier's fan, ?gladeamt= the tufts × the
     //  carpet's — the glade's budget's knobs, the A/B's)
-    const gq = (k: string, d: number) => { const v = Number(new URLSearchParams(location.search).get(k)); return Number.isFinite(v) && v > 0 ? v : d }
+    const gq = (k: string, d: number) => { const v = Number(urlParams().get(k)); return Number.isFinite(v) && v > 0 ? v : d }
     // (THE THICK MEADOW, the defaults — 2026-12-01, the user: "why no thickness in grass, did you remove the thick meadow
     //  feel?": the budget had cut it to 0.6 of the fan, 0.8 of the tufts, two segments near — cheaper than the carpet on
     //  the Mac, thin to the eye. Every blade and tuft again, three segments near, as the first glade; the cheap one is
@@ -429,12 +430,12 @@ export function gladeOn(): boolean { return typeof location !== 'undefined' && g
 /** (the glade's A/B, a measurement: ?gladeoff=mound,sheen,droop,dome — that part of its blade left out) */
 function gladeOff(): Record<string, string> {
   const o: Record<string, string> = {}
-  for (const k of (new URLSearchParams(location.search).get('gladeoff') ?? '').split(',')) if (k) o[`GLADE_NO_${k.toUpperCase()}`] = ''
+  for (const k of (urlParams().get('gladeoff') ?? '').split(',')) if (k) o[`GLADE_NO_${k.toUpperCase()}`] = ''
   return o
 }
 
 /** ?carflat=0 (the cost A/B): the grass not pressed flat under the car. */
-const CARFLAT_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).get('carflat') === '0'
+const CARFLAT_OFF = typeof location !== 'undefined' && urlParams().get('carflat') === '0'
 
 /** COST TESTS (docs/PERF.md, abq.mjs): ?gcut=early,nonorm,nowind,nosun,nolight,nofield,noh — a part of the blade's
  *  vertex shader cut out (the picture is wrong: a measurement, never a setting); nozero: the blades of no height run the
@@ -442,7 +443,7 @@ const CARFLAT_OFF = typeof location !== 'undefined' && new URLSearchParams(locat
 function gcut(): Record<string, string> {
   const o: Record<string, string> = {}
   if (typeof location === 'undefined') return o
-  for (const k of (new URLSearchParams(location.search).get('gcut') ?? '').split(',')) if (k) o[`GCUT_${k.toUpperCase()}`] = ''
+  for (const k of (urlParams().get('gcut') ?? '').split(',')) if (k) o[`GCUT_${k.toUpperCase()}`] = ''
   return o
 }
 
@@ -782,7 +783,7 @@ class Cotton {
     const mat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: { ...uniforms, uCotton: { value: u }, uLumpy: { value: lumpy } },
-      defines: { ...rimDefines(), ...ocropDefines(), ...(new URLSearchParams(location.search).get('cottondbg') ? { COTTON_DEBUG: '' } : {}) },
+      defines: { ...rimDefines(), ...ocropDefines(), ...(urlParams().get('cottondbg') ? { COTTON_DEBUG: '' } : {}) },
       vertexShader: COTTON_VERT,
       fragmentShader: COTTON_FRAG,
     })
@@ -1001,8 +1002,6 @@ float stripIn(vec2 p, vec4 A, vec4 B, inout float kind, inout float e) {
 layout(location = 0) out highp vec4 oA;
 layout(location = 1) out highp vec4 oB;
 
-// (the outland's mud at a root: its bog, and the mires on its roads — Terrain.ts mireMud; the terrain paints the same)
-float mudOut(vec2 root, float nb, float n, float n2) { float b = bogMud(root, nb), mk = mireK(root); return mk > 0.0 ? max(b, mireMud(mk, roadCentre(root), n, n2, 0.0)) : b; }
 // (a stone floor of the outland here? — Grass.setFloors: the 3 × 3 cells round the root, a turned rectangle each)
 float onFloor(vec2 root) {
   int n = int(uFloorGrid.x);
@@ -1061,7 +1060,7 @@ void main() {
     float eb = uBoxHalf - uInGrid.y;
     if (abs(root.x) > eb || abs(root.y) > eb) {
       N = unpackN(textureLod(uNFar, ((root - uFarGrid.z) / uFarGrid.y + 0.5) / uFarGrid.x, 0.0).rg);
-      m = outlandMask(root, 1.0 - N.y, h, pn.big, pn.mid); { float st = stonyAt(root, pn.mid.g); m.r = max(m.r, st); m.a *= 1.0 - st; } trail = 99.0; trailT = vec4(0.0, 0.0, mudOut(root, pn.mid.r, pn.fine.r, textureLod(uNoise, root * 0.034 + 0.21, 0.0).g), meadowAt(root, pn.mid.b));
+      m = outlandMask(root, 1.0 - N.y, h, pn.big, pn.mid); { float st = stonyAt(root, pn.mid.g); m.r = max(m.r, st); m.a *= 1.0 - st; } trail = 99.0; trailT = vec4(0.0, 0.0, gWetO, meadowAt(root, pn.mid.b));
       floorK = onFloor(root);
     } else {
       // (the box's rim: its mask and normal handed over to the outland's, as the ground's — Terrain.ts boxRim / boxRimN)
@@ -1070,7 +1069,7 @@ void main() {
       if (rim > 0.0) {
         vec4 mo = outlandMask(root, 1.0 - N.y, h, pn.big, pn.mid); { float st = stonyAt(root, pn.mid.g); mo.r = max(mo.r, st); mo.a *= 1.0 - st; }
         m = mix(m, mo, rim);
-        trailT.ba = mix(trailT.ba, vec2(mudOut(root, pn.mid.r, pn.fine.r, textureLod(uNoise, root * 0.034 + 0.21, 0.0).g), meadowAt(root, pn.mid.b)), rim);
+        trailT.ba = mix(trailT.ba, vec2(gWetO, meadowAt(root, pn.mid.b)), rim);
       }
     }
   }
@@ -1100,7 +1099,9 @@ void main() {
   //  they were already shortened to a third there: approach)
   grow *= 1.0 - smoothstep(0.45, 0.75, g.screeNear);
   vec2 mudB = trailT.ba;
-  float mud = mudB.r;
+  // (THE WETLANDS — 2026-12-12: mudB.r their zone; wetShape, the terrain's own, the water and its clay bank: no grass on
+  //  either, REEDS at the clay's outer rim — the cattails of the user's pictures)
+  float mud = wetShape(root, mudB.r, step(max(abs(root.x), abs(root.y)), uBoxHalf - uInGrid.y)).y;
   // (WILDFLOWERS: mud.bin G, the drift — once one blade in ~5 there in bloom at its top; none now: Flowers.ts's clumps)
   grow *= 1.0 - smoothstep(0.25, 0.55, mud); // (none in the mud: a reedy fringe round it, below)
   // (none on a lake's or a pond's floor — mapPrep.ts waterOwner G: the depth under it, 128 + 64 / m; the desert's oasis

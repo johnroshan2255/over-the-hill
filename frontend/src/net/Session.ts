@@ -1,7 +1,8 @@
 import { type Account, ApiError, enterWorld, socketUrl } from './api'
 import { type Ent, FLAG_TELEPORT, Kind, poseFrame, readPoses } from './pose'
 import { Udp } from './Udp'
-import { type Claim, decodeEv, encodeIntent, type Ev, type Intent, type Inv, type Loose, type Piece, type PlayerView, type Pond, type Stroke, type WireWeapon, type WireZone, type WorldInfo, type DentKind, type SkySet, type RopeState, type Why } from './wire'
+import { type Claim, decodeEv, encodeIntent, type Ev, type Intent, type Inv, type Loose, type Piece, type PlayerView, type Pond, type Stroke, type WireWeapon, type WireZone, type WorldInfo, type DentKind, type SkySet, type RopeState, type Why, type HankWire } from './wire'
+import { urlParams } from '../devtools'
 
 /**
  * A CO-OP SESSION — one world's WebSocket (backend/README.md): the world as the server says it is (players, claims and
@@ -105,7 +106,7 @@ function slerp(a: number[], b: number[], t: number, out: number[]): void {
  *  arriving (`late`, a decaying worst); how far behind they're drawn (`delay`, eased to gap + late). */
 export interface Clock { base: number; last16: number; off: number; gap: number; late: number; delay: number }
 /** `?net=old` (the A/B — syncplay.mjs, the server with OVERHILL_FLUSHES=1): the poses as they were till 2026-12-03 */
-export const OLD_NET = typeof location !== 'undefined' && new URLSearchParams(location.search).get('net') === 'old'
+export const OLD_NET = typeof location !== 'undefined' && urlParams().get('net') === 'old'
 /** A player's poses' spacing as sent (Coop.ts SEND_EVERY — 30 a second) */
 const POSE_MS = OLD_NET ? 50 : 1000 / 30
 /** THE LEAST any player is drawn behind (ms): their poses' spacing + how late they come + 15 is the delay; never under
@@ -128,7 +129,12 @@ export interface Remote {
   rope: { state: RopeState; to: number; point: number; len: number; reel: boolean; x: number; y: number; z: number; at: number } | null
   /** Their PLANE's damage (Plane.ts PDMG bits — the `pdmg` event; 0 whole). */
   pdmg: number
+  /** THEIR WRECKER'S LIFT as last told (Wrecker.ts — the `lift` event): null — none (folded, or not in one). */
+  lift?: Lift | null
 }
+/** A wrecker's lift (the `lift` event — docs/WRECKER.md): 0 folded, 1 down, 2 up with a car on it — player `to`'s (its
+ *  `end`: 0 the front, 1 the back), or `to` 0 with `car`: the driver's own car (`paint`); `ext` / `wing` in cm. */
+export interface Lift { state: number; to: number; end: number; ext: number; wing: number; car: string; paint: string }
 
 /** A player's colour (their car's paint, their name tag, their flag) — from their id, the same on every screen. */
 export const COLOURS = ['#c8462d', '#2f7fb8', '#d9a227', '#3f9a5b', '#8e4fb0', '#d26f9a', '#2aa6a1', '#e07b2f', '#6b7fd1', '#9fb83a', '#b84a4a', '#4f6f8f']
@@ -352,6 +358,16 @@ export class Session {
   pilot(to = 0): void {
     if (!this.closed) this.send(encodeIntent({ t: 'pilot', to }))
   }
+  /** OUR WRECKER'S LIFT (Wrecker.ts — docs/WRECKER.md): told on every change; everyone draws it, the car on it lifted in
+   *  its own player's game. */
+  lift(l: Lift): void {
+    if (!this.closed) this.send(encodeIntent({ t: 'lift', ...l }))
+  }
+  /** OUR HANK (Hank.ts — docs/PLAN_hank.md): his truck and him as our game drives them, a few times a second while
+   *  he's out (state 0 once: gone) — the others draw him. */
+  hank(s: HankWire): void {
+    if (!this.closed) this.send(encodeIntent({ t: 'hank', ...s }))
+  }
   /** A petrol can poured into player `to`'s car (docs/PLAN_fuel_chute.md §5.4): its game fills the tank. */
   fuel(to: number): void {
     if (!this.closed) this.send(encodeIntent({ t: 'fuel', to }))
@@ -515,7 +531,7 @@ export class Session {
     for (const p of w.state.players) {
       if (p.sid === w.you.sid) continue
       const r = this.remotes.get(p.sid)
-      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', weapon: 'fists', hp: 100, down: false, rope: null, title: '', gear: [], pdmg: 0 })
+      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', weapon: 'fists', hp: 100, down: false, rope: null, lift: null, title: '', gear: [], pdmg: 0 })
       else { this.addPlayer(p.sid, p.id, p.name); evs.push({ t: 'joined', sid: p.sid, id: p.id, name: p.name }) }
     }
     this.seats.clear()
@@ -644,6 +660,11 @@ export class Session {
       case 'crate': { this.crate = { sid: e.sid, day: e.day, name: e.name }; break }
       case 'survey': this.crew = e; break
       case 'look': { if (e.sid === this.me.sid) { this.title = e.title; this.gear = e.gear } const r = this.remotes.get(e.sid); if (r) { r.title = e.title; r.gear = e.gear } break }
+      case 'lift': {
+        const r = this.remotes.get(e.sid)
+        if (r) r.lift = e.state === 0 ? null : { state: e.state, to: e.to, end: e.end, ext: e.ext, wing: e.wing, car: e.car, paint: e.paint }
+        break
+      }
       case 'rope': {
         if (e.sid === this.me.sid) break // (ours, changed by the server — their car gone: Tow.ts hears it)
         const r = this.remotes.get(e.sid)

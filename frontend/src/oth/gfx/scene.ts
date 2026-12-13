@@ -2,7 +2,8 @@ import * as pc from 'playcanvas'
 import { gfx } from './core'
 import { BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, type TypedArray } from './geometry'
 import { type Layout, type Material, type PcEntry, ShaderMaterial } from './material'
-import { Box3, Euler, Matrix4, Quaternion, Sphere, Vector3 } from './math'
+import { Box3, Euler, Matrix4, Quaternion, Sphere, Vector3, sceneGraph } from './math'
+import { urlParams } from '../../devtools'
 
 /**
  * THE SCENE (docs/MIGRATION.md): three's object tree kept — Object3D / Group / Mesh / InstancedMesh, positions,
@@ -15,7 +16,7 @@ import { Box3, Euler, Matrix4, Quaternion, Sphere, Vector3 } from './math'
  * re-uploaded attributes, the instancing buffer, the instance count), the draw order, each material's own uniforms.
  */
 let objectIds = 0
-const UMW = (() => { try { return new URLSearchParams(location.search).get('umw') !== '0' } catch { return true } })()
+const UMW = (() => { try { return urlParams().get('umw') !== '0' } catch { return true } })()
 
 export class Object3D {
   readonly isObject3D = true
@@ -45,6 +46,9 @@ export class Object3D {
   private readonly _ls = new Float64Array(10).fill(NaN)
   _wv = 0
   private _pw = -1
+  /** (Scene.sync: the graph's version when this was last found hidden with everything under it made, warmed and in its
+   *  layer — while the version stands, not walked again) */
+  _settled = -1
 
   constructor() {
     this.rotation = syncedEuler(this.quaternion)
@@ -56,13 +60,14 @@ export class Object3D {
       o.parent?.remove(o)
       o.parent = this; o._ls[0] = NaN   // (a new parent: its world made again)
       this.children.push(o)
+      sceneGraph.ver++
     }
     return this
   }
   remove(...objs: Object3D[]): this {
     for (const o of objs) {
       const i = this.children.indexOf(o)
-      if (i >= 0) { this.children.splice(i, 1); o.parent = null; o._ls[0] = NaN }
+      if (i >= 0) { this.children.splice(i, 1); o.parent = null; o._ls[0] = NaN; sceneGraph.ver++ }
     }
     return this
   }
@@ -226,6 +231,7 @@ export class Mesh extends Object3D {
   /** The bounds the camera culls this with (null: PlayCanvas's own from the positions). */
   cullSphere(): Sphere | null { return this.geometry.boundingSphere }
   dispose(): void {
+    sceneGraph.ver++
     if (this.gpu) { this.layer?.removeMeshInstances([this.gpu.mi]); this.gpu.mi.destroy(); this.gpu.vb?.destroy() }
     this.gpu = null
     this.layer = null
@@ -416,8 +422,8 @@ function prepare(mesh: Mesh): Gpu | null {
  * bakes aren't redone on a restore: a black ground, no grass).
  */
 const EMPTY = new ArrayBuffer(0)
-const LEAN = (() => { try { return new URLSearchParams(location.search).get('lean') !== '0' } catch { return true } })()
-const RELEASE = (() => { try { return new URLSearchParams(location.search).get('release') !== '0' } catch { return true } })()
+const LEAN = (() => { try { return urlParams().get('lean') !== '0' } catch { return true } })()
+const RELEASE = (() => { try { return urlParams().get('release') !== '0' } catch { return true } })()
 const releasedMiss = new WeakSet<BufferGeometry>()
 /** A releasable geometry's own arrays let go (its mesh is lean: the GPU has the data). Its bounds made first. */
 function release(geo: BufferGeometry): void {
@@ -630,7 +636,7 @@ let asyncWarm = false
 /** (asyncDraws) on while its function runs; the draws it skipped; the device fit for it (WebGPU) */
 let asyncMode = false, skipped = 0, asyncOk = false
 /** (?asyncdraws=0: the blocking way — the A/B) */
-const noAsyncDraws = new URLSearchParams(location.search).get('asyncdraws') === '0'
+const noAsyncDraws = urlParams().get('asyncdraws') === '0'
 /**
  * WebGPU: DRAWS THAT NEVER COMPILE THE BLOCKING WAY (2026-11-28, the loading pass) — for the passes drawn into their
  * own targets (GroundCache's bake, Grass's field), never warmed by the warm layer: their first draw made a 117 KB
@@ -747,8 +753,10 @@ export class Scene extends Object3D {
   readonly layer: pc.Layer
   private readonly inLayer = new Set<Mesh>()
   private frame = 0
-  /** this render's counts (the HUD) */
-  readonly info = { calls: 0, triangles: 0 }
+  /** the graph's version at the last sync (sceneGraph) */
+  private graphVer = -1
+  /** this render's counts (the HUD); walked / skipped: the nodes the last sync walked, the hidden subtrees it skipped */
+  readonly info = { calls: 0, triangles: 0, walked: 0, skipped: 0 }
 
   constructor() {
     super()
@@ -766,7 +774,15 @@ export class Scene extends Object3D {
     this.frame++
     this.updateMatrixWorld()
     const id = ++syncs, add: pc.MeshInstance[] = []
-    let calls = 0, tris = 0
+    let calls = 0, tris = 0, walked = 0, skipped = 0
+    // (SETTLED HIDDEN SUBTREES — 2026-12-13, the 4 GB Chromebook: of ~1 070 nodes ~700 are hidden meshes (LODs, far
+    //  kit, a whole hidden world) walked every frame for nothing. While nothing has been added, removed or disposed since
+    //  the last sync (sceneGraph), a hidden subtree found made, warmed and in this layer last time is skipped — its
+    //  meshes' instances stay hidden as they were; the sweep for what left is skipped too: nothing can have. Any change:
+    //  the whole walk, as before. ?skiphid=0: never skipped.)
+    const skipOk = SKIP_HIDDEN && this.graphVer === sceneGraph.ver
+    this.graphVer = sceneGraph.ver
+    const gv = sceneGraph.ver
     // (the warm-up: the main scene only — the bakes' scenes draw at load)
     const main = this.layer === gfx().world
     let left = main ? warm.perFrame : 0, pending = 0, hidSpent = 0, hidWait = 0
@@ -797,20 +813,30 @@ export class Scene extends Object3D {
       mi.cull = false
       warmMis.push(mi)
     }
-    const walk = (o: Object3D, vis: boolean, wvis = true) => {
+    /** walks o; true when o is hidden and everything under it settled (made, warmed, in this layer) */
+    const walk = (o: Object3D, vis: boolean, wvis = true): boolean => {
       const v = vis && o.visible
+      if (!v && skipOk && o._settled === gv) { skipped++; return true }
+      walked++
+      // (shown: its stamp gone — hidden again with the graph unchanged, it is walked, its instances hidden again)
+      if (v) o._settled = -1
       // (wv: as v, but the scene's own root counted shown — a scene hidden for its warm-up: what will be seen)
       const wv = wvis && (o === this || o.visible)
+      let settled = !v
       if (o instanceof Mesh) {
         if (main) tryWarm(o, v, wv)
         // (hidden, already made, nothing disposed: only kept hidden — made ready again the frame it shows)
         if (!v && o.gpu && o.layer === this.layer && this.inLayer.has(o) && !o.geometry.disposed && !(o.material as ShaderMaterial).disposed) {
           o.seen = id
           o.gpu.mi.visible = false
+          // (warmed: the main scene's meshes their pipeline compiled — a hidden one not yet is walked till it is)
+          settled = !main || !o.pick || !!o.pick.warm
           const ch = o.children
-          for (let i = 0; i < ch.length; i++) walk(ch[i], v, wv)
-          return
+          for (let i = 0; i < ch.length; i++) if (!walk(ch[i], v, wv)) settled = false
+          if (settled) o._settled = gv
+          return settled
         }
+        settled = false   // (made this frame, or shown: not settled)
         // (HIDDEN AND NEVER MADE — a world built behind the play joins the scene hidden for its warm-up
         //  (renderer.compileAsync): its meshes made HIDDEN_MS' worth a frame, not all in its first one — that was the
         //  crossing's build's 690 ms frame, the desert's every vertex buffer written at once (2026-11-18, hitchprof.mjs).
@@ -820,7 +846,7 @@ export class Scene extends Object3D {
           hidWait++
           const ch = o.children
           for (let i = 0; i < ch.length; i++) walk(ch[i], v, wv)
-          return
+          return false
         }
         const t = fresh ? performance.now() : 0
         const g = prepare(o)
@@ -875,21 +901,30 @@ export class Scene extends Object3D {
         }
       }
       const ch = o.children
-      for (let i = 0; i < ch.length; i++) walk(ch[i], v, wv)
+      for (let i = 0; i < ch.length; i++) if (!walk(ch[i], v, wv)) settled = false
+      if (settled) o._settled = gv
+      return settled
     }
     walk(this, true)
     if (main) { warm.pending = pending; warm.hidden = hidWait; if (warmMis.length) warmLayerOf().addMeshInstances(warmMis) }
     if (add.length) this.layer.addMeshInstances(add)
-    const gone: pc.MeshInstance[] = []
-    for (const m of this.inLayer) if (m.seen !== id) { this.inLayer.delete(m); if (m.gpu) gone.push(m.gpu.mi); m.layer = null }
-    if (gone.length) this.layer.removeMeshInstances(gone)
+    // (what left the scene: only after a change — skipped subtrees' meshes carry an older mark, and stay)
+    if (!skipOk) {
+      const gone: pc.MeshInstance[] = []
+      for (const m of this.inLayer) if (m.seen !== id) { this.inLayer.delete(m); if (m.gpu) gone.push(m.gpu.mi); m.layer = null }
+      if (gone.length) this.layer.removeMeshInstances(gone)
+    }
     this.info.calls = calls
     this.info.triangles = tris
+    this.info.walked = walked
+    this.info.skipped = skipped
   }
 }
 const scenes: Scene[] = []
 /** The hidden meshes' making a frame, ms (each sync): a world joined hidden is made over frames. */
 const HIDDEN_MS = 2
+/** settled hidden subtrees skipped by the walk (?skiphid=0: never) */
+const SKIP_HIDDEN = typeof location === 'undefined' || urlParams().get('skiphid') !== '0'
 /** every sync, numbered (any scene): what it met and what it pushed carry its number — no sets made a frame */
 let syncs = 0
 

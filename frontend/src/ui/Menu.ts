@@ -1,3 +1,4 @@
+import { DEV_TOOLS } from '../devtools'
 import { GAME_NAME, platform } from '../platform'
 import { MOTO_ON } from '../oth/features'
 import { WEAPONS_ON } from '../oth/features'
@@ -10,7 +11,7 @@ import { loadJournal, NEW_COINS, NEW_KITS, saveJournal, type Journal } from '../
 import { loadProgress, type Progress } from '../save'
 import { DEFAULTS, loadSettings, saveSettings, type CarId, type RideId, type Settings } from '../settings'
 import { type Account, accountSlot, COOP_ON, ApiError, createWorld, defaultName, enterWorld, findPublic, friendsSessions, joinWorld, listWorlds, loadAccount, type SessionKind, signIn, type WorldRow } from '../net/api'
-import { Garage, type GarageHost } from './Garage'
+import { DRIVING, Garage, type GarageHost } from './Garage'
 import './menu.css'
 
 /**
@@ -109,6 +110,8 @@ const AUDIO: Choice[] = [
 ] as Choice[]
 
 const PLAY: Choice[] = [
+  // (the garage's DRIVING tab here too: in a game the garage is only a garage's yellow circle now — docs/PLAN_hank.md)
+  ...(DRIVING as Choice[]),
   { key: 'flightAids', label: 'Flight aids', help: 'The plane (the Kestrel, on Stillwater Field). Full: the stick asks for a turn and lets go to hold it, stall protection, no ground loops or nose-overs, the landing guide and PULL UP. Standard: the controls as you move them, the rudder kept coordinated, the engine’s pull halved. Off: the real thing — torque, P-factor, spins, nose-overs, carburettor ice.', options: [{ v: 'full', label: 'Full' }, { v: 'standard', label: 'Standard' }, { v: 'off', label: 'Off' }] },
   { key: 'damage', label: 'Car damage', help: 'Crashes count: the body crumples where it is hit, windows crack and fall out, lamps break, a bent axle pulls the car to one side, tyres burst, a wheel can be torn off, and the engine wears out — steam, smoke, misfires, then it dies; a burning car blows up. Mend it by resting at a camp, or with REPAIR on the wheel (for ◆). Off: cars take nothing. Changing it restarts the game.', options: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'companion', label: 'Companion', help: WEAPONS_ON ? 'Solo play only. Companion: a man who walks beside you, sits in your passenger seat when you get in near him, or follows in his own car (H calls him). Enemy: he comes after you — punches and kicks on foot (you hit back: J punch, U kick), and rams your car with his. Off: you are alone.' : 'Solo play only. Companion: a man who walks beside you, sits in your passenger seat when you get in near him, or follows in his own car (H calls him). Off: you are alone.', options: [{ v: 'off', label: 'Off' }, { v: 'friend', label: 'Companion' }, ...(WEAPONS_ON ? [{ v: 'enemy', label: 'Enemy' }] : [])] },
@@ -121,7 +124,7 @@ const COOP: Choice[] = [
 
 const KEYS: [string, string][] = [
   ['Esc / `', 'Pause'], ['W A S D', 'Drive and steer · on foot: move'], ['F', 'Get out / get in'], ['H', 'Companion: call him to you / into your car'], ['J / U', 'On foot — fists: punch / kick (pressed again as each lands: the next out of it) · a gun: fire (left mouse) / AIM while held (right mouse; the sniper: the scope, the wheel steps it)'], ['R', 'A gun: reload'], ['V', 'First person (a gun there is held as in CS:GO) / third person (as in GTA: carried till aimed)'], ['Q', 'The wheel — its second button: the weapons you have found'], ['Space', 'Handbrake · on foot: jump'], ['Shift', 'Boost · on foot: sprint'], ['X / Z', 'Gear up / down (manual)'], ['4', 'Low range in / out (4L — near a stop; the cars that have one)'], ['E', 'Winch, from the seat: E — the pointer is a small circle; click a tree, a stump or another player\'s car (its back when you\'re behind it) to hook on; E again winches in (E: stop); hold E unhooks. Hooked to a car: they drive, you\'re towed — to a garage, up a hill'], ['E / click', 'By a crate (within 4 m, its button over it): open it — ◆ 20–60; on a phone tap the button'], ['R', 'Reset the car'],
-  ['C', 'Camp: pitch / rest'], ['B', 'Build (co-op): mark your land'], ['1 / 2', 'Overlander 4×4 / Sierra K'], ['L', 'Lights'], ['N', 'Minimap'], ['Tab', 'Map'], ['V', 'Free camera'], ['+ −', 'Zoom'], ['G', 'Time of day'], ['Shift + G', 'Weather'], ['M', 'Sound'], ['F3', 'Stats'], ['Q', 'Action wheel'], ['Esc', 'Pause'],
+  ...(DEV_TOOLS ? [['C', 'Camp: pitch / rest'], ['B', 'Build (co-op): mark your land'], ['O', 'Autopilot'], ['Shift + V', 'Free camera'], ['G', 'Time of day'], ['Shift + G', 'Weather']] as [string, string][] : []), ['1 / 2', 'Overlander 4×4 / Sierra K'], ['L', 'Lights'], ['N', 'Minimap'], ['Tab', 'Map'], ['+ −', 'Zoom'], ['M', 'Sound'], ['F3', 'Stats'], ['Q', 'Action wheel'], ['Esc', 'Pause'],
 ]
 
 const TABS: Record<Exclude<Screen, 'main'>, string[]> = { settings: ['Graphics', 'Audio', 'Play', 'Multiplayer', 'Controls'], journal: ['Journal'], coop: ['Play together'], online: ['Players', 'Session'] }
@@ -246,7 +249,9 @@ export class Menu {
       return [
         { label: 'Resume', go: () => this.h.onResume?.() },
         ...(on ? [{ label: 'Online', note: `${on.players.length} ${on.players.length === 1 ? 'player' : 'players'}${on.offline ? ' · offline' : ''}`, go: () => this.openOnline() }] : []),
-        { label: 'Garage', go: () => this.openGarage() },
+        // (no GARAGE here — 2026-12-12, the user: "we can easily press ESC, go to the garage and buy a repair kit … when
+        //  the game starts remove the garage option": in a game the garage is a garage's yellow circle, or Hank comes
+        //  to you — docs/PLAN_hank.md)
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
         ...(this.h.onHowTo ? [{ label: 'How to play', go: () => this.h.onHowTo?.() }] : []),

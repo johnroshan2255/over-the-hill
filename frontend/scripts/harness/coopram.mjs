@@ -63,12 +63,15 @@ const spot = await R.evaluate(async () => {
     const y = o.height(x, z); let lo = y, hi = y
     for (let a = 0; a < 12; a++) for (const r of [5, 10, 14]) { const h = o.height(x + Math.cos(a * Math.PI / 6) * r, z + Math.sin(a * Math.PI / 6) * r); lo = Math.min(lo, h); hi = Math.max(hi, h) }
     if (hi - lo > 0.6) return false
+    // (no tree within 9 m — the trees' own list: the physics has only those near the car, and a spot 20–200 m off is
+    //  outside it; 2026-12-13 the wetlands' placing put a trunk on the old spot and Ravi's car was set down on it)
+    if (o.world.trees.nearest(x, z, 9)) return false
     for (let a = 0; a < 8; a++) if (o.map.waterAt(x + Math.cos(a * Math.PI / 4) * 20, z + Math.sin(a * Math.PI / 4) * 20) !== null) return false
     let hit = false
     pw.world.intersectionsWithShape({ x, y: y + 2, z }, { x: 0, y: 0, z: 0, w: 1 }, box, (col) => { const p = col.parent(); if (p?.isDynamic() || p?.isKinematic()) return true; hit = true; return false }, undefined, solid)
     return !hit
   }
-  for (let r = 20; r < 200; r += 6) for (let k = 0; k < 36; k++) { const x = c.x + Math.cos(k * Math.PI / 18) * r, z = c.z + Math.sin(k * Math.PI / 18) * r; if (ok(x, z)) return { x, z } }
+  for (let r = 20; r < 800; r += 6) for (let k = 0; k < 36; k++) { const x = c.x + Math.cos(k * Math.PI / 18) * r, z = c.z + Math.sin(k * Math.PI / 18) * r; if (ok(x, z)) return { x, z } }
   return null
 })
 if (!check(!!spot, `a flat, clear spot found (${spot ? [Math.round(spot.x), Math.round(spot.z)] : '—'})`)) process.exit(1)

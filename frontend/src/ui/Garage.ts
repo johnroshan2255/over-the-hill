@@ -134,9 +134,9 @@ type Need = { played?: number; wins?: number; won?: string; each?: boolean }
 const KINDS = EVENTS.kinds as Record<string, { name: string }>
 const needText = (n: Need): string => (n.won ? `Win ${/^[aeiou]/i.test(KINDS[n.won].name) ? 'an' : 'a'} ${KINDS[n.won].name.toLowerCase()}` : n.each ? 'Win one of each: a race, a climb, a hill, a hide and a convoy' : n.wins ? `Win ${n.wins} events` : `Play ${n.played === 1 ? 'an event' : `${n.played} events`}`)
 
-/** The DRIVING tab's settings. */
+/** The DRIVING tab's settings (also SETTINGS › PLAY — the pause menu has no GARAGE since 2026-12-12). */
 interface Choice<K extends keyof Settings = keyof Settings> { key: K; label: string; help: string; options: { v: Settings[K]; label: string }[] }
-const DRIVING: Choice[] = [
+export const DRIVING: Choice[] = [
   { key: 'gearbox', label: 'Gearbox', help: 'Automatic shifts for you. Manual: the ▲ ▼ gear box by the speed (tap or click), or X up / Z down on a keyboard.', options: [{ v: 'auto', label: 'Automatic' }, { v: 'manual', label: 'Manual' }] },
   { key: 'aids', label: 'Driving aids', help: 'Full: cornering and traction help, smooth like GTA. Standard: ABS and traction only. Off: the raw machine.', options: [{ v: 'full', label: 'Full' }, { v: 'standard', label: 'Standard' }, { v: 'off', label: 'Off' }] },
   { key: 'offroadAssist', label: 'Off-road assist', help: 'On: more torque on steep ground, climbs up to 70°. Off: only what the real car can do.', options: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
@@ -728,7 +728,9 @@ export class Garage {
       const cost = r.cost()
       out.push(damaged ? { label: cost > j.coins ? `Repair · ${fmtCoins(j.coins)} (all you have)` : `Repair · ${fmtCoins(cost)}`, cls: 'buy', go: () => this.doRepair() } : { label: 'Nothing to repair', cls: 'done', go: () => {}, off: true })
     } else if (this.h.gps) out.push({ label: 'GPS to the nearest garage', cls: 'buy', go: () => { this.say(this.h.gps!()); this.render() } })
-    if (this.h.kits) {
+    // (kits SOLD AT A GARAGE only — 2026-12-12, the user: "we can easily press ESC, go to the garage and buy a repair kit"; Hank
+    //  sells them too — main.ts hankCard)
+    if (this.h.kits && this.h.where === 'shop') {
       const n = this.h.kits.have()
       out.push(n >= KIT.carry ? { label: `Repair kits · ${n} / ${KIT.carry}`, cls: 'done', go: () => {}, off: true } : { label: `Buy a repair kit · ${fmtCoins(KIT.price)} (${n} / ${KIT.carry})`, cls: j.coins >= KIT.price ? 'buy alt' : 'poor', go: () => { this.say(this.h.kits!.buy()); this.render() } })
     }
@@ -737,7 +739,7 @@ export class Garage {
   private repairPanel(): HTMLElement {
     const rep = this.h.repair?.report() ?? null, def = vehicleDef(this.carId())
     const kids: HTMLElement[] = [this.head('Repair', def.name)]
-    if (!rep) kids.push(el('p', 'gx-blurb', [this.h.where === 'title' ? 'Your car is mended at a garage — the yellow circles by the repair shops, on the map. Repair kits mend it anywhere.' : 'Car damage is off (SETTINGS › PLAY).']))
+    if (!rep) kids.push(el('p', 'gx-blurb', [this.h.where === 'title' ? 'Your car is mended at a garage — the yellow circles by the repair shops, on the map — or by Hank: call him from the wheel when no garage is near, he comes in the wrecker. Repair kits are sold at a garage and by Hank; one carried mends the car anywhere.' : 'Car damage is off (SETTINGS › PLAY).']))
     else {
       const rows: [string, string, number][] = [
         ['Engine', rep.wrecked ? 'Burnt out' : `${Math.round(rep.engine * 100)} %`, rep.wrecked ? 0 : rep.engine],
@@ -748,7 +750,7 @@ export class Garage {
         ['Doors', rep.doors ? `${rep.doors} torn off` : 'On', rep.doors ? 0.3 : 1],
       ]
       kids.push(el('div', 'gx-repair', rows.map(([l, v, k]) => { const bar = el('i', 'gx-bar' + (k < 0.6 ? ' down' : '')); bar.style.setProperty('--w', `${Math.max(3, k * 100)}%`); return el('div', 'gx-stat', [el('span', 'gx-lbl', [l]), bar, el('span', 'gx-val', [v])]) })))
-      if (this.h.where !== 'shop') kids.push(el('p', 'gx-blurb', ['A garage mends it — the yellow circle by any repair shop. Or carry a repair kit and use it anywhere (the wheel › KIT).']))
+      if (this.h.where !== 'shop') kids.push(el('p', 'gx-blurb', ['A garage mends it — the yellow circle by any repair shop —, or Hank: call him from the wheel when no garage is near. A repair kit carried mends it anywhere (the wheel › KIT).']))
     }
     const acts = this.repairActions()
     this.sel = Math.min(this.sel, Math.max(0, acts.length - 1))

@@ -1,4 +1,4 @@
-import { Box3, Matrix3, Matrix4, Quaternion, Sphere, Vector3 } from './math'
+import { Box3, Matrix3, Matrix4, Quaternion, Sphere, Vector3, sceneGraph } from './math'
 
 /**
  * GEOMETRY (docs/MIGRATION.md): three's buffer geometry kept as plain arrays (attributes by name, an index, instanced
@@ -219,6 +219,7 @@ export class BufferGeometry {
 
   /** (scene.ts frees the GPU side; the arrays go with the last reference) */
   dispose(): void {
+    sceneGraph.ver++
     this.disposed = true
     for (const v of new Set(this.gpu.values())) (v as { destroy(): void }).destroy()   // (a released geometry's one mesh may stand under two layouts' keys)
     this.gpu.clear()

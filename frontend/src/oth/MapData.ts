@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { type Court, NO_ROADS, type Vale, type PreparedMap, ROAD_REACH, ROAD_STEP } from './mapPrep'
 import { type PathKind, type Paths, PATH_HW, PATH_REACH, pathCentreAt, pathField } from './paths'
@@ -7,6 +8,9 @@ import { samplePaint } from './noiseTex'
 import { OBARE_T } from './Terrain'
 import { OCROP_LO, OCROP_ON, ocropH, ocropW } from './ocrop'
 import { isleOf, onIsle } from './isle'
+import { dryOfA, wetDepth, wetOfA, wetShape, wetV } from './wet'
+import type { WetSheet } from './mapPrep'
+import { WET_A, WET_NONE, WET_LV_NONE, wetLvGet, type WetLv } from './mapPrep'
 
 const OBARE = gameParams().get('orock2') !== '0'
 /** the gold and the green by the land (mapPrep.landDryness / outlandDryness — ?landdry=0: the noise's, as it was) */
@@ -14,7 +18,7 @@ const LANDDRY = gameParams().get('landdry') !== '0'
 /** THE WHOLE COUNTRY PLAYED — the valley and the outland round it (2026-11-30, the user: "in the valley it's okay, but
  *  the other places … make it like the valley"; the map was the valley alone from 2026-11-28, mapPrep.shrinkToValley).
  *  ?outland=0: the valley alone. */
-export const outlandOn = (): boolean => new URLSearchParams(typeof location !== 'undefined' ? location.search : '').get('outland') !== '0'
+export const outlandOn = (): boolean => urlParams().get('outland') !== '0'
 
 /** The map loader's worker (one for every load) and its request count. */
 let loader: Worker | null = null
@@ -79,6 +83,9 @@ export interface MapMeta {
   /** (not in meta.json — mapPrep's, at load) THE MASK'S DRYNESS AS terrain.py MADE IT (a byte a cell): the load makes
    *  the gold and the green again by the land (mapPrep.landDryness) — the placers read this one (MapData.placeMask) */
   placeDry?: Uint8Array
+  /** (mapPrep.wetlands) the box's MUD as mud.bin had it, before the wetlands took its place (n × n of the mask's grid):
+   *  the seeded placers (Places, Sites) still read it — a spot taken or refused differently would move every camp after it. */
+  placeMud?: Uint8Array
   name: string
   /** The CROSSING's pass road (World / Crossing.ts): where the cloud is thickest, the way out of this world `heading`
    *  (0 = −z); its MIST thickens from height y0 to y1 within r m of it. */
@@ -333,6 +340,13 @@ export class MapData {
   /** MUD over the box (the mask's 4 m grid, RG: R mud 0 … 1 — the ground paints it, the grass keeps off, the tyres
    *  sink — G wildflowers: the grass blossoms). The GPU reads it in trailTex's B A. */
   readonly mud: Uint8Array
+  /** THE WETLANDS' WATER (mapPrep.carveWetlands): a sheet a tile — taken by Water.addWetland once dryAround has cleared
+   *  the places' ground of it, then let go (empty). */
+  wetSheets: WetSheet[]
+  /** … and its level over the ground at the corners of their cells, cm (mapPrep WetCarve: the box's on its 4 m cells, the
+   *  outland's on its 8 m grid; WET_NONE: no water) — what wetLevel reads: the water as it's drawn. */
+  readonly wetLvBox: WetLv
+  readonly wetLvFar: WetLv
   /** The ground the still water owns (RGBA8 on the mask's 4 m grid, mapPrep.ts waterOwner): R — the lake and the ponds
    *  draw only on it, the river and the streams only off it; G — the depth under it (128 + 64 / m): no grass there;
    *  B — how near it is (a ribbon takes its look as it comes to it); A — the river's own water (a stream fades into it). */
@@ -376,6 +390,9 @@ export class MapData {
     this.riverFar = p.fields.river
     this.farN = p.fields.n
     this.half = -meta.inner.origin
+    this.wetSheets = p.wetSheets ?? []
+    this.wetLvBox = p.wetLvBox ?? WET_LV_NONE
+    this.wetLvFar = p.wetLvFar ?? WET_LV_NONE
     this.farHalf = -meta.far.origin
     // THE PLAYABLE LAND (2026-11-10, the user: "make it all playable, just restrict the last 2 km round the world"): the
     // 16 km world less a 2 km rim — ±6144 m, 12 km across. Inside the old 4 km box the ground is its 2 m grid; beyond
@@ -433,54 +450,8 @@ export class MapData {
     this.waterTex.needsUpdate = true
     this.waterBody = p.waterBody
     this.cutLakes()
-    this.mires = this.findMires()
   }
 
-  /** THE MIRES (2026-11-12, the user: "I want dirt roads, not a racing thing — a mixture of mud and watery, slippery
-   *  places"): where an outland road runs through a low, level hollow it turns to MUD — a round of it 30–60 m across
-   *  centred on the road: the road itself and its verges churned, wallows in the grass beside it, water standing in the
-   *  ruts and the dips (the ground's paint: Terrain.ts mireMud; no grass in it, reeds at its rim; the tyres: mudAt).
-   *  Chosen as the map loads from the roads themselves — up to 12, the deepest hollows first, 800 m+ apart, the road
-   *  level there (under 3.5 % over 80 m), below 430 m (the valleys, not the passes), clear of the bridges, the places,
-   *  the lakes' water and the box. ?mires=0: none. */
-  readonly mires: { x: number; z: number; r: number }[]
-  private findMires(): { x: number; z: number; r: number }[] {
-    const O = this.meta.outland, lines = O?.trails?.lines
-    if (!O || !lines?.length || this.play <= this.half + 100 || gameParams().get('mires') === '0') return []
-    const keep: [number, number, number][] = [
-      ...(this.meta.bridges ?? []).flatMap((b) => [[b.x0, b.z0, 130], [b.x1, b.z1, 130]] as [number, number, number][]),
-      ...(O.places ?? []).filter((q) => q.kind !== 'lake').map((q) => [q.x, q.z, q.kind === 'worldtree' ? 260 : q.kind === 'canyon' || q.kind === 'crater' || q.kind === 'mesa' || q.kind === 'peak' ? 0 : q.r + 90] as [number, number, number]),
-      ...(this.meta.landmarks ?? []).map((l) => [l.x, l.z, l.r + 90] as [number, number, number]),
-      ...(O.zones ?? []).map((Z) => [Z.x, Z.z, Z.r + 150] as [number, number, number]),
-      ...this.courts.map((c) => [c.x, c.z, 120] as [number, number, number]),
-      ...this.vales.flatMap((v) => [[v.x, v.z, 220], [v.ex, v.ez, 120]] as [number, number, number][]),
-    ]
-    const cand: { x: number; z: number; sc: number }[] = []
-    for (const L of lines) for (let k = 6; k < L.length - 6; k += 3) {
-      const [x, z] = L[k]
-      if (Math.max(Math.abs(x), Math.abs(z)) > this.play - 220 || (Math.abs(x) < this.half + 160 && Math.abs(z) < this.half + 160)) continue
-      const h = this.height(x, z)
-      if (h > 430 || this.lakeShore(x, z, h, 0.4)) continue
-      const a = L[k - 5], b = L[k + 5]
-      if (Math.abs(this.height(a[0], a[1]) - this.height(b[0], b[1])) / Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1])) > 0.035) continue
-      // (how low it lies: the land 110 m round it, over it)
-      let ring = 0
-      for (let q = 0; q < 8; q++) ring += this.height(x + Math.cos(q * 0.785) * 110, z + Math.sin(q * 0.785) * 110)
-      const hollow = ring / 8 - h
-      if (hollow < 1.2) continue
-      if (keep.some(([kx, kz, kr]) => kr > 0 && (x - kx) ** 2 + (z - kz) ** 2 < kr * kr)) continue
-      cand.push({ x, z, sc: hollow })
-    }
-    cand.sort((p, q) => q.sc - p.sc)
-    const out: { x: number; z: number; r: number }[] = []
-    for (const c of cand) {
-      if (out.length >= 12) break
-      if (out.some((m) => (m.x - c.x) ** 2 + (m.z - c.z) ** 2 < 800 * 800)) continue
-      const s = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1
-      out.push({ x: c.x, z: c.z, r: 32 + s * 30 })
-    }
-    return out
-  }
 
   /**
    * THE OUTLAND LAKES' FAR SIDE (2026-11-11, the user's screenshot of Frost Tarn — "water floating or air"): a lake's
@@ -596,31 +567,154 @@ export class MapData {
     if (lk !== null) return lk
     const lv = this.stillLevel(x, z)
     if (lv !== null && this.height(x, z) < lv) return lv
-    return this.waterLevel(x, z)
+    // (… and a wetland's pool: real water since 2026-12-13 — the cars ford it, the placers keep off it)
+    return this.waterLevel(x, z) ?? this.wetLevel(x, z)
   }
 
   /** How wet the land is now, 0 … 1 (the sky's uWet — main.ts sets it each frame): the mires grow in the rain. */
   wet = 0
-  /** Mud at (x, z), 0 … 1 (bilinear on the 4 m grid). */
-  mudAt(x: number, z: number): number {
+  /** THE WETLAND'S ZONE at (x, z), 0 … 1 (mapPrep.wetlands — the box's mud R bilinear on its 4 m grid; out past it the
+   *  world grid's A below WET_A): how far into a wetland, before the paint breaks it into water and islands. */
+  wetZone(x: number, z: number): number {
     const g = this.meta.mask, n = g.n
     const fx = (x - g.origin) / g.step, fz = (z - g.origin) / g.step
-    if (fx < 0 || fz < 0 || fx >= n - 1 || fz >= n - 1) {
-      // (the outland's BOG — meta.outland.zones, scripts/oth/wilds.py: thick at its middle, thinning to its rim — what the tyres sink in)
-      for (const Z of this.meta.outland?.zones ?? []) if (Z.kind === 'bog') { const d = Math.hypot(x - Z.x, z - Z.z) / Z.r; if (d < 1) return Math.min(1, (1 - d * d) * 1.15) }
-      // (… and the MIRES on its roads — findMires: thick on the road and its verges, a little in the wallows beside it)
-      for (const M of this.mires) {
-        const q = ((x - M.x) ** 2 + (z - M.z) ** 2) / (M.r * M.r)
-        if (q >= 1) continue
-        // (in the rain it grows — as the ground's paint: Terrain.ts mireMud's w)
-        const w = this.wet, k = Math.min(1, (1 - q) / (0.35 - 0.15 * w)), e = this.roadEdge(x, z)
-        return k * Math.max(0.35, Math.min(1, 1 - (e - 1) / (4 + 2.5 * w))) * 0.95
-      }
-      return 0
-    }
+    if (fx < 0 || fz < 0 || fx >= n - 1 || fz >= n - 1) return this.play > this.half ? wetOfA(this.far.alpha(x, z)) : 0
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = (j * n + i) * 2, M = this.mud, r = n * 2
     return ((M[k] * (1 - u) + M[k + 2] * u) * (1 - v) + (M[k + r] * (1 - u) + M[k + r + 2] * u) * v) / 255
   }
+  /** The wetland under (x, z) as the ground DRAWS it — the water [0] and its clay bank [1] (wet.ts wetShape, the
+   *  terrain's own): 0 on dry land. */
+  wetAt(x: number, z: number): [number, number] {
+    return wetShape(x, z, this.wetZone(x, z), this._ws, Math.abs(x) < this.half && Math.abs(z) < this.half)
+  }
+  /** THE WETLAND'S WATER at (x, z): its surface's height where it stands `above` (m) over the ground, else null (dry land,
+   *  a bank, a dried spot). The water AS DRAWN (2026-12-13): the level the sheet lies at, kept at its cells' corners —
+   *  bilinear between, as the sheet; the tyres, the placers and the swimmer find it where it shows, to the centimetre. */
+  wetLevel(x: number, z: number, above = 0.03): number | null {
+    const inB = Math.abs(x) < this.half && Math.abs(z) < this.half, A = inB ? this.wetLvBox : this.wetLvFar
+    if (!A.mp) return null
+    const G = inB ? this.inner : this.far, s = inB ? 2 : 1, cs = G.step * s, mp = A.mp
+    const fx = (x - G.origin) / cs, fz = (z - G.origin) / cs
+    if (!(fx >= 0 && fz >= 0 && fx < mp - 1 && fz < mp - 1)) return null
+    const I = fx | 0, J = fz | 0
+    const a = wetLvGet(A, I, J)
+    if (a === WET_NONE) return null
+    const b = wetLvGet(A, I + 1, J), c = wetLvGet(A, I, J + 1), d = wetLvGet(A, I + 1, J + 1)
+    // (a cell of the sheet has a corner dug — over its level —, or no water: three corners from a neighbour's cells, the
+    //  fourth too, never made a cell of its own)
+    if (a === WET_NONE || b === WET_NONE || c === WET_NONE || d === WET_NONE || (a <= 0 && b <= 0 && c <= 0 && d <= 0)) return null
+    const n = G.n, q = J * s * n + I * s, u = fx - I, v = fz - J
+    const la = G.at(q) + a / 100, lb = G.at(q + s) + b / 100, lc = G.at(q + s * n) + c / 100, ld = G.at(q + s * n + s) + d / 100
+    const L = (la * (1 - u) + lb * u) * (1 - v) + (lc * (1 - u) + ld * u) * v
+    return L > this.height(x, z) + above ? L : null
+  }
+  /** (the pattern's pool at (x, z) — the zone as it is now: dryAround asks it of a dried spot) */
+  private patternPool(x: number, z: number): boolean {
+    const zone = this.wetZone(x, z)
+    return zone >= 0.02 && wetDepth(wetV(x, z, zone, Math.abs(x) < this.half && Math.abs(z) < this.half)) > 0
+  }
+  private readonly _ws: [number, number] = [0, 0]
+  /**
+   * THE WETLANDS DRIED ROUND WHAT WAS PLACED AFTER THEM (World — 2026-12-12): the camps, the new sites, the Wardens' gardens and
+   * walks are placed on the main thread after the map's worker made the wetlands, so the wetland is taken off their
+   * ground here — within r, eased out over 30 m: the box's mud R (and its trail texture's B), the world grid's A. Once,
+   * at load, before the ground and the grass first bake.
+   */
+  dryAround(discs: readonly (readonly [number, number, number])[]): number {
+    const sm = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
+    const g = this.meta.mask, mn = g.n, M = this.mud, ig = this.meta.inner, tn = ig.n, T = this.trailTex.image.data as Uint8Array
+    const F = this.far, fn = F.n, nb = F.nb, ch = F.ch
+    let dried = 0, box = false, out = false
+    for (const [x, z, r] of discs) {
+      const R = r + 30
+      // the box: the mud R on its grid, then the trail texture's texels over it (read bilinear, as built)
+      const i0 = Math.max(0, Math.floor((x - R - g.origin) / g.step)), i1 = Math.min(mn - 1, Math.ceil((x + R - g.origin) / g.step))
+      const j0 = Math.max(0, Math.floor((z - R - g.origin) / g.step)), j1 = Math.min(mn - 1, Math.ceil((z + R - g.origin) / g.step))
+      let hit = false
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const q = (j * mn + i) * 2
+        if (!M[q]) continue
+        const d = Math.hypot(g.origin + i * g.step - x, g.origin + j * g.step - z)
+        if (d < R) { const v = Math.round(M[q] * sm(r, R, d)); if (v !== M[q]) { M[q] = v; hit = true; dried++ } }
+      }
+      if (hit) {
+        box = true
+        const a0 = Math.max(0, Math.floor((x - R - 8 - ig.origin) / ig.step)), a1 = Math.min(tn - 1, Math.ceil((x + R + 8 - ig.origin) / ig.step))
+        const b0 = Math.max(0, Math.floor((z - R - 8 - ig.origin) / ig.step)), b1 = Math.min(tn - 1, Math.ceil((z + R + 8 - ig.origin) / ig.step))
+        for (let j = b0; j <= b1; j++) {
+          const fz = Math.min(mn - 1.001, Math.max(0, (ig.origin + j * ig.step - g.origin) / g.step)), mj = Math.floor(fz), v = fz - mj
+          for (let i = a0; i <= a1; i++) {
+            const fx = Math.min(mn - 1.001, Math.max(0, (ig.origin + i * ig.step - g.origin) / g.step)), mi = Math.floor(fx), u = fx - mi
+            const a = (mj * mn + mi) * 2, b = a + mn * 2
+            T[(j * tn + i) * 4 + 2] = Math.round((M[a] * (1 - u) + M[a + 2] * u) * (1 - v) + (M[b] * (1 - u) + M[b + 2] * u) * v)
+          }
+        }
+      }
+      // the outland: the world grid's A — its wetness eased off (a dried hollow green: its dryness 0)
+      if (ch === 4) {
+        const p0 = Math.max(0, Math.floor((x - R - F.origin) / F.step)), p1 = Math.min(fn - 1, Math.ceil((x + R - F.origin) / F.step))
+        const q0 = Math.max(0, Math.floor((z - R - F.origin) / F.step)), q1 = Math.min(fn - 1, Math.ceil((z + R - F.origin) / F.step))
+        for (let j = q0; j <= q1; j++) for (let i = p0; i <= p1; i++) {
+          const k = (j * fn + i) * 4 + 3, w = wetOfA(nb[k] / 255)
+          if (w <= 0) continue
+          const d = Math.hypot(F.origin + i * F.step - x, F.origin + j * F.step - z)
+          if (d >= R) continue
+          nb[k] = Math.max(nb[k], Math.round(WET_A * (1 - w * sm(r, R, d)) * 255)); out = true; dried++
+        }
+      }
+    }
+    if (box) this.trailTex.needsUpdate = true
+    if (out) F.normalTex.needsUpdate = true
+    // THE WATER taken off them too (2026-12-13 — the pools are dug, real water in them: carveWetlands): the ground stays
+    // as dug — what was placed stands on it — and a sheet's vertex where no pool is now is let down under it: a dried
+    // spot by a camp is a grassy dip. (The discs bucketed on a 64 m grid: each vertex asks only its own cell's.)
+    const B = new Map<number, (readonly [number, number, number])[]>(), key = (i: number, j: number) => i * 65536 + j
+    for (const d of discs) {
+      const R = d[2] + 30
+      for (let j = Math.floor((d[1] - R) / 64); j <= Math.floor((d[1] + R) / 64); j++) for (let i = Math.floor((d[0] - R) / 64); i <= Math.floor((d[0] + R) / 64); i++) {
+        const k = key(i, j), l = B.get(k)
+        if (l) l.push(d); else B.set(k, [d])
+      }
+    }
+    for (const S of this.wetSheets) {
+      const P = S.pos
+      for (let v = 0; v < P.length; v += 3) {
+        const l = B.get(key(Math.floor(P[v] / 64), Math.floor(P[v + 2] / 64)))
+        if (!l || !l.some((d) => (P[v] - d[0]) ** 2 + (P[v + 2] - d[1]) ** 2 < (d[2] + 30) ** 2)) continue
+        if (this.patternPool(P[v], P[v + 2])) continue
+        P[v + 1] -= 3; S.dep[v / 3] -= 3
+        // (… and its level no more: the tyres, the placers find none there either)
+        const inB = Math.abs(P[v]) < this.half && Math.abs(P[v + 2]) < this.half, A = inB ? this.wetLvBox : this.wetLvFar
+        if (!A.mp) continue
+        const G = inB ? this.inner : this.far, cs = G.step * (inB ? 2 : 1), mp = A.mp
+        const I = Math.round((P[v] - G.origin) / cs), J = Math.round((P[v + 2] - G.origin) / cs)
+        if (I >= 0 && J >= 0 && I < mp && J < mp) { const b = A.idx[(J >> 5) * ((mp + 31) >> 5) + (I >> 5)]; if (b >= 0) A.data[b * 1024 + (J & 31) * 32 + (I & 31)] = WET_NONE }
+      }
+    }
+    return dried
+  }
+  /** (Places, Sites — the seeded placers: the box's mud as it was, meta.placeMud — bilinear, as mudAt read it) */
+  placeMudAt(x: number, z: number): number {
+    const P = this.meta.placeMud, g = this.meta.mask, n = g.n
+    const fx = (x - g.origin) / g.step, fz = (z - g.origin) / g.step
+    if (!P || fx < 0 || fz < 0 || fx >= n - 1 || fz >= n - 1) return P ? 0 : this.mudAt(x, z)
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * n + i
+    return ((P[k] * (1 - u) + P[k + 1] * u) * (1 - v) + (P[k + n] * (1 - u) + P[k + n + 1] * u) * v) / 255
+  }
+  /** In a wetland's water or on its clay bank — no tree, bush, flower, stick or crate stands there. */
+  drowned(x: number, z: number): boolean { return this.wetAt(x, z)[1] > 0.5 || this.wetLevel(x, z, -0.2) !== null }   // (the clay, or the water as drawn — and 20 cm up its shore)
+  /** MUD at (x, z), 0 … 1 — what the tyres feel (Vehicle: the grip, the sinking, the car's coat): since 2026-12-12 THE
+   *  WETLANDS' (the brown marsh, the mud holes, the bog's mud and the outland's mires gone): their water 0.7, their
+   *  clay bank 0.4; in the rain the bank wetter. */
+  mudAt(x: number, z: number): number {
+    // (shallow water over silt: a 4 × 4 wades it, a road car's driven wheels dig in — wetdrive.mjs. The water AS DRAWN
+    //  — wetLevel —, full past 8 cm; the clay bank by the pattern, as the ground paints it)
+    const L = this.wetLevel(x, z, 0)
+    const water = L === null ? 0 : 0.7 * Math.min(1, (L - this.height(x, z)) / 0.08)
+    const w = this.wetAt(x, z)
+    return Math.max(water, w[1] > 0 ? w[1] * (0.4 + 0.15 * this.wet) : 0)
+  }
+
 
   readonly meta: MapMeta
 
@@ -649,7 +743,7 @@ export class MapData {
         else resolve(e.data.map as PreparedMap)
       }
       w.addEventListener('message', on)
-      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0', isle: gameParams().get('isle') !== '0', mounds: gameParams().get('mounds') !== '0', outcrops: gameParams().get('outcrops') !== '0', landdry: gameParams().get('landdry') !== '0', rgrade: gameParams().get('rgrade') !== '0', grove: gameParams().get('grove') !== '0' && gameParams().get('grovepools') !== '0', crown: gameParams().get('knollpad') !== '0', cache: gameParams().get('prepcache') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
+      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0', isle: gameParams().get('isle') !== '0', mounds: gameParams().get('mounds') !== '0', outcrops: gameParams().get('outcrops') !== '0', landdry: gameParams().get('landdry') !== '0', wet: gameParams().get('wet') !== '0', rgrade: gameParams().get('rgrade') !== '0', grove: gameParams().get('grove') !== '0' && gameParams().get('grovepools') !== '0', crown: gameParams().get('knollpad') !== '0', cache: gameParams().get('prepcache') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
     })
     return new MapData(p)
   }
@@ -910,7 +1004,8 @@ export class MapData {
       rock = Math.max(rock, bare); forest *= 1 - bare
     }
     // (the dryness by the land — mapPrep.outlandDryness, the world grid's normals' A; ?landdry=0 the noise's)
-    out[0] = rock; out[1] = LANDDRY ? sm(0.44, 0.56, this.far.alpha(x, z)) : sm(0.525, 0.645, big[1]); out[2] = 0; out[3] = forest
+    out[0] = rock; const fa = this.far.alpha(x, z)
+    out[1] = LANDDRY ? sm(0.44, 0.56, dryOfA(fa)) : sm(0.525, 0.645, big[1]); out[2] = wetOfA(fa); out[3] = forest
     return out
   }
   /** (the last outlandMaskAt's bare-patch field before its threshold — OBARE_T: a patch's edge; Rocks.ts stands

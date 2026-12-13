@@ -74,16 +74,17 @@ const aimAt = async (p, who) => {
 const click = async (p) => { await p.mouse.down(); await sleep(40); await p.mouse.up() }
 
 let aim
-// A PLACE: 120 m of straight, level, open ground (no tree within 7 m of it, no water)
+// A PLACE: 120 m of straight, level, open ground (no tree within 7 m of it, no water — and no wetland: 2026-12-12)
 const line = await A.evaluate(() => {
   const o = window.__oth, m = o.world.map, T = o.world.trees, d = T.data, c = o.car.pos
-  for (let r = 60; r < 1800; r += 40) for (let a = 0; a < 6.28; a += 0.35) {
+  // (the whole map, not the valley's box alone — 2026-12-12: the box's flat open ground is its wetlands now)
+  for (let r = 60; r < 6000; r += 40) for (let a = 0; a < 6.28; a += 0.35) {
     const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r
-    if (!m.inBox(x, z)) continue
+    if (Math.abs(x) > 5600 || Math.abs(z) > 5600) continue
     for (let h = 0; h < 4; h++) {
       const dx = Math.sin(h * 0.785), dz = Math.cos(h * 0.785), y0 = m.height(x, z)
       let good = true
-      for (let k = -10; k <= 120 && good; k += 5) { const px = x + dx * k, pz = z + dz * k; good = Math.abs(m.height(px, pz) - y0) < 1.6 && m.waterAt(px, pz) === null && Math.abs(m.height(px + dz * 3, pz - dx * 3) - m.height(px - dz * 3, pz + dx * 3)) < 0.7 }
+      for (let k = -10; k <= 120 && good; k += 5) { const px = x + dx * k, pz = z + dz * k; good = Math.abs(m.height(px, pz) - y0) < 1.6 && m.waterAt(px, pz) === null && m.mudAt(px, pz) < 0.05 && Math.abs(m.height(px + dz * 3, pz - dx * 3) - m.height(px - dz * 3, pz + dx * 3)) < 0.7 }
       if (!good) continue
       for (let i = 0; i < T.count && good; i++) { const tx = d[i * 8] - x, tz = d[i * 8 + 2] - z, k = tx * dx + tz * dz; if (k > -16 && k < 126 && Math.abs(tx * dz - tz * dx) < 7) good = false }
       if (good) return { x, z, dx, dz }
@@ -202,6 +203,9 @@ const hill = await A.evaluate((c) => {
 if (!hill) console.log('  (no steep open slope found — the hill not tried)')
 else {
   console.log(`  the hill at (${hill.x.toFixed(0)}, ${hill.z.toFixed(0)}): ${(Math.atan(hill.grade) * 57.3).toFixed(0)}°`)
+  // (every car whole and full before the climbs — the flat tow ends wherever its line does: 2026-12-12, out in the outland at
+  //  48 km/h, A met something past its end and climbed at a quarter of its pull)
+  for (const [n, p] of [['A', A], ['B', B], ['C', C]]) console.log(`  ${n} before the hill:`, await p.evaluate(() => { const o = window.__oth, d = o.car.damage, s = { engine: +d.engine.toFixed(2), wrecked: d.wrecked, fuel: +(o.car.fuel ?? 1).toFixed(2) }; d.repair(); if (o.car.fuel !== undefined) o.car.fuel = 1; return JSON.stringify(s) }))
   const climb = async (towed, gasB) => {
     await put(C, hill, -60)
     await put(B, hill, 0)

@@ -1,3 +1,4 @@
+import { DEV_TOOLS } from '../devtools'
 import * as GFX from './gfx'
 import type { Claims } from './Claims'
 import { GroundRing, linearOf } from './GroundRing'
@@ -201,7 +202,7 @@ export class Build {
     window.addEventListener('wheel', (e) => { if (!this.on) return; e.stopPropagation(); if (this.mode === 'pieces') this.builder?.cycle(e.deltaY > 0 ? 1 : -1); else this.size(e.deltaY > 0 ? (this.mode === 'ground' ? -1 : -2) : this.mode === 'ground' ? 1 : 2) }, { capture: true, passive: true, signal: this.off.signal })
     window.addEventListener('keydown', (e) => {
       if (e.repeat || (e.target as HTMLElement | null)?.tagName === 'INPUT') return
-      if (e.code === 'KeyB' && !document.querySelector('.oh-front')) { e.stopPropagation(); this.toggle(); return }
+      if (DEV_TOOLS && e.code === 'KeyB' && !document.querySelector('.oh-front')) { e.stopPropagation(); this.toggle(); return }
       if (!this.on) return
       if (e.code === 'Escape') { e.stopPropagation(); e.preventDefault(); this.toggle(false); return }
       if (this.mode === 'ground') {

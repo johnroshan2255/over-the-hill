@@ -1074,3 +1074,46 @@ user's go-ahead.
 screen (per part: average fps, 1 % low, worst frame, > 50 ms, the main thread's ms; the device) — run ON the device:
 emulation can't slow a GPU. `?benchmark=gpu` adds the GPU's time (its fps not comparable). Check: `benchcheck.mjs`.
 The details: docs/REST.md (its top section).
+
+## 2026-12-13 — A 4 GB CHROMEBOOK AT ULTRA: the RAM, the leak, the CPU's frame (the user: "reduce RAM usage so that a 4 GB RAM Chromebook can play this in ULTRA … at least 40 fps … check memory leak and fps drop in all places")
+
+**The stand-in** (no Chromebook here): this laptop's Ryzen 7 7435HS is ~3× a 4 GB Chromebook's CPU single-threaded
+(Celeron N4500, Kompanio 520), so the tab's CPU throttled 3× (`Emulation.setCPUThrottlingRate`), ULTRA picked by hand,
+`?mem=4`, 1366 × 768, the PRODUCTION build (`vite build` + `vite preview --port 4174`) — `scripts/harness/cbfps.mjs`
+(8 s still at the start, then W held 15 s). Its GPU is this laptop's: a Chromebook's integrated GPU only adds to it.
+
+**The RAM** (`scripts/harness/ramtotal.mjs` — a fresh Chrome, ULTRA, a full GC, then the car carried to ten places
+across the valley and the outland, twice; the heap, PlayCanvas's GPU count, the renderer's and the GPU process's working
+sets): heap ~496 MB after GC, GPU 525 MB (415 of it textures), the tab's process ~1 070 MB, the GPU process ~730 MB —
+~1.8 GB of Chrome (dev server). **No leak**: heap 496 → 497 MB and the whole 1 797 → 1 800 MB between the laps (and
+`?wet=0`: 495 → 495, 1 841 → 1 849). The textures by size (`Renderer.texList()`, `vg`'s probe): the ground cache's
+atlas FOUR 3084² targets, 38 MB each — 152 MB; the height / normal grids 22 MB apiece; the shadow cascades 40 MB.
+- **SMALL MEMORY** (`quality.ts smallMemory()` — `navigator.deviceMemory` ≤ 4, `?mem=N` to test): whatever the level
+  picked, the ground cache's atlas held to 512 (152 → 38 MB of shared memory; its finest texel 3 → 6 cm, under a pixel
+  at these machines' 1× screens). The weak-GPU rules did it under Quality AUTO only — a level picked by hand kept 1024.
+- The wetlands' levels kept in 32 × 32 blocks only where there's water (`WetLv`: 5 MB as whole grids).
+- The heap's own big parts are the world's data (the far grid 24 MB, roads 18, the box's heights 16, trails 16, the
+  geometries' CPU copies 16 …, `memmap.mjs` — it runs on Windows now): under 400 needs coarser CPU grids — not done.
+
+**The CPU's frame** (`scripts/harness/cpuprof.mjs` — the sampling profiler at CPU 3–4×, driving; self and inclusive by
+function, `CALLERS=` for who calls one): physics 19–24 % (the car's own sim 10 % — its tyre envelope ~19 rays a wheel a
+step at 60 Hz, 3+ steps a frame at 17 fps —, Rapier 9 %), PlayCanvas's render ~16 %, our `Scene.sync` 16.5 % (its walk
+13.5 %), the world's per-frame updates 15 % (the ground cache 4, the horizon 3, the trees 2), GC / native 13 %.
+- **SETTLED HIDDEN SUBTREES** (`gfx/scene.ts`, `sceneGraph` in `gfx/math.ts`): of ~1 070 nodes ~700 are hidden
+  meshes, walked every frame. A version bumped by every add / remove / dispose; while it stands, a hidden subtree found
+  made, warmed and in its layer is skipped, and the sweep for what left with it (nothing can have). Every frame skips in
+  play (walked 250–264 nodes of 1 073, still and driving). The same picture (`pixcmp.mjs "|skiphid=0"`, nine views:
+  every difference also between two tabs of ONE variant — tab-to-tab noise). **−1.5 … −1.7 ms a frame at CPU 3×**
+  (`abq.mjs "mem=4|mem=4&skiphid=0"` spawn 36.5 → 35.0, forest 28.1 → 26.4, the outland's road 21.3 → 19.6). `?skiphid=0`.
+- **The horizon's slices sized to the frame** (`Horizon.ts`): at 17 fps a car covers ~0.9 m a frame; eight fixed slices
+  begun 2.5 m from the eye never finished before the 4 m limit — a whole build in one frame. Each frame now takes its
+  share of the 1.2 m (and the height's room) the build has. At 55 km/h most builds are still whole (the room is under two
+  frames' travel) — the horizon's cost is a build per ~3 m driven, however split: ~3 % of the frame (`whole`, `why`).
+
+**Where it stands** (`cbfps.mjs`, production, CPU 3×, ULTRA, `mem=4`): still **30.8 fps** (was 29.8), driving **18.8**
+(was 17.0). **40 is not reached** — the frame is the CPU's on such a machine, and the gap (driving ~53 ms → 25) is the
+renderer and physics project PERF.md has listed since 2026-11-07 / 12-10: physics in a worker (the car's sim and Rapier
+off the main thread), fewer draws (the static kit merged; WebGPU render bundles for what doesn't change), the tyre
+envelope's rays cut where only the terrain is under the wheel, the scene's matrices only for what moved. Each changes
+how the frame is built; none is a setting. A real Chromebook's numbers first (`?benchmark=1` ON the device) — the
+stand-in's 3× is a guess either way.

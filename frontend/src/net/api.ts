@@ -1,3 +1,4 @@
+import { urlParams } from '../devtools'
 import type { Bag } from './wire'
 import type { Rules, SessionKind, WorldInfo } from './wire'
 export type { SessionKind } from './wire'
@@ -94,7 +95,7 @@ export class ApiError extends Error {
  *  run build` (the server then names this page's origin in `OVERHILL_ORIGINS`). `?server=` overrides it (a test). */
 export const SERVER: string = (() => {
   let s = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_SERVER ?? ''
-  try { s = new URLSearchParams(location.search).get('server') ?? s } catch { /* (no page: the tests) */ }
+  try { s = urlParams().get('server') ?? s } catch { /* (no page: the tests) */ }
   return /^https?:\/\/[^/]+/.test(s) ? s.replace(/\/+$/, '') : ''
 })()
 
@@ -104,8 +105,8 @@ export const SERVER: string = (() => {
 export const COOP_ON: boolean = (() => {
   if (SERVER) return true
   try {
-    if (new URLSearchParams(location.search).get('coop') === '1') return true
-    return !/(^|\.)crazygames\.com$/.test(location.hostname) && !new URLSearchParams(location.search).has('nocoop')
+    if (urlParams().get('coop') === '1') return true
+    return !/(^|\.)crazygames\.com$/.test(location.hostname) && !urlParams().has('nocoop')
   } catch { return true }
 })()
 
@@ -235,5 +236,5 @@ export function coopKind(): SessionKind | null {
   try { return (sessionStorage.getItem(COOP_KIND) as SessionKind | null) ?? null } catch { return null }
 }
 export function coopRequested(): string | null {
-  try { return new URLSearchParams(location.search).get('coop') ?? sessionStorage.getItem(COOP) } catch { return null }
+  try { return urlParams().get('coop') ?? sessionStorage.getItem(COOP) } catch { return null }
 }

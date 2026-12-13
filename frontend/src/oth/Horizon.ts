@@ -39,8 +39,15 @@ export class Horizon {
   private done = -1
   /** Off (?occlusion=0): nothing is ever hidden. */
   enabled = true
-  /** Rebuilds so far (the HUD). */
+  /** Rebuilds so far (the HUD); whole: those made in one frame (past the old limits) */
   builds = 0
+  whole = 0
+  /** (why the last whole builds were whole: moved 4 m, risen past the eye, sunk 6 m) */
+  readonly why = { far: 0, up: 0, down: 0 }
+  /** where the camera was the last update (how far a frame takes it) */
+  private lx = Number.NaN
+  private lz = 0
+  private ly = 0
 
   constructor(private readonly map: MapData, reach: number) {
     let n = 0
@@ -56,22 +63,38 @@ export class Horizon {
   update(cam: GFX.Vector3): void {
     if (!this.enabled) return
     const dx = cam.x - this.cx, dz = cam.z - this.cz, d2 = dx * dx + dz * dz
+    // (how much of the build's room this frame used: 1.2 m across; up, the 0.6 m between a build's start at 0.5 m under
+    //  the eye and the limit at 0.1; down, the 1 m between 5 and 6 m under it)
+    const fresh = Number.isNaN(this.lx), dy = fresh ? 0 : cam.y - this.ly
+    const use = fresh ? 0 : Math.max(Math.hypot(cam.x - this.lx, cam.z - this.lz) / 1.2, dy / 0.3, -dy / 0.5)
+    this.lx = cam.x; this.lz = cam.z; this.ly = cam.y
     // past the old limits (or none yet): built whole, here, now — as it always was (a slice under way is dropped)
     if (Number.isNaN(this.cx) || !(d2 < 16 && cam.y < this.cy - 0.1 && cam.y > this.cy - 6)) {
       this.begin(cam)
       this.rays(0, AZ)
       this.swap()
+      this.whole++
+      if (!Number.isNaN(this.cx)) { const w = this.why; if (d2 >= 16) w.far++; else if (cam.y >= this.cy - 0.1) w.up++; else w.down++ }
       return
     }
     if (this.done < 0) {
       if (d2 < 6.25 && cam.y < this.cy - 0.5 && cam.y > this.cy - 5) return
       this.begin(cam)
     }
-    const to = Math.min(AZ, this.done + AZ / SLICES)
+    // (a SLICE SIZED TO THE FRAME — 2026-12-13, the 4 GB Chromebook: at 17 fps a car at 55 km/h moves ~0.9 m a frame,
+    //  and eight fixed slices begun 2.5 m from the eye never finished before the 4 m limit — a whole horizon in one
+    //  frame every 4 m. Now each frame takes its share of the 1.2 m the build has: done well before the limit, at any
+    //  frame rate; at 100+ fps the eight slices as before)
+    const to = Math.min(AZ, this.done + Math.max(AZ / SLICES, Math.ceil(AZ * use)))
     this.rays(this.done, to)
     this.done = to
     if (to === AZ) this.swap()
   }
+
+  /** Forgotten: nothing hidden till the next update builds one whole where the camera is (a garage — World.focus: the
+   *  horizon not kept up in there, and the one from outside may be from far off: a car set down in a garage from 1.7 km
+   *  away was hidden "behind a hill" on its own turntable, 2026-12-12). */
+  reset(): void { this.cx = Number.NaN; this.done = -1; this.lx = Number.NaN }
 
   private begin(cam: GFX.Vector3): void { this.bx = cam.x; this.by = cam.y + EYE; this.bz = cam.z; this.done = 0 }
   /** The built horizon in use from now. */

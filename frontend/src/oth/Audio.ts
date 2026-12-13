@@ -7,6 +7,7 @@ import { vehicleDef } from '../gameplay/vehicle/catalogue'
 import type { MapData } from './MapData'
 import type { Vehicle } from './Vehicle'
 import type { Bike } from './Bike'
+import { urlParams } from '../devtools'
 
 /**
  * SOUND for Over the Hill (public/oth/audio — CC0 recordings, credits in ASSET_LIST.md). Starts on the first key /
@@ -84,6 +85,10 @@ class Bed {
   readonly gain: GainNode
   readonly pan: StereoPannerNode
   target = 0
+  /** (THE BEDS A MOMENT AFTER THE START — 2026-12-13, the download: the wind's and the forest's streams were 1 MB
+   *  of the first seconds' bytes, fetched while the car and the ground still were; they fade in anyway — performance.now()
+   *  before which none starts: Audio.init sets it) */
+  static after = 0
   private level = 0
   private playing = false
   private quiet = 0
@@ -100,7 +105,7 @@ class Bed {
   update(dt: number): void {
     this.level += (this.target - this.level) * Math.min(1, dt * 1.2)
     setParam(this.gain.gain, this.level, this.gain.context.currentTime)
-    if (this.target > 0.004 && !this.playing) { this.playing = true; this.el.play().catch(() => { this.playing = false }) }
+    if (this.target > 0.004 && !this.playing && performance.now() >= Bed.after) { this.playing = true; this.el.play().catch(() => { this.playing = false }) }
     // (silent a while: paused — no decoding for a sound nobody hears)
     this.quiet = this.level < 0.002 && this.target < 0.002 ? this.quiet + dt : 0
     if (this.playing && this.quiet > 6) { this.playing = false; this.el.pause() }
@@ -403,6 +408,22 @@ export class OthAudio {
       s.start(t0, Math.random() * 0.8); s.stop(t0 + len + 0.02)
     }
   }
+  /** THE WRECKER'S LIFT (Wrecker.ts): its hydraulic pump for `secs` — a low geared whine, rising as the ram takes the
+   *  load, and the valve's clunk as it stops (made here: nothing fetched). `k` its level (the distance's). */
+  hydraulic(secs: number, k = 1): void {
+    const ctx = this.ctx
+    if (!ctx || this.muted || k <= 0.01) return
+    const t = ctx.currentTime, end = t + Math.max(0.3, secs)
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain()
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(92, t); o.frequency.linearRampToValueAtTime(118, end)
+    o2.type = 'square'; o2.frequency.setValueAtTime(184.5, t); o2.frequency.linearRampToValueAtTime(237, end)
+    lp.type = 'lowpass'; lp.frequency.value = 520; lp.Q.value = 2.2
+    const g2 = ctx.createGain(); g2.gain.value = 0.18
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.07 * k, t + 0.12); g.gain.setValueAtTime(0.07 * k, end - 0.1); g.gain.linearRampToValueAtTime(0, end)
+    o.connect(lp); o2.connect(g2).connect(lp); lp.connect(g).connect(this.out)
+    o.start(t); o2.start(t); o.stop(end + 0.05); o2.stop(end + 0.05)
+    this.take('tool_clank', 4, 0.16 * k, 0.7, Math.max(0.3, secs))
+  }
   /** A REPAIR KIT at work (main.ts): spanners on metal for `secs` — a clank now and again, never the same twice. */
   toolwork(secs: number): void {
     if (!this.ctx || this.muted) return
@@ -472,12 +493,12 @@ export class OthAudio {
    *  it's for, the last two decoded (a change back is at once); `?engrec=0` the synth alone (the A/B) */
   private recFor = ''
   private readonly recs = new Map<string, { buf: AudioBuffer; tab: { hop: number; centre: number; f0?: number; ratio: number[]; ok: string; dir: string; level: number[] } }>()
-  private readonly recOn = typeof location === 'undefined' || new URLSearchParams(location.search).get('engrec') !== '0'
+  private readonly recOn = typeof location === 'undefined' || urlParams().get('engrec') !== '0'
   /** THE LOOP BANKS (engineSynth's BANK mode — scripts/oth/enginebank.mjs → engine/bank/cars.json, the car → its set,
    *  and engine/bank/<set>/bank.json + its loops): a car with a set plays it, over its recording; `?engbank=0` not */
   private bankCars: Promise<Record<string, string>> | null = null
   private readonly banks = new Map<string, Promise<{ loops: { rpm: number; on: Float32Array; off: Float32Array | null }[]; sr: number; gain: number } | null>>()
-  private readonly bankOn = typeof location === 'undefined' || new URLSearchParams(location.search).get('engbank') !== '0'
+  private readonly bankOn = typeof location === 'undefined' || urlParams().get('engbank') !== '0'
   private squeal: { src: AudioBufferSourceNode; gain: GainNode } | null = null
   private gravel: { src: AudioBufferSourceNode; gain: GainNode } | null = null
   /** The bike's FREEWHEEL: a ratchet's clicks (made here, 36 a second at rate 1 — played at the rear wheel's turns a
@@ -563,7 +584,12 @@ export class OthAudio {
     this.annBus = ctx.createGain()
     this.annBus.gain.value = this.muted ? 0 : ANN
     this.annBus.connect(ctx.destination)
-    this.loadLines()
+    // (the announcer's lines, the crashes' takes and the ambience's beds a few seconds after the sound begins — the
+    //  start of play: nothing of them is wanted in its first seconds, and on a slow line they held the car's and the
+    //  ground's bytes back; the engine and the tyres load at once — 2026-12-13, the download under 20 MB)
+    const LATER = 5000
+    Bed.after = performance.now() + LATER
+    setTimeout(() => this.loadLines(), LATER)
     const amb = (this.amb = ctx.createGain())
     amb.gain.value = 1
     amb.connect(this.master)
@@ -675,19 +701,32 @@ export class OthAudio {
     // another car: this engine runs down (the new one gets its voice and starts once it's loaded — update)
     this.car.onCarChange = () => this.engine?.port.postMessage({ event: 'stop' })
     const load = (f: string) => fetch(BASE + f).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b))
+    // (THE LOOPS AS MP3 — 2026-12-13, the download: the tyres' WAVs were 557 KB, 95 KB as MP3. An MP3 starts and ends
+    //  with the encoder's silence — ~25 ms that would tick at every turn of the loop: the loop runs between the first and
+    //  the last sample that sounds, whatever the browser's decoder left at the ends)
     const loopOf = (buf: AudioBuffer, to: AudioNode) => {
       const src = ctx.createBufferSource(), gain = ctx.createGain()
       src.buffer = buf; src.loop = true; gain.gain.value = 0
+      {
+        const d = buf.getChannelData(0)
+        let peak = 0
+        for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]))
+        const quiet = peak * 0.002
+        let a = 0, b = d.length - 1
+        while (a < b && Math.abs(d[a]) <= quiet) a++
+        while (b > a && Math.abs(d[b]) <= quiet) b--
+        if (b - a > buf.sampleRate * 0.25) { src.loopStart = a / buf.sampleRate; src.loopEnd = (b + 1) / buf.sampleRate }
+      }
       src.connect(gain).connect(to)
-      src.start()
+      src.start(0, src.loopStart)
       return { src, gain }
     }
-    void load('tyre_squeal.wav').then((b) => (this.squeal = loopOf(b, this.master)))
+    void load('tyre_squeal.mp3').then((b) => (this.squeal = loopOf(b, this.master)))
     // the crash's takes (impact): small — 96 KB in all — and wanted the moment a car first hits something
     for (const [set, n] of [['crash_thud', 3], ['crash_body', 3], ['crash_crunch', 5], ['crash_light', 4], ['glass_heavy', 3], ['glass_light', 3], ['tool_clank', 4]] as const) {
       for (let i = 0; i < n; i++) void load(`${set}_${i}.mp3`).then((b) => this.sfx.set(`${set}_${i}.mp3`, b)).catch(() => {})
     }
-    void load('tyre_gravel.wav').then((b) => (this.gravel = loopOf(b, this.master)))
+    void load('tyre_gravel.mp3').then((b) => (this.gravel = loopOf(b, this.master)))
     {
       // the ratchet: 36 short bright clicks a second, each a few ms of decaying noise, a little uneven
       const sr = ctx.sampleRate, buf = ctx.createBuffer(1, sr, sr), d = buf.getChannelData(0)

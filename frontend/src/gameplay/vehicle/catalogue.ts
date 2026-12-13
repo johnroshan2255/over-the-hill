@@ -132,6 +132,9 @@ export interface VehicleDef {
   spec: VehicleSpec
   /** Download size fallback for the progress bar (bytes). */
   bytes: number
+  /** TWIN REAR WHEELS (a dually — the wrecker): each rear hub carries two of its wheel, this far (m) either side of the
+   *  hub's centre (wrecker.py `dualOffset`). */
+  dualRear?: number
 }
 
 import { GAME_NAME } from '../../platform'
@@ -140,6 +143,7 @@ import { SPECS } from './specs'
 import offroaderUrl from '../../assets/models/vehicles/offroader.glb?url'
 import offroaderSmallUrl from '../../assets/models/vehicles/offroader.m.glb?url'
 import CARS from './cars.json'
+import WRECKER from './wrecker.json'
 import g500Url from '../../assets/models/vehicles/mercedes_g500_4x4.lod0.glb?url'
 import bmwUrl from '../../assets/models/vehicles/bmw_e30.lod0.glb?url'
 
@@ -263,11 +267,33 @@ export const SHELVED: VehicleDef[] = [
   },
 ]
 
+/** THE SERVICE VEHICLES (2026-12-12 — docs/WRECKER.md): never in the garage, never bought or owned — parked in the world
+ *  for anyone to take (oth/Wrecker.ts). The WRECKER: a 1994 F-350 dually under a light self-loading wrecker body — its
+ *  boom, and its WHEEL LIFT that picks up another car's front or back and tows it (scripts/oth/wrecker.py → wrecker.glb,
+ *  its measures and rig in wrecker.json). */
+const W = WRECKER
+export const SERVICE: VehicleDef[] = [
+  {
+    id: 'wrecker', name: 'Wrecker', maker: GAME_NAME, year: '1994',
+    blurb: 'A one-ton dually with a boom and a wheel lift: backs up to a car, picks up its front or back and tows it home.',
+    url: KIT_URL['../../assets/models/vehicles/wrecker.glb'], urlSmall: KIT_URL['../../assets/models/vehicles/wrecker.m.glb'],
+    length: W.length, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: W.bytes, dash: 'twin',
+    whitePaint: true, smooth: true, mud: true, glassTint: 0.9, voice: 'v8',
+    cabin: { hip: W.hip, roof: W.roofInner, behind: 0.5 }, seatHip: W.hip,
+    paintName: W.paintName, paintNote: W.paintNote, gauges: W.gauges as GaugeSpec[],
+    engine: { pitch: 0.78, gears: [0, 9, 17, 27, 70] },
+    exhaust: [{ at: W.exhaust as [number, number, number], dir: [0, 0, 1] }],
+    stock: { power: SPECS.wrecker.power.peakPower, force: 22, boost: 2.0, grip: 2.4, suspension: 40, tyre: 1, mass: SPECS.wrecker.mass.kerb, paint: W.paint },
+    spec: SPECS.wrecker,
+    dualRear: W.dualOffset,
+  },
+]
+
 export const DEFAULT_VEHICLE = 'offroader'
 
-/** The car `id` — a garage car, a shelved one, else the main car (an id no longer there: an old save's `gwagen`). */
+/** The car `id` — a garage car, a shelved one, a service one, else the main car (an id no longer there: an old save's `gwagen`). */
 export function vehicleDef(id: string): VehicleDef {
-  return VEHICLES.find((v) => v.id === id) ?? SHELVED.find((v) => v.id === id) ?? VEHICLES[0]
+  return VEHICLES.find((v) => v.id === id) ?? SHELVED.find((v) => v.id === id) ?? SERVICE.find((v) => v.id === id) ?? VEHICLES[0]
 }
 
 /** Stock setup with the player's saved overrides on top (clamped to the tuning ranges). */

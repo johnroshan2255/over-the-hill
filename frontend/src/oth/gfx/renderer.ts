@@ -82,6 +82,11 @@ export class Renderer {
     const v = (gfx().device as unknown as { _vram?: { tex: number; vb: number; ib: number; total?: number } })._vram ?? { tex: 0, vb: 0, ib: 0 }
     return { tex: v.tex, vb: v.vb, ib: v.ib, total: v.tex + v.vb + v.ib }
   }
+  /** every texture the device holds, biggest first: [name, size, MB] (the harness — the RAM on a 4 GB Chromebook) */
+  texList(): [string, string, number][] {
+    const ts = (gfx().device as unknown as { textures: Iterable<{ name: string; width: number; height: number; depth?: number; arrayLength?: number; _gpuSize?: number }> }).textures
+    return [...ts].map((t) => [t.name || '?', `${t.width}x${t.height}${(t.depth ?? 1) > 1 ? 'x' + t.depth : ''}${(t.arrayLength ?? 1) > 1 ? '[' + t.arrayLength + ']' : ''}`, Math.round((t._gpuSize ?? 0) / 1e5) / 10] as [string, string, number]).sort((a, b) => b[2] - a[2])
+  }
   /** the canvas's MSAA samples (1: none) */
   get samples(): number { return (gfx().device as unknown as { samples: number }).samples }
   getContext(): WebGL2RenderingContext | null { return (gfx().device as unknown as { gl?: WebGL2RenderingContext }).gl ?? null }

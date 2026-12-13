@@ -57,14 +57,14 @@ export class Chart {
     for (let j = 0; j < S; j++) {
       for (let i = 0; i < S; i++) {
         const x = -half + (i + 0.5) * cell, z = -half + (j + 0.5) * cell, h = H[j * S + i]
-        const m = map.maskAt(x, z, mk), mud = map.mudAt(x, z)
+        const m = map.maskAt(x, z, mk)
         // the colour fields
         const dry = m[1]
         let r = 0.44 + (0.83 - 0.44) * dry, gg = 0.58 + (0.72 - 0.58) * dry, b = 0.33 + (0.45 - 0.33) * dry
         const f = m[3]; r += (0.24 - r) * f; gg += (0.4 - gg) * f; b += (0.25 - b) * f
         const rk = Math.min(1, m[0] * 1.3); r += (0.6 - r) * rk; gg += (0.59 - gg) * rk; b += (0.57 - b) * rk
         const sn = Math.max(0, Math.min(1, (h - 470) / 80)); r += (0.94 - r) * sn; gg += (0.95 - gg) * sn; b += (0.97 - b) * sn
-        r += (0.42 - r) * mud; gg += (0.31 - gg) * mud; b += (0.2 - b) * mud
+        ;[r, gg, b] = wetTint(map, x, z, r, gg, b)
         if (m[2] > 0.9) { r = 0.47; gg = 0.67; b = 0.79 }
         // hillshade (light from the north-west; scaled to the 640² chart's 6.4 m cells) and 40 m contours
         const hx = H[j * S + Math.min(S - 1, i + 1)] - H[j * S + Math.max(0, i - 1)], hz = H[Math.min(S - 1, j + 1) * S + i] - H[Math.max(0, j - 1) * S + i]
@@ -139,7 +139,16 @@ function farTint(map: MapData, x: number, z: number, h: number, slope: number): 
   if (sn0) { const d = Math.hypot(x - sn0.x, z - sn0.z), t = Math.max(0, Math.min(1, (d - 0.45 * sn0.r) / (0.55 * sn0.r))); line = sn0.line + (900 - sn0.line) * t * t * (3 - 2 * t) }
   const sn = Math.max(0, Math.min(1, (h - line - 40) / 150)) * (1 - 0.6 * rk); r += (0.95 - r) * sn; gg += (0.96 - gg) * sn; b += (0.98 - b) * sn
   if (map.lakeAt(x, z) !== null) { r = 0.47; gg = 0.67; b = 0.79 }
-  return [r, gg, b]
+  return wetTint(map, x, z, r, gg, b)
+}
+/** THE WETLANDS on the map (2026-12-12): their clay and their teal water as the ground draws them (MapData.wetAt). */
+function wetTint(map: MapData, x: number, z: number, r: number, g: number, b: number): [number, number, number] {
+  const w = map.wetAt(x, z)
+  if (w[1] <= 0) return [r, g, b]
+  const c = w[1] * (1 - w[0]) * 0.8
+  r += (0.6 - r) * c; g += (0.44 - g) * c; b += (0.34 - b) * c
+  r += (0.38 - r) * w[0]; g += (0.68 - g) * w[0]; b += (0.66 - b) * w[0]
+  return [r, g, b]
 }
 
 // ------------------------------------------------------------------------------------------------- shared drawing
