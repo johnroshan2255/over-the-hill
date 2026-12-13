@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §00000000 below (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §0000000000000 below (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,40 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 0000000000000 · CO-OP FIXES FROM PLAYING WITH A FRIEND, NO FIRE, WEBGL 2 FOR EVERYONE (2026-12-14)
+
+- **Ramming in co-op (143 → 60 fps):** a blow's dent was 10–26 ms at once on both screens (`Damage.dent` / its facing field). Now a JOB
+  worked through over frames (`Damage.work`, 1 ms a frame — 2 when queued; `flush()` before a snapshot), the facing field built once a
+  model and shared (`FACES`), a slice a frame before the first blow (`faceStep`). The same dents to the vertex (`dentcost.mjs`: blows 1–2 ms
+  summed, the longest frame round them 14 ms, positions identical).
+- **A car thrown by a collision:** another player's car's solid (`Remotes.solid` with a velocity) now EASES to its pose — a step's move
+  held to its speed + 6 m/s, the climb 4 m/s, the turn 5 rad/s (`ease`, `SOLID_*`); our car's lift and tip off a push capped
+  (`Vehicle.pushWatch`, `CAR_LIFT`, `CAR_TIP`). `coopfly.mjs` (`SLOW=4`): throws 1.7–2.4 m → ≤ 1.1 m.
+- **No fire, no blast** (the user: smoke is enough): `Damage.ignite` / `explode` off unless `?carfire=1`; a dead engine is 100 % and gets
+  Hank's TOW (as a burnt shell did). **Out of the garage after Hank's tow:** set down past the yellow circle (`clearSpot`, `garageQuiet`).
+- **The wetlands' blue paint gone:** their bed dark silt (`Terrain.ts` BED); only the water sheet is blue. (Left: from above a few sheet
+  edges show straight steps — the sheet's level cells, `WetLv`.)
+- **WebGL 2 for everyone** (`devtools.ts GFX_API`, `VITE_GFX_API` in `frontend/.env`, `.env.example`; `auto` the old choice; SETTINGS'
+  Renderer hidden). The monitor showed Macs' WebGPU throwing ~180 000 "GPUCommandEncoder.finish" errors in a session.
+- **A phone's white world** (an Adreno 750): WebGL 2 without `EXT_clip_control` drew reversed depth in −1…1 — the haze read every pixel
+  as far: white. Those now draw standard depth (`gfx/depth.ts`; `glwhite.mjs NOCLIP=1`).
+- **The wrecker in co-op** (the user and a friend): while you have a wrecker your OWN CAR left standing is told in the parked slot and the
+  ride says which (`wrecker_<id>` — `Session.rideOf`; the server unchanged); the wrecker you stand out of in the trailer slot (kind Jeep);
+  the others draw both (`Remotes` `own`, `wrk`). A bay stays empty in every game while the wrecker from it is out (`Wrecker.fromBay` —
+  driven off, it came back: two wreckers); back in your own car the wrecker goes HOME at once. YOUR CAR on the map and the minimap
+  (`others()` — "Your car"). Another player's get-in clip no longer starts on the car's roof: the ground ray passes through that car
+  (`Physics.surface` `skip`), and it waits for the model after a change of car (`doorWait`). `coopwrecker.mjs` checks the left car, the
+  map and the bay.
+- **The passenger's "stuck, then forward, then stuck":** the clock offset a remote is drawn by no longer jumps when a quicker frame comes
+  — eased (`Clock.use`, `OFF_EASE`, quicker the farther off); the buffer starts at 100 ms and adapts (`late` let go of more slowly, grown
+  quicker than it shrinks); carried past the last pose, the step back is eased out (`Track.smooth`, 120 ms); the UDP channel's fallback
+  quicker (beats 150 ms, quiet 450 ms — `Udp.ts`, `udp.rs QUIET`) and it needs the SERVER'S ANSWERS to our beats (a dead way out was never
+  noticed while the others' poses came in). `cooppassenger.mjs` (holds while the driver moves, the camera's jerk), `syncplay.mjs` (holds
+  counted; `EXTRA=&netjit=120&netloss=0.05` — the developer's bad Wi-Fi, `?netjit` / `?netloss`, ignored in production). Played in the
+  user's Chrome as a passenger (`_driver.mjs` the driver): 143 fps, no holds, UDP live throughout.
+- **The server's health:** status ok, CPU ≤ 12 %, RAM 17 % (the server 64 MB, Caddy 55 MB, the rest the OS); one "let go: flooding".
+- Tests: `npm test`, `tsc`, `cargo test` (flow.rs' three fail on Windows before and after — no maps there; Linux CI runs them).
 
 ## 000000000000 · THE DAMAGE CALL, NO BROWSER ZOOM (2026-12-13, night)
 

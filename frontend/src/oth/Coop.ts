@@ -32,7 +32,8 @@ export interface Local {
   /** Our car, while we're not in it. */
   parked: { kind: Kind; p: GFX.Vector3; q: GFX.Quaternion } | null
   /** Our trailer (Trailer.ts), hitched or standing. */
-  trailer: { p: GFX.Vector3; q: GFX.Quaternion; hitched: boolean } | null
+  /** (kind: Kind.Jeep — not a trailer but OUR WRECKER standing while we're out of it, our own car in the parked slot — 2026-12-13) */
+  trailer: { p: GFX.Vector3; q: GFX.Quaternion; hitched: boolean; kind?: Kind } | null
   /** Getting into (1) or out of (2) the driver's seat / the pilot's — the clip playing (Kind.Door). */
   door?: 0 | 1 | 2
   /** UNDER A PARACHUTE (docs/PLAN_fuel_chute.md §6.5): 1 falling, 2 the canopy open — Kind.Foot with FLAG_HITCHED
@@ -190,7 +191,7 @@ export class Coop {
         const ents: Ent[] = [{ slot: Slot.Player, kind: me.kind, flags: (jump ? FLAG_TELEPORT : 0) | (aim || me.chute === 1 ? FLAG_AIM : 0) | ((me.kind === Kind.Door && me.door === 2) || me.chute ? FLAG_HITCHED : 0), p: [me.p.x, me.p.y, me.p.z], q: [me.q.x, me.q.y, me.q.z, me.q.w] }]
         if (me.parked) ents.push({ slot: Slot.ParkedCar, kind: me.parked.kind, flags: jump ? FLAG_TELEPORT : 0, p: [me.parked.p.x, me.parked.p.y, me.parked.p.z], q: [me.parked.q.x, me.parked.q.y, me.parked.q.z, me.parked.q.w] })
         const tr = me.trailer
-        if (tr) ents.push({ slot: Slot.Trailer, kind: Kind.Trailer, flags: (tr.hitched ? FLAG_HITCHED : 0) | (jump ? FLAG_TELEPORT : 0), p: [tr.p.x, tr.p.y, tr.p.z], q: [tr.q.x, tr.q.y, tr.q.z, tr.q.w] })
+        if (tr) ents.push({ slot: Slot.Trailer, kind: tr.kind ?? Kind.Trailer, flags: (tr.hitched ? FLAG_HITCHED : 0) | (jump ? FLAG_TELEPORT : 0), p: [tr.p.x, tr.p.y, tr.p.z], q: [tr.q.x, tr.q.y, tr.q.z, tr.q.w] })
         const pl = me.plane
         if (pl) ents.push({ slot: Slot.Plane, kind: Kind.Plane, flags: 0, p: [pl.p.x, pl.p.y, pl.p.z], q: [pl.q.x, pl.q.y, pl.q.z, pl.q.w] })
         S.sendPose(ents, jumped || switched || this.afterPose.length > 0)

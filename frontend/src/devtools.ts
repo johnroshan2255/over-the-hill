@@ -12,6 +12,12 @@
 const ENV = (import.meta as { env?: Record<string, unknown> }).env
 export const DEV_TOOLS: boolean = ENV?.DEV === true || ENV?.VITE_DEVTOOLS === '1'
 
+/** THE RENDERER (2026-12-13 — the user: "make WebGL the default and put it in env; even if the device supports WebGPU,
+ *  don't use it"): VITE_GFX_API — unset or 'webgl2': WebGL 2 for everyone (SETTINGS' Renderer hidden, its choice ignored);
+ *  'auto': as before — WebGPU on a desktop, WebGL 2 on phones and weak GPUs, the setting honoured. With the tools on, ?api=
+ *  still picks (the A/B). frontend/.env.example. */
+export const GFX_API: 'webgl2' | 'auto' = ENV?.VITE_GFX_API === 'auto' ? 'auto' : 'webgl2'
+
 /** What the live game reads from its URL with the tools off: CrazyGames' own. */
 const PLATFORM_PARAMS = ['disableChat']
 

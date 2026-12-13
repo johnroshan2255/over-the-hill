@@ -1,4 +1,4 @@
-import { DEV_TOOLS } from '../devtools'
+import { DEV_TOOLS, GFX_API } from '../devtools'
 import { GAME_NAME, platform } from '../platform'
 import { MOTO_ON } from '../oth/features'
 import { WEAPONS_ON } from '../oth/features'
@@ -99,7 +99,7 @@ const GRAPHICS: Choice[] = [
   { key: 'resolution', label: 'Resolution', help: 'The share of the screen\'s pixels the world is drawn at — always this; the game never lowers it by itself. Fewer pixels: faster, softer.', options: [{ v: '100', label: '100%' }, { v: '90', label: '90%' }, { v: '75', label: '75%' }, { v: '67', label: '67%' }, { v: '50', label: '50%' }] },
   { key: 'autoGrass', label: 'Grass thinning', help: 'Auto: when the game runs under ~52 fps the grass gets thinner by itself — fewer tufts, each a little wider, so the ground stays covered — and thick again when it is fast. Nothing else is ever changed by itself. Off: the grass as the Quality draws it, always.', options: [{ v: true, label: 'Auto' }, { v: false, label: 'Off' }] },
   { key: 'fpsCap', label: 'Frame-rate limit', help: 'The most frames a second the game draws. Off: as many as the screen shows. A limit keeps a laptop cooler and quieter and a phone from heating up.', options: [{ v: 'off', label: 'Off' }, { v: '30', label: '30' }, { v: '60', label: '60' }, { v: '120', label: '120' }] },
-  { key: 'api', label: 'Renderer', help: 'Auto: WebGPU on a desktop, WebGL 2 on phones and integrated graphics. Pick one if the other draws wrongly or slowly on this computer. Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'webgpu', label: 'WebGPU' }, { v: 'webgl2', label: 'WebGL 2' }] },
+  ...(GFX_API === 'webgl2' ? [] : [{ key: 'api', label: 'Renderer', help: 'Auto: WebGPU on a desktop, WebGL 2 on phones and integrated graphics. Pick one if the other draws wrongly or slowly on this computer. Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'webgpu', label: 'WebGPU' }, { v: 'webgl2', label: 'WebGL 2' }] }] as Choice[]),
   { key: 'rain', label: 'Rain on the car', help: 'Water drops on the car\'s glass and paint in the rain — running down the windows, cleared by the wipers (P). Auto: on a PC and on a high-end phone, at Ultra. On: on this device whatever it is (a slower phone loses some frames while it rains). Off: never. Mud washes off in the rain on every device either way.', options: [{ v: 'auto', label: 'Auto' }, { v: 'on', label: 'On' }, { v: 'off', label: 'Off' }] },
   { key: 'fpsOverlay', label: 'FPS overlay', help: 'Frame rate, frame time and draw counts in the corner (also F3 in game).', options: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
 ] as Choice[]

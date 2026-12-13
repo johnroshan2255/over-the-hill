@@ -148,13 +148,23 @@ for (const [o, rec] of Object.entries(recs)) {
       jj += (res[i][1] - sx / n) ** 2 + (res[i][2] - sz / n) ** 2
     }
     const moved = Math.hypot(truth.at(-1)[1] - truth[0][1], truth.at(-1)[2] - truth[0][2])
-    results.push({ pair: `${o} sees ${s}`, jumps: jumps.length, delay: best.d, rms: +best.rms.toFixed(3), worst: +best.mx.toFixed(2), jitter: +Math.sqrt(jj / res.length).toFixed(3), moved: +moved.toFixed(0) })
+    // (HOLDS — 2026-12-13, the user's "stuck for a split second, then moves forward": a stretch of 60 ms or more where what O
+    //  draws of S stands still while S really moved over 2 m/s at that time; counted, and their total ms)
+    let holds = 0, heldMs = 0
+    for (let i = 1; i < span.length; ) {
+      let j = i
+      while (j < span.length && Math.hypot(span[j][1] - span[j - 1][1], span[j][2] - span[j - 1][2]) < 0.002) j++
+      const ms = span[j - 1][0] - span[i - 1][0]
+      if (j > i && ms >= 60) { const t0 = span[i - 1][0] - best.d, t1 = span[j - 1][0] - best.d, [ax, az] = lerpAt(truth, t0), [bx, bz] = lerpAt(truth, t1); if (Math.hypot(bx - ax, bz - az) / (ms / 1000) > 2) { holds++; heldMs += ms } }
+      i = j + 1
+    }
+    results.push({ pair: `${o} sees ${s}`, jumps: jumps.length, delay: best.d, rms: +best.rms.toFixed(3), worst: +best.mx.toFixed(2), jitter: +Math.sqrt(jj / res.length).toFixed(3), holds, heldMs: Math.round(heldMs), moved: +moved.toFixed(0) })
   }
 }
 // (each one's playback of the others, as it stands now: their poses' spacing, how late they come, how far behind drawn)
 for (const [k, p] of [['A', pa], ['B', pb], ['C', pc]]) console.log(`${k} plays back:`, JSON.stringify(await p.evaluate(() => [...window.__oth.coop.session.remotes.values()].map((r) => ({ who: r.name, gap: Math.round(r.clock.gap), late: Math.round(r.clock.late), delay: Math.round(r.clock.delay) })))))
-console.log('pair        delay ms   error RMS / worst (m)   jitter RMS (m)   (moved m)')
-for (const r of results) console.log(`${r.pair.padEnd(12)} ${String(r.delay).padStart(6)}      ${r.rms.toFixed(3)} / ${r.worst.toFixed(2)}            ${r.jitter.toFixed(3)}        ${r.moved}${r.jumps ? `   (${r.jumps} jump${r.jumps > 1 ? 's' : ''} of their own left out)` : ''}`)
+console.log('pair        delay ms   error RMS / worst (m)   jitter RMS (m)   (moved m)   [holds ≥ 60 ms while moving: n / ms]')
+for (const r of results) console.log(`${r.pair.padEnd(12)} ${String(r.delay).padStart(6)}      ${r.rms.toFixed(3)} / ${r.worst.toFixed(2)}            ${r.jitter.toFixed(3)}        ${r.moved}${r.jumps ? `   (${r.jumps} jump${r.jumps > 1 ? 's' : ''} of their own left out)` : ''}   [${r.holds} / ${r.heldMs} ms]`)
 // (the poses sent a second while moving: the sends with less than 80 ms to the one before — a still player sends 1 a second)
 const rate = (s) => { const gaps = []; for (let i = 1; i < s.length; i++) if (s[i] - s[i - 1] < 80) gaps.push(s[i] - s[i - 1]); return gaps.length < 10 ? 0 : 1000 / (gaps.reduce((a, b) => a + b, 0) / gaps.length) }
 for (const [k, r] of Object.entries(recs)) {

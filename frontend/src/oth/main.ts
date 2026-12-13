@@ -109,7 +109,7 @@ import type { SkySet, WireWeapon } from '../net/wire'
 import { Builder } from './Bridges'
 import { START_SPOTS } from './start'
 import { coplanarLog } from '../assets/loadModels'
-import { DEV_TOOLS, urlParams } from '../devtools'
+import { DEV_TOOLS, GFX_API, urlParams } from '../devtools'
 
 /**
  * OVERHILL — the game: its own world and renderer. Boot: tier → map data → paint texture → atmosphere, terrain, grass,
@@ -164,7 +164,7 @@ async function boot() {
   // Standard depth (PlayCanvas has no reversed-Z): 24-bit, the near plane 0.3 m.
   const antialias = tier.msaa
   const canvas = document.createElement('canvas')
-  const renderer = await GFX.WebGLRenderer.create(canvas, { antialias, samples: tier.msaaSamples, api: q.get('api') === 'webgl2' ? 'webgl2' : q.get('api')?.startsWith('webgpu') ? 'webgpu' : isMobileDevice() || tier.weakGpu ? 'webgl2' : 'webgpu', powerPreference: 'high-performance' })
+  const renderer = await GFX.WebGLRenderer.create(canvas, { antialias, samples: tier.msaaSamples, api: urlParams().get('api') === 'webgl2' ? 'webgl2' : urlParams().get('api')?.startsWith('webgpu') ? 'webgpu' : GFX_API === 'webgl2' ? 'webgl2' : q.get('api') === 'webgl2' ? 'webgl2' : q.get('api')?.startsWith('webgpu') ? 'webgpu' : isMobileDevice() || tier.weakGpu ? 'webgl2' : 'webgpu', powerPreference: 'high-performance' })
   // (?scale=: the Resolution setting, a fixed share of the full pixel ratio)
   renderer.setPixelRatio(Math.min(devicePixelRatio, num('maxdpr', tier.dpr)) * num('scale', 100) / 100)
   renderer.setSize(innerWidth, innerHeight)
@@ -802,13 +802,20 @@ async function boot() {
   const stopBot = () => { void bot?.stop(); bot = null }
   let towCam = false
   const coopParked = { kind: Kind.Jeep as Kind, p: new GFX.Vector3(), q: new GFX.Quaternion() }
+  // (WHILE WE HAVE A WRECKER — 2026-12-13, the user: "I took the wrecker, my car was somewhere else … for my friend his car
+  //  disappeared from my PC"): our own car left standing is told in the parked slot, the wrecker as we stand out of it in
+  //  the trailer's (kind Jeep), and the ride "wrecker_<our car>" says which car that is (Session.rideOf)
+  let wreckerRef: Wrecker | null = null
+  const coopWreck = { kind: Kind.Jeep as Kind, p: new GFX.Vector3(), q: new GFX.Quaternion(), hitched: false }
   const coopPlane = { get p() { return plane.pos }, get q() { return plane.root.quaternion } }
   const localNow = (): Local => {
     const L = coopLocal
     const out = onFoot || riding || flying
     L.chute = 0
     // (which car is ours: the others draw that one — sent when it changes, and to each who joins: Session.ride)
-    if (car.id) coop?.session.ride(car.id, car.paint ?? '')
+    const left = car.id === WRECKER ? wreckerRef?.own ?? null : null
+    if (left) coop?.session.ride(`wrecker_${left.id}`, left.paint ?? '')
+    else if (car.id) coop?.session.ride(car.id, car.paint ?? '')
     // (on foot with the gun up: the others raise it on our walker, at our aim's pitch — the rotation's)
     L.aim = onFoot && !cut && arsenal.aiming && arsenal.aimK > 0.5
     // (a passenger — getting in, sat, getting out: SEATED, at the seat, turned as the car is; which car, the `seat` event)
@@ -826,9 +833,13 @@ async function boot() {
     else { L.kind = carKind(car.id); L.p.copy(car.root.position); L.q.copy(car.root.quaternion) }
     // (our plane where it stands while we aren't in it, once flown or moved off its bay — the others draw it there)
     L.plane = !flying && !handing && plane.ready && plane.awayFromBay ? coopPlane : null
-    if (out && car.sim) { coopParked.kind = carKind(car.id); coopParked.p.copy(car.root.position); coopParked.q.copy(car.root.quaternion); L.parked = coopParked }
+    if (left && !left.trail && left.rc.model) { coopParked.kind = carKind(left.id); coopParked.p.copy(left.rc.root.position); coopParked.q.copy(left.rc.root.quaternion); L.parked = coopParked }
+    else if (left) L.parked = null
+    else if (out && car.sim) { coopParked.kind = carKind(car.id); coopParked.p.copy(car.root.position); coopParked.q.copy(car.root.quaternion); L.parked = coopParked }
     else L.parked = null
     L.trailer = trailer?.pose() ?? null
+    // (out of our wrecker: it, where it stands — a trailer of ours out somewhere goes first)
+    if (left && out && car.sim && !L.trailer) { coopWreck.p.copy(car.root.position); coopWreck.q.copy(car.root.quaternion); L.trailer = coopWreck }
     L.placed = car.placed
     return L
   }
@@ -916,6 +927,7 @@ async function boot() {
     sound: (secs) => audio.hydraulic(secs),
   })
   scene.add(wrecker.group)
+  wreckerRef = wrecker
   // CALL HANK (Hank.ts — docs/PLAN_hank.md, 2026-12-12 — the user: "if no garage is near … we call Hank: he comes with
   // that car and repairs our car; petrol the same; it costs the same"): the wheel calls him (no garage within
   // HANK_FAR), he drives a wrecker out by the roads, and at your bonnet his card offers a garage's and a pump's things
@@ -987,6 +999,7 @@ async function boot() {
   const outlandDir = new GFX.Vector3()
   /** Who and what the map and the minimap mark: the others (co-op) or the companion, the weapons' places — one list,
    *  filled again each time it's asked for (every frame, by the minimap: no new arrays). */
+  const CAR_MARK = '#f0a020'
   const othersOut: { x: number; z: number; heading: number; colour: string; name: string; site?: boolean }[] = []
   const others = () => {
     othersOut.length = 0
@@ -996,6 +1009,11 @@ async function boot() {
     coopEvents?.marks(othersOut)
     soloRace?.marks(othersOut)
     if (marks) for (const o of marks) if (regions.open(o.x, o.z)) othersOut.push(o)
+    // (YOUR CAR where you left it — 2026-12-13, the user: "once I took the wrecker I don't know where my car is, it's not on the
+    //  map": while you drive a wrecker, or walk away from it)
+    { const left = car.id === WRECKER ? wreckerRef?.own ?? null : null
+      if (left && !left.trail) { const p = left.rc.root.position; othersOut.push({ x: p.x, z: p.z, heading: yawOf(left.rc.root), colour: CAR_MARK, name: 'Your car' }) }
+      else if (onFoot && car.sim && car.model && !passenger) othersOut.push({ x: car.pos.x, z: car.pos.z, heading: car.sim.heading, colour: CAR_MARK, name: car.id === WRECKER ? 'Wrecker' : 'Your car' }) }
     return othersOut
   }
   /** YOUR PLANE where it stands, for the map and the minimap (not while you fly it: you're the arrow then) */
@@ -2839,6 +2857,13 @@ async function boot() {
       }
       if (t > 4.9) {
         shops.setDoor(s, 0)
+        // (OUT ON THE APRON, past the circle, facing away — 2026-12-13, the user: "when Hank takes me to the garage and I
+        //  come out, I go into the garage again because of the yellow circle": the car was left in the bay facing in, and
+        //  backing out crossed the circle. Now where a car leaves the garage — clearSpot — and a moment's quiet)
+        const out = clearSpot(s)
+        physics.follow(out.x, out.z)
+        car.sim?.place(out.x, physics.surface(out.x, out.z, world.map.height(out.x, out.z)) + 0.6, out.z, out.heading)
+        garageQuiet = 1.5
         holdCar('shop', false)
         camHold = null
         cut = null
@@ -3430,7 +3455,7 @@ async function boot() {
     if (!on) { dcTxt = ''; return }
     const dm = car.damage!, g = nearestGarage(car.pos.x, car.pos.z), far = !g || g.d >= HANK_FAR
     const half = hankPrice(dm.cost), dbl = Math.ceil(dm.cost * NOW_SHARE), moving = Math.abs(car.speedKmh) > 5
-    const hankLabel = !g ? 'No garage here' : far ? (dm.wrecked ? `Call Hank · tow ${half} ◆` : `Call Hank · ${half} ◆`) : `Garage ${Math.round(g.d / 10) * 10} m · GPS`
+    const hankLabel = !g ? 'No garage here' : far ? (dm.wrecked || dm.dead ? `Call Hank · tow ${half} ◆` : `Call Hank · ${half} ◆`) : `Garage ${Math.round(g.d / 10) * 10} m · GPS`
     const nowLabel = dm.wrecked ? 'Wrecked — call Hank' : dm.burning ? 'On fire — get out' : moving ? `Stop · repair ${dbl} ◆` : `Repair here · ${dbl} ◆`
     const key = `${Math.round(dm.percent * 100)}|${hankLabel}|${nowLabel}|${journal.coins >= dbl}`
     if (key === dcTxt) return
@@ -3467,7 +3492,8 @@ async function boot() {
   const hankRepair = () => {
     const dm = car.damage
     if (!hank.ready || hankBusy || !dm || dm.whole) return
-    if (dm.wrecked) { towToShop(); return }
+    // (past a roadside fix — a burnt-out shell, or since 2026-12-13 (no fire, no blast) a dead engine: towed to a garage)
+    if (dm.wrecked || dm.dead) { towToShop(); return }
     const cost = Math.min(hankPrice(dm.cost), journal.coins)
     hankWork(4.5, () => {
       if (car.damage !== dm) return
@@ -3544,7 +3570,7 @@ async function boot() {
     hankCard.classList.toggle('on', near)
     if (!near) return
     const dm = car.damage, pct = Math.round(car.fuel * 100), f = pumpFill()
-    const key = `${hank.state}|${Math.round(hank.eta)}|${dm?.cost ?? -1}|${dm?.wrecked}|${pct}|${journal.kits}|${journal.cans}|${journal.coins}|${hankBusy}`
+    const key = `${hank.state}|${Math.round(hank.eta)}|${dm?.cost ?? -1}|${dm?.wrecked || dm?.dead}|${pct}|${journal.kits}|${journal.cans}|${journal.coins}|${hankBusy}`
     if (key === hankTxt) return
     hankTxt = key
     const kb = !document.body.classList.contains('touch')
@@ -3560,7 +3586,7 @@ async function boot() {
       hankLine.textContent = 'Repairs at half the garage\'s price — nothing for coming out.'
       const hurt = !!dm && !dm.whole, full = dm ? hankPrice(dm.cost) : 0, cost = Math.min(full, journal.coins)
       hankBtns = [
-        ['Y', dm?.wrecked ? `Tow to ${g?.s.l.name ?? 'a garage'} · ${cost} ◆` : !hurt ? 'Nothing to repair' : cost < full ? `Repair · ${cost} ◆ (all you have)` : `Repair · ${cost} ◆`, hankRepair, !hurt || hankBusy],
+        ['Y', dm?.wrecked || dm?.dead ? `Tow to ${g?.s.l.name ?? 'a garage'} · ${cost} ◆` : !hurt ? 'Nothing to repair' : cost < full ? `Repair · ${cost} ◆ (all you have)` : `Repair · ${cost} ◆`, hankRepair, !hurt || hankBusy],
         ['7', pct >= 99 ? 'Full' : `Fill · ${f.cost} ◆`, hankFill, pct >= 99 || hankBusy],
         ['8', (journal.kits ?? 0) >= KIT.carry ? `Kits ${journal.kits}/${KIT.carry}` : `Kit · ${KIT.price} ◆`, hankKit, (journal.kits ?? 0) >= KIT.carry || hankBusy],
         ['9', (journal.cans ?? 0) >= CAN.carry ? `Cans ${journal.cans}/${CAN.carry}` : `Can · ${CAN.price} ◆`, hankCanBuy, (journal.cans ?? 0) >= CAN.carry || hankBusy],
@@ -5481,6 +5507,8 @@ async function boot() {
     },
     /** (the harness) a scene holding the controls, a kit at work */
     get busy() { return { cut: !!cut, kit: kitBusy, onFoot, driving } },
+    /** (the harness) what the map and the minimap mark now — the others, the events, YOUR CAR left standing */
+    marks: () => others().map((o) => ({ name: o.name, x: o.x, z: o.z })),
     /** (the harnesses) the look in first person — from the seat (yaw, pitch), held there a while. */
     lookFrom: (yaw: number, pitch: number) => { look.yaw = yaw; look.pitch = pitch; look.idle = -30 },
     /** (a harness's: the companion made / changed / sent away — scripts/harness/weaponcost.mjs) */

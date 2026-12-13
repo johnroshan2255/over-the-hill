@@ -882,7 +882,9 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
     //  past the sheet's reach — Water.ts WET_FAR, the far ground and the cache's outer rings — it IS the water)
     // (2026-12-13 — "what the hell is this blue sheets": one flat teal read as paint. Now the shallows a lighter green-olive
     //  silt, the heart a dark blue-teal — the water's depth seen through it near, and past the sheet's reach its look)
-    vec3 BED = mix(vec3(0.12, 0.25, 0.19), vec3(0.03, 0.13, 0.15), wsh.w) * (0.86 + 0.28 * ch.b);
+    // (2026-12-13 — the user: "remove the blue paint used for water, I never asked for a paint": NO WATER PAINTED — the
+    //  bed is the earth it is, dark wet silt; the water over it is the sheet's alone, and where no sheet is, none shows)
+    vec3 BED = mix(vec3(0.15, 0.12, 0.085), vec3(0.09, 0.075, 0.055), wsh.w) * (0.86 + 0.28 * ch.b);
     mudA = wsh.y;
     col = mix(col, CLAY, wsh.y * (1.0 - wsh.x));
     col = mix(col, BED, wsh.x);

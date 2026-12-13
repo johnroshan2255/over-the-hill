@@ -52,7 +52,11 @@ export function initDepth(device: pc.GraphicsDevice): void {
   else {
     const gl = (device as unknown as { gl?: WebGL2RenderingContext }).gl
     const ext = gl?.getExtension('EXT_clip_control') as { clipControlEXT(o: number, d: number): void; LOWER_LEFT_EXT: number; ZERO_TO_ONE_EXT: number } | null
-    if (ext) { ext.clipControlEXT(ext.LOWER_LEFT_EXT, ext.ZERO_TO_ONE_EXT); depth.clipControl = true }
+    // (NO CLIP CONTROL — many phones' WebGL 2: reversed z in the −1 … 1 range gains nothing, and it drew the world WHITE —
+    //  2026-12-13, a friend's Adreno 750: the haze read every pixel as at the far end; glwhite.mjs NOCLIP=1 the same.
+    //  The standard depth there, as ?revz=0)
+    if (!ext) { depth.reversed = false; depth.buffer = 'standard (webgl2, no clip control)'; return }
+    ext.clipControlEXT(ext.LOWER_LEFT_EXT, ext.ZERO_TO_ONE_EXT); depth.clipControl = true
     depth.buffer = `webgl2 ${depth.clipControl ? 'clip 0…1' : 'clip −1…1'}, ${(device as unknown as { samples: number }).samples > 1 ? 'msaa 32f' : 'canvas 24-bit'}`
   }
   // PlayCanvas's projection for the shaders: the 0 … 1 range folded in (WebGL2 too, with the clip control), our exact row

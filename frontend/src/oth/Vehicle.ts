@@ -976,6 +976,16 @@ export class Vehicle {
     const T = tgt as PushTarget
     const m = b.mass(), at = b.translation()
     if (!(m > 0)) return
+    // NEVER THROWN BY ANOTHER CAR (2026-12-13 — the user: "another player collided into my car, something big happened
+    // and his car flew"; coopfly.mjs: a player on a phone — his game's poses coarser — drove into a car crossing at 40
+    // km/h and it went 1.7 m up; head-on 1.9 m, tipped): their car is a solid moved where the network puts it, and a
+    // jump of it into ours was put right by flinging ours UP — up to 20 m/s. A car is pushed along the ground, never
+    // lifted by one: touching theirs, ours rises no faster than CAR_LIFT (or than it already was) and rolls or pitches no
+    // faster than CAR_TIP rad/s (or than it already was); its spin flat on the ground is the blow's, as before
+    { const v = b.linvel(), up = Math.max(s.vy, CAR_LIFT)
+      if (v.y > up) b.setLinvel({ x: v.x, y: up, z: v.z }, true)
+      const w = b.angvel(), wh = Math.hypot(w.x, w.z), cap = Math.max(Math.hypot(s.wx, s.wz), CAR_TIP)
+      if (wh > cap) { const f = cap / wh; b.setAngvel({ x: w.x * f, y: w.y, z: w.z * f }, true) } }
     // (put somewhere since — not a step's doing)
     if (Math.hypot(at.x - s.px - s.vx * dt, at.z - s.pz - s.vz * dt) > 0.5) return
     const v = b.linvel()
@@ -1690,6 +1700,8 @@ export const GRAIN_OFF = typeof location !== 'undefined' && urlParams().get('gra
 // (the kit's cars: each its own colour — catalogue `stock.paint`)
 /** (the valley's edge — Vehicle.edge: "turn back" within EDGE_WARN m heading out; slowed within EDGE_SLOW m) */
 const EDGE_WARN = 160, EDGE_SLOW = 75
+/** (pushWatch) the fastest another car may lift ours (m/s) and roll or pitch it (rad/s) — 2026-12-13, coopfly.mjs */
+const CAR_LIFT = 1.5, CAR_TIP = 1.2
 const OTH_PAINT: Record<string, string> = { g500: '#b8452e', e30: '#efe4cc' }
 /** Car `id`'s own colour (its real machine's — the shelved ones' as ours draws them) */
 export const factoryPaint = (id: string): string => OTH_PAINT[id] ?? vehicleDef(id).stock.paint

@@ -53,8 +53,9 @@ function blow(dm: CarDamage, px: number, py: number, pz: number, dx: number, dy:
  * their walker a capsule, their bike a narrow box — in the Static group: our car hits it and is pushed by it, our
  * walker can't walk through it (and can stand on its roof).
  */
-/** A kinematic solid of theirs here; `vx, vz` how fast it goes as drawn (m/s — Remotes.stepped) */
-interface Solid { body: RAPIER.RigidBody; key: string; vx: number; vz: number }
+/** A kinematic solid of theirs here; `vx, vz` how fast it goes as drawn (m/s — Remotes.stepped); a CAR's (`lim`):
+ *  where it's going (`tx, ty, tz`, `tq` — the drawn pose), eased to it a step at a time (Remotes.ease) */
+interface Solid { body: RAPIER.RigidBody; key: string; vx: number; vz: number; lim: boolean; tx: number; ty: number; tz: number; tq: [number, number, number, number] }
 /** (co-op) another player's KESTREL: a copy of ours (main.ts sets it once the plane's loaded — Plane.copy) */
 export const remotePlane: { make: (() => PlaneCopy | null) | null; seats: (() => SeatSpot[]) | null; pilot?: () => SeatSpot; half: { x: number; z: number }; roof: number; hulls: Float32Array[]; ours: (() => GFX.Vector3 | null) | null } = { make: null, seats: null, half: { x: 1.5, z: 2.9 }, roof: 0.86, hulls: [], ours: null }
 /** A PLANE whose pilot left (co-op): where it was and how it moved the moment they went — a passenger takes over
@@ -92,6 +93,12 @@ interface Avatar {
   /** Its kinematic bodies: the car, and the player (on foot / the bike). */
   solidCar: Solid | null
   solidMe: Solid | null
+  /** THE CAR THEY LEFT STANDING while they drive a wrecker (Remote.own — 2026-12-13): drawn and solid where their parked
+   *  slot says; their wrecker, while they're out of it, is `car` at their trailer slot (kind Jeep) */
+  own: RemoteCar | null
+  solidOwn: Solid | null
+  /** (frames a door's clip has waited for their car's model) */
+  doorWait?: number
   /** Their trailer (Trailer.ts' model alone), its body solid; made the first time they have one. */
   trailer: TrailerModel | null
   trailerLoading: boolean
@@ -162,6 +169,9 @@ const SOLID_NEAR = 120, SOLID_FAR = 160
 /** (Remotes.solid) a solid moved further than this in one step was put there, not driven there: set down, not swept —
  *  a car at 200 km/h goes 2.8 m in a 20 fps frame, 0.9 m in a 60 fps one (their jumps come flagged: Coop.ts `placed`) */
 const SOLID_JUMP = 4
+/** A CAR'S SOLID EASED TO ITS POSE (Remotes.ease — 2026-12-13): a step's move no more than its drawn speed and
+ *  SOLID_SLACK m/s more across the ground, SOLID_RISE m/s up and SOLID_FALL down; turned no faster than SOLID_TURN rad/s */
+const SOLID_SLACK = 6, SOLID_RISE = 4, SOLID_FALL = 15, SOLID_TURN = 5
 
 export class Remotes {
   private readonly avatars = new Map<number, Avatar>()
@@ -171,6 +181,7 @@ export class Remotes {
   private readonly s = { p: [0, 0, 0] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], speed: 0, kind: 0 as Kind }
   /** (scratch: a parked car's, a trailer's pose — one a frame each, not a new object per player per frame) */
   private readonly ps = { p: [0, 0, 0] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], speed: 0, kind: 0 as Kind }
+  private readonly pOwn = { p: [0, 0, 0] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], speed: 0, kind: 0 as Kind }
   private readonly pp = { p: [0, 0, 0] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], speed: 0, kind: 0 as Kind }
   /** (the seats as they were a moment ago — the server unseats a plane's passengers as its pilot goes, before we drop
    *  the pilot: PlaneGone keeps who sat where) */
@@ -304,7 +315,7 @@ export class Remotes {
     const arms: Avatar['arms'] = { models: new Map(), w: null, recoil: 0, pitch: 0, shotAt: -1e9, k: 0, clips: false, posed: false, gunL: new GFX.Matrix4(), ik: () => {} }
     // (asked as their walker is posed: the gun's place in his space, his hands on it)
     arms.ik = () => { const h = this.avatars.get(r.sid)?.hero; if (h && arms.w) { holdOther(h, arms.w, arms.pitch, arms.k, arms.recoil, arms.gunL); arms.posed = true } }
-    return { plane: null, planeV: { v: 0, px: NaN, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, still: 0 }, solidPlane: null, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, seatAt: null, move: null, doorWas: 0, doorEnded: false, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN }, pr: newShove() }
+    return { plane: null, planeV: { v: 0, px: NaN, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, still: 0 }, solidPlane: null, hpBar, hpShown: 100, target, arms, r, car, hero: null, moto: null, loading: false, tag, name, dist, kind: -1, pos: new GFX.Vector3(), heading: 0, shown: false, solidCar: null, solidMe: null, own: null, solidOwn: null, trailer: null, trailerLoading: false, solidTr: null, trailerAt: new GFX.Vector3(NaN, 0, 0), camDist: 0, inView: true, animDt: 0, animN: 0, seatAt: null, move: null, doorWas: 0, doorEnded: false, drives: null, climbClips: false, climbY: NaN, carV: { x: 0, z: 0, px: NaN, pz: NaN }, pr: newShove() }
   }
 
   /** Their car's damage — if what's built is the car they drive now (`ride`), else null: not built yet. */
@@ -581,13 +592,47 @@ export class Remotes {
       const body = pw.world.createRigidBody(pw.R.RigidBodyDesc.kinematicPositionBased().setTranslation(p[0], p[1], p[2]).setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }))
       const m = make()
       for (const d of Array.isArray(m) ? m : [m.setCollisionGroups(group(Groups.Static, 0xffff)).setFriction(0.8)]) pw.world.createCollider(d, body)
-      cur = { body, key, vx: 0, vz: 0 }
+      cur = { body, key, vx: 0, vz: 0, lim: false, tx: 0, ty: 0, tz: 0, tq: [0, 0, 0, 1] }
     }
     cur.vx = v?.x ?? 0; cur.vz = v?.z ?? 0
+    // (a car's: eased there — `ease`; a walker's, a bike's, a trailer's, a plane's: set there, as ever)
+    cur.lim = !!v
+    if (cur.lim) {
+      cur.tx = p[0]; cur.ty = p[1]; cur.tz = p[2]; cur.tq[0] = q[0]; cur.tq[1] = q[1]; cur.tq[2] = q[2]; cur.tq[3] = q[3]
+      this.ease(cur)
+      return cur
+    }
     cur.body.setNextKinematicTranslation({ x: p[0], y: p[1], z: p[2] })
     cur.body.setNextKinematicRotation({ x: q[0], y: q[1], z: q[2], w: q[3] })
     return cur
   }
+
+  /**
+   * THEIR CAR'S SOLID EASED TO WHERE IT'S DRAWN, A STEP AT A TIME (2026-12-13 — the user: "another player collided into
+   * my car and something big happened and his car flew"; `coopfly.mjs` with one game's CPU slowed 4×, a phone's): the
+   * solid was set each frame to the drawn pose outright, so a frame's first step carried the whole frame's move — a
+   * game whose frames take 50 ms (three steps), or whose physics falls behind the clock, met a car crossing at 40 km/h
+   * as one at 120 — and the pose's height and tilt went with it, the network's, a step's jolt. A kinematic body's speed
+   * is its move over the step: that was a hammer, and the car it met was flung 2 m up and over. Now each step it goes
+   * toward its pose no faster than its drawn speed and SOLID_SLACK m/s more (it catches up in a few steps; a big jump is
+   * SOLID_JUMP's, set outright), up and down at SOLID_RISE / SOLID_FALL, turned at SOLID_TURN rad/s at most. On a fast
+   * machine that is the move it was making; on a slow one the solid trails its drawn car a little instead of striking.
+   */
+  private ease(s: Solid): void {
+    const t = s.body.translation()
+    let dx = s.tx - t.x, dy = s.ty - t.y, dz = s.tz - t.z
+    const hm = (Math.hypot(s.vx, s.vz) + SOLID_SLACK) * FIXED_DT, h = Math.hypot(dx, dz)
+    if (h > hm) { dx *= hm / h; dz *= hm / h }
+    dy = Math.max(-SOLID_FALL * FIXED_DT, Math.min(SOLID_RISE * FIXED_DT, dy))
+    s.body.setNextKinematicTranslation({ x: t.x + dx, y: t.y + dy, z: t.z + dz })
+    const r = s.body.rotation(), qa = this.eqA.set(r.x, r.y, r.z, r.w), qb = this.eqB.set(s.tq[0], s.tq[1], s.tq[2], s.tq[3])
+    const ang = qa.angleTo(qb), mx = SOLID_TURN * FIXED_DT
+    if (ang > mx) qa.slerp(qb, mx / ang)
+    else qa.copy(qb)
+    s.body.setNextKinematicRotation({ x: qa.x, y: qa.y, z: qa.z, w: qa.w })
+  }
+  private readonly eqA = new GFX.Quaternion()
+  private readonly eqB = new GFX.Quaternion()
 
   /** AFTER EACH PHYSICS STEP: their cars' solids set to move on at the speed they're drawn going, in case the next
    *  step comes before the next frame's pose (2026-12-11): a frame that takes two steps — any frame over 16.7 ms: a
@@ -597,7 +642,10 @@ export class Remotes {
   private readonly stepped = (): void => {
     for (const a of this.avatars.values()) {
       const s = a.solidCar
-      if (!s || (s.vx === 0 && s.vz === 0)) continue
+      if (!s) continue
+      // (eased: its pose carried on at its speed, and the solid toward it — a step behind still catches up)
+      if (s.lim) { s.tx += s.vx * FIXED_DT; s.tz += s.vz * FIXED_DT; this.ease(s); continue }
+      if (s.vx === 0 && s.vz === 0) continue
       const t = s.body.translation()
       s.body.setNextKinematicTranslation({ x: t.x + s.vx * FIXED_DT, y: t.y, z: t.z + s.vz * FIXED_DT })
     }
@@ -702,6 +750,8 @@ export class Remotes {
     a.solidCar = this.unsolid(a.solidCar)
     a.solidMe = this.unsolid(a.solidMe)
     a.solidTr = this.unsolid(a.solidTr)
+    a.solidOwn = this.unsolid(a.solidOwn)
+    a.own?.dispose(); a.own = null
     a.trailer?.root.removeFromParent()
     a.car.dispose()
     if (a.hero) { a.hero.hide(); a.hero.root.removeFromParent(); a.hero.shadowMesh.removeFromParent() }
@@ -797,6 +847,11 @@ export class Remotes {
   private doorStep(a: Avatar, kind: number, out: boolean): void {
     const way = kind === Kind.Door ? (out ? 2 : 1) : 0
     if (way === a.doorWas) return
+    // (their car's model still loading — they changed cars, the wrecker and back: 2026-12-13, the clip was played at the
+    //  last car's seat, up on the roof of this one — waited for, 1.5 s at most)
+    const m0 = a.car.model
+    if (way && m0 && a.car.id && m0.id !== a.car.id && (a.doorWait = (a.doorWait ?? 0) + 1) < 90) return
+    a.doorWait = 0
     a.doorWas = way
     a.doorEnded = false
     if (!way || a.move || !a.hero) return
@@ -816,7 +871,9 @@ export class Remotes {
     }
     if (!best) return
     a.drives = null
-    const ground = this.ground ?? ((x: number, z: number) => this.map().height(x, z))
+    // (the ground beside the door, through the car itself — its own solid was taken for the ground: up on its roof)
+    const skip = best.car.root === a.car.root ? a.solidCar?.body : a.solidPlane?.body
+    const ground = (x: number, z: number, above: number) => this.physics.surface(x, z, this.map().height(x, z), above, skip)
     a.move = new SeatMove(hero, best.car, best.spot, way === 1 ? 'enter' : 'exit', ground, () => { a.doorEnded = true })
   }
 
@@ -945,7 +1002,9 @@ export class Remotes {
           } else a.solidPlane = this.unsolid(a.solidPlane)
         }
       } else if (a.plane) { a.plane.root.visible = a.plane.debris.visible = false; a.planeV.px = NaN; a.planeV.v = 0; a.solidPlane = this.unsolid(a.solidPlane) }
-      // the car: driven (the player entity), or parked (their second entity)
+      // the car: driven (the player entity), their WRECKER standing while they're out of it (the trailer slot, kind Jeep —
+      // their own car then in the parked slot, drawn as `own`), or parked (their second entity)
+      const wtr = r.tracks.get(Slot.Trailer), wrk = !!r.own && kind !== Kind.Jeep && kind !== Kind.E30 && !!wtr?.live(t) && wtr.last?.kind === Kind.Jeep
       if (kind === Kind.Jeep || kind === Kind.E30) {
         // (in THEIR paint — what their garage has, else the car's own: the same on every screen, 2026-11-28)
         { const id = kind === Kind.Jeep ? r.car || 'offroader' : 'e30'; void a.car.setCar(id, r.paint || carPaint(id)) }
@@ -953,7 +1012,15 @@ export class Remotes {
         this.pushStep(a, dt, a.heading, s.speed < 0.5)
         const o = this.shoved(a, s.p, s.q)
         a.car.pose(o.p, o.q, s.speed, dt)
-      } else if (parked?.live(t)) {
+      } else if (wrk) {
+        const ps = this.ps
+        wtr!.at(t, ps)
+        { const id = r.car || 'wrecker'; void a.car.setCar(id, r.paint || carPaint(id)) }
+        this.qq.set(ps.q[0], ps.q[1], ps.q[2], ps.q[3]); this.v.set(0, 0, -1).applyQuaternion(this.qq)
+        this.pushStep(a, dt, Math.atan2(-this.v.x, -this.v.z), true)
+        const o = this.shoved(a, ps.p, ps.q)
+        a.car.pose(o.p, o.q, 0, dt)
+      } else if (parked?.live(t) && !r.own) {
         const ps = this.ps
         parked.at(t, ps)
         { const id = ps.kind === Kind.E30 ? 'e30' : r.car || 'offroader'; void a.car.setCar(id, r.paint || carPaint(id)) }
@@ -962,7 +1029,7 @@ export class Remotes {
         const o = this.shoved(a, ps.p, ps.q)
         a.car.pose(o.p, o.q, 0, dt)
       } else a.pr.on = false
-      a.car.root.userData.on = (kind === Kind.Jeep || kind === Kind.E30 || !!parked?.live(t)) && !this.session.garageOf(r.sid) && !this.inBay?.(a.car.root.position.x, a.car.root.position.z)
+      a.car.root.userData.on = (kind === Kind.Jeep || kind === Kind.E30 || wrk || (!r.own && !!parked?.live(t))) && !this.session.garageOf(r.sid) && !this.inBay?.(a.car.root.position.x, a.car.root.position.z)
       { const p = this.pendingDents.get(r.sid), dm = this.damageOf(a)
         if (p && dm) { if (!p.car || p.car === a.car.id) for (const d of p.q) blow(dm, ...d); this.pendingDents.delete(r.sid) } }
       // (their car's own shape — its panels, not the box round its mirrors and bars: Vehicle.carSolid, as the enemy's)
@@ -988,6 +1055,19 @@ export class Remotes {
           return this.clear(cp.x + bb.c.x * c + bb.c.z * sn, cp.z - bb.c.x * sn + bb.c.z * c, h, bb.h.x, bb.h.z)
         }, a.carV)
       } else a.solidCar = this.unsolid(a.solidCar)
+      // THE CAR THEY LEFT STANDING (their wrecker taken): drawn where they left it, solid near us
+      if (r.own && parked?.live(t)) {
+        if (!a.own) { a.own = new RemoteCar(this.map(), this.atmos, this.shadow, this.farGrid); a.own.damageOn = DAMAGE_ON; this.scene.add(a.own.root, a.own.shadow) }
+        const po = this.pOwn, oc = a.own
+        parked.at(t, po)
+        void oc.setCar(r.own, r.ownPaint || carPaint(r.own))
+        oc.pose(po.p, po.q, 0, dt)
+        oc.root.userData.on = !this.session.garageOf(r.sid) && !this.inBay?.(po.p[0], po.p[2])
+        const os = oc.shape, ob = oc.box
+        if (oc.root.userData.on && (os || ob) && this.ourDist(po.p[0], po.p[2]) < (a.solidOwn ? SOLID_FAR : SOLID_NEAR))
+          a.solidOwn = this.solid(a.solidOwn, `own:${oc.id}:${os ? 'shape' : 'box'}`, () => (os ? carSolid(R, os, 0.8) : R.ColliderDesc.cuboid(ob!.h.x, ob!.h.y, ob!.h.z).setTranslation(ob!.c.x, ob!.c.y, ob!.c.z)), po.p, po.q)
+        else a.solidOwn = this.unsolid(a.solidOwn)
+      } else if (a.own) { a.own.root.userData.on = false; a.solidOwn = this.unsolid(a.solidOwn) }
       const md = this.ourDist(s.p[0], s.p[2])
       if (md > (a.solidMe ? SOLID_FAR : SOLID_NEAR)) a.solidMe = this.unsolid(a.solidMe)
       // (their walker blocks OUR WALKER only — 2026-11-28: as a kinematic body it met our car too, and one walking up to
@@ -997,7 +1077,7 @@ export class Remotes {
       else a.solidMe = this.unsolid(a.solidMe)
       // their TRAILER: where they say, its wheels turning by how far it went, its jockey wheel up when it's hitched
       const tt = r.tracks.get(Slot.Trailer)
-      if (tt?.live(t)) {
+      if (tt?.live(t) && tt.last?.kind !== Kind.Jeep) {
         if (!a.trailer && !a.trailerLoading) {
           a.trailerLoading = true
           const m = new TrailerModel()
@@ -1100,6 +1180,7 @@ export class Remotes {
     }
     for (const a of this.avatars.values()) {
       a.car.cull(view, horizon, !!a.car.root.userData.on && a.shown)
+      a.own?.cull(view, horizon, !!a.own.root.userData.on && a.shown)
       if (a.hero?.visible) a.hero.cull(view, horizon)
       if (a.moto && a.kind === Kind.Moto) a.moto.cull(view, horizon)
       // the tag: over the head / the roof, its size and fade by the distance

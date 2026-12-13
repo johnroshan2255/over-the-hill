@@ -20,6 +20,11 @@ import { urlParams } from '../devtools'
  * rate itself; far players were mostly extrapolated and held — scripts/harness/syncplay.mjs.)
  */
 export const TICK_MS = 50
+const NET_JIT = typeof location !== 'undefined' ? Number(urlParams().get('netjit') ?? 0) || 0 : 0
+const NET_LOSS = typeof location !== 'undefined' ? Number(urlParams().get('netloss') ?? 0) || 0 : 0
+/** A RIDE AS SAID: "wrecker_<id>" — driving a wrecker, their own car <id> left standing (its paint the ride's); else the car */
+export const rideOf = (car: string, paint: string): { car: string; paint: string; own: string; ownPaint: string } =>
+  car.startsWith('wrecker_') ? { car: 'wrecker', paint: '', own: car.slice(8), ownPaint: paint } : { car, paint, own: '', ownPaint: '' }
 const INTERP = 2
 const KEEP = 16
 
@@ -34,9 +39,15 @@ export class Track {
   end = Infinity
   /** Drawn at tick `t`: some pose, and `t` short of its end. */
   live(t: number): boolean { return this.s.length > 0 && t < this.end }
+  /** NO SNAP BACK (2026-12-13): carried on past its last pose and then told where it really was, the step between is
+   *  eased out (ERR_MS) instead of drawn at once — rubber-banding. The last drawn place and tick, and the error left. */
+  private lp: [number, number, number] | null = null
+  private lt = 0
+  private extra = false
+  private readonly err: [number, number, number] = [0, 0, 0]
   add(x: Sample): void {
     this.end = Infinity
-    if (x.flags & FLAG_TELEPORT) this.s.length = 0
+    if (x.flags & FLAG_TELEPORT) { this.s.length = 0; this.lp = null; this.err[0] = this.err[1] = this.err[2] = 0 }
     const last = this.s[this.s.length - 1]
     if (last && x.tick <= last.tick) { this.s[this.s.length - 1] = x; return }
     this.s.push(x)
@@ -62,12 +73,24 @@ export class Track {
       for (let j = 0; j < 3; j++) out.p[j] = a.p[j] + (prev ? (a.p[j] - prev.p[j]) * k : 0)
       for (let j = 0; j < 4; j++) out.q[j] = a.q[j]
       out.speed = this.speedTo(n - 1)
+      this.smooth(t, out.p, t > a.tick)
       return
     }
     const f = Math.min(1, Math.max(0, (t - a.tick) / (b.tick - a.tick)))
     for (let j = 0; j < 3; j++) out.p[j] = a.p[j] + (b.p[j] - a.p[j]) * f
     slerp(a.q, b.q, f, out.q)
     out.speed = this.speedTo(Math.min(i + 1, n - 1))
+    this.smooth(t, out.p, false)
+  }
+  private smooth(t: number, p: [number, number, number], extra: boolean): void {
+    const e = this.err, lp = this.lp
+    // (back between poses after carrying on: what was drawn less where it is now, if a slip and not a jump)
+    if (lp && this.extra && !extra && t >= this.lt) {
+      const dx = lp[0] - p[0], dy = lp[1] - p[1], dz = lp[2] - p[2]
+      if (dx * dx + dy * dy + dz * dz < 16) { e[0] = dx; e[1] = dy; e[2] = dz } else e[0] = e[1] = e[2] = 0
+    } else if (t > this.lt) { const k = Math.exp((-(t - this.lt) * TICK_MS) / ERR_MS); e[0] *= k; e[1] *= k; e[2] *= k }
+    p[0] += e[0]; p[1] += e[1]; p[2] += e[2]
+    if (t !== this.lt || !lp) { (this.lp ??= [0, 0, 0]); this.lp[0] = p[0]; this.lp[1] = p[1]; this.lp[2] = p[2]; this.lt = t; this.extra = extra }
   }
   /** THE SPEED arriving at pose `i` (m/s, flat): over the last SPEED_SPAN ticks at least — 2026-11-28: from one pose to
    *  the next it swung 0 → 6 m/s with a car all but stopped (a pose's place is its physics' last step, a frame's
@@ -84,6 +107,8 @@ export class Track {
 }
 /** (ticks) the least time a remote's speed is measured over — 200 ms. */
 const SPEED_SPAN = 4
+/** (ms) the time a step back to the true place is eased over — Track.smooth */
+const ERR_MS = 120
 
 function slerp(a: number[], b: number[], t: number, out: number[]): void {
   let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
@@ -104,15 +129,25 @@ function slerp(a: number[], b: number[], t: number, out: number[]): void {
 /** A REMOTE PLAYER'S CLOCK (ms): their last pose's time, unwrapped from its 16 bits (`base`, `last16`); ours less
  *  theirs, the smallest seen (`off`); their poses' spacing (`gap`) and how much later than the quickest they've been
  *  arriving (`late`, a decaying worst); how far behind they're drawn (`delay`, eased to gap + late). */
-export interface Clock { base: number; last16: number; off: number; gap: number; late: number; delay: number }
+export interface Clock { base: number; last16: number; off: number; gap: number; late: number; delay: number
+  /** THE OFFSET DRAWN BY (ms): eased to `off` at no more than OFF_EASE ms a second — 2026-12-13, the user: "cars stuck for a split
+   *  second then move forward then stuck" as a passenger: `off` crept up 6 ms a second and fell back AT ONCE when a quicker
+   *  frame came — the drawn time leapt forward tens of ms (a metre and more at speed), often past the last pose: held. */
+  use: number
+  /** (s) how long we've had their clock */
+  age?: number }
 /** `?net=old` (the A/B — syncplay.mjs, the server with OVERHILL_FLUSHES=1): the poses as they were till 2026-12-03 */
 export const OLD_NET = typeof location !== 'undefined' && urlParams().get('net') === 'old'
 /** A player's poses' spacing as sent (Coop.ts SEND_EVERY — 30 a second) */
 const POSE_MS = OLD_NET ? 50 : 1000 / 30
 /** THE LEAST any player is drawn behind (ms): their poses' spacing + how late they come + 15 is the delay; never under
  *  this. 70 till 2026-12-03 (poses 20 a second, the server passing them on 20 times a second); now 30 and 60. */
-const MIN_DELAY = OLD_NET ? 70 : 50
-const newClock = (): Clock => ({ base: 0, last16: -1, off: NaN, gap: POSE_MS, late: POSE_MS, delay: TICK_MS * INTERP })
+const MIN_DELAY = OLD_NET ? 70 : 70
+/** (ms a second) how fast the offset drawn by follows the measured one: a 2 % time warp at most, never seen */
+const OFF_EASE = 20
+/** (ms a second) how fast the delay grows (the drawn time slowed to 90 %: no hold) and shrinks (sped to 105 %) */
+const DELAY_UP = 100, DELAY_DOWN = 50
+const newClock = (): Clock => ({ base: 0, last16: -1, off: NaN, gap: POSE_MS, late: POSE_MS, delay: TICK_MS * INTERP, use: NaN })
 
 /** (`car`: the garage car they drive — the `ride` event; '' until they've said: the main car is drawn; `clock`: their
  *  poses' own time)
@@ -121,6 +156,9 @@ export interface Remote {
   sid: number; id: string; name: string; colour: string; car: string; tracks: Map<number, Track>; clock: Clock
   /** Their car's paint as their garage has it ("#rrggbb"; '' — the car's own) — the `ride` event: every screen alike. */
   paint: string
+  /** THE CAR THEY LEFT STANDING while they drive a wrecker ('' none) and its paint — told as the ride "wrecker_<id>"
+   *  (2026-12-13: no new message, the server unchanged); drawn where their parked slot says (Remotes.ts) */
+  own?: string; ownPaint?: string
   weapon: WireWeapon; hp: number; down: boolean
   /** What they WEAR of what the events have earned them (docs/events/REWARDS.md): a title's id ('' none), their gear. */
   title: string; gear: string[]
@@ -195,6 +233,8 @@ export class Session {
   crew: Extract<Ev, { t: 'survey' }> | null = null
   /** Bytes in / out (the HUD's debug line). */
   bytesIn = 0
+  /** (?netjit: a held frame let through) */
+  private jitPass = false
   bytesOut = 0
   private readonly listeners = new Set<(e: Ev) => void>()
   private readonly pending = new Map<number, { ok: () => void; fail: (msg: string) => void }>()
@@ -309,7 +349,7 @@ export class Session {
   /** The tick (on THEIR clock, fractional) to draw player r at now. */
   drawTickOf(r: Remote, now = performance.now()): number {
     const c = r.clock
-    return Number.isNaN(c.off) ? this.drawTick(now) : (now - c.off - c.delay) / TICK_MS
+    return Number.isNaN(c.off) ? this.drawTick(now) : (now - (Number.isNaN(c.use) ? c.off : c.use) - c.delay) / TICK_MS
   }
 
   /** Once a frame: the pings; each player's clock crept and their delay eased. */
@@ -319,10 +359,19 @@ export class Session {
       const c = r.clock
       if (Number.isNaN(c.off)) continue
       c.off += dt * 6 // (6 ms a second: the smallest delay seen let go of slowly)
-      c.late *= Math.exp(-dt * 0.5)
-      const want = Math.max(MIN_DELAY, Math.min(420, c.gap + c.late + 15))
-      // (eased at 5 % of play speed: a change in delay is the others played a little slower or quicker, never a jump)
-      c.delay += Math.max(-dt * 50, Math.min(dt * 50, want - c.delay))
+      // (the offset drawn by: eased, never a jump — OFF_EASE)
+      // (the first 2 s of their clock — the joining frames came late, the offset still settling: followed at once; after
+      //  that eased, quicker the farther off — a time constant of 2 s, never slower than OFF_EASE)
+      c.age = (c.age ?? 0) + dt
+      if (Number.isNaN(c.use) || c.age < 2) c.use = c.off
+      else { const d = c.off - c.use, r = Math.max(OFF_EASE, Math.abs(d) * 0.5) * dt; c.use += Math.max(-r, Math.min(r, d)) }
+      // (how late they've come, let go of over ~2.3 s (half), not ~1.4: a Wi-Fi hiccup every few seconds starved the buffer each
+      //  time it had shrunk back — 2026-12-13)
+      c.late *= Math.exp(-dt * 0.3)
+      // (drawn by `use` under `off`: that much nearer the last pose — added to the buffer)
+      const want = Math.max(MIN_DELAY, Math.min(300, c.gap + c.late + 15 + Math.max(0, c.off - c.use)))
+      // (eased — up quicker than down: a change in delay is the others played a little slower or quicker, never a jump)
+      c.delay += Math.max(-dt * DELAY_DOWN, Math.min(dt * DELAY_UP, want - c.delay))
     }
     if ((this.pingT -= dt) <= 0) {
       this.pingT = 2
@@ -531,7 +580,7 @@ export class Session {
     for (const p of w.state.players) {
       if (p.sid === w.you.sid) continue
       const r = this.remotes.get(p.sid)
-      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', weapon: 'fists', hp: 100, down: false, rope: null, lift: null, title: '', gear: [], pdmg: 0 })
+      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', own: '', ownPaint: '', weapon: 'fists', hp: 100, down: false, rope: null, lift: null, title: '', gear: [], pdmg: 0 })
       else { this.addPlayer(p.sid, p.id, p.name); evs.push({ t: 'joined', sid: p.sid, id: p.id, name: p.name }) }
     }
     this.seats.clear()
@@ -594,6 +643,16 @@ export class Session {
   }
 
   private message(b: Uint8Array): void {
+    // (THE DEVELOPER'S BAD WI-FI — ?netjit=<ms>&netloss=<0–1>: every pose frame held back 0–ms at random, now and then a
+    //  spike of 2–4×, and that share of them dropped — the passenger's stutter tested at home, 2026-12-13; ignored in
+    //  production: urlParams is empty there)
+    if (b[0] === 2 && NET_JIT + NET_LOSS > 0 && !this.jitPass) {
+      if (Math.random() < NET_LOSS) return
+      const r = Math.random(), hold = NET_JIT * (r < 0.05 ? 2 + 2 * Math.random() : Math.random())
+      const copy = b.slice()
+      setTimeout(() => { this.jitPass = true; try { this.message(copy) } finally { this.jitPass = false } }, hold)
+      return
+    }
     this.bytesIn += b.length
     if (b[0] === 2) {
       const f = readPoses(b)
@@ -623,7 +682,7 @@ export class Session {
         c.last16 = p.t
         const off = now - c.base
         if (Number.isNaN(c.off) || off < c.off) { if (!Number.isNaN(c.off)) c.late = Math.max(c.late, 0); c.off = off }
-        else c.late = Math.max(c.late, off - c.off)
+        else c.late = Math.max(c.late, Math.min(250, off - c.off))
         const tick = c.base / TICK_MS
         const slots = new Set<number>()
         for (const e of p.ents) {
@@ -645,7 +704,7 @@ export class Session {
         this.addPlayer(e.sid, e.id, e.name)
         if (this.car) this.send(encodeIntent({ t: 'ride', car: this.car, paint: this.carPaint }))
         break
-      case 'ride': { const r = this.remotes.get(e.sid); if (r) { r.car = e.car; r.paint = e.paint } break }
+      case 'ride': { const r = this.remotes.get(e.sid); if (r) { const w = rideOf(e.car, e.paint); r.car = w.car; r.paint = w.paint; r.own = w.own; r.ownPaint = w.ownPaint } break }
       case 'host': this.host = e.sid; break
       case 'armed': { const r = this.remotes.get(e.sid); if (r) r.weapon = e.weapon; break }
       case 'health': { if (e.sid === this.me.sid) this.hp = e.hp; const r = this.remotes.get(e.sid); if (r) r.hp = e.hp; break }

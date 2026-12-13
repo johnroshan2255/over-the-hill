@@ -481,14 +481,15 @@ export class OthPhysics {
 
   /** The SURFACE to set a car on at (x, z), from about y0 (the ground there, or where the car was): the terrain — or,
    *  from a height, the first solid thing under it. */
-  surface(x: number, z: number, y0: number, from?: number): number {
+  /** (`skip`: a body the ray passes through — the car someone is climbing into: 2026-12-13, its own roof was taken for the ground) */
+  surface(x: number, z: number, y0: number, from?: number, skip?: RAPIER.RigidBody | null): number {
     const s = Math.max(y0, this.map.height(x, z))
     // FROM a height (the car's, the bike's — where the rider was): the first solid thing under it, the static meshes
     //  too — a bridge's deck, an arch stand over the land
     if (from === undefined || from <= s) return s
     const r = (this.downRay ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }))
     r.origin.x = x; r.origin.y = from; r.origin.z = z
-    const hit = this.pw.world.castRay(r, from - s + 0.5, false, undefined, group(0xffff, Groups.Static))
+    const hit = this.pw.world.castRay(r, from - s + 0.5, false, undefined, group(0xffff, Groups.Static), undefined, skip ?? undefined)
     return hit ? Math.max(s, from - hit.timeOfImpact) : s
   }
   private downRay: RAPIER.Ray | null = null

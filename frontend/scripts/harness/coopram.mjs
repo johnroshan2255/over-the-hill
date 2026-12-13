@@ -29,7 +29,7 @@ const direct = async (acct, id, who, car) => {
   const p = await b.newPage()
   p.on('pageerror', (e) => { if (!/AudioContext/.test(e.message)) errs.push(`[${who}] ${e.message}`) })
   await p.evaluateOnNewDocument((a) => localStorage.setItem('overhill.player.v1', JSON.stringify(a)), acct)
-  await p.goto(`${BASE}/?coop=${id}&tier=low&save=0&hour=14&sound=0&tips=0&tour=0&solorace=0${car ? `&car=${car}` : ''}${process.env.Q ? `&${process.env.Q}` : ''}`, { waitUntil: 'load' })
+  await p.goto(`${BASE}/?coop=${id}&tier=${process.env.TIER || 'low'}&save=0&hour=14&sound=0&tips=0&tour=0&solorace=0${car ? `&car=${car}` : ''}${process.env.Q ? `&${process.env.Q}` : ''}`, { waitUntil: 'load' })
   await p.waitForFunction(() => window.__oth?.ready && window.__oth.coop && !window.__oth.coop.session.closed, { timeout: 240000, polling: 500 })
   await sleep(2500)
   await p.evaluate(() => { window.__gaps = []; let t0 = performance.now(); const f = (t) => { window.__gaps.push(t - t0); t0 = t; requestAnimationFrame(f) }; requestAnimationFrame(f) })
@@ -113,7 +113,32 @@ await setUp(8)
 let r0 = await ravis()
 const open = await frames(A, 1500)
 const rtr = process.env.DBG ? R.evaluate(() => new Promise((res) => { const o = window.__oth, out = [], t0 = performance.now(); const f = () => { const c = o.car, b = c.sim.body, v = b.linvel(), fw = c.sim.axes().f; out.push([Math.round(performance.now() - t0), +c.speedKmh.toFixed(1), +((v.x * fw[0] + v.z * fw[2]) * 3.6).toFixed(1), +c.sim.heading.toFixed(2), +c.sim.controls.throttle.toFixed(2), c.shovesIn, b.isDynamic() ? 'D' : 'K', +b.angvel().y.toFixed(2)]); if (performance.now() - t0 < 4500) setTimeout(f, 150); else res(out) }; f() })) : null
+for (const P of [A, R]) await P.evaluate(() => { window.__gaps.length = 0 })
+// (BUSY=1: each page's CPU profile round the first blow; the stretches of work over 12 ms without a break — a long
+//  frame — and what they were spent on, inclusive)
+const busyProf = process.env.BUSY ? await Promise.all([A, R].map(async (P) => { const s = await P.target().createCDPSession(); await s.send('Profiler.enable'); await s.send('Profiler.setSamplingInterval', { interval: 100 }); await s.send('Profiler.start'); return s })) : null
 const tr = await send(9, 2500)
+if (busyProf) for (const [i, cdp] of busyProf.entries()) {
+  const { profile } = await cdp.send('Profiler.stop')
+  const byId = new Map(profile.nodes.map((n) => [n.id, n])), parent = new Map()
+  for (const n of profile.nodes) for (const ch of n.children ?? []) parent.set(ch, n.id)
+  const key = (n) => { const fr = n.callFrame; return `${fr.functionName || '(anon)'} ${(fr.url || '').split('/').pop().split('?')[0]}:${fr.lineNumber + 1}` }
+  const idle = (id) => /^\((idle|program)\)$/.test(byId.get(id).callFrame.functionName)
+  const runs = []; let cur = null
+  profile.samples.forEach((id, k) => { const d = profile.timeDeltas[k] ?? 0; if (idle(id)) { if (cur) { runs.push(cur); cur = null } return } (cur ??= { ms: 0, ids: [] }); cur.ms += d / 1000; cur.ids.push([id, d]) })
+  if (cur) runs.push(cur)
+  const long = runs.filter((r) => r.ms > 12)
+  console.log(`   ${i ? 'Ravi' : 'Asha'}: ${long.length} stretches of work over 12 ms: ${long.map((r) => r.ms.toFixed(0)).join(' ')} ms`)
+  for (const r of long.sort((a, b) => b.ms - a.ms).slice(0, 3)) {
+    const incl = new Map()
+    for (const [id, d] of r.ids) { const seen = new Set(); let n = id; while (n != null) { const k = key(byId.get(n)); if (!seen.has(k)) { seen.add(k); incl.set(k, (incl.get(k) ?? 0) + d) } n = parent.get(n) } }
+    console.log(`     — a stretch of ${r.ms.toFixed(1)} ms:`)
+    for (const [k, v] of [...incl].filter(([k]) => !/^\(root\)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log(`        ${(v / 1000).toFixed(1).padStart(5)}  ${k}`)
+  }
+}
+// (the longest frames on each screen round the first blow — a stall there is what a player feels: 2026-12-13, the user's
+//  1 % lows of 31–67 fps in co-op at 140)
+for (const [P, who] of [[A, 'Asha (hitting)'], [R, 'Ravi (hit)']]) { const g = await P.evaluate(() => window.__gaps.slice(1)); console.log(`   ${who}: the longest frames round the first blow ${[...g].sort((x, y) => y - x).slice(0, 6).map((x) => x.toFixed(0)).join(' ')} ms (of ${g.length})`) }
 const hit = tr.findIndex((s, i) => i > 0 && s[1] < tr[i - 1][1] - 3)
 // (her speed along her way just after it: the most in the 50–200 ms after — a wall's leaves ~0. A light car into a
 //  heavy one — k under 0.45 — keeps its quarter of its speed for a step or three, then the truck's brakes are its
@@ -160,8 +185,40 @@ console.log('\n— 3 · held against it, W for 4 s —')
 await setUp(7)
 r0 = await ravis()
 const tr3 = process.env.DBG ? Promise.all([A, R].map((P) => P.evaluate(() => new Promise((res) => { const o = window.__oth, out = [], t0 = performance.now(); const f = () => { const c = o.car; out.push([Math.round(performance.now() - t0), +c.pos.x.toFixed(1), +c.pos.z.toFixed(1), +c.speedKmh.toFixed(1)]); if (performance.now() - t0 < 5000) setTimeout(f, 250); else res(out) }; f() })))) : null
+// (PROF=1: Asha's CPU profile while she pushes, and the same drive with his car out of the way — where the frame goes,
+//  by function, time inclusive of what it calls)
+const profOf = async (label, run) => {
+  const cdp = await A.target().createCDPSession()
+  await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start')
+  const r = await run()
+  const { profile } = await cdp.send('Profiler.stop')
+  const byId = new Map(profile.nodes.map((n) => [n.id, n])), parent = new Map()
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id)
+  const key = (n) => { const f = n.callFrame; return `${f.functionName || '(anon)'} ${(f.url || '').split('/').pop().split('?')[0]}:${f.lineNumber + 1}` }
+  const incl = new Map(), dt = profile.timeDeltas; let busy = 0
+  profile.samples.forEach((id, i) => {
+    const n0 = byId.get(id); if (/^\((idle|program|garbage collector)\)$/.test(n0.callFrame.functionName)) { if (n0.callFrame.functionName === '(garbage collector)') { incl.set('GC', (incl.get('GC') ?? 0) + (dt[i] ?? 0)); busy += dt[i] ?? 0 } return }
+    busy += dt[i] ?? 0
+    const seen = new Set(); let n = id
+    while (n != null) { const k = key(byId.get(n)); if (!seen.has(k)) { seen.add(k); incl.set(k, (incl.get(k) ?? 0) + (dt[i] ?? 0)) } n = parent.get(n) }
+  })
+  console.log(`   PROFILE ${label}: JS busy ${(busy / 1000).toFixed(0)} ms of ${(dt.reduce((a, b) => a + b, 0) / 1000).toFixed(0)}`)
+  for (const [k, v] of [...incl].filter(([k]) => !/^\(root\)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 45)) console.log(`     ${(v / 1000).toFixed(0).padStart(6)} ms  ${k}`)
+  return r
+}
+if (process.env.PROF) {
+  // (the same drive, his car 300 m off: what driving costs by itself)
+  await R.evaluate(() => { const o = window.__oth, c = o.car; o.car.physics.follow(c.pos.x + 300, c.pos.z); c.placeAt(c.pos.x + 300, c.pos.z, 0) })
+  await sleep(2500)
+  await A.keyboard.down('KeyW')
+  const free = await profOf('driving, nothing near', () => frames(A, 4000))
+  await A.keyboard.up('KeyW')
+  console.log(`   frames driving alone p50 ${free.p50} p95 ${free.p95}`)
+  await setUp(7)
+  r0 = await ravis()
+}
 await A.keyboard.down('KeyW')
-const hold = await frames(A, 4000)
+const hold = process.env.PROF ? await profOf('pushing', () => frames(A, 4000)) : await frames(A, 4000)
 const a3 = await ashas()
 await A.keyboard.up('KeyW')
 await sleep(1500)

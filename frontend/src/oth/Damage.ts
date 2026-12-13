@@ -29,6 +29,10 @@ import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
  * Debris and flames: an instanced draw per kind, only while some are alive.
  */
 const C = DATA
+/** NO FIRE, NO BLAST (2026-12-13 — the user: "don't show fire in the car, just smoke is enough, and don't burst the car"):
+ *  a car hurt past the engine's fire point smokes black and dies, but never burns or goes up — Hank or a repair mends it.
+ *  ?carfire=1 (a developer's URL — devtools.ts): as it was. A blast told by another game is ignored too. */
+const CAR_FIRE = typeof location !== 'undefined' && gameParams().get('carfire') === '1'
 const TICK = 1 / C.tickHz
 /** SETTINGS › PLAY › Car damage (on unless switched off; `?damage=0`). */
 export const DAMAGE_ON = typeof location !== 'undefined' && gameParams().get('damage') !== '0'
@@ -114,6 +118,13 @@ export interface DamageSnap extends DamageLog {
   told: Told[]
 }
 
+/** A dent queued (CarDamage.work): the blow, the meshes it reaches (doors as they were), where it has got to — mesh
+ *  `k`, its step (0 the vertices, 1 the triangles' normals, 2 the vertices' normals, 3 done) and the index `i`. */
+interface DentJob { px: number; py: number; pz: number; dx: number; dy: number; dz: number; R: number; depth: number; meshes: DMesh[]; k: number; step: 0 | 1 | 2 | 3; i: number; any: boolean }
+/** (ms a frame a car's dents are given — twice with more than three queued) */
+const DENT_MS = 1
+/** THE PANELS' FACING a model's (CarDamage.faceStep): built once, every car of it shares it. */
+const FACES = new WeakMap<object, { sig: string; f: { x0: number; y0: number; z0: number; nx: number; ny: number; nz: number; v: Float32Array } }>()
 export class CarDamage {
   /** The engine's health (proto: 1000 whole … 0 dead). */
   engine = C.engine.health
@@ -328,18 +339,10 @@ export class CarDamage {
     const depth = shot ? 0.012 : Math.min(D.maxPerHit, D.depthPerDv * over)
     // 1. the shell
     if (!this.wrecked || !shot) {
-      for (const m of this.meshes) if (!m.door || this.doorShut) this.dent(m, px, py, pz, dx, dy, dz, R, depth)
+      // (the dent itself a JOB — `work`, over the next frames; the panes it bends burst as it's done)
+      this.jobs.push({ px, py, pz, dx, dy, dz, R, depth, meshes: this.meshes.filter((m) => !m.door || this.doorShut), k: 0, step: 0, i: 0, any: false })
       this.crush += depth
       this.ev('dent', px, py, pz, eff, dx, dy, dz)
-      // (GLASS DOESN'T BEND: a pane whose frame has been pushed out of shape bursts — drawn out with it, a windscreen of
-      //  two triangles became a long shard)
-      for (const p of this.panes) {
-        if (p.state === 2 || !p.m.rest) continue
-        const P = p.m.pos, Rs = p.m.rest
-        let worst = 0
-        for (const i of p.verts) { const j = i * 3; worst = Math.max(worst, Math.abs(P[j] - Rs[j]) + Math.abs(P[j + 1] - Rs[j + 1]) + Math.abs(P[j + 2] - Rs[j + 2])) }
-        if (worst > C.deform.glassBends) this.shatter(p)
-      }
     }
     // 1b. A DOOR STANDING OPEN, struck: torn from its hinges (a crash, hard enough, near the open door — its middle as it
     //     swings, or its hinge)
@@ -459,7 +462,7 @@ export class CarDamage {
     if (p !== this.sim.power) { this.sim.power = p; this.sim.rev++ }
   }
   private ignite(): void {
-    if (this.burn > 0 || this.wrecked) return
+    if (!CAR_FIRE || this.burn > 0 || this.wrecked) return
     this.burn = C.engine.burnTicks * TICK
     this.ev('fire', this.vent.x, this.vent.y, this.vent.z, 0)
   }
@@ -484,6 +487,10 @@ export class CarDamage {
 
   /** Each frame: the fire's clock, the soot, the buffers of a mesh that changed sent (at most 12 times a second). */
   update(dt: number): void {
+    // (the dents queued — DENT_MS a frame, twice that with a pile of them; nothing queued: the panels' facing built ahead,
+    //  a sliver a frame, so the first blow finds it made)
+    if (this.jobs.length) this.work(performance.now() + DENT_MS * (this.jobs.length > 3 ? 2 : 1))
+    else if (!this.face) this.faceStep(performance.now() + 0.25)
     if (this.burn > 0) {
       this.burn -= dt
       this.engine = Math.max(0, this.engine - (C.engine.fireAt / (C.engine.burnTicks * TICK)) * dt)
@@ -507,7 +514,7 @@ export class CarDamage {
 
   /** IT GOES UP: a burnt shell — every pane out, every lamp, every tyre; the engine gone. */
   explode(): void {
-    if (this.wrecked) return
+    if (!CAR_FIRE || this.wrecked) return
     this.tell(['blast'])
     this.wrecked = true
     this.burn = 0
@@ -547,14 +554,29 @@ export class CarDamage {
   private face: { x0: number; y0: number; z0: number; nx: number; ny: number; nz: number; v: Float32Array } | null = null
   private static readonly CELL = 0.1
   private facing(): NonNullable<CarDamage['face']> {
-    if (this.face) return this.face
+    if (!this.face) this.faceStep(Infinity)
+    return this.face!
+  }
+  /** (the facing in the making: the field, the mesh and triangle reached) */
+  private faceBuild: { x0: number; y0: number; z0: number; nx: number; ny: number; nz: number; v: Float32Array; k: number; t: number; sig: string } | null = null
+  /** Builds the facing till `end` (performance.now()) — true once it's made. The same model's cars share it (FACES):
+   *  the other players' copies of your car, a car built again. */
+  private faceStep(end: number): boolean {
+    if (this.face) return true
+    const sig = this.meshes.map((m) => m.pos.length).join(','), had = FACES.get(this.model)
+    if (had && had.sig === sig) { this.face = had.f; return true }
     const M = this.model, S = CarDamage.CELL, pad = 0.3
-    const x0 = -M.half.x - pad, y0 = M.bottom - pad, z0 = M.front - pad
-    const nx = Math.ceil((2 * M.half.x + 2 * pad) / S) + 1, ny = Math.ceil((M.half.y * 2 + 2 * pad + 0.6) / S) + 1, nz = Math.ceil((M.rear - M.front + 2 * pad) / S) + 1
-    const v = new Float32Array(nx * ny * nz * 4), mid = this.mid
-    for (const m of this.meshes) {
+    if (!this.faceBuild || this.faceBuild.sig !== sig) {
+      const x0 = -M.half.x - pad, y0 = M.bottom - pad, z0 = M.front - pad
+      const nx = Math.ceil((2 * M.half.x + 2 * pad) / S) + 1, ny = Math.ceil((M.half.y * 2 + 2 * pad + 0.6) / S) + 1, nz = Math.ceil((M.rear - M.front + 2 * pad) / S) + 1
+      this.faceBuild = { x0, y0, z0, nx, ny, nz, v: new Float32Array(nx * ny * nz * 4), k: 0, t: 0, sig }
+    }
+    const fb = this.faceBuild, { x0, y0, z0, nx, ny, nz, v } = fb, mid = this.mid
+    for (; fb.k < this.meshes.length; fb.k++, fb.t = 0) {
+      const m = this.meshes[fb.k]
       const P = m.rest ?? m.pos, idx = m.idx, n = idx ? idx.length : P.length / 3
-      for (let t = 0; t + 2 < n; t += 3) {
+      for (let t = fb.t; t + 2 < n; t += 3) {
+        if (t > fb.t && ((t / 3) & 1023) === 0 && performance.now() >= end) { fb.t = t; return false }
         const a = idx ? idx[t] : t, b = idx ? idx[t + 1] : t + 1, c = idx ? idx[t + 2] : t + 2
         const ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2]
         const ux = P[b * 3] - ax, uy = P[b * 3 + 1] - ay, uz = P[b * 3 + 2] - az, vx = P[c * 3] - ax, vy = P[c * 3 + 1] - ay, vz = P[c * 3 + 2] - az
@@ -576,7 +598,10 @@ export class CarDamage {
         }
       }
     }
-    return (this.face = { x0, y0, z0, nx, ny, nz, v })
+    this.face = { x0, y0, z0, nx, ny, nz, v }
+    FACES.set(this.model, { sig, f: this.face })
+    this.faceBuild = null
+    return true
   }
   /** The facing at a point of the car (into `out`: the way, its length how much the faces there agree). */
   private faceAt(x: number, y: number, z: number, out: Float32Array): void {
@@ -610,8 +635,68 @@ export class CarDamage {
    *  round it, a panel's two layers, a seam's two vertices): the PUSH along the blow, deepest at its middle; and where
    *  that push shortens a panel lying along the blow, the CREASES the metal folds into rather than shrink — their
    *  height what keeps the panel's length. Then the moved vertices' normals. */
-  private dent(m: DMesh, px: number, py: number, pz: number, dx: number, dy: number, dz: number, R: number, depth: number): void {
-    const pos = m.pos, n = pos.length / 3, R2 = R * R, D = C.deform, B = D.buckle, cell = this.cell
+  /**
+   * A BLOW'S DENT, WORKED THROUGH OVER FRAMES (2026-12-13 — the user: "I hit another player's car in co-op and the fps
+   * dropped to 60 from 143"): a blow walked every vertex of the car at once — the Offroader's 104 565 —, 2–8 ms on a fast
+   * laptop, three to five times that on a Chromebook, and the first blow built the panels' facing as well (15 ms) — on
+   * your car AND on the other player's copy of it, in the same frame. Now `hit` takes the blow's toll on everything
+   * else at once (glass, lamps, wheels, the engine) and leaves the shell a JOB: `update` works through it DENT_MS a frame
+   * — the same arithmetic over the same vertices, blow after blow in the order they came, so every game's shell ends the
+   * same as before (`dentcost.mjs`: its fingerprint). The panes bent out of shape burst as each dent is done.
+   */
+  private jobs: DentJob[] = []
+  /** Work the queue through till `end` (performance.now()); false while there's more. */
+  private work(end: number): boolean {
+    if (!this.face && !this.faceStep(end)) return false
+    while (this.jobs.length) {
+      const J = this.jobs[0]
+      while (J.k < J.meshes.length) {
+        const m = J.meshes[J.k], n = m.pos.length / 3
+        if (J.step === 0) {
+          if (J.i === 0) this.lazy(m)
+          const i1 = Math.min(n, J.i + 2048)
+          this.dentVerts(m, J, J.i, i1)
+          J.i = i1
+          if (J.i >= n) { J.i = 0; J.step = J.any ? 1 : 3 }
+        } else if (J.step === 1) {
+          const T = m.idx ? Math.floor(m.idx.length / 3) : Math.floor(n / 3), t1 = Math.min(T, J.i + 4096)
+          this.dentTris(m, J.i, t1)
+          J.i = t1
+          if (J.i >= T) { J.i = 0; J.step = 2 }
+        } else if (J.step === 2) {
+          const i1 = Math.min(n, J.i + 8192)
+          this.dentNormals(m, J.i, i1)
+          J.i = i1
+          if (J.i >= n) { m.dirty = true; J.i = 0; J.step = 3 }
+        }
+        if (J.step === 3) { J.k++; J.i = 0; J.step = 0; J.any = false }
+        if (performance.now() >= end) { if (J.k < J.meshes.length) return false; break }
+      }
+      if (J.k < J.meshes.length) return false
+      this.jobs.shift()
+      this.bendGlass()
+      // (the lamps' lenses follow the dented shell — Vehicle's lamps read it again on a new rev)
+      this.sim.rev++
+      if (performance.now() >= end) return !this.jobs.length
+    }
+    return true
+  }
+  /** Every queued dent done now (a snapshot, a replay — what must read the shell as it will be). */
+  private flush(): void { this.work(Infinity) }
+  /** GLASS DOESN'T BEND: a pane whose frame has been pushed out of shape bursts — drawn out with it, a windscreen of two
+   *  triangles became a long shard. */
+  private bendGlass(): void {
+    for (const p of this.panes) {
+      if (p.state === 2 || !p.m.rest) continue
+      const P = p.m.pos, Rs = p.m.rest
+      let worst = 0
+      for (const i of p.verts) { const j = i * 3; worst = Math.max(worst, Math.abs(P[j] - Rs[j]) + Math.abs(P[j + 1] - Rs[j + 1]) + Math.abs(P[j + 2] - Rs[j + 2])) }
+      if (worst > C.deform.glassBends) this.shatter(p)
+    }
+  }
+  private dentVerts(m: DMesh, J: DentJob, i0: number, i1: number): void {
+    const { px, py, pz, dx, dy, dz, R, depth } = J
+    const pos = m.pos, R2 = R * R, D = C.deform, B = D.buckle, cell = this.cell
     this.lazy(m)
     const rest = m.rest!, moved = m.moved!, gone = m.gone!, buck = m.buck!, squash = m.squash!
     const give = C.spare.give, sp = this.spare, ox = m.ox, oy = m.oy, oz = m.oz, maxD = D.maxDepth, lam = B.wavelength, K = (2 * Math.PI) / lam
@@ -621,8 +706,7 @@ export class CarDamage {
     const CLOSE = 0.65
     const outside = (x: number, y: number, z: number) => Math.max(Math.abs(x) - cell.hx, y - cell.y1, cell.z0 - z, z - cell.z1)
     const amp = (e: number) => (lam / Math.PI) * Math.sqrt(e) * B.amp
-    let any = false
-    for (let i = 0; i < n; i++) {
+    for (let i = i0; i < i1; i++) {
       const j = i * 3
       if (gone[i]) continue
       const x = pos[j] + ox, y = pos[j + 1] + oy, z = pos[j + 2] + oz
@@ -677,11 +761,12 @@ export class CarDamage {
       const nx = rest[j] + ux + buck[j] + ox, ny = rest[j + 1] + uy + buck[j + 1] + oy, nz = rest[j + 2] + uz + buck[j + 2] + oz
       pos[j] = nx - ox; pos[j + 1] = ny - oy; pos[j + 2] = nz - oz
       moved[i] = 1
-      any = true
+      J.any = true
     }
-    if (!any) return
-    // the normals of what moved: from the faces round each
-    const acc = m.acc!, nor = m.nor, idx = m.idx
+  }
+  /** The normals of what moved: from the faces round each — the triangles in [t0, t1) (of three corners each) … */
+  private dentTris(m: DMesh, t0: number, t1: number): void {
+    const pos = m.pos, moved = m.moved!, acc = m.acc!, idx = m.idx
     const tri = (a: number, b: number, c: number) => {
       if (!(moved[a] | moved[b] | moved[c])) return
       const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2]
@@ -691,16 +776,19 @@ export class CarDamage {
       if (moved[b]) { acc[b * 3] += fx; acc[b * 3 + 1] += fy; acc[b * 3 + 2] += fz }
       if (moved[c]) { acc[c * 3] += fx; acc[c * 3 + 1] += fy; acc[c * 3 + 2] += fz }
     }
-    if (idx) for (let t = 0; t + 2 < idx.length; t += 3) tri(idx[t], idx[t + 1], idx[t + 2])
-    else for (let i = 0; i + 2 < n; i += 3) tri(i, i + 1, i + 2)
-    for (let i = 0; i < n; i++) {
+    if (idx) for (let t = t0 * 3; t < t1 * 3 && t + 2 < idx.length; t += 3) tri(idx[t], idx[t + 1], idx[t + 2])
+    else for (let i = t0 * 3; i < t1 * 3 && i + 2 < pos.length / 3; i += 3) tri(i, i + 1, i + 2)
+  }
+  /** … and the vertices in [i0, i1) made unit. */
+  private dentNormals(m: DMesh, i0: number, i1: number): void {
+    const moved = m.moved!, acc = m.acc!, nor = m.nor
+    for (let i = i0; i < i1; i++) {
       if (!moved[i]) continue
       moved[i] = 0
       const j = i * 3, l = Math.sqrt(acc[j] * acc[j] + acc[j + 1] * acc[j + 1] + acc[j + 2] * acc[j + 2])
       if (l > 1e-12) { nor[j] = acc[j] / l; nor[j + 1] = acc[j + 1] / l; nor[j + 2] = acc[j + 2] / l }
       acc[j] = acc[j + 1] = acc[j + 2] = 0
     }
-    m.dirty = true
   }
 
   /** (co-op) each blow as it's taken, and the repair — told to the others (main.ts: Session.dent), who dent the car they
@@ -760,6 +848,7 @@ export class CarDamage {
    * the doors torn off, the engine, the fire. Null: it's whole. `restore` puts it back on the same car built again.
    */
   snapshot(): DamageSnap | null {
+    this.flush()
     if (this.whole && this.burn <= 0) return null
     return {
       engine: this.engine, burn: this.burn, wrecked: this.wrecked, smoulder: this.smoulder, crush: this.crush,
@@ -791,17 +880,19 @@ export class CarDamage {
       else if (t[0] === 'blast') this.explode()
       else this.tearDoor(t[1], t[2], t[3], t[4])
     }
+    this.flush()
     ;[this.onHit, this.onLand, this.onBlast, this.onDoor] = cb
     this.toughness = tough
     this.charU.value = this.wrecked ? 1 : 0
     this.engine = Math.min(this.engine, l.engine)
-    this.burn = this.wrecked ? 0 : l.burn
+    this.burn = this.wrecked || !CAR_FIRE ? 0 : l.burn
     this.events.length = 0
     this.setPower()
   }
   /** `s` (`snapshot`) put back on this car — built again, whole. Its shell copied back when it's the same shell (the same
    *  model, its meshes in the same order); else made again from its blows. */
   restore(s: DamageSnap): void {
+    this.jobs.length = 0
     const same = s.meshes.length === this.meshes.length && s.panes.length === this.panes.length && s.doorsOff.length === this.doorsOff.length && s.meshes.every((d, i) => d.n === this.meshes[i].pos.length)
     if (!same) { this.replay(s); return }
     s.meshes.forEach((d, i) => {
@@ -815,7 +906,7 @@ export class CarDamage {
     s.lamps.forEach((v, k) => (this.lamps[k] = v))
     s.doorsOff.forEach((v, k) => (this.doorsOff[k] = v))
     this.engine = s.engine
-    this.burn = s.burn
+    this.burn = CAR_FIRE ? s.burn : 0
     this.wrecked = s.wrecked
     this.smoulder = s.smoulder
     this.crush = s.crush
@@ -830,6 +921,7 @@ export class CarDamage {
   /** MENDED: as it left the works. */
   repair(): void {
     this.onRepair?.()
+    this.jobs.length = 0
     this.told.length = 0
     for (const m of this.meshes) {
       if (m.rest) { m.pos.set(m.rest); m.nor.set(m.nor0!); m.gone!.fill(0); m.buck!.fill(0); m.squash!.fill(0) }

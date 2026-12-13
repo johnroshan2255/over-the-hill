@@ -15,7 +15,7 @@
 //!   address by the ICE username in its first STUN check (`server-ufrag:client-ufrag`, ours made per offer) — and
 //!   passes it to that player's task (dropped, never waited for, if their queue is full: a pose is 33 ms from the next).
 //!   Their task sends straight to the socket.
-//! - ALIVE: the game beats every 250 ms on the channel (`TAG_BEAT`), the server answers each; either side that hears
+//! - ALIVE: the game beats every 150 ms on the channel (`TAG_BEAT`), the server answers each; either side that hears
 //!   nothing for `QUIET` puts the poses back on the WebSocket at once, and back on the channel the moment it hears
 //!   again. Each beat says whether the game hears the server: a channel that works one way only is never used. Lost, late and twice-come frames are the poses' own business: each carries its sender's clock (pose.ts,
 //!   world.rs `pose` / Session.ts `message`).
@@ -41,8 +41,8 @@ use tokio::{net::UdpSocket, sync::mpsc};
 
 /// A heartbeat on the channel: the game's `[9, n, hears]` (its number, whether it hears us), our `[9, n]` back.
 pub const TAG_BEAT: u8 = 9;
-/// Heard nothing on the channel this long (the game beats every 250 ms): the poses back on the WebSocket.
-pub const QUIET: Duration = Duration::from_millis(800);
+/// Heard nothing on the channel this long (the game beats every 150 ms — 250 / 800 till 2026-12-13): the poses back on the WebSocket.
+pub const QUIET: Duration = Duration::from_millis(450);
 /// Heard nothing this long (or never, this long after the offer): it's over — forgotten (the game asks again).
 const GONE: Duration = Duration::from_secs(60);
 /// A datagram's most (the game's largest poses frame is ~700 bytes; the browsers' channel messages under the MTU).

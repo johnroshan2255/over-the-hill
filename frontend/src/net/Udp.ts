@@ -20,8 +20,10 @@ import { type Account, rtcAnswer } from './api'
  * - `?udp=0`: never asked (the A/B — scripts/harness/udpcheck.mjs).
  */
 export const TAG_BEAT = 9
-const BEAT_MS = 250
-const QUIET_MS = 800
+// (150 / 450 since 2026-12-13 — 250 / 800 before: a Wi-Fi drop-out froze the others' view of us for up to 0.8 s, then
+//  they jumped — the passenger's "stuck, then forward, then stuck"; 3-byte beats, ~7 a second)
+const BEAT_MS = 150
+const QUIET_MS = 450
 /** Heard nothing this long: the channel is made again (the server forgets a silent one after 60 s; both ends' SCTP
  *  back off their resends through a long outage — a new one is quicker) */
 const SILENT_MS = 15000
@@ -57,8 +59,13 @@ export class Udp {
 
   /** The poses go on it now. */
   get live(): boolean {
-    return this.state === 'live' && this.dc?.readyState === 'open' && performance.now() - this.heard < QUIET_MS
+    // (and the SERVER ANSWERS OUR BEATS: hearing the others' poses says only that the way to us works — our way out may be
+    //  down, our poses lost there while we went on sending them: 2026-12-13)
+    const now = performance.now()
+    return this.state === 'live' && this.dc?.readyState === 'open' && now - this.heard < QUIET_MS && now - this.answered < QUIET_MS
   }
+  /** (the last answer to one of our beats: our way out works) */
+  private answered = 0
 
   /** Asked for (after the welcome; again after a reconnect — `reset`). */
   start(): void {
@@ -79,7 +86,7 @@ export class Udp {
       const dc = (this.dc = pc.createDataChannel('poses', { ordered: false, maxRetransmits: 0 }))
       dc.binaryType = 'arraybuffer'
       dc.onmessage = (m) => this.message(m.data)
-      dc.onopen = () => { this.heard = performance.now(); this.beat(); this.tries = 0 }
+      dc.onopen = () => { this.heard = this.answered = performance.now(); this.beat(); this.tries = 0 }
       dc.onclose = () => this.lost('closed')
       pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.lost(pc.connectionState) }
       const offer = await pc.createOffer()
@@ -111,6 +118,7 @@ export class Udp {
     this.heard = now
     if (this.state === 'quiet' || this.state === 'opening') this.state = 'live'
     if (b[0] === TAG_BEAT) {
+      this.answered = now
       // (the server's answer to one of ours: [9, n] — the round trip)
       if (b.length >= 2) {
         const at = this.beats.get(b[1])

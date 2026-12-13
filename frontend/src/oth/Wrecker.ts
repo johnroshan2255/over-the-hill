@@ -234,6 +234,8 @@ export class Wrecker {
   private readonly from = new GFX.Vector3()
   private busy = false
   /** (co-op) the others' wreckers: their lifts as drawn, the own cars they tow */
+  /** (co-op) the bay each other player's wrecker came from (null: none known) — covered here while they have it */
+  private readonly fromBay = new Map<number, Bay | null>()
   private readonly theirs = new Map<number, { anim: LiftAnim; car: RemoteCar | null; carId: string; trail: Trail; moving: { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number } }>()
   private sent = ''
   private deploy = 1.7022
@@ -467,7 +469,9 @@ export class Wrecker {
     this.disposeOwn()
     car.unpark(at)
     car.park()
-    if (b) { b.taken = false; b.at = w }
+    // (the wrecker HOME at once — 2026-12-13: left out there it stood in our game only, every other game had it in its bay)
+    void w
+    if (b) { b.taken = false; b.at = { ...b.home }; if (b.rc) this.stand(b) }
     this.mine = null
     this.anim = null
     this.tell(true)
@@ -763,15 +767,26 @@ export class Wrecker {
     const me = H.onFoot() ?? { x: px, z: pz }
     // THE BAYS: drawn within NEAR_R; one left out there goes home once we're LEFT_R from it; covered by another's
     const S = H.session()
+    // (whose wrecker came from which bay: the one it stood nearest as we first saw them with it — within 60 m; one first
+    //  seen out on the roads, a late joiner's view, is matched to none)
+    if (S) {
+      for (const sid of this.fromBay.keys()) { const r = S.remotes.get(sid); if (!r || r.car !== WRECKER) this.fromBay.delete(sid) }
+      for (const r of S.remotes.values()) {
+        if (r.car !== WRECKER || this.fromBay.has(r.sid)) continue
+        const rc = H.carOf(r.sid)
+        if (!rc) continue
+        let best: Bay | null = null, bd = 60
+        for (const b of this.bays) { const d = Math.hypot(rc.root.position.x - b.at.x, rc.root.position.z - b.at.z); if (d < bd && !b.taken) { bd = d; best = b } }
+        this.fromBay.set(r.sid, best)
+      }
+    } else this.fromBay.clear()
     for (const b of this.bays) {
       if (b.taken) continue
       if ((b.at.x !== b.home.x || b.at.z !== b.home.z) && Math.hypot(b.at.x - me.x, b.at.z - me.z) > LEFT_R) { b.at = { ...b.home }; if (b.rc) this.stand(b) }
+      // (covered while they have it — wherever they drive it, not only while it stands in the bay: 2026-12-13, the user:
+      //  "he saw a yellow car but I could not" — driven off, the bay's own came back here and there were two)
       let cov = false
-      if (S) for (const r of S.remotes.values()) {
-        if (r.car !== WRECKER) continue
-        const rc = H.carOf(r.sid)
-        if (rc && Math.hypot(rc.root.position.x - b.at.x, rc.root.position.z - b.at.z) < 4) { cov = true; break }
-      }
+      if (S) for (const r of S.remotes.values()) if (r.car === WRECKER && this.fromBay.get(r.sid) === b) { cov = true; break }
       if (cov !== b.covered) { b.covered = cov; if (b.rc) b.rc.root.userData.covered = cov; if (cov) this.unsolid(b); else if (b.rc?.model) this.stand(b) }
       const near = Math.hypot(b.at.x - me.x, b.at.z - me.z) < NEAR_R
       if (near && !b.rc) this.show(b)

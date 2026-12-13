@@ -66,6 +66,11 @@ await A.evaluate(() => window.__oth.foot())
 check(await until(A, () => window.__oth.car.id === 'wrecker' && !window.__oth.fuel.gate.onFoot && !window.__oth.fuel.gate.cut, null, 25000), 'A: in the wrecker')
 check(await until(B, (sA) => window.__oth.coop.remotes.carOf(sA)?.id === 'wrecker' && !!window.__oth.coop.remotes.carOf(sA).rig, sA, 20000), "B: sees A in a wrecker, its lift drawn")
 check(await until(B, (shop) => window.__oth.wrecker.state.bays.find((b) => b.shop === shop)?.covered, bayA.shop, 10000), "B: B's own wrecker in that bay not drawn — A's stands there")
+// (2026-12-13 — the user: "I took the wrecker, my car was somewhere else … his car disappeared from my PC"): A's own car,
+//  left standing, drawn on B's screen where A left it; on A's map as "Your car"
+const leftA = await A.evaluate(() => { const p = window.__oth.wrecker.own?.rc.root.position; return p ? { x: p.x, z: p.z } : null })
+check(await until(B, ([sA, at]) => { const a = window.__oth.coop.remotes.avatars.get(sA), c = a?.own; return !!c && c.id === 'fortyfive' && !!c.model && c.root.userData.on && !!at && Math.hypot(c.root.position.x - at.x, c.root.position.z - at.z) < 1.5 }, [sA, leftA], 15000), "B: A's own car drawn where A left it, while A drives the wrecker")
+check(await until(A, () => window.__oth.marks().some((m) => m.name === 'Your car'), null, 5000), "A: the map marks A's own car (\"Your car\")")
 await shoot(B, '1_b_sees_a_wrecker')
 
 // ---------------------------------------------------------------------------------------------- 2 the lift down
@@ -122,6 +127,8 @@ await A.keyboard.down('Space'); await until(A, () => Math.abs(window.__oth.car.s
 const b1 = await B.evaluate(() => ({ x: window.__oth.car.pos.x, z: window.__oth.car.pos.z }))
 const went = Math.hypot(b1.x - b0.x, b1.z - b0.z)
 check(onMark, "A's truck stopped on the garage's circle")
+// (driven off its bay: B's own copy there still not drawn — one wrecker, not two)
+check((await W(B)).bays.find((b) => b.shop === bayA.shop)?.covered === true, "B: that bay still empty in B's game with A's wrecker away from it")
 check(went > 10, `B's car towed ${went.toFixed(1)} m in B's own game`)
 check(gapWorst < 0.6, `on B's screen it rode on A's cradle (at most ${gapWorst.toFixed(2)} m off, A's truck drawn ~0.1 s behind)`)
 
@@ -166,6 +173,7 @@ await A.evaluate(() => { const o = window.__oth, rc = o.wrecker.own.rc, d = rc.d
 await sleep(500)
 await A.evaluate(() => window.__oth.foot())
 check(await until(A, () => window.__oth.car.id === 'fortyfive' && !window.__oth.fuel.gate.onFoot, null, 20000), 'A: back in its own car')
+check(await until(B, (shop) => window.__oth.wrecker.state.bays.find((b) => b.shop === shop)?.covered === false, bayA.shop, 15000), "B: the wrecker back in its bay in B's game once A is out of it")
 check(await until(B, (sA) => window.__oth.coop.remotes.carOf(sA)?.id === 'fortyfive' && !window.__oth.wrecker.state.theirs.some((t) => t.sid === sA), sA, 15000), "B: sees A's own car again, no wrecker of A's")
 check(errs.length === 0, `no errors (${errs.length})`)
 console.log(ok ? '\nALL PASS' : '\nSOME FAILED')
