@@ -41,8 +41,10 @@ export const WRECKER = 'wrecker'
 const RAISE = 0.42
 /** Within this of a parked wrecker's door (m): F takes it. */
 const DOOR_R = 2.6
-/** Parked wreckers drawn and solid within this of the player (m); a left wrecker goes home past LEFT_R. */
-const NEAR_R = 400, LEFT_R = 250
+/** … and within this of the door of a bay another player's wrecker stands in: F takes one, set down beside theirs */
+const COVER_R = 6
+/** Parked wreckers drawn and solid within this of the player (m); a bay is OCCUPIED (its own not drawn) while a wrecker stands within OCC_R of it. */
+const NEAR_R = 400, OCC_R = 5
 /** The lift's reach for an axle: across (m), and before / after where its cradle stands at rest (m). */
 const REACH_X = 0.5, REACH_IN = 0.35, REACH_OUT = 0.85
 /** The cradle's hold of another's car (their game): its stiffness (Hz) and damping ratio; let go past BREAK m. */
@@ -234,8 +236,8 @@ export class Wrecker {
   private readonly from = new GFX.Vector3()
   private busy = false
   /** (co-op) the others' wreckers: their lifts as drawn, the own cars they tow */
-  /** (co-op) the bay each other player's wrecker came from (null: none known) — covered here while they have it */
-  private readonly fromBay = new Map<number, Bay | null>()
+  /** when we took the one we drive (performance.now()) — two players who took the same one at once: one stands aside */
+  private takenAt = 0
   private readonly theirs = new Map<number, { anim: LiftAnim; car: RemoteCar | null; carId: string; trail: Trail; moving: { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number } }>()
   private sent = ''
   private deploy = 1.7022
@@ -356,9 +358,11 @@ export class Wrecker {
     const me = this.host.onFoot()
     if (!me || this.busy) return null
     for (const b of this.bays) {
-      if (b.taken || b.covered || !b.rc?.model) continue
+      if (!b.rc?.model) continue
       const at = doorOf(b.rc)
-      if (Math.hypot(at.x - me.x, at.z - me.z) < DOOR_R) return b
+      // (its wrecker taken by another player, theirs still standing in the bay: F there takes another, set down beside
+      //  it — 2026-12-14, the user: "each user must be in a wrecker"; not while we drive one)
+      if (Math.hypot(at.x - me.x, at.z - me.z) < (b.covered ? (this.host.car.id === WRECKER ? 0 : COVER_R) : DOOR_R)) return b
     }
     return null
   }
@@ -377,7 +381,8 @@ export class Wrecker {
     const rc = this.nearOwn() ? o!.rc : b?.rc
     if (!rc) return Infinity
     const at = doorOf(rc)
-    return Math.hypot(at.x - me.x, at.z - me.z)
+    // (a bay another's wrecker stands in: ours to take before a seat in theirs — main.ts pressF)
+    return Math.max(0, Math.hypot(at.x - me.x, at.z - me.z) - (b?.covered ? 1.5 : 0))
   }
   /** The prompt by them (main.ts actionNow) */
   action(): string | null {
@@ -386,7 +391,7 @@ export class Wrecker {
   }
 
   /** F by a parked wrecker: our car left standing, the wrecker ours — then `then` (main.ts: climbs in). */
-  async take(b: Bay, then: () => void): Promise<void> {
+  async take(b: Bay, then: (far?: boolean) => void): Promise<void> {
     const H = this.host, car = H.car
     if (this.busy || !car.sim || !b.rc?.model) return
     if (H.hitched()) { H.toast('Unhitch the trailer first'); return }
@@ -395,7 +400,7 @@ export class Wrecker {
       await loadVehicle(WRECKER)
       if (car.id === WRECKER && this.mine) {
         // (in a wrecker already — left somewhere: it goes home, this one's ours)
-        const was = this.mine, at = { ...b.at }
+        const was = this.mine, at = this.spotBy(b)
         this.dropLoad()
         was.taken = false; was.at = { ...was.home }
         car.dented.delete(WRECKER)
@@ -413,6 +418,7 @@ export class Wrecker {
         const p = car.root.position, q = car.root.quaternion
         const pose = [p.x, p.y, p.z], quat = [q.x, q.y, q.z, q.w]
         // (the wrecker ours: a fresh one from the bay — whole, a full tank, the garage's paint)
+        const spot = this.spotBy(b)
         car.dented.delete(WRECKER)
         car.paint = null
         await car.setCar(WRECKER)
@@ -423,7 +429,7 @@ export class Wrecker {
         this.group.add(rc.root, rc.shadow)
         rc.pose(pose, quat, 0, 0)
         this.own = { id, paint, rc, solid: this.solid(rc, pose, quat), trail: null }
-        const at = { ...b.at }
+        const at = spot
         this.mine = b; b.taken = true
         this.hideBay(b)
         car.unpark(at)
@@ -431,6 +437,7 @@ export class Wrecker {
         this.anim = new LiftAnim(this.deployOf(car.model!))
         this.tell(true)
       }
+      this.takenAt = performance.now()
     } catch (e) {
       console.warn('the wrecker', e)
       H.toast("Couldn't load the wrecker — try again in a moment")
@@ -438,7 +445,59 @@ export class Wrecker {
       return
     }
     this.busy = false
-    later(then)
+    // (set down beside another's: the walk to its door a few metres longer)
+    later(() => then(true))
+  }
+  /** EVERY PLAYER A WRECKER (2026-12-14 — the user: "A and B press F at the wrecker … each must be in a wrecker, each
+   *  one's own car where they parked it"): a garage's bay has one standing whenever no wrecker — ours or another
+   *  player's — stands in it (OCC_R of its place); taken, ours is set down there, or BESIDE it when another player's
+   *  wrecker already stands there (spotBy) — two taken at the same moment: the later sid's stands aside (update). */
+  private wreckersAt(x: number, z: number, r: number, skipOurs = false): boolean {
+    const H = this.host, car = H.car
+    if (!skipOurs && car.id === WRECKER && this.mine && car.model && Math.hypot(car.root.position.x - x, car.root.position.z - z) < r) return true
+    const S = H.session()
+    if (S) for (const q of S.remotes.values()) {
+      if (q.car !== WRECKER) continue
+      const rc = H.carOf(q.sid)
+      if (rc?.model && rc.root.userData.on && Math.hypot(rc.root.position.x - x, rc.root.position.z - z) < r) return true
+    }
+    return false
+  }
+  /** anything of another player's within r of (x, z): their car (a wrecker or not), the car they left standing */
+  private othersAt(x: number, z: number, r: number): boolean {
+    const H = this.host, S = H.session()
+    if (!S) return false
+    for (const q of S.remotes.values()) {
+      const rc = H.carOf(q.sid)
+      if (rc?.model && rc.root.userData.on && Math.hypot(rc.root.position.x - x, rc.root.position.z - z) < r) return true
+    }
+    return false
+  }
+  /** where we set our wrecker down from bay b: its place, or the nearest clear spot beside it (another's stands there) */
+  private spotBy(b: Bay): { x: number; z: number; heading: number } {
+    const h = b.home, P = this.host.physics
+    if (!this.wreckersAt(h.x, h.z, OCC_R, true)) return { ...h }
+    const cs = Math.cos(h.heading), sn = Math.sin(h.heading)
+    // (in line first — ahead, behind: the doors on one side, the walk there round no truck — then beside)
+    for (const [lx, lz] of [[0, -7.5], [0, 7.5], [0, -15], [4.6, 0], [-4.6, 0], [4.6, -7.5], [-4.6, -7.5], [9.2, 0], [-9.2, 0], [0, 15]]) {
+      const x = h.x + lx * cs + lz * sn, z = h.z - lx * sn + lz * cs
+      if (this.host.map().waterAt(x, z) !== null || this.othersAt(x, z, 3.4) || this.inShed(x, z, h.heading)) continue
+      if (P.boxFree(x, z, h.heading, 1.25, 2.9, 2.2)) return { x, z, heading: h.heading }
+    }
+    const c = P.clearSpot(h.x + 4.6 * cs, h.z - 4.6 * sn, h.heading, 1.25, 2.9, 2.2)
+    return { x: c.x, z: c.z, heading: h.heading }
+  }
+  /** a wrecker at (x, z) facing heading would stand in a garage's shed or on its circle (any corner of it): a car in a
+   *  garage is drawn on nobody else's screen (Remotes.inBay) — 2026-12-14, the second wrecker set down there vanished */
+  private inShed(x: number, z: number, heading: number): boolean {
+    const S = this.host.shops()
+    if (!S) return false
+    const cs = Math.cos(heading), sn = Math.sin(heading)
+    for (const [lx, lz] of [[0, 0], [1.4, 3.1], [-1.4, 3.1], [1.4, -3.1], [-1.4, -3.1]]) {
+      const px = x + lx * cs + lz * sn, pz = z - lx * sn + lz * cs
+      if (S.inBay(px, pz) || S.markAt(px, pz)) return true
+    }
+    return false
   }
   private hideBay(b: Bay): void {
     this.unsolid(b)
@@ -765,28 +824,27 @@ export class Wrecker {
     if (!this.busy && this.own && car.id === this.own.id) this.forget()
     const px = car.root.position.x, pz = car.root.position.z
     const me = H.onFoot() ?? { x: px, z: pz }
-    // THE BAYS: drawn within NEAR_R; one left out there goes home once we're LEFT_R from it; covered by another's
+    // THE BAYS: drawn within NEAR_R, each covered while a wrecker stands in it
     const S = H.session()
-    // (whose wrecker came from which bay: the one it stood nearest as we first saw them with it — within 60 m; one first
-    //  seen out on the roads, a late joiner's view, is matched to none)
-    if (S) {
-      for (const sid of this.fromBay.keys()) { const r = S.remotes.get(sid); if (!r || r.car !== WRECKER) this.fromBay.delete(sid) }
-      for (const r of S.remotes.values()) {
-        if (r.car !== WRECKER || this.fromBay.has(r.sid)) continue
-        const rc = H.carOf(r.sid)
-        if (!rc) continue
-        let best: Bay | null = null, bd = 60
-        for (const b of this.bays) { const d = Math.hypot(rc.root.position.x - b.at.x, rc.root.position.z - b.at.z); if (d < bd && !b.taken) { bd = d; best = b } }
-        this.fromBay.set(r.sid, best)
+    // (TWO TAKEN AT ONCE — both pressed F before either saw the other: both stand in the bay, one inside the other; the
+    //  later player — the higher sid — sets theirs down beside it, as spotBy would have)
+    if (S && this.driving && this.mine && !this.busy && performance.now() - this.takenAt < 6000 && car.sim && Math.abs(car.speedKmh) < 3) {
+      for (const q of S.remotes.values()) {
+        if (q.car !== WRECKER || q.sid < S.me.sid) continue
+        const rc = H.carOf(q.sid)
+        if (!rc?.model || !rc.root.userData.on || Math.hypot(rc.root.position.x - px, rc.root.position.z - pz) > 3) continue
+        const at = this.spotBy(this.mine)
+        if (Math.hypot(at.x - px, at.z - pz) > 1) car.placeAt(at.x, at.z, at.heading)
+        this.takenAt = 0
+        break
       }
-    } else this.fromBay.clear()
+    }
     for (const b of this.bays) {
-      if (b.taken) continue
-      if ((b.at.x !== b.home.x || b.at.z !== b.home.z) && Math.hypot(b.at.x - me.x, b.at.z - me.z) > LEFT_R) { b.at = { ...b.home }; if (b.rc) this.stand(b) }
-      // (covered while they have it — wherever they drive it, not only while it stands in the bay: 2026-12-13, the user:
-      //  "he saw a yellow car but I could not" — driven off, the bay's own came back here and there were two)
-      let cov = false
-      if (S) for (const r of S.remotes.values()) if (r.car === WRECKER && this.fromBay.get(r.sid) === b) { cov = true; break }
+      if (!b.taken && (b.at.x !== b.home.x || b.at.z !== b.home.z)) { b.at = { ...b.home }; if (b.rc) this.stand(b) }
+      // (OCCUPIED — a wrecker, ours or another player's, stands in the bay: its own not drawn there; else one stands
+      //  there for anyone to take, whoever has one out — 2026-12-14; before it a bay stayed empty in our game while
+      //  another player had its wrecker anywhere, and a second player could never take one)
+      const cov = this.wreckersAt(b.home.x, b.home.z, OCC_R)
       if (cov !== b.covered) { b.covered = cov; if (b.rc) b.rc.root.userData.covered = cov; if (cov) this.unsolid(b); else if (b.rc?.model) this.stand(b) }
       const near = Math.hypot(b.at.x - me.x, b.at.z - me.z) < NEAR_R
       if (near && !b.rc) this.show(b)

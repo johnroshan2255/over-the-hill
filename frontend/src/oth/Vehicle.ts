@@ -2171,6 +2171,10 @@ export class RemoteCar {
   private readonly shadowSize = new GFX.Vector3(2, 1, 4.5)
   private spin = 0
   private steer = 0
+  /** (pose) where it was last drawn, and which way it rolls (+1 forward, −1 back) */
+  private lastPx = NaN
+  private lastPz = NaN
+  private rollDir = 1
   private lastYaw = NaN
   private lamps: CarLamps | null = null
   private shell: { body: GFX.BufferGeometry; glass: GFX.BufferGeometry } | null = null
@@ -2433,8 +2437,17 @@ export class RemoteCar {
     const turn = Number.isNaN(this.lastYaw) ? 0 : Math.atan2(Math.sin(yaw - this.lastYaw), Math.cos(yaw - this.lastYaw))
     this.lastYaw = yaw
     const wb = Math.max(1.5, Math.abs(tr.wheelPos[0][2] - tr.wheelPos[2][2]))
-    // (the front wheels' angle from the turn rate and the speed — the bicycle model: tan d = L w / v)
-    const want = speed > 0.5 && dt > 0 ? Math.max(-0.6, Math.min(0.6, Math.atan((wb * (turn / dt)) / speed))) : this.steer * 0.9
+    // (which way it rolls — the speed comes unsigned: forward or back along its nose, from how it moved)
+    if (!Number.isNaN(this.lastPx)) {
+      const mx = p[0] - this.lastPx, mz = p[2] - this.lastPz
+      if (mx * mx + mz * mz > 1e-6) this.rollDir = mx * this.v.x + mz * this.v.z >= 0 ? 1 : -1
+    }
+    this.lastPx = p[0]; this.lastPz = p[2]
+    // (the front wheels' angle from the turn rate and the speed — the bicycle model: tan d = L w / v; + steer is to the
+    //  RIGHT, as the car's own sim has it (Vehicle.update: the wheel turned −steer about y), and the yaw grows to the left:
+    //  −w — 2026-12-14, the user: "B turns right while moving forward, A's screen shows his wheels turned left"; in reverse
+    //  the yaw turns the other way for the same wheels: v signed by rollDir)
+    const want = speed > 0.5 && dt > 0 ? Math.max(-0.6, Math.min(0.6, Math.atan((wb * (-turn / dt)) / (speed * this.rollDir)))) : this.steer * 0.9
     this.steer += (want - this.steer) * Math.min(1, dt * 6)
     const r = Math.max(0.25, tr.wheelPos[0][1])
     this.spin += (speed * dt) / r

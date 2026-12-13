@@ -127,8 +127,8 @@ await A.keyboard.down('Space'); await until(A, () => Math.abs(window.__oth.car.s
 const b1 = await B.evaluate(() => ({ x: window.__oth.car.pos.x, z: window.__oth.car.pos.z }))
 const went = Math.hypot(b1.x - b0.x, b1.z - b0.z)
 check(onMark, "A's truck stopped on the garage's circle")
-// (driven off its bay: B's own copy there still not drawn — one wrecker, not two)
-check((await W(B)).bays.find((b) => b.shop === bayA.shop)?.covered === true, "B: that bay still empty in B's game with A's wrecker away from it")
+// (driven off its bay: a fresh one stands there in B's game for anyone to take — 2026-12-14, every player a wrecker)
+check(await until(B, (shop) => { const b = window.__oth.wrecker.state.bays.find((b) => b.shop === shop); return b?.covered === false && b.drawn }, bayA.shop, 8000), "B: a fresh wrecker in that bay in B's game with A's away from it")
 check(went > 10, `B's car towed ${went.toFixed(1)} m in B's own game`)
 check(gapWorst < 0.6, `on B's screen it rode on A's cradle (at most ${gapWorst.toFixed(2)} m off, A's truck drawn ~0.1 s behind)`)
 

@@ -1528,7 +1528,7 @@ async function boot() {
     footCam()
   }
   /** F on foot: onto a parked bike close by, else INTO the car from its driver's door (walk up to it). */
-  const getIn = () => {
+  const getIn = (far = false) => {
     if (cut || !onFoot || hero.state !== 'move' || !car.sim) return
     const fb = fallenNear()
     if (fb) { pickUp(fb); return }
@@ -1536,7 +1536,8 @@ async function boot() {
     for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) { clearFallen(); toggleRide(b); return }
     const d = car.driverDoor, h = car.sim.heading
     const doorAt = d ? toWorld(new GFX.Vector3(d.hinge.x - 0.4, d.hinge.y, d.hinge.z + d.length * 0.5)) : car.pos
-    if (Math.hypot(doorAt.x - hero.pos.x, doorAt.z - hero.pos.z) > (d ? 3.2 : 4.5)) return
+    // (far: a wrecker just set down beside another player's — Wrecker.take — its door a few metres on)
+    if (Math.hypot(doorAt.x - hero.pos.x, doorAt.z - hero.pos.z) > (far ? 18 : d ? 3.2 : 4.5)) return
     clearFallen()
     if (!d || !hero.has('car_enter')) { hero.hide(); onFoot = false; car.unpark(); winch.keysOn = true; chase.frame(9, 1.6); chase.snap(); return }
     // the clip starts facing the car's side and ends seated: its end put on the driver's seat

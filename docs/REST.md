@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §00000000000000 below (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §000000000000000 below (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,24 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 000000000000000 · EVERY PLAYER A WRECKER; THE OTHERS' WHEELS STEERED THE RIGHT WAY (2026-12-14)
+
+- The user: "A and B press F at the wrecker … in A's screen he is in his own car, in B's both in the wrecker … each user
+  must be in a wrecker, each one's own car where they parked it … buy A a different car, B another, check all cases".
+  Found by playing two (`scripts/harness/coopwrecker2.mjs` — SAME: both press F at once; APART: B comes while A sits in
+  it — CARA / CARB the cars): at once, BOTH WRECKERS IN ONE PLACE (each game set its own in the bay, inside the other's
+  solid); the one set aside landed half in the shed, and a car in a garage is drawn on nobody else's screen
+  (`Remotes.inBay`) — the "vanished" car; apart, the bay stayed empty for B while A had its wrecker anywhere.
+  Now (`Wrecker.ts`): a bay has a wrecker whenever none — ours or another's — stands within `OCC_R` 5 m of it;
+  taken while another's stands there, ours is set down IN LINE with it (`spotBy`: ahead, behind, then beside; never in
+  a shed or on its circle — `inShed`) and we walk to its door (`getIn(far)`); two taken at the same moment: the
+  later sid's stands aside. F within `COVER_R` of such a bay's door takes one before a seat in theirs.
+  `coopwrecker2.mjs` ALL PASS (bronc + e30, boar + lynx), `coopwrecker.mjs` ALL PASS (its bay check now: a fresh one).
+- "When B turns right moving forward, A's screen shows his wheels turned left": `RemoteCar.pose` steered the drawn
+  wheels by the bicycle model with the yaw's sign the other way round to the sim's (+ steer is right); in reverse the
+  error cancelled. Now −w, the speed signed by which way it rolls (`rollDir`). `scripts/harness/coopsteer.mjs`: B
+  forward and back steering each way — the old code fails forward only, the new passes all four.
 
 ## 00000000000000 · THE CARS SLOWED, OVER THE HILL'S WAY (2026-12-14)
 
