@@ -210,6 +210,10 @@ const INSET = 0.03
 const TAG_FAR = 900
 
 const NONE: readonly { x: number; z: number; heading: number; colour: string; name: string }[] = []
+/** his car's pace at most (m/s — 61 km/h): over the fastest car's limiter (48, speed.ts), to catch you up
+ *  (it was 45 / 60 m/s before the cars were held down, 2026-12-14) */
+const CAR_MAX = 17
+
 export class Companion {
   readonly hero: Character
   readonly car: RemoteCar
@@ -1029,15 +1033,15 @@ export class Companion {
     if (!hostile) want0 = near ? 0 : Math.max(0, Math.min(Math.min(60, yours + 10), (target - this.arc) * 0.8))
     // (your car OFF ITS WHEELS — tipped, on its side, in the air: he does not drive into that; he waits a few metres
     //  off till it stands)
-    else if (this.yourTilt() < 0.75) { want0 = off < 6 ? (off < 3 ? -2.5 : 0) : Math.min(45, yours); this.pushT = 0; this.ramCool = Math.max(this.ramCool, 1.2) }
+    else if (this.yourTilt() < 0.75) { want0 = off < 6 ? (off < 3 ? -2.5 : 0) : Math.min(CAR_MAX, yours); this.pushT = 0; this.ramCool = Math.max(this.ramCool, 1.2) }
     else if (this.pushT > 0) { this.pushT -= dt; want0 = Math.max(0, alongYou + 1.6) }
-    else if (this.ramCool > 0) want0 = off < 7 ? (yours < 2.5 ? -3.2 : Math.max(0, yours - 3)) : Math.min(45, yours)
-    else want0 = Math.min(45, yours + 9)
+    else if (this.ramCool > 0) want0 = off < 7 ? (yours < 2.5 ? -3.2 : Math.max(0, yours - 3)) : Math.min(CAR_MAX, yours)
+    else want0 = Math.min(CAR_MAX, yours + 5)
     // (you in the plane: he pulls up and waits — the way on is the sky's)
     if (this.holdCar) want0 = 0
     // (DAMAGE: a hurt car is slower — its engine's power left, every wheel bent, flat or gone; a dead one rolls to a stop)
     const fit = this.car.damage ? this.car.damage.drive : 1
-    const want = fit <= 0 ? 0 : want0 < 0 ? want0 : Math.min(want0, (hostile ? 45 : 60) * fit)
+    const want = fit <= 0 ? 0 : want0 < 0 ? want0 : Math.min(want0, CAR_MAX * fit)
     // (his car's pace eased: up at 6 m/s² — the enemy's 8 — down at 9)
     this.carSpeed += Math.max(-9 * dt, Math.min((hostile ? 8 : 6) * dt, want - this.carSpeed))
     // (a backstop only — his nose never past your middle; where he stops at your car is `reach`'s to say)

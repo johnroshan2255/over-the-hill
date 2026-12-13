@@ -97,6 +97,7 @@ import { DOOR_TIMES, doorStand, firstFree, headingOf, SeatMove, type SeatSpot, s
 import { colourOf } from '../net/Session'
 import type { OnlineInfo } from '../ui/Menu'
 import { Kind } from '../net/pose'
+import { SPEEDO } from '../gameplay/vehicle/speed'
 import { Session } from '../net/Session'
 import { Companion, type CompanionKind } from './Companion'
 import type RAPIER_NS from '@dimforge/rapier3d-compat'
@@ -667,6 +668,8 @@ async function boot() {
     /** (the chase camera) the car's heading as drawn this frame — interpolated; on foot, the bike, a passenger: theirs */
     get yaw(): number | undefined { if (flying) return plane.drawnHeading; if (onFoot && !seatedNow()) return hero.drawnHeading; return seatedNow() || riding || !car.sim ? undefined : car.smoothHeading },
     get speedKmh(): number { if (seatedNow()) return passengerSim.speed * 3.6; if (flying) return plane.speedKmh; return onFoot ? hero.speed * 3.6 : riding ? two.speedKmh : car.speedKmh },
+    /** (the speedometer — speed.ts: a car's shows SPEEDO × its speed; the plane, the bike, on foot as they are) */
+    get speedShown(): number { const v = this.speedKmh; if (seatedNow()) return coop && passenger && coop.remotes.kindOf(passenger.to) === Kind.Plane ? v : v * SPEEDO; return flying || onFoot || riding ? v : v * SPEEDO },
     get gear(): string { return onFoot || flying ? '' : riding ? two.gear : car.gear },
     // (a passenger: the car they sit in — the camera's rays leave it out, as the driver's leave out his own)
     get body() { if (passenger && coop) return (coop.remotes.solidOf(passenger.to) ?? undefined) as typeof car.sim.body | undefined; if (flying) return (plane.body ?? undefined) as typeof car.sim.body | undefined; return onFoot ? (hero.rigid as typeof car.sim.body | undefined) : riding ? two.sim?.body : car.sim?.body },
@@ -5782,7 +5785,7 @@ function fadeThrough(mid: () => void): void {
 }
 
 /** The driving HUD (speed, gear, keys) and, on touch screens, the pedals and steering buttons. */
-function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear: string; readonly sim: unknown }, twos: Bike[], hero: Character, onFoot: () => boolean, doAct: () => void, fix: () => void, aboard: () => boolean): { update: (driving: boolean, time: string) => void; action: (label: string | null) => void } {
+function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly speedShown: number; readonly gear: string; readonly sim: unknown }, twos: Bike[], hero: Character, onFoot: () => boolean, doAct: () => void, fix: () => void, aboard: () => boolean): { update: (driving: boolean, time: string) => void; action: (label: string | null) => void } {
   const box = document.createElement('div')
   box.id = 'drive'
   box.innerHTML = '<div class="spd"><u class="fix" title="Car damaged — tap: a repair kit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg></u><b>0</b><span>km/h</span><i></i><em></em><div class="fuel" title="Petrol"><div></div></div></div><div class="help">W A S D drive · Space handbrake · Shift boost · E winch · F get out · R reset · Tab map · J quests · Alt cursor' + (DEV_TOOLS ? ' · O autopilot' : '') + ' · Q menu · Esc pause</div>'
@@ -5897,7 +5900,7 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly gear:
       const disp = driving ? 'block' : 'none'
       if (disp !== shown) { shown = disp; box.style.display = disp }
       if (free !== !driving) { free = !driving; document.body.classList.toggle('oth-free', free) } // (the free camera: no pads — its own touch: one finger looks, two fly)
-      const s = ride.speedKmh.toFixed(0)
+      const s = ride.speedShown.toFixed(0)
       if (s !== spdTxt) { spdTxt = s; spd.textContent = s }
       if (ride.gear !== gearTxt) { gearTxt = ride.gear; gear.textContent = gearTxt }
       // (the gear box: the car, driven, with the Manual gearbox — the setting can change while playing)

@@ -11,7 +11,7 @@ start's ground level enough to line up on).
 A hill-climb sprint and a foot race in one: at 40–60 km/h on these roads 850 m is 50–75 s of driving; the ladder is
 13.6 m (the deck's height — `Climb.ts`), 12–15 s of climbing. A course takes a good driver **about a minute and a
 half**. The limit is the course's own (2026-12-09 — the user: "make sure the other events act according to the
-countdown"; it was four minutes for every course, 700 m or 1 000): its road at **9 m/s** (32 km/h, a careful drive,
+countdown"; it was four minutes for every course, 700 m or 1 000): its road at **5 m/s** (18 km/h, a careful drive at the cars' pace since 2026-12-14 — was 9,
 as the drop race's) **+ 90 s** — the ladder's 30 s and a minute: 2:49 for 700 m, 3:21 for 1 km.
 
 ## In the game
@@ -29,7 +29,7 @@ as the drop race's) **+ 90 s** — the ladder's 30 s and a minute: 2:49 for 700 
 ```json
 {
   "id": "race", "name": "Race to the tower",
-  "speedForLimit": 9, "limitSlackTicks": 1800, "endAfterFirstTicks": 600,
+  "speedForLimit": 5, "limitSlackTicks": 1800, "endAfterFirstTicks": 600,
   "checkpointRadius": 22, "footRadius": 12, "deckRadius": 9, "deckRise": 11,
   "roadMin": 700, "roadMax": 1000, "checkpointEvery": 170
 }

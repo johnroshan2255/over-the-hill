@@ -23,8 +23,8 @@ How it differs from the other events (`docs/EVENTS.md`):
 ## The real thing
 
 A point-to-point stage, as a rally's, on the valley's dirt roads: 40–60 km/h on the straights, 20–30 on the hairpins.
-A kilometre and a half of road takes a good driver **about two minutes**. The limit is the course's length at 9 m/s
-(32 km/h, a careful drive) plus a minute, so nobody who keeps going is cut off.
+A kilometre and a half of road takes a good driver **about three and a half minutes** (since 2026-12-14 the cars are held to 24–48 km/h — frontend/src/gameplay/vehicle/speed.ts). The limit is the course's length at 5 m/s
+(18 km/h, a careful drive) plus a minute, so nobody who keeps going is cut off.
 
 ## The boxes
 
@@ -121,7 +121,7 @@ won") stays the four original kinds: a fifth would take it from those who have i
   "boxEvery": 125, "boxMin": 100, "boxMax": 150, "bendDeg": 30, "finishClear": 60, "passSlack": 4,
   "gateWidth": 7.6, "gateHeight": 6, "gateDepth": 1.2,
   "pay": [300, 100, 50], "finishPay": 25,
-  "courseMin": 900, "courseMax": 2500, "speedForLimit": 9, "limitSlackTicks": 1200,
+  "courseMin": 900, "courseMax": 2500, "speedForLimit": 5, "limitSlackTicks": 1200,
   "gridRows": 5, "gridGap": 7, "gridSide": 1.7, "gridRun": 40, "nearest": 5
 }
 ```

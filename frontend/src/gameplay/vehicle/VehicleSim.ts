@@ -792,6 +792,10 @@ export class TruckSim extends VehicleBase {
   private readonly lc = [0, 0, 0]
 
   /** Install (or remove, null) the spec-driven drivetrain; `stock` = the catalogue's stock tuning. */
+  /** THE SPEED LIMITER (speed.ts — 2026-12-14, Over the Hill's way): m/s, the throttle eased off over the last 8 % below
+   *  it, reverse held to half of it; set by the game for the car it drives (Vehicle — upgrades.ts speedLimitKmh: the
+   *  car's own, the garage's upgrades on it). Infinity: none — the bare model (the physics' tests drive it flat out). */
+  speedLimit = Infinity
   setDrivetrain(R: Resolved | null, stock?: TruckTune): void {
     this.drivetrain = R ? new Drivetrain(R) : null
     // (each axle's tyres with their compound on — the garage's tyres: AxleSpec `grip`)
@@ -1074,6 +1078,22 @@ export class TruckSim extends VehicleBase {
    * anti-roll bar + bump stop), contact frame, patch velocity and surface → Drivetrain.step → its tyre forces at
    * the contact points; aero drag at the COM.
    */
+  /** The throttle as the limiter lets it through at forward speed `v` (m/s): eased to nothing over the last 8 % below
+   *  the limit (Over the Hill's limiter cuts the throttle there); in reverse to about half of it. Judged on the speed
+   *  a third of a second ahead at the pace it is gaining: the engine's spin and the pedal's lag carry a car on past
+   *  the cut (a backing E30: 16 km/h held, 21 reached — upfeel.test.ts). Gas against the way it rolls (a brake, or the
+   *  change of way) untouched. */
+  private govV = 0
+  private governed(thr: number, v: number, dt: number): number {
+    const L = this.speedLimit, gain = dt > 0 ? (v - this.govV) / dt : 0
+    this.govV = v
+    if (!Number.isFinite(L)) return thr
+    const ahead = v + Math.max(-12, Math.min(12, gain)) * 0.35
+    const band = Math.max(0.6, L * 0.08)
+    if (thr > 0 && v > 0) return thr * Math.max(0, Math.min(1, (L - Math.max(v, ahead)) / band))
+    if (thr < 0 && v < 0) return thr * Math.max(0, Math.min(1, (L * 0.5 + Math.min(v, ahead)) / band))
+    return thr
+  }
   private afterReal(dt: number): void {
     const D = this.drivetrain!, vc = this.vc, body = this.body, R = D.R
     const { f, u, r: rt } = this.axes()
@@ -1258,7 +1278,7 @@ export class TruckSim extends VehicleBase {
     const c = this.controls
     D.nitro = c.boost
     const din = this.din
-    din.throttle = c.throttle; din.steer = c.steer; din.handbrake = c.handbrake; din.boost = c.boost; din.parked = !!c.parked; din.towed = !!c.towed
+    din.throttle = this.governed(c.throttle, ch.speed, dt); din.steer = c.steer; din.handbrake = c.handbrake; din.boost = c.boost; din.parked = !!c.parked; din.towed = !!c.towed
     din.brake = c.footBrake ?? 0
     D.assistYaw = D.aids === 'full' && contacts >= 3 && u[1] > 0.6 && !c.handbrake ? -this.assistTarget(f, rt) : 0
     D.step(dt, din, ch, this.wIn)

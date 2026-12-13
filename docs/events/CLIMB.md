@@ -27,7 +27,7 @@ straight line up is never the fastest: the event is reading the hill.
 ```json
 {
   "id": "climb", "name": "Hill climb",
-  "speedForLimit": 4, "limitSlackTicks": 600, "limitMinTicks": 2400, "limitMaxTicks": 6000,
+  "speedForLimit": 3, "limitSlackTicks": 600, "limitMinTicks": 2400, "limitMaxTicks": 6000,
   "bounds": 700, "summitRadius": 15, "airSlack": 2.5, "minGain": 5,
   "prominence": 120, "prominenceRing": 500, "roadWithin": 600, "startMin": 350, "startMax": 600, "startBelow": 60
 }

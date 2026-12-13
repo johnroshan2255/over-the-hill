@@ -4,7 +4,7 @@ const { mergeGeometries } = GFX
 import { carDetailFor, driverDoor, holdVehicle, loadVehicle, type CarDoor, type CockpitPart, type TruckModel } from '../assets/loadModels'
 import { VEHICLES, vehicleDef } from '../gameplay/vehicle/catalogue'
 import { resolveSpec } from '../gameplay/vehicle/drivetrain/spec'
-import { ARMOUR, fitted, upgradedSpec, type Upgrades } from '../gameplay/vehicle/upgrades'
+import { ARMOUR, fitted, speedLimitKmh, upgradedSpec, type Upgrades } from '../gameplay/vehicle/upgrades'
 import { burn } from '../gameplay/vehicle/fuel'
 import type { VehicleSpec } from '../gameplay/vehicle/drivetrain/spec'
 import { blendRoughness, Surf, type SurfaceMix } from '../gameplay/vehicle/drivetrain/tyre'
@@ -342,6 +342,7 @@ export class Vehicle {
     const def = vehicleDef(this.id), u = this.upgradesOf(def.id), was = this.sim.drivetrain?.lowRange ?? false
     this.sheet = upgradedSpec(def.spec, u)
     this.sim.setDrivetrain(resolveSpec(this.sheet, { wheelPos: this.model.wheelPos, half: this.model.half }), { ...def.stock })
+    this.sim.speedLimit = speedLimitKmh(def.spec, u) / 3.6
     this.setDriving(this.driving)
     if (was && this.sim.drivetrain) this.sim.drivetrain.toggleLow(0)
     if (this.damage) this.damage.toughness = ARMOUR[fitted(u, 'armour')]
@@ -383,6 +384,8 @@ export class Vehicle {
     // (its sheet with the garage's upgrades fitted — docs/GARAGE.md)
     this.sheet = upgradedSpec(def.spec, this.upgradesOf(def.id))
     this.sim.setDrivetrain(resolveSpec(this.sheet, { wheelPos: truck.wheelPos, half: truck.half }), { ...def.stock })
+    // (THE SPEED LIMITER — speed.ts: the car's own, raised by the engine's and the gearbox's upgrades)
+    this.sim.speedLimit = speedLimitKmh(def.spec, this.upgradesOf(def.id)) / 3.6
     this.fuel = this.fuelOf(def.id)
     this.sim.offroadAssist = this.driving.offroadAssist
     const D = this.sim.drivetrain

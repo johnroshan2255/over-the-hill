@@ -1,3 +1,4 @@
+import { SPEEDO } from '../gameplay/vehicle/speed'
 import * as GFX from './gfx'
 import { ATMOS_GLSL, FRAG_OUT } from './Atmosphere'
 import type { CockpitPart } from '../assets/loadModels'
@@ -182,7 +183,7 @@ export class CockpitAnim {
     this.warm = Math.min(0.5, this.warm + (s.rpm > 300 ? dt / 170 : -dt / 900))
     for (const n of this.needles) {
       const src = n.p.src, max = src?.max || 1, kind = n.p.kind
-      const want = kind === 'needle_speed' ? (Math.abs(s.speed) * 3.6 * (src?.unit === 'mph' ? 0.621371 : 1)) / max
+      const want = kind === 'needle_speed' ? (Math.abs(s.speed) * 3.6 * SPEEDO * (src?.unit === 'mph' ? 0.621371 : 1)) / max
         : kind === 'needle_rpm' ? s.rpm / max
         : kind === 'needle_fuel' ? (s.fuel ?? 0.72)
         : kind === 'needle_temp' ? (s.rpm > 300 ? this.warm : Math.max(0.12, this.warm - 0.05))

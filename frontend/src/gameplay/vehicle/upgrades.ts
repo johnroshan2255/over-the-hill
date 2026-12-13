@@ -2,6 +2,7 @@ import type { Locker, Resolved, VehicleSpec } from './drivetrain/spec'
 import { CLASS_DEFAULTS, curveTorque, resolveSpec, tyreRadius } from './drivetrain/spec'
 import { TYRE_KINDS } from './drivetrain/tyre'
 import { rangeMin } from './fuel'
+import { CAP, ENGINE_LIMIT, GEARBOX_LIMIT, SPEEDO, stockLimitKmh } from './speed'
 
 /**
  * THE GARAGE'S UPGRADES (2026-12-03 — docs/GARAGE.md; the user: "tire upgrade, power upgrade, engine upgrade, repair,
@@ -88,20 +89,20 @@ const closeRatios = (k: number) => (s: VehicleSpec) => {
 
 export const PARTS: PartDef[] = [
   {
-    id: 'engine', name: 'Engine', blurb: 'More power and torque: quicker off the line, up the hills and to its top speed.',
+    id: 'engine', name: 'Engine', blurb: 'More power and torque, and the limiter raised: quicker off the line, up the hills, and a higher top speed.',
     levels: [
       { name: 'Stock engine', line: 'As it left the factory.', price: 0 },
-      { name: 'Stage 1 ECU tune', line: '+8 % power, +6 % torque — the fuel and the timing remapped.', price: 350, apply: scalePower(1.08, 1.06) },
-      { name: 'Stage 2 intake & exhaust', line: '+16 % power, +12 % torque — it breathes in and out freely.', price: 800, apply: scalePower(1.16, 1.12) },
-      { name: 'Stage 3 engine build', line: '+28 % power, +20 % torque — forged internals, a hotter cam, bigger injectors.', price: 1600, apply: scalePower(1.28, 1.2) },
+      { name: 'Stage 1 ECU tune', line: '+8 % power, +6 % torque, top speed +10 % — the fuel, the timing and the limiter remapped.', price: 350, apply: scalePower(1.08, 1.06) },
+      { name: 'Stage 2 intake & exhaust', line: '+16 % power, +12 % torque, top speed +20 % — it breathes in and out freely.', price: 800, apply: scalePower(1.16, 1.12) },
+      { name: 'Stage 3 engine build', line: '+28 % power, +20 % torque, top speed +33 % — forged internals, a hotter cam, bigger injectors.', price: 1600, apply: scalePower(1.28, 1.2) },
     ],
   },
   {
     id: 'gearbox', name: 'Gearbox', blurb: 'Quicker shifts, less lost on the way to the wheels, more pull in every gear.',
     levels: [
       { name: 'Stock gearbox', line: 'As it left the factory.', price: 0 },
-      { name: 'Street clutch & short shifter', line: 'Shifts 25 % quicker, 2 % more of the power reaches the wheels.', price: 300, apply: quicker(0.75, 0.02) },
-      { name: 'Close-ratio race gearbox', line: 'Shifts 45 % quicker, 4 % more power through, every gear but the top 7 % shorter: more pull, the same top speed.', price: 900, apply: (s) => { quicker(0.55, 0.04)(s); closeRatios(1.07)(s) } },
+      { name: 'Street clutch & short shifter', line: 'Shifts 25 % quicker, 2 % more of the power reaches the wheels, top speed +2 %.', price: 300, apply: quicker(0.75, 0.02) },
+      { name: 'Close-ratio race gearbox', line: 'Shifts 45 % quicker, 4 % more power through, every gear but the top 7 % shorter: more pull, top speed +4 %.', price: 900, apply: (s) => { quicker(0.55, 0.04)(s); closeRatios(1.07)(s) } },
     ],
   },
   {
@@ -210,8 +211,8 @@ export const notFor = (spec: VehicleSpec, p: Part, k: number): string | null => 
 
 // ------------------------------------------------------------------------------------------------- the numbers
 /**
- * The car's numbers as the garage shows them — each part moves at least one (PART_STATS): kW, N·m, kg; 0–100 km/h (s)
- * and top speed (km/h), estimated; grip on the road and off it (× the road's, 1 a plain road tyre's on asphalt); the
+ * The car's numbers as the garage shows them — each part moves at least one (PART_STATS): kW, N·m, kg; 0–60 on the dial (s)
+ * and the top speed on the dial (speed.ts: its limiter × SPEEDO); grip on the road and off it (× the road's, 1 a plain road tyre's on asphalt); the
  * stop from 100 km/h (m, on asphalt as the game brakes — the ABS's own share in it); wheel travel (cm); TRACTION (0
  * open diffs, 0.5 lockers by hand in low range, 1 / 2 auto-lockers, 3 the pro ones); toughness (× a crash's force).
  */
@@ -220,7 +221,7 @@ export interface CarNumbers { power: number; torque: number; weight: number; acc
 /** Which numbers each part moves (the garage shows those beside its levels). */
 export const PART_STATS: Record<Part, (keyof CarNumbers)[]> = {
   engine: ['power', 'torque', 'accel', 'topSpeed'],
-  gearbox: ['accel', 'topSpeed', 'power', 'torque'],
+  gearbox: ['topSpeed', 'accel', 'power', 'torque'], // (its top speed first: 0–60 on the dial is all in first gear — speed.ts)
   suspension: ['travel', 'offroad', 'accel', 'topSpeed'],
   tyres: ['roadGrip', 'offroad', 'stop', 'accel'],
   brakes: ['stop', 'roadGrip', 'offroad', 'accel'],
@@ -259,7 +260,7 @@ export function topSpeedOf(s: VehicleSpec, stock?: VehicleSpec): number {
 /** 0–100 km/h (s), estimated: the car as a point on asphalt, in each gear its engine's torque through the gearbox, the
  *  driven tyres' grip the most it can push (the launch control's), nothing pushed while it shifts, the air and the road
  *  against it. */
-function zeroTo100(R: Resolved): number {
+function zeroTo100(R: Resolved, kmh = 100): number {
   const P = R.power, gb = R.gearbox, M = R.mass, g = 9.81
   const drivenI = R.axles.map((a, i) => (a.driven && (R.drive.layout !== 'part-time-4WD' || i === R.axles.length - 1) ? i : -1)).filter((i) => i >= 0)
   const share = drivenI.reduce((s, i) => s + R.axles[i].share, 0) || 1, ax = R.axles[drivenI[0] ?? R.axles.length - 1]
@@ -271,7 +272,7 @@ function zeroTo100(R: Resolved): number {
   const ratios = gb.kind === 'cvt' || gb.kind === 'single' ? null : gb.ratios
   let v = 0, t = 0, gear = 0, shifting = 0
   const dt = 0.01
-  while (v < 100 / 3.6 && t < 90) {
+  while (v < kmh / 3.6 && t < 90) {
     let F = 0
     if (shifting > 0) shifting -= dt
     else if (ratios) {
@@ -291,26 +292,34 @@ function zeroTo100(R: Resolved): number {
  *  stops, every car at every brake level, stock and competition tyres (within 3 m). Without an
  *  ABS of its own a car's rear brakes are proportioned down and it is the torque that runs out (0.8 of it); with one,
  *  the grip, × what the ABS keeps of it (the assist's 78 %, the garage's 82 / 87.5 / 89 % — level 2 fills each wheel to 88 % since 2026-12-04, Drivetrain). */
-function stopFrom100(R: Resolved): number {
+function stopFrom100(R: Resolved, kmh = 100): number {
   const mu = TYRE_KINDS[R.axles[0].tyreKind].mu * R.axles[0].grip[0]
   const torque = (R.brakes.abs ? 0.92 : 0.8) * R.brakes.maxDecel
   const keep = [0.78, 0.815, 0.875, 0.89][R.brakes.absLevel] ?? 0.78
   const a = Math.min(torque, mu * keep) * 9.81
-  return (100 / 3.6) ** 2 / (2 * a)
+  return (kmh / 3.6) ** 2 / (2 * a)
+}
+
+/** THE SPEED LIMITER of car `spec` (its stock sheet) with upgrades `u` (km/h, real — speed.ts): its stock one × the
+ *  engine's stage × the gearbox's, never over CAP. */
+export function speedLimitKmh(spec: VehicleSpec, u: Upgrades | undefined): number {
+  const base = stockLimitKmh(spec.published?.topSpeed ?? topSpeedOf(spec), spec.mass.kerb)
+  return Math.min(CAP, base * (ENGINE_LIMIT[fittedFor(spec, u, 'engine')] ?? 1) * (GEARBOX_LIMIT[fittedFor(spec, u, 'gearbox')] ?? 1))
 }
 
 export function numbersOf(s: VehicleSpec, u: Upgrades | undefined, stock?: VehicleSpec): CarNumbers {
   const R = resolveBare(s), a0 = R.axles[0], kind = TYRE_KINDS[a0.tyreKind]
   // (as the game drives it, not the sheet's published figure — the off-road assist's torque makes most quicker: within
   //  ~1 s of the sim's own on every car, each upgrade's change within a few %)
-  const accel = zeroTo100(R)
+  // (the speedometer's numbers — speed.ts: 0–60 on its dial, the stop from 100 on it; the top speed the limiter's)
+  const accel = zeroTo100(R, 60 / SPEEDO)
   const auto = R.drive.autoLock.length
   return {
     power: s.power.peakPower, torque: s.power.peakTorque, weight: s.mass.kerb,
     accel: Math.round(accel * 10) / 10,
-    topSpeed: topSpeedOf(s, stock),
+    topSpeed: Math.round(speedLimitKmh(stock ?? s, u) * SPEEDO),
     roadGrip: kind.mu * a0.grip[0], offroad: kind.mu * kind.offroad * a0.grip[1],
-    stop: Math.round(stopFrom100(R) * 10) / 10,
+    stop: Math.round(stopFrom100(R, 100 / SPEEDO) * 10) / 10,
     travel: Math.round(R.axles.reduce((m, a) => m + a.travel, 0) / R.axles.length * 100),
     // (0.5: the car's own lockers, put in with low range (4) — the offroader's, the Gelände's)
     traction: auto + (R.drive.autoQuick ? 1 : 0) + (!auto && R.drive.lockers.some((l) => l !== 'centre') ? 0.5 : 0),

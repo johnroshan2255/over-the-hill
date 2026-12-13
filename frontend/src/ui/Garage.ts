@@ -162,7 +162,7 @@ interface Stat { k: keyof CarNumbers; label: string; fmt: (n: CarNumbers) => str
 const STATS: Stat[] = [
   { k: 'power', label: 'Power', fmt: (n) => `${Math.round(n.power * 1.341)} hp`, better: 1, bar: (n, M) => n.power / M.power, gain: (a, b) => signed((b.power - a.power) * 1.341, ' hp') },
   { k: 'torque', label: 'Torque', fmt: (n) => `${Math.round(n.torque)} N·m`, better: 1, bar: (n, M) => n.torque / M.torque, gain: (a, b) => signed(b.torque - a.torque, ' N·m') },
-  { k: 'accel', label: '0–100 km/h', fmt: (n) => `${n.accel.toFixed(1)} s`, better: -1, bar: (n) => 5 / n.accel, gain: (a, b) => `${signed(b.accel - a.accel, ' s', 1)} to 100` },
+  { k: 'accel', label: '0–60 km/h', fmt: (n) => `${n.accel.toFixed(1)} s`, better: -1, bar: (n) => 5 / n.accel, gain: (a, b) => `${signed(b.accel - a.accel, ' s', 1)} to 60` },
   { k: 'topSpeed', label: 'Top speed', fmt: (n) => `${n.topSpeed} km/h`, better: 1, bar: (n, M) => n.topSpeed / M.topSpeed, gain: (a, b) => signed(b.topSpeed - a.topSpeed, ' km/h') },
   { k: 'roadGrip', label: 'Road grip', fmt: (n) => `${Math.round(n.roadGrip * 100)} %`, better: 1, bar: (n) => (n.roadGrip - 0.6) / 0.6, gain: (a, b) => `${signed((b.roadGrip / a.roadGrip - 1) * 100, ' %')} road grip` },
   { k: 'offroad', label: 'Off-road grip', fmt: (n) => `${Math.round(n.offroad * 100)} %`, better: 1, bar: (n) => (n.offroad - 0.6) / 1.1, gain: (a, b) => `${signed((b.offroad / a.offroad - 1) * 100, ' %')} off-road grip` },

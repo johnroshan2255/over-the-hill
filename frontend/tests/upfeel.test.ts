@@ -21,7 +21,7 @@ import CARS from '../src/gameplay/vehicle/cars.json'
 import WRECKER from '../src/gameplay/vehicle/wrecker.json'
 import { resolveSpec, type VehicleSpec } from '../src/gameplay/vehicle/drivetrain/spec'
 import { Surf, type SurfaceMix } from '../src/gameplay/vehicle/drivetrain/tyre'
-import { notFor, partDef, upgradedSpec, type Part, type Upgrades } from '../src/gameplay/vehicle/upgrades'
+import { notFor, partDef, speedLimitKmh, upgradedSpec, type Part, type Upgrades } from '../src/gameplay/vehicle/upgrades'
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = '') => {
@@ -173,7 +173,34 @@ function ladder(id: string, part: Part, what: string, measure: (u: Upgrades | un
 }
 
 const t0 = Date.now()
+// THE SPEED LIMITER (speed.ts — 2026-12-14): every car floored on asphalt for 40 s, stock and with the engine and the
+// gearbox at their top: its speed within −6 … +2 % of its limiter, the upgraded one ≥ 15 % over the stock one, and
+// backing up for 15 s at about half of it (30–58 %: the E30 runs on a little past it, the Woodbox's reverse gear tops out first).
+if (!only || only.includes('limit')) for (const id of ids) {
+  const spec = SPECS[id as keyof typeof SPECS], top = { engine: [3, 3], gearbox: [2, 2] } as Upgrades
+  const got: number[] = []
+  for (const u of [undefined, top]) {
+    const L = speedLimitKmh(spec, u)
+    const p = world(), c = car(p, id, u, flat(Surf.Asphalt))
+    c.speedLimit = L / 3.6
+    run(p, c, 1, {})
+    run(p, c, 40, { throttle: 1 }, () => { straight(c) })
+    const v = c.speed * 3.6
+    check(`${id}: ${u ? 'engine 3 + gearbox 2' : 'stock'} held at its limiter ${L.toFixed(1)} km/h`, v >= L * 0.94 && v <= L * 1.02, `${v.toFixed(1)} km/h`)
+    got.push(v)
+    if (!u) {
+      run(p, c, 8, { footBrake: 1 })
+      let back = 0
+      run(p, c, 15, { throttle: -1 }, () => { back = Math.max(back, -c.speed * 3.6) })
+      check(`${id}: reverse held to half of its limiter`, back <= L * 0.58 && back > L * 0.3, `${back.toFixed(1)} km/h of ${(L / 2).toFixed(1)}`)
+    }
+    p.dispose()
+  }
+  check(`${id}: the top engine and gearbox raise the limiter ≥ 15 %`, got[1] >= got[0] * 1.15, got.map((v) => v.toFixed(1)).join(' → '))
+  if (process.env.VERBOSE) console.log(`      ${id.padEnd(12)} limiter ${got.map((v) => v.toFixed(1)).join(' → ')} km/h`)
+}
 for (const id of ids) {
+  if (only && !only.some((p) => p !== 'limit')) break
   // ENGINE, GEARBOX: the pull — a 20 s drag race from rest, felt as 1 m more ground or 2 km/h more at the end, neither
   // worse than a hair (a light rear-drive car spins its tyres to 100 km/h and more: its launch may cost what its top end
   // gives back; a governed truck's end speed can't rise)

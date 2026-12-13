@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §0000000000000 below (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §00000000000000 below (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,30 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 00000000000000 · THE CARS SLOWED, OVER THE HILL'S WAY (2026-12-14)
+
+The user (a friend: "cars are too fast for this game … reduce the overall speed like in Over the Hill … upgrades must
+work based on that … every car its own … the speedometer shows like 100 but it's actually like 40"; the range chosen:
+~28 → 48 km/h stock → upgraded). Over the Hill (the community's figures, overthehill.app): a SPEED LIMITER per class that
+cuts the throttle — Trail 27 / 31 / 34 km/h, Wagon 29 / 32 / 36, Workhorse 22 / 25 / 29, Expedition 20 / 23 / 27
+(stock / Engine Stage 2 / 3).
+
+- `frontend/src/gameplay/vehicle/speed.ts`: every car's stock limiter from its real top speed and weight (24 … 36 km/h —
+  the Boar, the Woodbox, the Powerline 24; the E30 36), the ENGINE's stages × 1.10 / 1.20 / 1.33 and the GEARBOX's ×
+  1.02 / 1.04 on it (`upgrades.ts speedLimitKmh`, ≤ 48): fully upgraded 33 … 48. The car is the same simulation, only
+  held (`VehicleSim.speedLimit` / `governed`: the throttle eased off over the last 8 % below the limit, judged a third of
+  a second ahead; reverse about half of it). Set by `Vehicle` on the car you drive (the bare model unlimited: the
+  physics' tests drive it flat out).
+- THE SPEEDOMETER × 2.5 (`SPEEDO`): the HUD's number and the cockpit's needle (a car's — the plane, the bike, on foot
+  as they are), the garage's TOP SPEED (60 … 120), its 0–60 and its stop from 100 on that dial. The upgrade lines say
+  what each adds to the top speed.
+- What ran on the old pace: the events' time limits (`speedForLimit` race / drop 9 → 5 m/s, convoy 7 → 4, climb 4 → 3 —
+  docs/events/*.md, `events.mjs` → `proto/events.json`: DEPLOY THE SERVER), the solo race's clock (× 1.8 the GPS's
+  estimate), the companion's car (≤ 17 m/s, was 45 / 60). Damage is as it was (a wall at the new top speeds does less).
+- Checked: `upfeel.test.ts` — every car held at its limiter stock and upgraded (within −1 %), the upgrade ≥ 15 % more,
+  reverse about half; in the game (`_speedcheck`, scratch): the offroader 31.1 km/h — 78 on the dial —, 43.2 with engine
+  3 + gearbox 2 — 108.
 
 ## 0000000000000 · CO-OP FIXES FROM PLAYING WITH A FRIEND, NO FIRE, WEBGL 2 FOR EVERYONE (2026-12-14)
 

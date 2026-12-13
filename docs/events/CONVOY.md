@@ -40,7 +40,7 @@ the card's line.
   "roadMin": 1200, "roadMax": 2000, "waypointEvery": 200, "waypointRadius": 25,
   "gap": 40,
   "endAfterFirstTicks": 900,
-  "speedForLimit": 7, "limitSlackTicks": 1200,
+  "speedForLimit": 4, "limitSlackTicks": 1200,
   "wholeTicks": 400, "wholePay": 60
 }
 ```
