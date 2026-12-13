@@ -17,6 +17,8 @@ export interface WorldInfo { id: string; code: string; name: string; map: string
 export interface Claim { id: string; owner: string; owner_name: string; x: number; z: number; r: number; y: number; stock: Bag; created: number }
 export interface Piece { id: string; kind: string; owner: string; claim: string; x: number; y: number; z: number; rot: number; variant: number }
 export type Mat = 'wood' | 'stone' | 'metal'
+/** HANK as told (docs/PLAN_hank.md — Hank.ts wire()) */
+export interface HankWire { state: number; x: number; z: number; h: number; v: number; wx: number; wz: number; wh: number }
 export interface Loose { id: string; mat: Mat; qty: number; x: number; y: number; z: number; claim: string | null }
 export type PaveMat = 'stone' | 'gravel' | 'planks' | 'dirt' | 'erase'
 export interface Stroke { mat: PaveMat; x: number; z: number; r: number }
@@ -66,6 +68,12 @@ export type Ev =
   | { t: 'shove'; sid: number; dvx: number; dvz: number; x: number; z: number }
   | { t: 'fuel'; sid: number; to: number }
   | { t: 'pilot'; sid: number; to: number }
+  /** (2026-12-12 — docs/WRECKER.md) player sid's wrecker's lift: `state` 0 folded, 1 down, 2 up with player `to`'s car
+   *  on it (`end` 0 its front, 1 its back) — `to` 0 and `car`: their own car (`paint`); `ext`, `wing` cm */
+  | { t: 'lift'; sid: number; state: number; to: number; end: number; ext: number; wing: number; car: string; paint: string }
+  /** (2026-12-12 — docs/PLAN_hank.md) player sid's HANK: `state` 0 gone, 1 in the cab, 2 on foot, 3 at work; his
+   *  truck at (x z), heading h, speed v; Hank on foot at (wx wz) facing wh */
+  | HankWire & { t: 'hank'; sid: number }
   | { t: 'armed'; sid: number; weapon: WireWeapon }
   | { t: 'shot'; sid: number; weapon: WireWeapon; x: number; y: number; z: number; dx: number; dy: number; dz: number }
   | { t: 'health'; sid: number; hp: number; by: number; weapon: WireWeapon; zone: WireZone }
@@ -126,6 +134,8 @@ export type Intent =
   | { t: 'shove'; to: number; dvx: number; dvz: number; x: number; z: number }
   | { t: 'fuel'; to: number }
   | { t: 'pilot'; to: number }
+  | { t: 'lift'; state: number; to: number; end: number; ext: number; wing: number; car: string; paint: string }
+  | HankWire & { t: 'hank' }
   | { t: 'cut_tree'; tree: number; x: number; z: number; h: number }
   | { t: 'mine'; node: string; x: number; z: number; size: number }
   | { t: 'pick'; drop: string; to: Store }

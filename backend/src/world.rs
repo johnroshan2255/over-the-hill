@@ -341,6 +341,10 @@ pub enum Ev<'a> {
     /// Player `sid`'s plane: player `to` (one who sat in it) has the controls now — its pilot jumped or dropped out in
     /// the air (proto `Pilot`, or their leaving). The others aboard sit in `to`'s plane from now (their `Seat`s told too).
     Pilot { sid: u32, to: u32 },
+    /// Player `sid`'s wrecker's lift (proto `Lift`) — everyone.
+    Lift { sid: u32, state: u8, to: u32, end: u8, ext: u8, wing: u8, car: &'a str, paint: &'a str },
+    /// Player `sid`'s Hank (proto `Hank`) — the others.
+    Hank { sid: u32, state: u8, x: f32, z: f32, h: f32, v: f32, wx: f32, wz: f32, wh: f32 },
     /// THE SESSION'S HOST now (GTA Online's): the world's owner while they're in it, else whoever has been in longest —
     /// only they set the hour and the weather (`sky`). Told on joining and whenever it changes.
     Host { sid: u32 },
@@ -554,6 +558,10 @@ struct Member {
     dents: Vec<Dent>,
     /// Their tow rope as last told (none: on its drum).
     rope: Option<proto::Rope>,
+    /// (a wrecker's) its lift as last told — a newcomer is told it
+    lift: Option<proto::Lift>,
+    /// (their Hank, out — docs/PLAN_hank.md) as last told: a newcomer is told it
+    hank: Option<HankAt>,
     /// A PASSENGER: in player .0's car at seat .1 (1–3) — told to whoever joins after.
     seat: Option<(u32, u8)>,
     /// Their plane's damage (proto `Pdmg` — 0 whole), told to whoever joins after.
@@ -573,6 +581,24 @@ struct Member {
 }
 
 type R = Result<(), String>;
+/// A player's Hank as last told (proto `Hank`).
+#[derive(Clone, Copy)]
+struct HankAt {
+    state: u8,
+    x: f32,
+    z: f32,
+    h: f32,
+    v: f32,
+    wx: f32,
+    wz: f32,
+    wh: f32,
+}
+fn hank_ev(sid: u32, k: &HankAt) -> Ev<'static> {
+    Ev::Hank { sid, state: k.state, x: k.x, z: k.z, h: k.h, v: k.v, wx: k.wx, wz: k.wz, wh: k.wh }
+}
+fn lift_ev(sid: u32, l: &proto::Lift) -> Ev<'_> {
+    Ev::Lift { sid, state: l.state, to: l.to, end: l.end, ext: l.ext, wing: l.wing, car: &l.car, paint: &l.paint }
+}
 fn rope_ev(sid: u32, r: &proto::Rope) -> Ev<'static> {
     Ev::Rope { sid, state: r.state, to: r.to, point: r.point, len: r.len, reel: r.reel, x: r.x, y: r.y, z: r.z }
 }
@@ -805,7 +831,7 @@ impl World {
                     None => Fight::new(),
                 };
                 let bay = (0..MAX_ROOM).find(|b| !self.members.values().any(|m| m.bay == *b)).unwrap_or(0);
-                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), bay, since: self.joins, dents: vec![], rope: None, seat: None, pdmg: 0, say: 3.0, say_at: now, said: Default::default(), feats, udp: false, again: HashMap::new() });
+                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), bay, since: self.joins, dents: vec![], rope: None, lift: None, hank: None, seat: None, pdmg: 0, say: 3.0, say_at: now, said: Default::default(), feats, udp: false, again: HashMap::new() });
                 self.joins += 1;
                 self.stats.joins.fetch_add(1, Ordering::Relaxed);
                 self.online.store(self.members.len() as u32, Ordering::Relaxed);
@@ -863,6 +889,12 @@ impl World {
                     }
                     if let Some(r) = om.rope {
                         self.to(sid, &rope_ev(*o, &r));
+                    }
+                    if let Some(l) = &om.lift {
+                        self.to(sid, &lift_ev(*o, l));
+                    }
+                    if let Some(k) = &om.hank {
+                        self.to(sid, &hank_ev(*o, k));
                     }
                     if let Some((to, seat)) = om.seat {
                         self.to(sid, &Ev::Seat { sid: *o, to, seat });
@@ -963,8 +995,9 @@ impl World {
                 m.again.remove(&sid);
             }
             self.all(&Ev::Left { sid });
-            // (the ropes hooked to their car: off it — the hook back in the hand of whoever hooked it)
+            // (the ropes hooked to their car: off it — the hook back in the hand of whoever hooked it; a lift under it let down)
             self.unhook(sid);
+            self.unlift(sid);
             // (their passengers: out of a car that's gone)
             self.unseat(sid);
             // (the garage they were in: free)
@@ -1113,6 +1146,23 @@ impl World {
         }
         for e in &evs {
             self.all(e);
+        }
+    }
+
+    /// The wreckers' lifts under `sid`'s car let it go (they left, they changed cars): each let down empty, told to all.
+    fn unlift(&mut self, sid: u32) {
+        let mut evs = vec![];
+        for (o, m) in self.members.iter_mut() {
+            if let Some(l) = m.lift.as_mut()
+                && l.to == sid
+            {
+                l.to = 0;
+                l.state = l.state.min(1);
+                evs.push((*o, l.clone()));
+            }
+        }
+        for (o, l) in &evs {
+            self.all(&lift_ev(*o, l));
         }
     }
 
@@ -1716,8 +1766,13 @@ impl World {
                 {
                     m.car = car;
                     m.dents.clear();
-                    // (another car: the ropes hooked to the last one are off it, its passengers out)
+                    // (another car: the ropes hooked to the last one are off it, a lift under it let down, its passengers
+                    //  out; its own lift — a wrecker's — gone with it)
                     self.unhook(sid);
+                    self.unlift(sid);
+                    if let Some(m) = self.members.get_mut(&sid) {
+                        m.lift = None;
+                    }
                     self.unseat(sid);
                 }
                 Ok(())
@@ -1751,6 +1806,25 @@ impl World {
             }
             ClientMsg::Pilot { to } => {
                 self.hand_over(sid, to);
+                Ok(())
+            }
+            ClientMsg::Hank { state, x, z, h, v, wx, wz, wh } => {
+                if state > 3 || ![x, z, h, v, wx, wz, wh].iter().all(|f| f.is_finite() && f.abs() < 1.0e5) || v.abs() > 40.0 {
+                    return Err("bad hank".into());
+                }
+                // (out by their car: the truck within 2 km of their pose — he comes from a garage ~300 m off, goes home)
+                if state != 0 {
+                    if let Some(me) = self.ent(sid, 0) {
+                        if (me.p[0] - x).hypot(me.p[2] - z) > 2000.0 {
+                            return Err("too far away".into());
+                        }
+                    }
+                }
+                let k = HankAt { state, x, z, h, v, wx, wz, wh };
+                self.others(sid, &hank_ev(sid, &k));
+                if let Some(m) = self.members.get_mut(&sid) {
+                    m.hank = if state == 0 { None } else { Some(k) };
+                }
                 Ok(())
             }
             ClientMsg::Fuel { to } => {
@@ -1834,6 +1908,34 @@ impl World {
                 }
                 self.sky.set(hour, weather.weather(), wait);
                 self.all(&self.sky_ev());
+                Ok(())
+            }
+            ClientMsg::Lift { state, to, end, ext, wing, car, paint } => {
+                if state > 2 || end > 1 || ext > 50 || wing > 30 || car.len() > 24 || paint.len() > 9 || ((to != 0 || !car.is_empty()) && state != 2) || (to != 0 && !car.is_empty()) {
+                    return Err("bad lift".into());
+                }
+                if to != 0 {
+                    if to == sid || !self.members.contains_key(&to) {
+                        return Err("no such car".into());
+                    }
+                    // (one lift a car)
+                    if self.members.iter().any(|(s, m)| *s != sid && m.lift.as_ref().is_some_and(|l| l.to == to)) {
+                        return Err("That car is on another lift".into());
+                    }
+                    // (behind your truck — their car within a couple of car lengths of you, by the poses the server has)
+                    if let Some(me) = self.ent(sid, 0) {
+                        let p = me.p;
+                        let ok = self.members[&to].ents.iter().filter(|e| e.slot <= 1).any(|e| (e.p[0] - p[0]).hypot(e.p[2] - p[2]) <= 16.0);
+                        if !ok && !self.members[&to].ents.is_empty() {
+                            return Err("too far away".into());
+                        }
+                    }
+                }
+                let l = proto::Lift { state, to, end, ext, wing, car, paint };
+                self.others(sid, &lift_ev(sid, &l));
+                if let Some(m) = self.members.get_mut(&sid) {
+                    m.lift = if state == 0 { None } else { Some(l) };
+                }
                 Ok(())
             }
             ClientMsg::Rope { state, to, point, len, reel, x, y, z } => {
@@ -2684,6 +2786,77 @@ mod tests {
         let (e2, _re) = join(&mut w, "e");
         on_foot(&mut w, e2, 80.0, 80.0);
         assert!(act(&mut w, a, hook(e2, 2)).is_err());
+    }
+
+    #[test]
+    fn hank_out() {
+        // (docs/PLAN_hank.md) a's Hank: the others told, not a; a newcomer told; gone (0): forgotten; bad numbers refused
+        let mut w = world();
+        let (a, mut ra) = join(&mut w, "a");
+        let (_b, mut rb) = join(&mut w, "b");
+        on_foot(&mut w, a, 0.0, 0.0);
+        let hank = |state, x: f32, v: f32| ClientMsg::Hank { state, x, z: 10.0, h: 0.5, v, wx: 1.0, wz: 2.0, wh: 0.0 };
+        let _ = events(&mut ra);
+        act(&mut w, a, hank(1, 300.0, 12.0)).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "hank" && e["sid"] == a && e["state"] == 1 && e["v"] == 12.0));
+        assert!(!events(&mut ra).iter().any(|e| e["t"] == "hank"));
+        act(&mut w, a, hank(3, 20.0, 0.0)).unwrap();
+        let (_c, mut rc) = join(&mut w, "c");
+        assert!(events(&mut rc).iter().any(|e| e["t"] == "hank" && e["sid"] == a && e["state"] == 3 && e["x"] == 20.0));
+        assert!(act(&mut w, a, hank(4, 0.0, 0.0)).is_err());
+        assert!(act(&mut w, a, hank(1, f32::NAN, 0.0)).is_err());
+        assert!(act(&mut w, a, hank(1, 0.0, 90.0)).is_err());
+        assert!(act(&mut w, a, hank(1, 5000.0, 10.0)).is_err());
+        act(&mut w, a, hank(0, 0.0, 0.0)).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "hank" && e["state"] == 0));
+        let (_d, mut rd) = join(&mut w, "d");
+        assert!(!events(&mut rd).iter().any(|e| e["t"] == "hank"));
+    }
+
+    #[test]
+    fn a_wreckers_lift() {
+        let mut w = world();
+        let (a, mut ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let (c, mut rc) = join(&mut w, "c");
+        on_foot(&mut w, a, 0.0, 0.0);
+        on_foot(&mut w, b, 6.0, 0.0);
+        on_foot(&mut w, c, 0.0, 9.0);
+        let lift = |state, to, car: &str| ClientMsg::Lift { state, to, end: 0, ext: 20, wing: 25, car: car.into(), paint: String::new() };
+        // a's lift down, then under b's car and up: b and c told
+        act(&mut w, a, lift(1, 0, "")).unwrap();
+        act(&mut w, a, lift(2, b, "")).unwrap();
+        for r in [&mut rb, &mut rc] {
+            assert!(events(r).iter().any(|e| e["t"] == "lift" && e["sid"] == a && e["to"] == b && e["state"] == 2 && e["wing"] == 25));
+        }
+        // one lift a car: c can't take b's car too; nor its own; nor a car with a lift that isn't up, nor bad numbers
+        assert!(act(&mut w, c, lift(2, b, "")).is_err());
+        assert!(act(&mut w, c, lift(2, c, "")).is_err());
+        assert!(act(&mut w, c, lift(1, a, "")).is_err());
+        assert!(act(&mut w, c, ClientMsg::Lift { state: 3, to: 0, end: 0, ext: 0, wing: 0, car: String::new(), paint: String::new() }).is_err());
+        assert!(act(&mut w, c, ClientMsg::Lift { state: 1, to: 0, end: 0, ext: 90, wing: 0, car: String::new(), paint: String::new() }).is_err());
+        // c tows its own car: everyone draws it — a newcomer told both lifts
+        act(&mut w, c, lift(2, 0, "sierra")).unwrap();
+        let (_d, mut rd) = join(&mut w, "d");
+        let lifts: Vec<_> = events(&mut rd).into_iter().filter(|e| e["t"] == "lift").collect();
+        assert_eq!(lifts.len(), 2);
+        assert!(lifts.iter().any(|e| e["sid"] == c && e["car"] == "sierra"));
+        // b changes car: a's lift lets it down, told to all
+        let _ = events(&mut ra);
+        act(&mut w, b, ClientMsg::Ride { car: "boar".into(), paint: String::new() }).unwrap();
+        assert!(events(&mut ra).iter().any(|e| e["t"] == "lift" && e["sid"] == a && e["to"] == 0 && e["state"] == 1));
+        // a's up again under b's car; b leaves: let down
+        act(&mut w, a, lift(2, b, "")).unwrap();
+        let _ = events(&mut rc);
+        w.handle(Cmd::Leave { sid: b });
+        assert!(events(&mut rc).iter().any(|e| e["t"] == "lift" && e["sid"] == a && e["to"] == 0 && e["state"] == 1));
+        // too far: a car 80 m off is refused
+        let (e2, _re) = join(&mut w, "e");
+        on_foot(&mut w, e2, 80.0, 80.0);
+        assert!(act(&mut w, a, lift(2, e2, "")).is_err());
+        // folded up: forgotten (a newcomer isn't told it)
+        act(&mut w, a, lift(0, 0, "")).unwrap();
+        assert!(w.members[&a].lift.is_none() && w.members[&c].lift.is_some());
     }
 
     #[test]

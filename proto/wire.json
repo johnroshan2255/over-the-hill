@@ -100,7 +100,9 @@
     "crate": [81, [["sid", "var"], ["day", "var"], ["name", "str"]]],
     "shove": [82, [["sid", "var"], ["dvx", "f32"], ["dvz", "f32"], ["x", "f32"], ["z", "f32"]]],
     "fuel": [83, [["sid", "var"], ["to", "var"]]],
-    "pilot": [84, [["sid", "var"], ["to", "var"]]]
+    "pilot": [84, [["sid", "var"], ["to", "var"]]],
+    "lift": [85, [["sid", "var"], ["state", "u8"], ["to", "var"], ["end", "u8"], ["ext", "u8"], ["wing", "u8"], ["car", "str"], ["paint", "str"]]],
+    "hank": [86, [["sid", "var"], ["state", "u8"], ["x", "f32"], ["z", "f32"], ["h", "f32"], ["v", "f32"], ["wx", "f32"], ["wz", "f32"], ["wh", "f32"]]]
   },
   "intents": {
     "chat": [10, [["text", "str"]]],
@@ -140,6 +142,8 @@
     "crate": [108, [["day", "var"]]],
     "shove": [109, [["to", "var"], ["dvx", "f32"], ["dvz", "f32"], ["x", "f32"], ["z", "f32"]]],
     "fuel": [110, [["to", "var"]]],
-    "pilot": [111, [["to", "var"]]]
+    "pilot": [111, [["to", "var"]]],
+    "lift": [112, [["state", "u8"], ["to", "var"], ["end", "u8"], ["ext", "u8"], ["wing", "u8"], ["car", "str"], ["paint", "str"]]],
+    "hank": [113, [["state", "u8"], ["x", "f32"], ["z", "f32"], ["h", "f32"], ["v", "f32"], ["wx", "f32"], ["wz", "f32"], ["wh", "f32"]]]
   }
 }

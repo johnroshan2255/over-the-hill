@@ -131,6 +131,17 @@ pub enum ClientMsg {
     /// them at random. Everyone told as `Ev::Pilot` — the one pick every screen follows; the others aboard moved into
     /// the new pilot's plane at the seats they had.
     Pilot { to: u32 },
+    /// THE WRECKER'S WHEEL LIFT (2026-12-12 — docs/WRECKER.md; the game's Wrecker.ts): this one drives a wrecker, its
+    /// lift `state` 0 folded up, 1 down on the ground, 2 up with a car on it — player `to`'s (its `end` 0 the front
+    /// wheels, 1 the back; `to` 0: none, or this one's OWN car, `car` with `paint`, drawn by everyone hanging off it);
+    /// `ext` the lift run out (cm, 0–50), `wing` its arms set out (cm, 0–30). Relayed to everyone as `lift`: they draw
+    /// the lift so, and the car it's under is lifted in its own player's game. One lift a car.
+    Lift { state: u8, to: u32, end: u8, ext: u8, wing: u8, car: String, paint: String },
+    /// HANK (2026-12-12 — docs/PLAN_hank.md; the game's Hank.ts): this one called Hank, the garages' man, out in a
+    /// wrecker — their game drives him and tells it a few times a second: `state` 0 gone, 1 in the cab, 2 on foot, 3 at
+    /// work; the truck at (x z) heading `h` at `v` m/s, Hank on foot at (wx wz) facing `wh`. Relayed to the others as
+    /// `hank` (they draw him); the last kept for whoever joins.
+    Hank { state: u8, x: f32, z: f32, h: f32, v: f32, wx: f32, wz: f32, wh: f32 },
     /// KICK (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): player `sid` out of the session. In a session of
     /// your own (invite-only, friends) THE HOST's word does it; in a PUBLIC one it is a VOTE — each player's `kick`
     /// counts once, and more than half of the others (two at least) put them out. Out: let go, not let back in.
@@ -208,6 +219,18 @@ pub enum RopeState {
     None,
     Hand,
     Hooked,
+}
+
+/// A wrecker's lift as last told (proto `lift`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lift {
+    pub state: u8,
+    pub to: u32,
+    pub end: u8,
+    pub ext: u8,
+    pub wing: u8,
+    pub car: String,
+    pub paint: String,
 }
 
 /// A player's tow rope as last told (proto `rope`).
