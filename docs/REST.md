@@ -9,6 +9,10 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
 
+## 00000000000 · THE MONITOR: EVERY PLAYER'S FPS, 1 % LOW, COUNTRY; TWO PAGES ONLY (2026-12-13, night)
+
+- `/monitor` (players) and `/health` (server), both behind the admin sign-in — the only two pages from outside (Caddy: `/v1/status`, `/healthz` loopback only; `/status`, `/readyz`, the split APIs gone). Each game reports (`frontend/src/net/report.ts` → `POST /v1/report` → `backend/src/reports.rs`): frames (avg, 1 % low, p99), load times, quality, renderer, GPU, browser / OS, screen, mode, car, errors, the country from the time zone. Checked end to end: `frontend/scripts/harness/reportcheck.mjs` (a game against a local server, the page signed in). backend/README.md «The health page». DEPLOY THE SERVER FIRST (the game's reports 404 on an old one — harmless).
+
 ## 0000000000 · UNDER 20 MB, THE DEVELOPER'S TOOLS OFF IN PRODUCTION (2026-12-13, evening — committed with the wrecker, Hank, the wetlands)
 
 - **The download to `gameplayStart` 22.12 → 19.85 MB gzipped** (`cgdownload.mjs` on a `build:test` copy — it needs `?sdk=1`): the character's and the clip files' rotation keys as normalized shorts (`scripts/oth/animquant.mjs` — run it again after any Blender export of them; `Character.ts floats` reads both; 0.97 → 0.52 MB), the tyre loops MP3 (the loop trimmed past the encoder's silence — `Audio.ts loopOf`), the wind bed q1, the announcer's lines and the ambience beds 5 s after the sound begins. The plane loaded after the start was TRIED and dropped: its compile froze play 3.5–4 s (`_planelate.mjs`). Left: the first visit's title load (~16 s on the laptop: the map's preparation 8.6 s, the shaders 4.9 s), the box's slow route to India (Cloudflare 6–7 MB/s against it).

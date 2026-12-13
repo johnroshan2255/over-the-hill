@@ -8,6 +8,7 @@ pub mod health;
 pub mod http;
 pub mod map;
 pub mod proto;
+pub mod reports;
 pub mod sky;
 pub mod udp;
 pub mod stats;
@@ -86,6 +87,8 @@ pub struct App {
     /// The poses' UDP port (None: off — the WebSockets carry them).
     pub udp: Option<Arc<udp::Udp>>,
     pub health: Arc<health::Health>,
+    /// PLAYERS' GAMES (reports.rs): what each game reports — the monitor page.
+    pub reports: Arc<reports::Reports>,
 }
 
 pub struct Server {
@@ -125,7 +128,7 @@ pub async fn start(cfg: Config) -> anyhow::Result<Server> {
             }
         },
     };
-    let app = Arc::new(App { db: db::Db::open(&cfg.db)?, maps: Arc::new(map::Maps::new(cfg.maps)), hub: world::Hub::new(stats.clone()), stats, started: std::time::Instant::now(), draining: Default::default(), limits: cfg.limits.clone(), gate: Default::default(), udp, health: Arc::new(health::Health::new(cfg.health.clone())) });
+    let app = Arc::new(App { db: db::Db::open(&cfg.db)?, maps: Arc::new(map::Maps::new(cfg.maps)), hub: world::Hub::new(stats.clone()), stats, started: std::time::Instant::now(), draining: Default::default(), limits: cfg.limits.clone(), gate: Default::default(), udp, health: Arc::new(health::Health::new(cfg.health.clone())), reports: Arc::new(reports::Reports::new(reports_file(&cfg.db))) });
     let router = http::router(app.clone());
     // (TCP_NODELAY: a 60-byte pose frame goes now, not held ~40 ms by Nagle waiting for more)
     let listener = axum::serve::ListenerExt::tap_io(listener, |tcp: &mut tokio::net::TcpStream| {
@@ -169,7 +172,19 @@ pub async fn start(cfg: Config) -> anyhow::Result<Server> {
             }
         })
     };
-    let mut chores = vec![sweeper, roller, health::spawn(app.clone())];
+    // (the players' games written out a minute at most — reports.rs)
+    let saver = {
+        let r = app.reports.clone();
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(std::time::Duration::from_secs(60));
+            loop {
+                t.tick().await;
+                let r = r.clone();
+                let _ = tokio::task::spawn_blocking(move || r.save()).await;
+            }
+        })
+    };
+    let mut chores = vec![sweeper, roller, health::spawn(app.clone()), saver];
     // THE NIGHTLY COPY (docs/NEXT_coop.md §3): the database copied whole into `backups` once a day — at the start if
     // today's isn't there yet —, the copies older than `backup_keep` days dropped; and the rows of rooms closed more
     // than 30 days ago with them
@@ -277,5 +292,15 @@ impl Server {
             c.abort();
         }
         self.app.db.flush().await;
+        self.app.reports.save();
     }
+}
+
+/// The players' games' file: beside the database (none for one in memory).
+fn reports_file(db: &std::path::Path) -> Option<PathBuf> {
+    let name = db.file_name()?.to_str()?;
+    if name.starts_with(':') {
+        return None;
+    }
+    Some(db.with_file_name("reports.json"))
 }

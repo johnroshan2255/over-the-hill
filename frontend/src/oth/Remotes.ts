@@ -165,6 +165,8 @@ const SOLID_JUMP = 4
 
 export class Remotes {
   private readonly avatars = new Map<number, Avatar>()
+  /** (the game's report — net/report.ts) how many others are in */
+  get count(): number { return this.avatars.size }
   private readonly layer: HTMLDivElement
   private readonly s = { p: [0, 0, 0] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], speed: 0, kind: 0 as Kind }
   /** (scratch: a parked car's, a trailer's pose — one a frame each, not a new object per player per frame) */

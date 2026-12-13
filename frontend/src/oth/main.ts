@@ -78,6 +78,7 @@ import { SoloRace } from './SoloRace'
 import { Bench } from './Bench'
 import { PlaceMarks } from './PlaceMarks'
 import { gpuName } from '../rendering/quality/DeviceProfile'
+import { startReports } from '../net/report'
 import { PUSH_ON, TITLE_NAMES, remotePlane, type PlaneGone, type SeatHost } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
@@ -683,6 +684,8 @@ async function boot() {
   addEventListener('keydown', (e: KeyboardEvent) => { if (DEV_TOOLS && e.code === 'KeyB' && !e.repeat && !coop && !pause && !document.querySelector('.oh-front')) toast('Building needs a co-op world — CO-OP on the title screen', 3500) })
   // CO-OP: the session (null: playing alone), and what we are this frame for it — Coop.ts
   let coop: Coop | null = null
+  // THE GAME'S REPORT (net/report.ts → the server's /monitor): started at the title (or at play, without one)
+  const reports = () => startReports({ tier: tier.name, api: renderer.backend, gpu: gpuName() || 'unknown', context: () => ({ mode: behindTitle ? 'title' : coop ? 'coop' : 'solo', players: coop ? 1 + coop.remotes.count : undefined, car: car.id }) })
   // THE DAILY CRATE on the lake's island (dailyCrate.ts — docs/CRATE.md): ◆ 200 a day — solo, once a day for this player;
   // co-op, once a day for the room (the server's word), never twice a day for anyone
   const dailyCrate = new DailyCrate({
@@ -4786,6 +4789,7 @@ async function boot() {
       requestAnimationFrame(tick)
     })
     performance.mark('oth:warm-done')
+    reports()
     loadingStop()
     GFX.warm.onlyVisible = false
     GFX.warm.hiddenMs = null
@@ -5158,6 +5162,7 @@ async function boot() {
   })
   status.remove()
   performance.mark('oth:shown')
+  reports()
   dispatchEvent(new Event('overhill:started')) // (the title screen closes)
   // (the outland's part of the map painted from now on — Chart.farGo: not while the world was still building)
   playStarted = true

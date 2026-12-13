@@ -17,7 +17,14 @@ play.example.com {
 	#  on the loopback only — beyondtheridge.env)
 	# (the poses over UDP don't come through here: the browsers go straight to the server's UDP port — beyondtheridge.env
 	#  OVERHILL_UDP; the offer for it, POST /v1/worlds/{id}/rtc, does)
-	@server path /v1/* /health /healthz /readyz /api/health/* /status /monitor
+	# (TWO PAGES ONLY from outside — 2026-12-13, the user: "only 2 urls": /health (the server) and /monitor (the players),
+	#  both behind the admin sign-in; the figures' own APIs; the game's /v1/*. The probes — /v1/status, /healthz — kept
+	#  in: the deploy (btr-install), the load test and the harnesses ask the server on the loopback)
+	@inside path /v1/status /healthz /readyz /status
+	handle @inside {
+		respond 404
+	}
+	@server path /v1/* /health /api/health/* /monitor /api/monitor
 	handle @server {
 		reverse_proxy 127.0.0.1:5280 {
 			# (a world's socket stays open for hours: never cut for standing quiet; a draining restart is given its time)

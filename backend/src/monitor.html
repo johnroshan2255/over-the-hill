@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Beyond the Ridge — players</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0b0c; --panel: #151517; --line: #232326; --ink: #e9e6df; --dim: #9a968c; --amber: #f0a020; --ok: #5fb56a; --warn: #f0a020; --bad: #e2543f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 500 15px/1.35 "Barlow Condensed", "Arial Narrow", system-ui, sans-serif; letter-spacing: .03em; }
+  header { display: flex; align-items: center; gap: 18px; padding: 12px 18px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; flex-wrap: wrap; }
+  header h1 { font-size: 22px; margin: 0; text-transform: uppercase; letter-spacing: .06em; }
+  header h1 b { color: var(--amber); }
+  nav a { color: var(--dim); text-decoration: none; text-transform: uppercase; margin-right: 12px; padding: 4px 0; border-bottom: 2px solid transparent; }
+  nav a.on { color: var(--ink); border-color: var(--amber); }
+  #age { color: var(--dim); font-size: 13px; margin-left: auto; }
+  main { padding: 14px 18px 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  section { background: var(--panel); padding: 10px 12px 12px; min-width: 0; }
+  section.wide { grid-column: 1 / -1; overflow-x: auto; }
+  h2 { font-size: 13px; color: var(--dim); margin: 0 0 8px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .tiles div { background: #101012; padding: 8px 10px; }
+  .tiles span { display: block; color: var(--dim); font-size: 12px; text-transform: uppercase; }
+  .tiles b { font-size: 26px; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th { color: var(--dim); font-weight: 500; text-transform: uppercase; font-size: 12px; position: sticky; top: 0; background: var(--panel); }
+  th:first-child, td:first-child, td.l, th.l { text-align: left; }
+  tr.live td:first-child { box-shadow: inset 3px 0 var(--ok); }
+  tr.old td { color: var(--dim); }
+  tr.sess { cursor: pointer; }
+  tr.more td { white-space: normal; text-align: left; background: #101012; color: var(--dim); }
+  .good { color: var(--ok); } .meh { color: var(--warn); } .bad { color: var(--bad); }
+  .tag { font-size: 11px; padding: 0 5px; background: #26262a; color: var(--dim); text-transform: uppercase; }
+  .tag.cg { background: #6a3df0; color: #fff; } .tag.live { background: var(--ok); color: #0b0b0c; }
+  .none { color: var(--dim); font-size: 13px; }
+  canvas.sp { width: 90px; height: 22px; vertical-align: middle; background: #101012; }
+  .filters { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .filters button { background: #26262a; color: var(--dim); border: 0; padding: 3px 10px; font: inherit; text-transform: uppercase; cursor: pointer; }
+  .filters button.on { background: var(--amber); color: #0b0b0c; }
+  #login { max-width: 360px; margin: 12vh auto; background: var(--panel); padding: 22px; display: none; }
+  #login h2 { font-size: 16px; color: var(--ink); }
+  #login input { width: 100%; padding: 9px; background: #0b0b0c; color: var(--ink); border: 1px solid #333; font: inherit; margin: 8px 0; }
+  #login button { width: 100%; padding: 9px; background: var(--amber); color: #0b0b0c; border: 0; font: inherit; font-weight: 700; text-transform: uppercase; cursor: pointer; }
+  #login p { color: var(--dim); font-size: 13px; margin: 6px 0 0; }
+  #out { background: none; border: 0; color: var(--dim); font: inherit; text-transform: uppercase; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Beyond the Ridge <b>players</b></h1>
+  <nav><a href="/monitor" class="on">Players</a><a href="/health">Server health</a></nav>
+  <span id="age"></span>
+  <button id="out" hidden>Sign out</button>
+</header>
+<form id="login">
+  <h2>Sign in</h2>
+  <input id="tok" type="password" autocomplete="current-password" placeholder="admin token">
+  <button>Sign in</button>
+  <p id="lmsg">The players' games are for the server's admin.</p>
+</form>
+<main id="dash" hidden>
+  <section class="wide">
+    <h2>Now and the last 24 hours</h2>
+    <div class="tiles" id="tiles"></div>
+  </section>
+  <section><h2>Countries (24 h)</h2><table id="t_country"></table></section>
+  <section><h2>Where they play (24 h)</h2><table id="t_site"></table></section>
+  <section><h2>Renderer (24 h)</h2><table id="t_api"></table></section>
+  <section><h2>Quality (24 h)</h2><table id="t_tier"></table></section>
+  <section class="wide">
+    <h2>Games — newest first · a row opens its details</h2>
+    <div class="filters" id="filters"><button data-f="all" class="on">All</button><button data-f="live">Playing now</button><button data-f="cg">CrazyGames</button><button data-f="err">With errors</button><button data-f="slow">Under 30 fps</button></div>
+    <table id="t_games"></table>
+  </section>
+  <section><h2>Rooms now (co-op)</h2><div id="rooms"></div></section>
+  <section><h2>Players reported by others</h2><div id="flagged"></div></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const n0 = (v) => (v == null || !isFinite(v) || v <= 0 ? "—" : Math.round(v).toString());
+const s1 = (v) => (v == null || !isFinite(v) || v <= 0 ? "—" : `${v.toFixed(1)} s`);
+const fc = (v) => (!(v > 0) ? "" : v >= 55 ? "good" : v >= 30 ? "meh" : "bad");
+const flag = (cc) => (cc && cc.length === 2 ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 127397 + c.charCodeAt(0))) : "");
+const ago = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`);
+const dur = (s) => (!(s > 0) ? "—" : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+let data = null, filter = "all", open = new Set(), lastAt = 0;
+
+function tiles(g, d) {
+  const s = g.summary;
+  const t = [["Playing now", s.live_playing], ["Open now (incl. title)", s.live], ["Co-op players now", d.players], ["Games 24 h", s.sessions_24h], ["Played 24 h", s.played_24h], ["Median fps", n0(s.fps_median)], ["Median 1 % low", n0(s.low1_median)], ["Median load to title", s1(s.load_title_median)], ["Median PLAY to driving", s1(s.load_play_median)], ["Countries", s.countries], ["Games with errors", s.with_errors]];
+  $("tiles").innerHTML = t.map(([k, v]) => `<div><span>${k}</span><b>${esc(v ?? "—")}</b></div>`).join("");
+}
+function small(id, rows, head) {
+  $(id).innerHTML = rows.length ? `<tr><th>${head}</th><th>games</th><th>median fps</th></tr>` + rows.slice(0, 12).map((r) => `<tr><td>${esc(r.k)}</td><td>${r.n}</td><td class="${fc(r.fps)}">${n0(r.fps)}</td></tr>`).join("") : `<tr><td class="none">none yet</td></tr>`;
+}
+function spark(c, series) {
+  const x = c.getContext("2d"), w = (c.width = 90), h = (c.height = 22);
+  x.fillStyle = "#101012"; x.fillRect(0, 0, w, h);
+  if (!series || series.length < 2) return;
+  const max = Math.max(60, ...series.map((p) => p[0]));
+  for (const [i, col] of [[1, "#e2543f"], [0, "#5fb56a"]]) {
+    x.strokeStyle = col; x.lineWidth = 1.2; x.beginPath();
+    series.forEach((p, k) => { const px = (k / (series.length - 1)) * (w - 2) + 1, py = h - 1 - (p[i] / max) * (h - 2); k ? x.lineTo(px, py) : x.moveTo(px, py); });
+    x.stroke();
+  }
+}
+function games(list) {
+  const f = list.filter((g) => filter === "all" || (filter === "live" && g.live) || (filter === "cg" && /crazygames/.test(g.site)) || (filter === "err" && g.errors > 0) || (filter === "slow" && g.fps_avg > 0 && g.fps_avg < 30));
+  if (!f.length) { $("t_games").innerHTML = `<tr><td class="none">no games${filter === "all" ? " reported yet — they appear as soon as someone opens the game" : " like that"}</td></tr>`; return; }
+  const head = `<tr><th class="l">seen</th><th class="l">country</th><th class="l">site</th><th class="l">mode</th><th>fps now</th><th>1 % low</th><th>avg fps</th><th>worst 1 %</th><th>frames</th><th>title load</th><th>PLAY</th><th>played</th><th class="l">quality</th><th class="l">GPU</th><th class="l">browser · OS</th><th>screen</th><th>errors</th></tr>`;
+  const rows = f.map((g) => {
+    const cls = `sess ${g.live ? "live" : g.ago_s > 3600 ? "old" : ""}`;
+    const site = /crazygames/.test(g.site) ? `<span class="tag cg">CrazyGames</span>` : `<span class="tag">${esc(g.site || "—")}</span>`;
+    const mode = g.mode === "coop" ? `co-op${g.room_players ? ` · ${g.room_players}` : ""}` : g.mode || "—";
+    const main = `<tr class="${cls}" data-sid="${esc(g.sid)}"><td>${g.live ? '<span class="tag live">live</span> ' : ""}${ago(g.ago_s)} ago</td><td class="l" title="${esc(g.tz)} · ${esc(g.lang)}">${flag(g.cc)} ${esc(g.country || "—")}</td><td class="l">${site}</td><td class="l">${esc(mode)}${g.car ? ` <span class="tag">${esc(g.car)}</span>` : ""}</td>` +
+      `<td class="${fc(g.fps)}">${n0(g.fps)}</td><td class="${fc(g.low1)}">${n0(g.low1)}</td><td class="${fc(g.fps_avg)}">${n0(g.fps_avg)}</td><td class="${fc(g.low1_min)}">${n0(g.low1_min)}</td><td><canvas class="sp" data-sp="${esc(g.sid)}"></canvas></td>` +
+      `<td>${s1(g.load_title)}</td><td>${s1(g.load_play)}</td><td>${dur(g.played_s)}</td><td class="l">${esc(g.tier || "—")} · ${esc(g.api || "—")}</td><td class="l" title="${esc(g.gpu)}">${esc((g.gpu || "—").slice(0, 34))}</td><td class="l">${esc(g.browser || "—")} · ${esc(g.os || "—")}${g.device ? ` <span class="tag">${esc(g.device)}</span>` : ""}</td><td>${esc(g.screen || "—")}</td><td class="${g.errors ? "bad" : ""}">${g.errors || ""}</td></tr>`;
+    const more = open.has(g.sid) ? `<tr class="more"><td colspan="17">session ${esc(g.sid)} · first seen ${new Date(g.first).toLocaleString()} · last ${new Date(g.last).toLocaleString()} · ${g.reports} reports · time zone ${esc(g.tz || "—")} · language ${esc(g.lang || "—")} · RAM ${g.mem_gb ? esc(g.mem_gb) + " GB" : "—"} · ${g.cores || "—"} cores · frame time p99 ${g.p99_ms ? g.p99_ms.toFixed(1) + " ms" : "—"} · build ${esc(g.build || "—")}${g.ended ? " · closed" : ""}<br>GPU: ${esc(g.gpu || "—")}${g.last_errors?.length ? "<br>errors:<br>" + g.last_errors.map((e) => "· " + esc(e)).join("<br>") : ""}</td></tr>` : "";
+    return main + more;
+  });
+  $("t_games").innerHTML = head + rows.join("");
+  for (const c of document.querySelectorAll("canvas[data-sp]")) spark(c, f.find((g) => g.sid === c.dataset.sp)?.series);
+}
+function rooms(d) {
+  const s = d.room_sizes || [];
+  $("rooms").innerHTML = s.length ? `<table><tr><th>room</th><th>players (of ${d.room_size})</th></tr>${s.map((n, i) => `<tr><td>${i + 1}</td><td>${n}</td></tr>`).join("")}</table>` : `<p class="none">nobody in a co-op room now · ${d.worlds_loaded} worlds loaded · server up ${dur(d.uptime_s)}</p>`;
+}
+function flagged(d) {
+  const r = Array.isArray(d.flagged) ? d.flagged : d.flagged?.reports || [];
+  $("flagged").innerHTML = r.length ? `<table><tr><th class="l">player</th><th class="l">why</th><th>by</th></tr>${r.slice(0, 20).map((x) => `<tr><td class="l">${esc(x.name ?? x.player ?? "")}</td><td class="l">${esc(x.why ?? x.reason ?? "")}</td><td>${esc(x.reporters ?? "")}</td></tr>`).join("")}</table>` : `<p class="none">none</p>`;
+}
+function render(d) {
+  data = d; lastAt = Date.now();
+  tiles(d.games, d);
+  small("t_country", d.games.by_country, "country"); small("t_site", d.games.by_site, "site"); small("t_api", d.games.by_api, "renderer"); small("t_tier", d.games.by_tier, "quality");
+  games(d.games.sessions); rooms(d); flagged(d);
+}
+$("filters").addEventListener("click", (e) => { const f = e.target.dataset?.f; if (!f) return; filter = f; for (const b of $("filters").children) b.classList.toggle("on", b.dataset.f === f); if (data) games(data.games.sessions); });
+$("t_games").addEventListener("click", (e) => { const tr = e.target.closest("tr.sess"); if (!tr) return; const sid = tr.dataset.sid; open.has(sid) ? open.delete(sid) : open.add(sid); if (data) games(data.games.sessions); });
+async function pull() {
+  const r = await fetch("/api/monitor", { credentials: "same-origin", cache: "no-store" });
+  if (r.ok) { render(await r.json()); return true; }
+  return r.status;
+}
+async function probe() {
+  const r = await pull();
+  if (r === true) {
+    $("login").style.display = "none"; $("dash").hidden = false; $("out").hidden = false;
+    setInterval(pull, 5000);
+    setInterval(() => { if (lastAt) $("age").textContent = `updated ${Math.round((Date.now() - lastAt) / 1000)} s ago`; }, 1000);
+    return;
+  }
+  $("login").style.display = "block";
+  if (r === 404) { $("lmsg").textContent = "No admin token is set on the server (OVERHILL_ADMIN) — this page is off."; $("tok").disabled = true; }
+}
+$("login").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await fetch("/api/health/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: $("tok").value }), credentials: "same-origin" });
+  if (r.ok) { $("tok").value = ""; probe(); } else { $("lmsg").textContent = "Wrong token."; }
+});
+$("out").addEventListener("click", async () => { await fetch("/api/health/logout", { method: "POST", credentials: "same-origin" }); location.reload(); });
+probe();
+</script>
+</body>
+</html>

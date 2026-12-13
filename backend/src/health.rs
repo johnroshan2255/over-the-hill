@@ -1,6 +1,6 @@
 //! THE SERVER'S HEALTH (2026-12-13 — the user's spec «16. Real-Time Server Health Monitoring»): the box, this process,
 //! the HTTP requests, the network, the database and the game's rooms, at `/health` (a page for a person, behind the
-//! admin token) and `/api/health/*` (the same as JSON, and a live stream); `/healthz` and `/readyz` for machines.
+//! admin token) and `/api/health/*` (the same as JSON, and a live stream); `/healthz` for the deploy (the box only — Caddy keeps it in).
 //!
 //! HOW IT STAYS CHEAP: one task samples everything (`spawn`): the quick measures every 5 s (CPU, memory, network, disk
 //! I/O, the requests), the slow ones every 30 s (disk space, processes, the database, the services) — files under
@@ -293,7 +293,7 @@ fn method_name(m: &axum::http::Method) -> &'static str {
 
 /// The monitoring's own routes (kept apart from the game's).
 fn is_monitor(route: &str) -> bool {
-    route.starts_with("/health") || route.starts_with("/api/health") || matches!(route, "/healthz" | "/readyz" | "/monitor" | "/status" | "/v1/status")
+    route.starts_with("/health") || route.starts_with("/api/health") || matches!(route, "/healthz" | "/monitor" | "/api/monitor" | "/v1/status")
 }
 
 impl HttpMeter {
@@ -1265,9 +1265,6 @@ pub async fn healthz() -> &'static str {
     "ok"
 }
 
-pub async fn readyz(State(app): State<Shared>) -> Response {
-    if !app.draining.load(Relaxed) && app.health.db_ok.load(Relaxed) { (StatusCode::OK, "ready").into_response() } else { (StatusCode::SERVICE_UNAVAILABLE, "not ready").into_response() }
-}
 
 fn snap(app: &Shared) -> Arc<Value> {
     app.health.snap.read().unwrap().clone()
@@ -1285,21 +1282,6 @@ fn pick(app: &Shared, keys: &[&str]) -> Json<Value> {
 
 pub async fn api_system(State(app): State<Shared>, _: HealthAdmin) -> Json<Value> {
     pick(&app, &["status", "overview", "cpu", "memory", "disk", "warnings", "monitor"])
-}
-pub async fn api_requests(State(app): State<Shared>, _: HealthAdmin) -> Json<Value> {
-    pick(&app, &["requests"])
-}
-pub async fn api_network(State(app): State<Shared>, _: HealthAdmin) -> Json<Value> {
-    pick(&app, &["network"])
-}
-pub async fn api_database(State(app): State<Shared>, _: HealthAdmin) -> Json<Value> {
-    pick(&app, &["database", "telemetry"])
-}
-pub async fn api_processes(State(app): State<Shared>, _: HealthAdmin) -> Json<Value> {
-    pick(&app, &["processes", "services"])
-}
-pub async fn api_game(State(app): State<Shared>, _: HealthAdmin) -> Json<Value> {
-    pick(&app, &["game", "telemetry"])
 }
 
 #[derive(Deserialize)]

@@ -73,7 +73,7 @@ A player's rooms are read by the index `members_player` (2026-12-11): at 300 000
 | | | |
 |---|---|---|
 | `GET /health` | | `ok` |
-| `GET /status`, `GET /v1/status` | | THE HEALTH PAGE and its JSON: players, rooms, sockets, the last whole minute's waits (a message for its room, a room's tick behind its 50 ms, the tick's work — p50 / p99 / max) and traffic, the totals (joins, rooms closed, frames dropped, flooders, requests refused), `draining`, the `pid` |
+| `GET /v1/status` | | (on the loopback only since 2026-12-13 — Caddy answers 404 from outside: the deploy, the load test, the harnesses) the server's JSON: players, rooms, sockets, the last whole minute's waits (a message for its room, a room's tick behind its 50 ms, the tick's work — p50 / p99 / max) and traffic, the totals (joins, rooms closed, frames dropped, flooders, requests refused), `draining`, the `pid` |
 | `POST /v1/players` | `{ name }` | → `{ id, name, token }` — keep the token (localStorage); there are no passwords yet. A name with a word a public game can't show (`filter.rs`) comes back as one of ours ("Ranger 4821"). `429` over `OVERHILL_SIGNUPS_PER_MIN` |
 | `GET /v1/me`, `PATCH /v1/me` | `{ name }` | |
 | `GET / PUT /v1/saves/:player` | `save.ts`' `Progress` | your own only; ≤ 64 KB, an object with `v` |
@@ -298,10 +298,20 @@ keep only when worlds spread over several machines.
 
 `/health` — the box, the process, the requests, the network, SQLite and the rooms, live (Server-Sent Events), with
 CPU / RAM / requests / p95 graphs over 1 h · 24 h · 7 d and warnings that need a sustained breach. The page holds no
-figures: they come from `/api/health/{system,requests,network,database,processes,game-server,history,stream}`, behind
+figures: they come from `/api/health/{system,history,stream}`, behind
 the admin token (`OVERHILL_ADMIN` — `Authorization: Bearer`, or the page's sign-in, which sets an HttpOnly cookie
-holding a hash of it: it never opens `/v1/admin/*`). `/healthz` (liveness, `ok`) and `/readyz` (not draining and
-the database answering) are public and say nothing else; `/monitor` is the players' page (`/status`).
+holding a hash of it: it never opens `/v1/admin/*`). `/healthz` (liveness, `ok`) is for the deploy, on the loopback only.
+
+**TWO PAGES ONLY from outside (2026-12-13 — the user: "only 2 urls")**: `/health` (the server) and `/monitor` (the
+players), both behind the same sign-in; `/status`, `/readyz` and the split `/api/health/*` APIs removed, `/v1/status` and
+`/healthz` kept in by Caddy. **`/monitor` — PLAYERS' GAMES** (`src/reports.rs`, `src/monitor.html`, `GET /api/monitor`):
+each game posts `POST /v1/report` (the game's `net/report.ts` — plain-text JSON, no preflight, so from CrazyGames' frame
+too; ≤ 8 KB, 120 a minute an address): at the title, a minute at a time in play, as the tab closes — frames (average,
+1 % low, p99 frame time), the load's times, quality, renderer, GPU, browser / OS / device, screen, RAM, cores, solo /
+co-op and the car, errors, the time zone and language → the COUNTRY (`src/tz.tab`, from tzdata; no address looked up or
+kept). The newest 2 000 sessions in memory, written to `reports.json` beside the database a minute at most. The page:
+now / 24 h tiles, countries / sites / renderers / qualities, every game (filters: playing now, CrazyGames, errors,
+under 30 fps; a row opens its details), the co-op rooms, the players reported by others.
 
 One task samples (5 s: `/proc` CPU, memory, disk I/O, network, sockets; 30 s: statvfs, the process walk, the
 database's probe and its rowid counts, the services by their port); the result is one snapshot handed to every

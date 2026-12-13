@@ -1,0 +1,112 @@
+/**
+ * THE GAME'S REPORT (2026-12-13 — the user: "a monitor which will give users' details — fps, 1 % low, country /
+ * location and all — the same must work on CrazyGames"): a small anonymous note to the server's `POST /v1/report`
+ * (backend/src/reports.rs → the /monitor page): once at the title (how long the load took), then a minute at a time
+ * while the page is shown, and as it closes. What it holds: the frames (the average, the 1 % low, the 99th frame time —
+ * the browser's own frames, what the player sees), the load's times, the quality, the renderer, the GPU, the browser
+ * and system, the screen, the time zone and language (the server turns them into a country — no address is looked up
+ * or kept), solo / co-op, the car, the errors the page threw. A random id a page load — nothing that names the player.
+ *
+ * Sent with sendBeacon as plain text (no preflight: it goes from CrazyGames' frame to our server as from our own page);
+ * a failure is ignored. ?report=0 (a developer's URL — devtools.ts): none sent.
+ */
+import { SERVER } from './api'
+import { urlParams } from '../devtools'
+import { platform } from '../platform'
+
+export interface ReportContext {
+  /** 'title' till PLAY, then 'solo' / 'coop' */
+  mode: string
+  players?: number
+  car?: string
+}
+
+const SID = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
+const URL_ = `${SERVER}/v1/report`
+let fixed: Record<string, unknown> = {}
+let ctx: () => ReportContext = () => ({ mode: 'title' })
+let started = false
+// the frames since the last report (ms between the browser's frames, while the page is shown)
+let frames: number[] = []
+let since = 0, last = 0
+const errors: string[] = []
+let errorCount = 0
+
+function browserOs(): { browser: string; os: string; device: string } {
+  const ua = navigator.userAgent
+  const m = (re: RegExp) => ua.match(re)?.[1]
+  const browser = /Edg\//.test(ua) ? `Edge ${m(/Edg\/(\d+)/)}` : /OPR\//.test(ua) ? `Opera ${m(/OPR\/(\d+)/)}` : /SamsungBrowser/.test(ua) ? `Samsung ${m(/SamsungBrowser\/(\d+)/)}` : /Firefox\//.test(ua) ? `Firefox ${m(/Firefox\/(\d+)/)}` : /Chrome\//.test(ua) ? `Chrome ${m(/Chrome\/(\d+)/)}` : /Safari\//.test(ua) ? `Safari ${m(/Version\/(\d+)/) ?? ''}` : 'other'
+  const os = /CrOS/.test(ua) ? 'ChromeOS' : /Android/.test(ua) ? `Android ${m(/Android (\d+)/) ?? ''}` : /iPhone|iPad|iPod/.test(ua) ? `iOS ${m(/OS (\d+)_/) ?? ''}` : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? (navigator.maxTouchPoints > 1 ? 'iPadOS' : 'macOS') : /Linux/.test(ua) ? 'Linux' : 'other'
+  const device = platform.device ?? (/Mobi|Android|iPhone|iPod/.test(ua) ? 'mobile' : /iPad|Tablet/.test(ua) || (os === 'iPadOS') ? 'tablet' : 'desktop')
+  return { browser: browser.trim(), os: os.trim(), device }
+}
+
+function site(): string {
+  if (platform.env === 'crazygames' || /crazygames/.test(document.referrer)) return 'crazygames'
+  return location.hostname || 'file'
+}
+
+const markAt = (name: string): number => performance.getEntriesByName(name)[0]?.startTime ?? 0
+
+function send(extra: Record<string, unknown> = {}): void {
+  const body: Record<string, unknown> = { sid: SID, ...fixed, ...ctx(), ...extra }
+  // this stretch's frames
+  const now = performance.now()
+  if (frames.length > 30) {
+    const secs = (now - since) / 1000
+    const sorted = frames.slice().sort((a, b) => b - a)
+    const worst = sorted.slice(0, Math.max(1, Math.floor(sorted.length / 100)))
+    const mean = worst.reduce((a, b) => a + b, 0) / worst.length
+    body.secs = Math.round(secs)
+    body.fps = Math.round((frames.length / frames.reduce((a, b) => a + b, 0)) * 1000 * 10) / 10
+    body.low1 = Math.round((1000 / mean) * 10) / 10
+    body.p99 = Math.round(sorted[Math.floor(sorted.length / 100)] * 10) / 10
+  }
+  frames = []
+  since = now
+  const title = markAt('oth:warm-done'), play = markAt('oth:play'), shown = markAt('oth:shown')
+  if (title) body.loadTitle = Math.round(title / 100) / 10
+  if (play && shown) body.loadPlay = Math.round((shown - play) / 100) / 10
+  if (errorCount) { body.errors = errorCount; body.errorList = errors.splice(0, 3) }
+  errorCount = 0
+  errors.length = 0
+  const json = JSON.stringify(body)
+  try {
+    if (!navigator.sendBeacon?.(URL_, new Blob([json], { type: 'text/plain' }))) void fetch(URL_, { method: 'POST', body: json, mode: 'no-cors', keepalive: true }).catch(() => {})
+  } catch { /* (never the game's problem) */ }
+}
+
+/** Starts the reports (main.ts, once the renderer and the quality are known): `context` is asked at each report. */
+export function startReports(o: { tier: string; api: string; gpu: string; context: () => ReportContext }): void {
+  if (started || urlParams().get('report') === '0') return
+  started = true
+  ctx = o.context
+  const nav = navigator as Navigator & { deviceMemory?: number }
+  let tz = ''
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '' } catch { /* (none) */ }
+  fixed = {
+    ...browserOs(), site: site(), tier: o.tier, api: o.api, gpu: o.gpu.slice(0, 96),
+    screen: `${screen.width}x${screen.height}@${Math.round(devicePixelRatio * 100) / 100}`,
+    mem: nav.deviceMemory ?? 0, cores: nav.hardwareConcurrency ?? 0, tz, lang: navigator.language ?? '',
+    build: (document.querySelector('script[type=module][src*="assets/"]') as HTMLScriptElement | null)?.src.match(/-([\w-]{6,})\.js/)?.[1] ?? 'dev',
+  }
+  addEventListener('error', (e) => { errorCount++; if (errors.length < 3) errors.push(`${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno}`) })
+  addEventListener('unhandledrejection', (e) => { errorCount++; if (errors.length < 3) errors.push(`promise: ${String((e.reason as Error)?.message ?? e.reason).slice(0, 180)}`) })
+  // the browser's frames, while shown (a hidden tab's frames are not the game's)
+  since = last = performance.now()
+  const tick = (t: number) => {
+    if (document.visibilityState === 'visible') {
+      const d = t - last
+      if (d > 0 && d < 5000) frames.push(d)
+    }
+    last = t
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+  document.addEventListener('visibilitychange', () => { last = performance.now(); if (document.visibilityState === 'hidden') send() })
+  addEventListener('pagehide', () => send({ end: true }))
+  // the first at once (the title's load), then each minute; the first in play after 20 s
+  send()
+  addEventListener('overhill:started', () => { frames = []; since = performance.now(); setTimeout(() => send(), 20_000) }, { once: true })
+  setInterval(() => { if (document.visibilityState === 'visible') send() }, 60_000)
+}

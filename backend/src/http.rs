@@ -207,19 +207,17 @@ pub fn router(app: Shared) -> Router {
         // admin token; the liveness and readiness probes for machines; /monitor the players' page by another name
         .route("/health", get(health::page))
         .route("/healthz", get(health::healthz))
-        .route("/readyz", get(health::readyz))
         .route("/api/health/login", post(health::login))
         .route("/api/health/logout", post(health::logout))
         .route("/api/health/system", get(health::api_system))
-        .route("/api/health/requests", get(health::api_requests))
-        .route("/api/health/network", get(health::api_network))
-        .route("/api/health/database", get(health::api_database))
-        .route("/api/health/processes", get(health::api_processes))
-        .route("/api/health/game-server", get(health::api_game))
         .route("/api/health/history", get(health::api_history))
         .route("/api/health/stream", get(health::api_stream))
-        .route("/monitor", get(status_page))
-        .route("/status", get(status_page))
+        // THE MONITOR (2026-12-13 — the user: "only 2 urls": /health and /monitor): the page for anyone (no figures in it),
+        // the players' games and the rooms behind the admin token; each game's report in (reports.rs — plain text, no
+        // preflight: from CrazyGames' frame as from our own page)
+        .route("/monitor", get(monitor_page))
+        .route("/api/monitor", get(monitor_api))
+        .route("/v1/report", post(report).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)))
         .route("/v1/status", get(status))
         .route("/v1/catalog", get(|| async { Json(catalog::catalog_json()) }))
         .route("/v1/players", post(create_player))
@@ -865,9 +863,28 @@ async fn admin_event(State(app): State<Shared>, _: Admin, Json(b): Json<EventBod
     Ok(Json(json!({ "world": b.world, "in": b.r#in, "drop": b.drop })))
 }
 
-/// THE HEALTH PAGE (`GET /status`): the same, for a person — refreshed every 5 s.
-async fn status_page() -> axum::response::Html<&'static str> {
-    axum::response::Html(include_str!("status.html"))
+/// THE MONITOR PAGE (`GET /monitor`): the players' games and the rooms, for a person (its figures behind the sign-in).
+async fn monitor_page() -> axum::response::Html<&'static str> {
+    axum::response::Html(include_str!("monitor.html"))
+}
+
+/// The monitor's figures: the rooms now, the players' games (reports.rs), the players' reports of each other.
+async fn monitor_api(State(app): State<Shared>, _: health::HealthAdmin) -> Json<Value> {
+    let (rooms, players, loaded) = app.hub.counts().await;
+    let sizes = app.hub.room_sizes().await;
+    let flagged = app.db.reports(50).await.unwrap_or(Value::Null);
+    let r = app.reports.clone();
+    let games = tokio::task::spawn_blocking(move || r.view(400)).await.unwrap_or(Value::Null);
+    Json(json!({ "rooms": rooms, "players": players, "room_size": MAX_ROOM, "worlds_loaded": loaded, "room_sizes": sizes, "uptime_s": app.started.elapsed().as_secs(), "version": env!("CARGO_PKG_VERSION"), "games": games, "flagged": flagged }))
+}
+
+/// A GAME'S REPORT (reports.rs): 204, or 400 / 429.
+async fn report(State(app): State<Shared>, Caller(ip): Caller, body: axum::body::Bytes) -> StatusCode {
+    match app.reports.take(ip, &String::from_utf8_lossy(&body)) {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err("too many") => StatusCode::TOO_MANY_REQUESTS,
+        Err(_) => StatusCode::BAD_REQUEST,
+    }
 }
 
 #[cfg(test)]
