@@ -73,6 +73,7 @@ pub fn country(zone: &str, lang: &str) -> (String, String) {
 
 /// One game, from its first report to its last.
 #[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
 pub struct Session {
     pub sid: String,
     pub first: u64,
@@ -114,6 +115,10 @@ pub struct Session {
     pub cores: u32,
     pub errors: u32,
     pub last_errors: Vec<String>,
+    /// FREEZES (2026-12-14 — the user: "144 to 2 fps" once, not found again): frames over 250 ms, and the last few told —
+    /// how long, where the player was, how fast, what ran in it (the game's report.ts)
+    pub stalls: u32,
+    pub last_stalls: Vec<String>,
     pub build: String,
     pub ended: bool,
 }
@@ -249,6 +254,19 @@ impl Reports {
                 }
             }
         }
+        let st = f(&v, "stalls", 0.0, 1e6) as u32;
+        if st > 0 {
+            x.stalls = x.stalls.saturating_add(st);
+            if let Some(list) = v.get("stallList").and_then(Value::as_array) {
+                for e in list.iter().filter_map(Value::as_str).take(3) {
+                    x.last_stalls.push(e.chars().filter(|c| !c.is_control()).take(300).collect());
+                }
+                let n = x.last_stalls.len();
+                if n > 8 {
+                    x.last_stalls.drain(..n - 8);
+                }
+            }
+        }
         if v.get("end").and_then(Value::as_bool) == Some(true) {
             x.ended = true;
         }
@@ -372,6 +390,11 @@ mod tests {
         assert_eq!(s["played_s"], 120);
         assert_eq!(s["errors"], 1);
         assert_eq!(s["last_errors"][0], "boom");
+        r.take(ip, r#"{"sid":"abcdef123456","mode":"solo","stalls":2,"stallList":["812 ms at (10, 20) 98 km/h"]}"#).unwrap();
+        let v = r.view(10);
+        let s = &v["sessions"][0];
+        assert_eq!(s["stalls"], 2);
+        assert_eq!(s["last_stalls"][0], "812 ms at (10, 20) 98 km/h");
         assert!(s["live"].as_bool().unwrap());
         assert_eq!(v["summary"]["sessions_24h"], 1);
         assert!(r.take(ip, "nope").is_err());

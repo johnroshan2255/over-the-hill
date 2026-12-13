@@ -41,6 +41,19 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
   counted; `EXTRA=&netjit=120&netloss=0.05` — the developer's bad Wi-Fi, `?netjit` / `?netloss`, ignored in production). Played in the
   user's Chrome as a passenger (`_driver.mjs` the driver): 143 fps, no holds, UDP live throughout.
 - **The server's health:** status ok, CPU ≤ 12 %, RAM 17 % (the server 64 MB, Caddy 55 MB, the rest the OS); one "let go: flooding".
+- **Wetland water IN THE RIVER** (the user's picture, later that day: a second, darker, square-edged water under the river's,
+  over a road — "never do that"): the wetlands kept off the RIVER, its run past the box and the STREAMS (dry to 1.6 × the
+  half width + 36 m — their water is drawn to 1.6 × + 6), the falls' basins and the hidden pools (`mapPrep.wetlands` keep;
+  `?wetriver=0` as it was). `wetriver.mjs`: as it was, 111 river points in 20 places had a wetland on or within 20 m;
+  now 0.
+- **"144 to 2 fps" coming fast to that water — NOT FOUND:** driven at ~100 km/h past and into the old wetlands
+  (`drivetour.mjs WAYS=35,1,5,16,0,61,62,64 SPEED=28 QS=wetriver=0` — 9.7 km, worst 61 ms; `wetplunge.mjs` — off the land
+  into wetland pools and at the river, worst 16 ms), the first 20 s of play on a cold browser (worst 28 ms). WebGL 2's
+  shader compiles taken off the thread (KHR_parallel_shader_compile) were tried and are WORSE (a 257–347 ms frame in every
+  run, none without) — not kept. So THE FREEZE RECORDER: every frame over 250 ms in play (`net/report.ts`: how long, where —
+  `main.ts where` —, the speed, a wetland / water under it, and what ran — the browser's long-animation-frame) into the
+  report, kept by the server (`reports.rs` `stalls` / `last_stalls`) and shown on /monitor (a FREEZES column, the list
+  under a session). The next one says what it was.
 - Tests: `npm test`, `tsc`, `cargo test` (flow.rs' three fail on Windows before and after — no maps there; Linux CI runs them).
 
 ## 000000000000 · THE DAMAGE CALL, NO BROWSER ZOOM (2026-12-13, night)

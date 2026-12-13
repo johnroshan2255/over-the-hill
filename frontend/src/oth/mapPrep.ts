@@ -1059,7 +1059,7 @@ export function carveWetlands(meta: MapMeta, innerRaw: Uint16Array, innerH: Floa
  * wet, not a pond). Into the box's mud (R — the brown marsh and mud holes it held are gone) and the world grid's A (the
  * outland's — signed with its dryness, WET_A). Once at load (the worker; kept with the preparation), nothing a frame.
  */
-export function wetlands(meta: MapMeta, farH: Float32Array, innerH: Float32Array, mask: Uint8Array, mud: Uint8Array, odry: Uint8Array | undefined, orock: Uint8Array, road: PreparedMap['road'], fields: PreparedMap['fields'], share = 0.75, lap: (what: string) => void = () => {}): void {
+export function wetlands(meta: MapMeta, farH: Float32Array, innerH: Float32Array, mask: Uint8Array, mud: Uint8Array, odry: Uint8Array | undefined, orock: Uint8Array, road: PreparedMap['road'], fields: PreparedMap['fields'], share = 0.75, lap: (what: string) => void = () => {}, rivers = true): void {
   const F = meta.far, fn = F.n, m = (fn + 1) >> 1, st = 2 * F.step, M = m * m
   const ih = meta.inner.origin + (meta.inner.n - 1) * meta.inner.step, play = meta.outland?.play ?? ih
   const cl = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
@@ -1090,6 +1090,16 @@ export function wetlands(meta: MapMeta, farH: Float32Array, innerH: Float32Array
       return out
     }),
     ...(meta.outland?.lakes ?? []).map((l) => [l.x, l.z, l.r + 50] as [number, number, number]),
+    // (2026-12-14 — the user's picture: a wetland's sheet lay IN THE RIVER, a second, darker water under it, square-edged:
+    //  "never do that"): the RIVER, its run on past the box, the STREAMS — their water drawn out to 1.6 × the half width + 6 m
+    //  (MapData.waterLevel) — kept dry 30 m past that, and the falls' basins and the hidden pools as the lakes; ?wetriver=0 as it was
+    ...[meta.water.river, meta.water.riverOut, ...(meta.water.streams ?? [])].filter((R) => R && rivers).flatMap((R) => {
+      const out: [number, number, number][] = []
+      for (let i = 0; i < R!.x.length; i++) out.push([R!.x[i], R!.z[i], R!.hw[i] * 1.6 + 36])
+      return out
+    }),
+    ...(rivers ? meta.water.falls ?? [] : []).flatMap((q) => [[q.x, q.z, q.hw * 2 + 60], [q.bx, q.bz, q.hw * 2 + 60]] as [number, number, number][]),
+    ...(rivers ? meta.hidden ?? [] : []).filter((h) => h.pool).map((h) => [h.pool!.cx, h.pool!.cz, Math.max(h.pool!.rx, h.pool!.rz) + 50] as [number, number, number]),
   ]
   const W = meta.water
   // (each lake / pond: its turn worked out once; R2 — past it, never near)
@@ -2385,7 +2395,7 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; wet?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; wet?: boolean; wetriver?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
   const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
   if (useKept) warmKept()
   const metaText = await (await fetch(`${base}/meta.json`)).text()
@@ -2496,7 +2506,7 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   // THE WETLANDS (docs/PLAN_wetland.md): into the box's mud and the world grid's A — before the normals carry it; ?wet=0 the A/B
   let wetSheets: WetSheet[] = [], wetLvBox: WetLv = WET_LV_NONE, wetLvFar: WetLv = WET_LV_NONE
   if (o.wet !== false) {
-    wetlands(meta, farH, innerH, mask, mud, odry, orock, road, fields, 0.75, lap)
+    wetlands(meta, farH, innerH, mask, mud, odry, orock, road, fields, 0.75, lap, o.wetriver !== false)
     // (… their pools DUG, and the water in them — before the normals, the water's owner, the pyramid)
     ;({ sheets: wetSheets, lvBox: wetLvBox, lvFar: wetLvFar } = carveWetlands(meta, innerRaw, innerH, farRaw, farH, mud, odry, road, fields, lap))
     lap('wet:dig')

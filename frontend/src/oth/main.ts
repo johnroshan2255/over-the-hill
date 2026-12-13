@@ -685,7 +685,9 @@ async function boot() {
   // CO-OP: the session (null: playing alone), and what we are this frame for it — Coop.ts
   let coop: Coop | null = null
   // THE GAME'S REPORT (net/report.ts → the server's /monitor): started at the title (or at play, without one)
-  const reports = () => startReports({ tier: tier.name, api: renderer.backend, gpu: gpuName() || 'unknown', context: () => ({ mode: behindTitle ? 'title' : coop ? 'coop' : 'solo', players: coop ? 1 + coop.remotes.count : undefined, car: car.id }) })
+  const reports = () => startReports({ tier: tier.name, api: renderer.backend, gpu: gpuName() || 'unknown', context: () => ({ mode: behindTitle ? 'title' : coop ? 'coop' : 'solo', players: coop ? 1 + coop.remotes.count : undefined, car: car.id }),
+    // (a FREEZE's where — report.ts: the place, the speed, on foot / in the car, a wetland's water or a river under it, a cut)
+    where: () => { const p = onFoot ? hero.pos : car.pos, m = world.map; return `(${Math.round(p.x)}, ${Math.round(p.z)}) ${onFoot ? 'on foot' : Math.round(Math.abs(car.speedKmh ?? 0)) + ' km/h'}${m && m.wetLevel(p.x, p.z, -0.5) !== null ? ' · wetland' : ''}${m && m.waterLevel(p.x, p.z) !== null ? ' · water' : ''}${cut ? ' · cut' : ''}` } })
   // THE DAILY CRATE on the lake's island (dailyCrate.ts — docs/CRATE.md): ◆ 200 a day — solo, once a day for this player;
   // co-op, once a day for the room (the server's word), never twice a day for anyone
   const dailyCrate = new DailyCrate({

@@ -31,6 +31,17 @@ let frames: number[] = []
 let since = 0, last = 0
 const errors: string[] = []
 let errorCount = 0
+// FREEZES (2026-12-14 — the user: "144 to 2 fps" once while driving fast to a wetland; not found again on this PC): every
+// frame over STALL_MS while shown — how long, WHERE (the game's own words: place, speed, what's on), and what ran in
+// it (the browser's long-animation-frame: its longest scripts, the render's share) — the monitor's "freezes"
+const STALL_MS = 250
+const stalls: string[] = []
+let stallCount = 0
+let where: () => string = () => ''
+/** (in play: the loading's own long frames before it are no freeze — overhill:started) */
+let playing = false
+/** the browser's long frames lately (the one a stall was, matched by its time) */
+const loafs: { t: number; d: number; s: string }[] = []
 
 function browserOs(): { browser: string; os: string; device: string } {
   const ua = navigator.userAgent
@@ -68,6 +79,9 @@ function send(extra: Record<string, unknown> = {}): void {
   if (title) body.loadTitle = Math.round(title / 100) / 10
   if (play && shown) body.loadPlay = Math.round((shown - play) / 100) / 10
   if (errorCount) { body.errors = errorCount; body.errorList = errors.splice(0, 3) }
+  if (stallCount) { body.stalls = stallCount; body.stallList = stalls.splice(0, 3) }
+  stallCount = 0
+  stalls.length = 0
   errorCount = 0
   errors.length = 0
   const json = JSON.stringify(body)
@@ -77,10 +91,11 @@ function send(extra: Record<string, unknown> = {}): void {
 }
 
 /** Starts the reports (main.ts, once the renderer and the quality are known): `context` is asked at each report. */
-export function startReports(o: { tier: string; api: string; gpu: string; context: () => ReportContext }): void {
+export function startReports(o: { tier: string; api: string; gpu: string; context: () => ReportContext; where?: () => string }): void {
   if (started || urlParams().get('report') === '0') return
   started = true
   ctx = o.context
+  if (o.where) where = o.where
   const nav = navigator as Navigator & { deviceMemory?: number }
   let tz = ''
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '' } catch { /* (none) */ }
@@ -98,15 +113,39 @@ export function startReports(o: { tier: string; api: string; gpu: string; contex
     if (document.visibilityState === 'visible') {
       const d = t - last
       if (d > 0 && d < 5000) frames.push(d)
+      if (playing && d > STALL_MS && d < 5000) {
+        stallCount++
+        if (stalls.length < 3) {
+          const at = t - d
+          setTimeout(() => {   // (the long frame's entry comes a moment after the frame)
+            const L = loafs.find((q) => Math.abs(q.t - at) < 60 || (q.t > at - 20 && q.t < t))
+            let w = ''
+            try { w = where() } catch { /* (never the game's problem) */ }
+            stalls.push(`${Math.round(d)} ms${w ? ' · ' + w : ''}${L ? ' · ' + L.s : ''}`.slice(0, 300))
+          }, 300)
+        }
+      }
     }
     last = t
     requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as (PerformanceEntry & { renderStart?: number; blockingDuration?: number; scripts?: { duration: number; sourceFunctionName?: string; sourceURL?: string; sourceCharPosition?: number; invoker?: string }[] })[]) {
+        if (e.duration < STALL_MS) continue
+        const sc = (e.scripts ?? []).slice().sort((a, b) => b.duration - a.duration).slice(0, 2)
+          .map((s) => `${Math.round(s.duration)} ms ${s.sourceFunctionName || s.invoker || '?'} ${(s.sourceURL ?? '').split('/').pop()?.split('?')[0] ?? ''}:${s.sourceCharPosition ?? ''}`)
+        const render = e.renderStart ? Math.round(e.startTime + e.duration - e.renderStart) : 0
+        loafs.push({ t: e.startTime, d: e.duration, s: `scripts: ${sc.join(', ') || 'none'} · render ${render} ms` })
+        if (loafs.length > 8) loafs.shift()
+      }
+    }).observe({ type: 'long-animation-frame', buffered: false })
+  } catch { /* (a browser without it: the stall told without what ran) */ }
   document.addEventListener('visibilitychange', () => { last = performance.now(); if (document.visibilityState === 'hidden') send() })
   addEventListener('pagehide', () => send({ end: true }))
   // the first at once (the title's load), then each minute; the first in play after 20 s
   send()
-  addEventListener('overhill:started', () => { frames = []; since = performance.now(); setTimeout(() => send(), 20_000) }, { once: true })
+  addEventListener('overhill:started', () => { playing = true; frames = []; since = performance.now(); setTimeout(() => send(), 20_000) }, { once: true })
   setInterval(() => { if (document.visibilityState === 'visible') send() }, 60_000)
 }
