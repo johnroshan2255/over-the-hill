@@ -7,6 +7,7 @@ import { Menu } from './ui/Menu'
 import { fullscreenButton } from './ui/fullscreen'
 import { initPlatform, loadingStart, platform, takeInvite } from './platform'
 import { HowTo } from './oth/HowTo'
+import { rotateScreen } from './ui/rotate'
 import { isMobileDevice } from './rendering/quality/DeviceProfile'
 
 /**
@@ -91,6 +92,8 @@ async function start(resume: boolean, menu: Menu | null): Promise<void> {
   await import('./oth/main')
 }
 
+// THE ROTATE SCREEN (ui/rotate.ts): a phone held upright — the page shows it by itself, its buttons from here
+rotateScreen()
 // THE PLATFORM (platform.ts — CrazyGames' SDK, framed only): begun now, alongside everything; the load reported
 loadingStart()
 /** (the title screen, when there is one: a friend's invite and "instant multiplayer" go through it) */

@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §000000000000000000 below (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §0000000000000000000 below (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,30 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 0000000000000000000 · THE ROTATE SCREEN (2026-12-14, evening, on the Mac)
+
+The user: **"in mobiles first show a rotate screen first"**.
+
+- **What it is**: a phone held upright sees ROTATE YOUR PHONE over the whole screen — a phone turning on its side, the
+  title, "Beyond the Ridge is played sideways. If it doesn't turn, switch off the rotation lock." — before anything
+  else: it is IN THE PAGE (`index.html` `.oth-rotate`), shown by a media query alone (`orientation: portrait`, a coarse
+  pointer with no hover, ≤ 600 px wide — a phone; not a tablet, not a narrow desktop window), so it is up before the
+  game's code has come down and gone the moment the phone is turned.
+- **Its buttons** (`src/ui/rotate.ts`, called first thing in `src/main.ts`): TURN IT FOR ME — full screen and the
+  orientation locked to landscape, only where the browser can (Android's Chrome, the page not framed: it turns even with
+  the phone's auto-rotate off; never on CrazyGames — full screen is theirs; iPhone has no such lock, the button isn't
+  there); PLAY UPRIGHT — carried on as it is till the page is loaded again (the upright layout is still there: nobody
+  with a stuck rotation lock is shut out — one line to take away if the user wants it a wall). Coming up IN PLAY (the
+  phone turned upright while driving) it PAUSES the game (the `Pause` key, as pressed). Nothing under it gets a touch.
+- **Off**: `?rotate=0`; and under automation (`navigator.webdriver`) unless `?rotate=1` — the harnesses that shoot and
+  tap an upright phone (`garageui`, `garagemem`, `uishot`, `phonepads` …) see the game as before.
+- **Cost**: nothing a frame (a hidden element; the screen's own animation runs only while it is up, over a covered game).
+- **Checked** (`scripts/harness/rotatecheck.mjs`, headless, a phone emulated): up with the game's code held back, over
+  the whole screen, its type ≥ 12 px; gone turned sideways; turned upright in play — the pause menu up under it; PLAY
+  UPRIGHT a finger's size, off for the visit; TURN IT FOR ME refused by the desktop's Chrome does no harm; never on a
+  desk, a narrow desktop window, a tablet, a phone already sideways. NOT on a real phone yet — the turn-it-for-me lock
+  above all (Android) and iPhone's Safari are the user's to try.
 
 ## 000000000000000000 · THE CARS QUICKER, HELD DOWN A HILL (2026-12-14, afternoon, on the Mac)
 
