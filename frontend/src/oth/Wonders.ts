@@ -1,4 +1,5 @@
 import * as GFX from './gfx'
+import type { Seat } from './benchSeats'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
 import { Builder, type CullPart, cullHidden, splitMeshes, SURF, woodMaterial } from './Bridges'
 import type { Horizon } from './Horizon'
@@ -105,6 +106,8 @@ export class Wonders {
   readonly group = new GFX.Group()
   /** What a car runs into / over (boxes; `ground`: the wheels climb it) — joined to the landmarks' (World.ts). */
   readonly colliders: LandmarkCollider[] = []
+  /** the lookouts' benches (Benches.ts): joined to the landmarks' seats (World) */
+  readonly seats: Seat[] = []
   horizon: Horizon | null = null
   private readonly parts: CullPart[] = []
   private readonly mat: GFX.ShaderMaterial | null = null
@@ -207,6 +210,8 @@ export class Wonders {
         b.box(v3(x, (top + g) / 2 - 0.2, z), ax, UP, f, 0.13, (top - g) / 2 + 0.2, 0.13, b.wood(0.6))
       }
       this.box(c.x, top - 0.25, c.z, L / 2, 0.25, HW, -(p.rot ?? 0), true)
+      // a bench on the deck, back from the front rail, looking out over the drop
+      this.bench(b, e.x - f.x * 1.6, e.z - f.z * 1.6, f, top - 0.06)
       b.setSurf(SURF.wood)
       return
     }
@@ -220,7 +225,36 @@ export class Wonders {
     const px = p.x + 5, pz = p.z - 3, py = map.height(px, pz)
     b.box(v3(px, py + 2.6, pz), v3(1, 0, 0), UP, v3(0, 0, 1), 0.05, 2.7, 0.05, [0.3, 0.31, 0.33])
     b.box(v3(px + 0.55, py + 4.85, pz), v3(1, 0, 0), UP, v3(0, 0, 1), 0.5, 0.3, 0.015, [0.9, 0.55, 0.08])
+    // a bench past the road's end looking on the way it went — on ground level enough, clear of the cairn and the pole
+    const f = v3(Math.cos(p.rot ?? 0), 0, Math.sin(p.rot ?? 0)), ax = v3(-f.z, 0, f.x)
+    for (const [a, s] of [[3, 0], [3, 2.2], [3, -2.2], [5, 0], [1.5, 3.5], [1.5, -3.5], [6, 2.5], [6, -2.5]]) {
+      const x = p.x + f.x * a + ax.x * s, z = p.z + f.z * a + ax.z * s
+      if (Math.hypot(x - cx, z - cz) < 2.2 || Math.hypot(x - px, z - pz) < 1.6) continue
+      const hs = [-0.85, 0, 0.85].flatMap((u) => [-0.3, 0.6].map((w) => map.height(x + ax.x * u + f.x * w, z + ax.z * u + f.z * w)))
+      if (Math.max(...hs) - Math.min(...hs) > 0.45) continue
+      this.bench(b, x, z, f, null)
+      break
+    }
     b.setSurf(SURF.wood)
+  }
+
+  /** A BENCH (2026-12-14 — the user: "put bench in all view point … so that user can sit there" — Benches.ts): a plank
+   *  seat on two legs and a back rail, its middle at (x, z), one sat on it looking along f; on the ground (null: the
+   *  highest under it) or a deck's top. A solid for the feet and the wheels; its seat in `seats`. */
+  private bench(b: Builder, x: number, z: number, f: V3, deck: number | null): void {
+    const map = this.map, UP = v3(0, 1, 0), ax = v3(-f.z, 0, f.x)
+    const gnd = (u: number, w: number) => map.height(x + ax.x * u + f.x * w, z + ax.z * u + f.z * w)
+    const y = deck ?? Math.max(gnd(-0.8, 0), gnd(0.8, 0), gnd(0, 0), gnd(0, 0.35))
+    b.setSurf(SURF.wood)
+    b.box(v3(x, y + 0.47, z), ax, UP, f, 0.95, 0.03, 0.2, b.wood(1.0))                                                   // the seat
+    b.box(v3(x - f.x * 0.17, y + 0.8, z - f.z * 0.17), ax, UP, f, 0.95, 0.11, 0.025, b.wood(0.95))                         // the back
+    for (const s of [-0.8, 0.8]) {
+      const lx = x + ax.x * s, lz = z + ax.z * s, lg = (deck ?? Math.min(gnd(s, 0), y)) - 0.06
+      b.box(v3(lx, (y + 0.44 + lg) / 2, lz), ax, UP, f, 0.045, (y + 0.44 - lg) / 2, 0.17, b.wood(0.7))                  // a leg
+      b.box(v3(lx - f.x * 0.2, y + 0.69, lz - f.z * 0.2), ax, UP, f, 0.035, 0.2, 0.03, b.wood(0.75))                    // the back's post
+    }
+    this.box(x - f.x * 0.04, y + 0.28, z - f.z * 0.04, 0.24, 0.28, 0.95, -Math.atan2(f.z, f.x), false)
+    this.seats.push({ x, y: y + 0.5, z, h: Math.atan2(f.x, f.z), half: 0.9 })
   }
 
   private box(cx: number, cy: number, cz: number, hx: number, hy: number, hz: number, yaw: number, ground: boolean): void {

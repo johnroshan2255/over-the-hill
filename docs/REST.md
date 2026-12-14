@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §000000000000000 below (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §0000000000000000 below (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,46 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 0000000000000000 · THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM AGAIN (2026-12-14, 02:00–08:00)
+
+The user: "the freeze issue is 90 % fixed but there is still 10 % … fix fps issues and drive around … add new animation
+for sitting and resting, users can sit on any bench … put bench in all view points and camps … check fps for that …
+reduce RAM so that a 4 GB Chromebook can easily play".
+- **THE FREEZE** (the monitor's recorder: one player's 820 ms at 52 km/h, "744 ms Promise.resolve" in the gltf loader).
+  Every vehicle model loaded in play (a garage's wrecker as you come within 400 m, another player's car) blocked one
+  frame for 350–670 ms (`scripts/harness/_loadcost.mjs`, `_loadprof.mjs`): `loadVehicle`'s `{ ...m, hull }` READ every
+  lazy getter of the model — its hulls cut there and then (`bodyHulls` ~460 ms), its collider. Now the model is
+  added to (`Object.assign`), and the HULLS ARE CUT IN A WORKER (`gameplay/vehicle/hulls.worker.ts`, `loadModels
+  hullsOffThread` — `?hulls=old` as before; no worker: cut on first use as before): 130–230 ms left (the bake itself).
+  Then driving toward a garage (`scripts/harness/_approach.mjs`): two 480 / 600 ms frames — each ONE SHADER PROGRAM
+  LINKED on the main thread (18–25 KB fragment shaders; PlayCanvas always sets a shader with asyncCompile false, though
+  the device has KHR_parallel_shader_compile). Now the WARM-UP's draws link in parallel (`gfx/scene.ts
+  installParallelWarm`: in the warm layer the shader set async, the draw skipped till linked, the instance kept —
+  `warmBegin`), `?parlink=0` the A/B: on that drive long frames 8 → 2 (the two left: the harness's own first key and
+  its profiler), the load 1.7 s quicker (26.8 → 25.1 s), the picture the same. And the wrecker's model fetched at a
+  quiet moment (15 s in, paused or standing 1.5 s — `main.ts wreckerFetched`, `?wreckerfetch=0`), its shaders compiled
+  hidden first (`Wrecker`'s `compile` — renderer.compileAsync).
+- **SIT AND REST ON A BENCH** (`Benches.ts`, `benchSeats.ts`, `?benches=0`): every bench and log seat a place builds
+  says where it is as it's built (`seatHere` → `Landmarks.seats`): the viewpoints' benches, every camp style's log seats
+  round the fire, the river shelters' log — and a NEW BENCH AT EVERY OUTLAND LOOKOUT (`Wonders.bench`: on the deck
+  over the brink, or past the road's end by the cairn, on level ground, clear of the cairn and the pole): 31 seats.
+  On foot within 1.6 m: the crates' button over it, SIT (E, a click, a tap); he glides to it, sits down, RESTS (a loop:
+  breathing, looking slowly round), and at E / the button / a step / a jump stands up and steps clear. Two to a long
+  bench, side by side. The clips made in Blender: `scripts/oth/fight.py SET=rest` → `rest.glb` (113 kB — sit_down 1.5 s,
+  sit_rest 6 s, sit_up 1.4 s). Eagle Point's bench was half buried (built at the place's centre height on a slope):
+  now on its own ground. CO-OP with NOTHING NEW ON THE WIRE: sat is said as a ROLL of the walker's pose about the way
+  he faces (`SIT_ROLL`, net/pose.ts) — which a heading or an aim never has; `Remotes.sitStep` seats them, and a seat
+  someone sits on is not offered. The camera stays behind him (not the door's camera). Cost: the scan 7 µs, 5 a second;
+  the benches' boxes in the places' own draws. `scripts/harness/benchtest.mjs` (KIND= view / camp / lookout) ALL PASS,
+  `coopbench.mjs` ALL PASS (B sits, A sees it; A sits beside; B stands).
+- **4 GB RAM AGAIN**: since "WebGL 2 for everyone" (11b5a03) the LEAN BUFFERS were off — they ran on WebGPU only — so
+  PlayCanvas kept a CPU copy of every buffer (103 MB, `memmap.mjs`) and the static geometries kept their arrays: the
+  heap 496 → 663 MB at `?mem=4`. On WebGL2 the buffer is sent once (`WebglBuffer.unlock`) and only a restored context
+  reads the copy (a lost device reloads the page): now lean there too (`?lean=0` the A/B). `ramtotal.mjs "mem=4|mem=4&lean=0"`:
+  heap 663 → 485 MB, the whole of Chrome after a lap 1 565 → 1 397 MB; the same picture (`pixcmp.mjs`: max 1 of 255 on
+  three views, the spawn's own noise bigger than the difference); `damagetest.mjs` the same with and without (its fails
+  are older — no fire since 11b5a03, the speed limit); `garagemem.mjs` PASS.
 
 ## 000000000000000 · EVERY PLAYER A WRECKER; THE OTHERS' WHEELS STEERED THE RIGHT WAY (2026-12-14)
 

@@ -77,6 +77,9 @@ export interface TruckModel {
   readonly collider: Float32Array
   /** Convex pieces cut from `mesh` (gameplay/vehicle/hulls): the body against terrain and formations. */
   readonly hulls: Float32Array[]
+  /** (loadVehicle) what the hulls are cut with — in a worker — and where the cut pieces are given */
+  readonly hullArgs: { wheels: { hub: [number, number, number]; radius: number; halfWidth: number }[]; travel: number }
+  hullsGiven(h: Float32Array[]): void
   /** Body texture, or null for flat-coloured models (colour is in the vertices). */
   map: GFX.Texture | null
   /** Per-pixel paint mask for textured models (R = 1 on the body paint, 0 on rims, glass, trim, lights, rust),
@@ -319,6 +322,31 @@ export function carDetail(small: boolean, maxTexture = 0): void { detail = { sma
 /** The rule, from the quality tier: a phone-class chip or the LOW / MEDIUM tiers take the phones' files; LOW draws 512². */
 export function carDetailFor(tier: { name: string; weakGpu?: boolean }): void { carDetail(!!tier.weakGpu || tier.name === 'low' || tier.name === 'medium', tier.name === 'low' ? 512 : 0) }
 
+/** THE HULLS CUT IN A WORKER (hulls.worker.ts) — the model's `hulls` given before it's handed out; a worker that fails
+ *  or isn't there (a test under node): `get hulls` cuts them on first use, as before. `?hulls=old`: as before. */
+let hullWorker: Worker | null | undefined
+let hullAsk = 0
+const hullWaits = new Map<number, (h: Float32Array[] | null) => void>()
+function hullsOffThread(m: Pick<TruckModel, 'mesh' | 'hullArgs' | 'hullsGiven'>): Promise<void> {
+  if (typeof Worker === 'undefined' || (typeof location !== 'undefined' && urlParams().get('hulls') === 'old')) return Promise.resolve()
+  if (hullWorker === undefined) {
+    try {
+      hullWorker = new Worker(new URL('../gameplay/vehicle/hulls.worker.ts', import.meta.url), { type: 'module' })
+      hullWorker.onmessage = (e: MessageEvent<{ id: number; hulls?: Float32Array[] }>) => { const f = hullWaits.get(e.data.id); hullWaits.delete(e.data.id); f?.(e.data.hulls ?? null) }
+      hullWorker.onerror = () => { for (const f of hullWaits.values()) f(null); hullWaits.clear() }
+    } catch { hullWorker = null }
+  }
+  const w = hullWorker
+  if (!w) return Promise.resolve()
+  const id = ++hullAsk, tris = m.mesh.slice()
+  return new Promise<void>((res) => {
+    // (never held up: 8 s and the model goes without — its hulls then cut on first use)
+    const t = setTimeout(() => { hullWaits.delete(id); res() }, 8000)
+    hullWaits.set(id, (h) => { clearTimeout(t); if (h) m.hullsGiven(h); res() })
+    w.postMessage({ id, tris, wheels: m.hullArgs.wheels, travel: m.hullArgs.travel }, [tris.buffer])
+  })
+}
+
 export function loadVehicle(id: string, onProgress?: (f: number) => void): Promise<VehicleModel> {
   const def = vehicleDef(id)
   // (kept per detail: the title's preload guesses the tier — a different one in play loads its own)
@@ -331,11 +359,14 @@ export function loadVehicle(id: string, onProgress?: (f: number) => void): Promi
       onProgress?.(Math.min(1, e.loaded / total))
     })
     // (the collider's simplifier with it — collisionMesh: the model's `collider` is made when the car is built)
-    p = Promise.all([car, loadHull(), collisionReady()]).then(([g, hull]) => {
+    p = Promise.all([car, loadHull(), collisionReady()]).then(async ([g, hull]) => {
       const m = bakeVehicle(g.scene, def)
       // (the paint mask has read the full image: now the size this device draws)
       if (m.map && detail.maxTexture) m.map = downscaleTexture(m.map, detail.maxTexture)
-      const out = { ...m, hull }
+      // (onto the model itself, not a copy: a spread READ every lazy getter — the hulls, the collider — 0.3–0.5 s on the
+      //  main thread at every car loaded in play: the 820 ms freeze, 2026-12-14)
+      const out = Object.assign(m, { hull })
+      await hullsOffThread(out)
       keyOf.set(out, key)
       return out
     })
@@ -1167,6 +1198,9 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
       const old = typeof location !== 'undefined' && urlParams().get('hulls') === 'old'
       return (hulls ??= bodyHulls(this.mesh, wheelPos.map((hub) => ({ hub, radius: fl.r, halfWidth: tyreHalfWidth })), 0.3, old ? { maxGap: 0.004, cell: 0.4 } : {}))
     },
+    /** (loadVehicle) the hulls as `get hulls` would cut them — cut in a worker (hullsOffThread); null: none come */
+    hullArgs: { wheels: wheelPos.map((hub) => ({ hub: [hub[0], hub[1], hub[2]] as [number, number, number], radius: fl.r, halfWidth: tyreHalfWidth })), travel: 0.3 },
+    hullsGiven(h: Float32Array[]) { hulls ??= h },
     map,
     paintMap,
     lamps,

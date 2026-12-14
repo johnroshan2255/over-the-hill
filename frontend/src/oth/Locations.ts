@@ -7,6 +7,7 @@ import {
   type WinState, woodpile, wheel, X, Y, Z, boardWalls, mixc,
 } from './Kit'
 import { hasPlace, panes } from './Buildings'
+import { seatHere } from './benchSeats'
 
 /**
  * THE VALLEY'S PLACES, COMPOSED (2026-11-06, the user: "transform these into recognizable points of interest … every
@@ -349,7 +350,12 @@ export function camp(c: Ctx, style: CampStyle): void {
   const { b, g } = c, f = FIRE_AT
   fireRing(b, f.x, f.z, g, style !== 'abandoned')
   c.col(f.x, 0.15, f.z, 0.75, 0.15, 0.75)
-  const seat = (x0: number, z0: number, x1: number, z1: number) => { b.log(V(x0, g(x0, z0) + 0.22, z0), V(x1, g(x1, z1) + 0.22, z1), 0.22, b.wood(0.85 + 0.15 * b.rnd())); c.col((x0 + x1) / 2, 0.22, (z0 + z1) / 2, Math.abs(x1 - x0) / 2 + 0.2, 0.22, Math.abs(z1 - z0) / 2 + 0.2) }
+  const seat = (x0: number, z0: number, x1: number, z1: number) => {
+    b.log(V(x0, g(x0, z0) + 0.22, z0), V(x1, g(x1, z1) + 0.22, z1), 0.22, b.wood(0.85 + 0.15 * b.rnd())); c.col((x0 + x1) / 2, 0.22, (z0 + z1) / 2, Math.abs(x1 - x0) / 2 + 0.2, 0.22, Math.abs(z1 - z0) / 2 + 0.2)
+    // (a log to sit on, facing the fire — Benches.ts)
+    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2
+    seatHere(mx, g(mx, mz) + 0.44, mz, Math.atan2(f.x - mx, f.z - mz), Math.hypot(x1 - x0, z1 - z0) / 2 - 0.1)
+  }
   if (style === 'hikers') {
     tentA(b, -2.8, -1.4, 0.15, g, C.canvasOrange, 1.8, 1.5, 2.0); c.col(-2.8, 1.0, -1.4, 1.6, 1.0, 1.9)
     tentDome(b, 3.6, -2.6, 0.4, g, C.canvasBlue, shade(C.canvasBlue, 0.6), 1.7, 1.75); c.col(3.6, 0.9, -2.6, 1.6, 0.9, 1.6)
@@ -472,6 +478,7 @@ export function riverShelter(c: Ctx): void {
   c.clear(0, 0.5, w / 2 + 1, d / 2 + 2.5)
   fireRing(b, 0, d / 2 + 2.0, g, true)
   b.log(V(-1.4, g(-1.4, d / 2 + 3.4) + 0.2, d / 2 + 3.4), V(1.4, g(1.4, d / 2 + 3.5) + 0.2, d / 2 + 3.5), 0.21, b.wood(0.9))
+  seatHere(0, g(0, d / 2 + 3.45) + 0.41, d / 2 + 3.45, Math.PI, 1.2)   // (facing the fire and the lean-to — Benches.ts)
   woodpile(b, V(w / 2 + 1.0, 0, -0.8), Math.PI / 2, 1.8, 4, g)
   backpack(b, -1.4, y + 0.38, -0.8, 0.2, [0.3, 0.12, 0.06])
 }

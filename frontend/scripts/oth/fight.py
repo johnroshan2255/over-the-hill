@@ -47,6 +47,12 @@
 #   down, the knees giving, two running steps forward and stood: the hips carry him CHUTE_LAND_ON m on — the game moves
 #   him after). The body lies flat IN THE CLIP: the game's walker stays upright (its root at his hips' feet).
 #
+# SET=rest (2026-12-14 — the user: "add new animation to users for sitting and resting … users can sit on any bench"):
+#   to src/assets/models/human/rest.glb — sit_down (from standing with the seat behind him: a look back over the shoulder,
+#   the hips back and down onto it, the hands onto the thighs), sit_rest (a loop: seated, leant back a little, breathing,
+#   the head turning slowly to look round), sit_up (the hands on the knees, the body forward over the feet, pushed up,
+#   stood). The seat's top REST_SEAT m up, its middle REST_BACK m behind his standing feet — the game puts him so (Benches.ts).
+#
 # THE CLIPS (each starts and ends in the guard, so they chain): guard (loop); the punches — jab, cross, hook,
 # uppercut, body_hook; the legs — knee, kick_front, kick_round, kick_low; the defence — block, block_hit, dodge, duck;
 # a blow taken — hit_head, hit_head_l, hit_head_r, hit_body, hit_leg, stagger; down — knockdown (ends on his back: the
@@ -63,7 +69,8 @@ ROPE = kw.get('SET') == 'rope'
 CLIMB = kw.get('SET') == 'climb'
 PLANE = kw.get('SET') == 'plane'
 CHUTE = kw.get('SET') == 'chute'
-OUT = kw.get('OUT', os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'rope.glb' if ROPE else 'climb.glb' if CLIMB else 'plane.glb' if PLANE else 'chute.glb' if CHUTE else 'fight.glb'))
+REST = kw.get('SET') == 'rest'
+OUT = kw.get('OUT', os.path.join(ROOT, 'src', 'assets', 'models', 'human', 'rope.glb' if ROPE else 'climb.glb' if CLIMB else 'plane.glb' if PLANE else 'chute.glb' if CHUTE else 'rest.glb' if REST else 'fight.glb'))
 PREVIEW = kw.get('PREVIEW')
 FPS = 30
 PFX = 'mixamorig:'
@@ -672,6 +679,48 @@ def build_chute():
     anim('chute_land', H0, [(0, {}), (6, flare, 'out'), (12, touch, 'in'), (19, step1, 's'), (26, step2, 's'), (38, stood, 's')], lag=LAG)
 
 
+REST_SEAT = 0.45   # (m) the seat's top over the ground his feet stand on
+REST_BACK = 0.22   # (m) the seat's middle behind where he stood (the hips come to rest over it)
+
+
+def build_rest():
+    D = STAND_Z
+    S = dict(hips=(0.0, 0.0, -0.012), yaw=0, lean=3, roll=0, spine=(0, 2, 0), head=(0, 5), headroll=0,
+             lh=(-0.235, -0.045, 0.905), rh=(0.235, -0.045, 0.905), lpole=(-0.25, -1, -0.15), rpole=(0.25, -1, -0.15),
+             lf=(-0.105, 0.0, A), rf=(0.105, 0.0, A), lfyaw=7, rfyaw=-7, lfpitch=0, rfpitch=0, lknee=(-0.05, 1, 0.05), rknee=(0.05, 1, 0.05))
+    hz = REST_SEAT + 0.09 - D      # (the hips' joint a little over the seat)
+    by = -REST_BACK
+    # SAT: the hips over the seat, the knees out before him a little apart, the feet flat on the ground ahead, the
+    # hands on the thighs, a touch back
+    sat = dict(S, hips=(0.0, by, hz), lean=-3, spine=(0, 2, 0), head=(0, 2),
+               lf=(-0.15, 0.20, A), rf=(0.15, 0.22, A), lfyaw=10, rfyaw=-10, lknee=(-0.25, 1, 0.35), rknee=(0.25, 1, 0.35),
+               lh=(-0.17, by + 0.30, REST_SEAT + 0.20), rh=(0.17, by + 0.31, REST_SEAT + 0.20),
+               lpole=(-0.7, -0.4, -0.5), rpole=(0.7, -0.4, -0.5))
+    # sitting down: a glance back at the seat, the hips back and down, the body forward over the knees to balance,
+    # the hands reaching back to the seat's edge
+    look = dict(S, yaw=-8, spine=(-14, 4, 0), head=(-55, 18), lf=(-0.12, 0.08, A), rf=(0.12, 0.10, A))
+    lower = dict(sat, hips=(0.0, by + 0.10, hz + 0.20), lean=28, spine=(0, 10, 0), head=(0, -8),
+                 lh=(-0.26, by + 0.05, REST_SEAT + 0.10), rh=(0.26, by + 0.05, REST_SEAT + 0.10), lpole=(-0.6, -0.6, -0.4), rpole=(0.6, -0.6, -0.4))
+    down = dict(sat, hips=(0.0, by, hz + 0.01), lean=10, spine=(0, 6, 0), head=(0, -2))
+    anim('sit_down', S, [(0, {}), (10, look, 's'), (24, lower, 's'), (32, down, 'out'), (44, sat, 's')], lag=LAG)
+    # RESTING — leant back a little, breathing; the head turned slowly one way, the other, back; a shift of the hands
+    def rest(t):
+        s = math.sin(2 * math.pi * t); s2 = math.sin(4 * math.pi * t)
+        look_ = 38 * math.sin(2 * math.pi * t) * (0.5 + 0.5 * math.cos(2 * math.pi * t * 0.5) ** 2)
+        return dict(sat, lean=-6 + 1.2 * s2, spine=(0.12 * look_, -2 + 1.6 * s2, 0), head=(0.88 * look_, 3 + 3 * math.sin(2 * math.pi * t + 1.1)),
+                    hips=(0.0, by, hz + 0.004 * s2),
+                    lh=(-0.17, by + 0.30 + 0.02 * s, REST_SEAT + 0.20), rh=(0.17, by + 0.31 - 0.02 * s, REST_SEAT + 0.20))
+    N = 180
+    anim('sit_rest', sat, [(f, rest(f / N), 'lin') for f in range(0, N + 1, 3)], loop=True, lag=NOLAG)
+    # standing up: the hands to the knees, the body forward over the feet (the feet drawn back under), pushed up, stood
+    knees = dict(sat, lean=20, spine=(0, 10, 0), head=(0, -4), lf=(-0.13, 0.10, A), rf=(0.13, 0.12, A),
+                 lh=(-0.17, by + 0.44, REST_SEAT + 0.17), rh=(0.17, by + 0.45, REST_SEAT + 0.17))
+    push = dict(knees, hips=(0.0, by + 0.16, hz + 0.18), lean=34, spine=(0, 12, 0), head=(0, -10),
+                lh=(-0.17, 0.30, REST_SEAT + 0.08), rh=(0.17, 0.31, REST_SEAT + 0.08))
+    rise = dict(S, hips=(0.0, -0.02, -0.10), lean=14, spine=(0, 6, 0), lf=(-0.11, 0.04, A), rf=(0.11, 0.05, A))
+    anim('sit_up', sat, [(0, {}), (10, knees, 's'), (20, push, 'in'), (30, rise, 'out'), (42, S, 's')], lag=LAG)
+
+
 def build_plane():
     D = STAND_Z
     S = dict(hips=(0.0, 0.0, -0.012), yaw=0, lean=3, roll=0, spine=(0, 2, 0), head=(0, 5), headroll=0,
@@ -787,6 +836,8 @@ elif PLANE:
     build_plane()
 elif CHUTE:
     build_chute()
+elif REST:
+    build_rest()
 elif CLIMB:
     build_climb()
 elif ROPE:
@@ -964,4 +1015,4 @@ with open(OUT, 'wb') as f:
     f.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(blob)))
     f.write(struct.pack('<II', len(js), 0x4E4F534A)); f.write(js)
     f.write(struct.pack('<II', len(blob), 0x004E4942)); f.write(bytes(blob))
-print('ROPE CLIPS:' if ROPE else 'CLIMB CLIPS:' if CLIMB else 'PLANE CLIPS:' if PLANE else 'CHUTE CLIPS:' if CHUTE else 'FIGHT CLIPS:', ', '.join(f"{n} {info[n]['frames'] / FPS:.2f}s" for n in info), '->', OUT, f'({(20 + len(js) + 8 + len(blob)) / 1024:.0f} kB)')
+print('ROPE CLIPS:' if ROPE else 'CLIMB CLIPS:' if CLIMB else 'PLANE CLIPS:' if PLANE else 'CHUTE CLIPS:' if CHUTE else 'REST CLIPS:' if REST else 'FIGHT CLIPS:', ', '.join(f"{n} {info[n]['frames'] / FPS:.2f}s" for n in info), '->', OUT, f'({(20 + len(js) + 8 + len(blob)) / 1024:.0f} kB)')

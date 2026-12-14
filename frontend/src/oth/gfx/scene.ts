@@ -409,7 +409,11 @@ function prepare(mesh: Mesh): Gpu | null {
  * is restored (`restoreContext` re-uploads every buffer from it). So after a mesh's upload its copy goes (an empty
  * ArrayBuffer in its place — a write that slipped past would throw, not draw garbage); before any later write it's
  * made again from the geometry (`unlean`) and that mesh keeps it from then on (it's one that changes). The instancing
- * buffers (written in ranges) keep theirs. WebGL2 keeps every copy. `?lean=0`: off (the A/B).
+ * buffers (written in ranges) keep theirs. `?lean=0`: off (the A/B).
+ *   WEBGL2 TOO (2026-12-14 — WebGL 2 for everyone since 11b5a03, and with it every copy kept again: the heap 496 → 650 MB
+ * on a 4 GB machine, memmap.mjs — 103 MB of PlayCanvas's copies, the released geometries' arrays back): its buffer is
+ * sent once, in unlock() (WebglBuffer.unlock — gl.bufferData), and read again only by a restored context, which the
+ * game never waits for (a lost device reloads the page, as below).
  *
  * RELEASED GEOMETRIES (the same day, the user's say: "yes do it"): a geometry marked `releasable` (built once, never
  * read again: the landmarks', the bridges', the wonders' — 51 MB then, the cave's with them) lets go of its OWN arrays too once its
@@ -442,7 +446,6 @@ function isLean(m: pc.Mesh): boolean { return (m.vertexBuffer as LeanVb | null)?
 function lean(m: pc.Mesh, geo: BufferGeometry, streams: Pick['streams']): void {
   const vb = m.vertexBuffer as LeanVb | null
   if (!vb || vb.storage === EMPTY || keepCopy.has(m)) return
-  if (!(gfx().device as unknown as { wgpu?: unknown }).wgpu) return
   vb.__src = { geo, streams: streams.slice() }
   vb.storage = EMPTY
   countWhole(vb)
@@ -621,6 +624,7 @@ function warmLayerOf(): pc.Layer {
   if (!warmLayer) {
     warmLayer = new pc.Layer({ name: 'oth-warm', opaqueSortMode: pc.SORTMODE_NONE, transparentSortMode: pc.SORTMODE_NONE })
     gfx().app.scene.layers.push(warmLayer)
+    installParallelWarm()
   }
   return warmLayer
 }
@@ -738,10 +742,50 @@ export function installAsyncWarm(): void {
 
 /** (each main-scene sync) last frame's throwaways gone */
 function warmBegin(): void {
+  warmFresh = []
   if (!warmMis.length) return
-  warmLayerOf().removeMeshInstances(warmMis)
-  for (const mi of warmMis) mi.destroy()
-  warmMis = []
+  // (WebGL2's parallel link: a warm draw whose program is still linking is kept — drawn again next frame, skipped till
+  //  it's ready; 300 frames at most, then the real draw finishes it)
+  const keep: pc.MeshInstance[] = [], drop: pc.MeshInstance[] = []
+  for (const mi of warmMis) (parallelOk && linking(mi) && (warmAge.get(mi) ?? 0) < 300 ? keep : drop).push(mi)
+  for (const mi of keep) warmAge.set(mi, (warmAge.get(mi) ?? 0) + 1)
+  if (drop.length) { warmLayerOf().removeMeshInstances(drop); for (const mi of drop) mi.destroy() }
+  warmMis = keep
+}
+/** the warm instances added this frame (the kept ones already in the layer) */
+let warmFresh: pc.MeshInstance[] = []
+const warmAge = new WeakMap<pc.MeshInstance, number>()
+/** a warm instance whose program the driver is still linking */
+function linking(mi: pc.MeshInstance): boolean {
+  const c = (mi as unknown as { _shaderCache?: Map<number, { shader?: { ready: boolean; failed: boolean } }> })._shaderCache
+  if (c) for (const si of c.values()) if (si.shader && !si.shader.ready && !si.shader.failed) return true
+  return false
+}
+/**
+ * WebGL2: THE WARM DRAWS LINK OFF THE THREAD (2026-12-14 — the freeze recorder: 480 and 600 ms frames driving toward a
+ * garage, each ONE program linked — 18–25 KB fragment shaders — blocking the main thread on the warm draw. PlayCanvas
+ * always sets a shader with asyncCompile false, though the device has KHR_parallel_shader_compile). In the warm layer
+ * the shader is set async: the driver compiles and links on its own thread, the draw is skipped till it's linked (the
+ * instance kept — warmBegin), and the real draw then finds it ready. ?parlink=0: the blocking way (the A/B).
+ */
+let parallelOk = false, parallelTried = false
+function installParallelWarm(): void {
+  if (parallelTried) return
+  parallelTried = true
+  const G = gfx()
+  type Dev = { wgpu?: unknown; extParallelShaderCompile?: unknown; setShader: (s: unknown, a?: boolean) => void }
+  const dev = G.device as unknown as Dev
+  if (dev.wgpu || !dev.extParallelShaderCompile || urlParams().get('parlink') === '0') return
+  let warming = false
+  G.app.scene.on('prerender:layer', (_c: unknown, layer: pc.Layer) => { warming = layer === warmLayer })
+  G.app.scene.on('postrender:layer', (_c: unknown, layer: pc.Layer) => {
+    // (the shader left set by a skipped warm draw unset: a real draw with the same one must not find it marked invalid)
+    if (layer === warmLayer) dev.setShader(null)
+    warming = false
+  })
+  const set = dev.setShader.bind(dev)
+  dev.setShader = (s: unknown, a = false) => set(s, a || warming)
+  parallelOk = true
 }
 
 // ------------------------------------------------------------------------------------------------- the scene
@@ -812,6 +856,7 @@ export class Scene extends Object3D {
       if (g.vb) { mi.setInstancing(g.vb, false); mi.instancingCount = 1 }
       mi.cull = false
       warmMis.push(mi)
+      warmFresh.push(mi)
     }
     /** walks o; true when o is hidden and everything under it settled (made, warmed, in this layer) */
     const walk = (o: Object3D, vis: boolean, wvis = true): boolean => {
@@ -906,7 +951,7 @@ export class Scene extends Object3D {
       return settled
     }
     walk(this, true)
-    if (main) { warm.pending = pending; warm.hidden = hidWait; if (warmMis.length) warmLayerOf().addMeshInstances(warmMis) }
+    if (main) { warm.pending = pending; warm.hidden = hidWait; if (warmFresh.length) warmLayerOf().addMeshInstances(warmFresh) }
     if (add.length) this.layer.addMeshInstances(add)
     // (what left the scene: only after a change — skipped subtrees' meshes carry an older mark, and stay)
     if (!skipOk) {

@@ -1,4 +1,5 @@
 import { urlParams } from '../devtools'
+import { type Seat, seatHere, setSeatSink } from './benchSeats'
 import { airstripKit } from './AirstripKit'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
@@ -82,6 +83,8 @@ export class Landmarks {
   readonly paved: number[] = []
   /** The places set down onto the ground as it is now (the audit — scripts/harness/audit.mjs). */
   readonly settled: string[] = []
+  /** EVERY SEAT the places built (benches, log seats — benchSeats.ts): where one may sit (Benches.ts) */
+  readonly seats: Seat[] = []
   /** Called when a landmark is first reached (main.ts: a toast, the map). */
   onDiscover: ((l: Landmark, found: number, total: number) => void) | null = null
   /** (the regions — Regions.ts) a place under fog: not on the map, the minimap or the compass till it's found; and the
@@ -144,8 +147,10 @@ export class Landmarks {
       const ctx: Ctx = { b, g, col, clear, seed: (l.id * 7919 + 13) >>> 0, model: MODELS_OFF ? undefined : (name, x, z, r, y = 0) => { models.push({ name, x, y, z, r }) } }
       // (the yards' props modelled too — Kit's barrels, woodpiles, pickups offer themselves: places.py's)
       b.sink = MODELS_OFF ? null : (name, x, y, z, r, o) => { if (!hasPlace(name)) return false; models.push({ name, x, y, z, r, o }); return true }
+      setSeatSink((lx, ly, lz, yaw, half) => this.seats.push({ x: wx(lx, lz), y: l.y + ly * S, z: wz(lx, lz), h: l.rot + yaw, half: half * S }))
       if (PLACES[l.kind]) PLACES[l.kind]!(ctx, l, map)
       else KINDS[l.kind]?.(b, l, col, map) // (the desert's kinds: their shapes are Blender's — formations.glb)
+      setSeatSink(null)
       b.sink = null
       if (paveR > 0) this.paved.push(l.x, l.z, l.rot, paveR + 2.5) // (+ the mask's bilinear reach)
       const m = new GFX.Matrix4().compose(new GFX.Vector3(l.x, l.y, l.z), new GFX.Quaternion().setFromAxisAngle(new GFX.Vector3(0, 1, 0), l.rot), new GFX.Vector3(S, S, S))
@@ -549,13 +554,18 @@ const KINDS: Partial<Record<Landmark['kind'], (b: Builder, l: Landmark, col: Col
   },
 
   /** VIEWPOINT: a stone cairn, a bench looking out over the drop, a signpost and a short log rail at the edge. */
-  view(b, _l, col) {
+  view(b, l, col, map) {
     for (let i = 0; i < 4; i++) box(b, -2.2 + (i % 2) * 0.1, 0.22 + i * 0.36, -1.2, 0.62 - i * 0.12, 0.18, 0.55 - i * 0.1, shade(STONE, 0.85 + 0.1 * (i % 2)))
     col(-2.2, 0.75, -1.2, 0.65, 0.75, 0.6)
-    box(b, 0, 0.45, 0.6, 1.0, 0.05, 0.22, b.wood())
-    box(b, 0, 0.75, 0.42, 1.0, 0.18, 0.03, b.wood())
-    for (const sx of [-0.85, 0.85]) box(b, sx, 0.22, 0.6, 0.05, 0.22, 0.18, b.wood(0.7))
-    col(0, 0.45, 0.6, 1.05, 0.45, 0.3)
+    // THE BENCH ON ITS OWN GROUND (2026-12-14 — at the place's centre height it was half buried where the land rises
+    // to the edge: Eagle Point's seat 0.14 m under the ground): the highest of the ground under its feet and before it
+    const cr = Math.cos(l.rot), sr = Math.sin(l.rot), gl = (lx: number, lz: number) => map.height(l.x + lx * cr + lz * sr, l.z - lx * sr + lz * cr) - l.y
+    const by = Math.max(0, gl(-0.85, 0.6), gl(0.85, 0.6), gl(0, 0.6), gl(0, 0.9))
+    box(b, 0, by + 0.45, 0.6, 1.0, 0.05, 0.22, b.wood())
+    box(b, 0, by + 0.75, 0.42, 1.0, 0.18, 0.03, b.wood())
+    for (const sx of [-0.85, 0.85]) { const lg = Math.min(by, gl(sx, 0.6)) - 0.05; box(b, sx, (by + 0.44 + lg) / 2, 0.6, 0.05, (by + 0.44 - lg) / 2, 0.18, b.wood(0.7)) }
+    col(0, by + 0.45, 0.6, 1.05, 0.45, 0.3)
+    seatHere(0, by + 0.5, 0.6, 0, 0.9)   // (its back at z 0.42: one sat on it looks out, +z — Benches.ts)
     b.log(V(2.2, -0.3, -0.6), V(2.2, 2.3, -0.6), 0.08, b.wood(0.8))
     box(b, 2.2, 2.0, -0.5, 0.55, 0.16, 0.03, b.wood(1.1))
     col(2.2, 1.1, -0.6, 0.15, 1.1, 0.15)
@@ -697,6 +707,9 @@ export function campKit(b: Builder, col?: Col): void {
   b.log(V(f.x + 1.45, 0.2, f.z - 0.9), V(f.x + 1.5, 0.2, f.z + 0.9), 0.2, b.wood(0.95))
   col?.(f.x, 0.2, f.z + 1.4, 1.0, 0.2, 0.22)
   col?.(f.x + 1.47, 0.2, f.z, 0.22, 0.2, 0.9)
+  // (both sat on facing the fire — Benches.ts)
+  seatHere(f.x, 0.4, f.z + 1.4, Math.PI, 0.85)
+  seatHere(f.x + 1.47, 0.4, f.z, -Math.PI / 2, 0.75)
   // a lantern on a pole by the tent's door
   b.log(V(-0.6, 0, 1.3), V(-0.6, 1.9, 1.3), 0.04, b.wood(0.7))
   b.setGlow(1)

@@ -1117,3 +1117,14 @@ off the main thread), fewer draws (the static kit merged; WebGPU render bundles 
 envelope's rays cut where only the terrain is under the wheel, the scene's matrices only for what moved. Each changes
 how the frame is built; none is a setting. A real Chromebook's numbers first (`?benchmark=1` ON the device) — the
 stand-in's 3× is a guess either way.
+
+## 2026-12-14 — THE LAST FREEZES IN PLAY, AND THE 4 GB HEAP AGAIN (docs/REST.md §0000000000000000)
+
+- **A car's model loaded in play** (a garage's wrecker, another player's car): one frame of 350–670 ms — the hulls cut
+  on the main thread because a spread read the model's lazy getters. Now added to, the hulls cut in a worker
+  (`hulls.worker.ts`): 130–230 ms (the bake). The wrecker's model fetched at a quiet moment, its shaders compiled hidden.
+- **One shader program linked on the main thread** (480 / 600 ms, driving toward a garage): the warm-up's draws now link
+  with KHR_parallel_shader_compile (`installParallelWarm`, `?parlink=0`) — long frames on that drive 8 → 2, the load
+  26.8 → 25.1 s.
+- **The lean buffers on WebGL2** (`?lean=0`): off since WebGL 2 for everyone — heap 663 → 485 MB, Chrome after a lap
+  1 565 → 1 397 MB at `?mem=4` (`ramtotal.mjs`). The same picture.

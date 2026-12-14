@@ -19,6 +19,9 @@ export type Slot = (typeof Slot)[keyof typeof Slot]
 export const Kind = { Foot: 0, Jeep: 1, E30: 2, Moto: 3, Trailer: 4, Seat: 5, Climb: 6, Plane: 7, Door: 4 } as const
 export type Kind = (typeof Kind)[keyof typeof Kind]
 export const FLAG_TELEPORT = 1, FLAG_HITCHED = 2, FLAG_AIM = 4
+/** SAT ON A BENCH (Benches.ts): a walker's pose rolled this far about the way he faces (rad) — no flag left in the byte;
+ *  a roll a heading or an aim never has (Remotes reads it back: over SIT_ROLL / 2) */
+export const SIT_ROLL = 1.2
 export const ENTITY_BYTES = 17
 
 export interface Ent { slot: Slot; kind: Kind; flags: number; p: [number, number, number]; q: [number, number, number, number] }

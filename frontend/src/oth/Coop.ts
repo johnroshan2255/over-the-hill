@@ -84,7 +84,7 @@ export class Coop {
     atmos: Atmosphere,
     shadow: TerrainShadow,
     farGrid: GFX.Vector4,
-    urls: { char: string; moto: string; rider: string; fight: string; climb?: string; plane?: string; chute?: string },
+    urls: { char: string; moto: string; rider: string; fight: string; climb?: string; plane?: string; chute?: string; rest?: string },
     private readonly toast: (m: string, ms?: number) => void,
     tier: Tier,
     private readonly camera: GFX.PerspectiveCamera,

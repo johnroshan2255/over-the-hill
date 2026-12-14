@@ -12,7 +12,7 @@ import type { TerrainShadow } from './TerrainShadow'
 import { carPaint, carSolid, type PushTarget, RemoteCar } from './Vehicle'
 import type { TowCar } from './Winch'
 import { type CarDamage, DAMAGE_ON } from './Damage'
-import { FLAG_AIM, FLAG_HITCHED, Kind, Slot } from '../net/pose'
+import { FLAG_AIM, FLAG_HITCHED, Kind, SIT_ROLL, Slot } from '../net/pose'
 import { FIXED_DT, group, Groups } from '../physics/PhysicsWorld'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { Remote, Session } from '../net/Session'
@@ -128,6 +128,10 @@ interface Avatar {
    *  far it is open (0 … 1, filled here as theirs fills), the last kind seen (their plane left in the air: `planeLeft`),
    *  the landing's clip playing (s left) */
   chuteClips?: boolean
+  /** SAT ON A BENCH (their pose rolled — Benches.ts): sat here (its clips played), the stand's time left, the clips asked for */
+  sitOn?: boolean
+  sitUpT?: number
+  restClips?: boolean
   chute?: ChuteRig | null
   chuteOpen?: number
   chuteH?: number
@@ -203,7 +207,7 @@ export class Remotes {
     private readonly atmos: Atmosphere,
     private readonly shadow: TerrainShadow,
     private readonly farGrid: GFX.Vector4,
-    private readonly urls: { char: string; moto: string; rider: string; fight: string; climb?: string; plane?: string; chute?: string },
+    private readonly urls: { char: string; moto: string; rider: string; fight: string; climb?: string; plane?: string; chute?: string; rest?: string },
   ) {
     this.layer = document.createElement('div')
     this.layer.className = 'oth-tags'
@@ -659,9 +663,11 @@ export class Remotes {
   /** THE PILOTS PICKED (the server's `pilot` event): plane sid → who has its controls now; and the other way. */
   private readonly picks = new Map<number, { to: number; at: number }>()
   private readonly pilotFrom = new Map<number, { from: number; at: number }>()
-  /** Who took the controls of player sid's plane (their jump or their going), if the server has said — in the last 8 s. */
+  /** (harnesses) their walker: what it plays, whether sat on a bench (Benches.ts) */
+  walkerOf(sid: number): { playing: string | null; sitOn: boolean; x: number; y: number; z: number } | null { const a = this.avatars.get(sid), h = a?.hero; return a && h ? { playing: h.playing ?? null, sitOn: !!a.sitOn, x: h.pos.x, y: h.pos.y, z: h.pos.z } : null }
   /** What player sid is drawn as now (a pose Kind; −1: nothing). */
   kindOf(sid: number): number { return this.avatars.get(sid)?.kind ?? -1 }
+  /** Who took the controls of player sid's plane (their jump or their going), if the server has said — in the last 8 s. */
   pickOf(sid: number): number | null { const p = this.picks.get(sid); return p && performance.now() - p.at < 8000 ? p.to : null }
   /** THEIR PLANE LEFT IN THE AIR — they jumped (a parachute): as if they'd dropped (`drop`), the plane coasting on with
    *  its passengers in it till one of them flies it. */
@@ -687,6 +693,16 @@ export class Remotes {
     a.plane = null
     a.solidPlane = this.unsolid(a.solidPlane)
     while (this.planesGone.length > 4) this.release(this.planesGone[0].sid)
+  }
+  /** SAT ON A BENCH (Benches.ts): held where they sit, sat down once its clips are here, then resting */
+  private sitStep(a: Avatar, hero: Character, p: number[]): void {
+    if (!a.restClips && this.urls.rest) { a.restClips = true; void hero.loadClips(this.urls.rest) }
+    a.sitUpT = 0
+    hero.stage(p[0], p[1], p[2], a.heading)
+    if (!a.sitOn && hero.hasClip('sit_down')) {
+      a.sitOn = true
+      hero.play('sit_down', { fade: 0.15, then: () => { if (a.sitOn) hero.play('sit_rest', { fade: 0.3 }) } })
+    }
   }
   /** (the canopies' material — the weapons': lit, hazed, vertex coloured) */
   private chuteMat: GFX.ShaderMaterial | null = null
@@ -955,6 +971,8 @@ export class Remotes {
       this.qq.set(s.q[0], s.q[1], s.q[2], s.q[3])
       this.v.set(0, 0, -1).applyQuaternion(this.qq)
       a.heading = Math.atan2(-this.v.x, -this.v.z)
+      // (sat on a bench: the pose rolled about the way they face — its up leant sideways; a heading or an aim never is)
+      const sits = kind === Kind.Foot && (() => { const u = this.v2.set(0, 1, 0).applyQuaternion(this.qq); return Math.abs(u.x * Math.cos(a.heading) - u.z * Math.sin(a.heading)) > Math.sin(SIT_ROLL / 2) })()
       // (on foot, aimed: the rotation carries the aim's pitch too)
       const pitch = Math.asin(Math.max(-1, Math.min(1, this.v.y)))
       // (driving too: their walker sits at its wheel — seen through the windows, from the seat beside them)
@@ -1116,6 +1134,9 @@ export class Remotes {
         // (down from under the canopy: the landing's steps played where they touched, then walked as their poses say)
         else if (kind === Kind.Foot && (a.chuteOpen ?? 0) > 0.5 && !a.landT && hero.playing === 'chute_hang') { a.chute?.hide(); a.chuteOpen = 0; a.landT = 1.35; hero.stage(s.p[0], s.p[1], s.p[2], a.heading); hero.play('chute_land', { fade: 0.15 }) }
         else if (kind === Kind.Foot && (a.landT ?? 0) > 0) { a.landT = Math.max(0, (a.landT ?? 0) - dt); if (!a.landT) hero.puppet(s.p[0], s.p[1], s.p[2], a.heading, s.speed, dt) }
+        else if (sits) { this.sitStep(a, hero, s.p); a.drives = null }
+        else if (kind === Kind.Foot && a.sitOn) { a.sitOn = false; a.sitUpT = 1.45; hero.play('sit_up', { fade: 0.2 }) }
+        else if (kind === Kind.Foot && (a.sitUpT ?? 0) > 0) { a.sitUpT = Math.max(0, (a.sitUpT ?? 0) - dt); if (!a.sitUpT) hero.puppet(s.p[0], s.p[1], s.p[2], a.heading, s.speed, dt) }
         else if (kind === Kind.Foot) { hero.puppet(s.p[0], s.p[1], s.p[2], a.heading, s.speed, dt); a.drives = null; a.climbY = NaN }
         else if (kind === Kind.Door) {
           // (the door's clip played and done before their pose said so — held as it ended: seated, or stood by the

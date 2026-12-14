@@ -7,6 +7,7 @@
 // the line further on (a RESET — the 3 s after one aren't counted: the teleport's own streaming). Chrome's profiler on;
 // a frame of LONG ms or more is a DROP — where (the way, the metre along it, x z), how fast, and the game's functions in it.
 //   node scripts/harness/drivetour.mjs out.json   env: SET (all | tracks | roads) SHARD (i/n: every n-th way from i)
+//        (each way begun repaired and FULL — a tank lasts ~30 min: a long tour ran dry and was "stuck" every 30 m, 2026-12-14)
 //        SPEED (22) LONG (25) DEV (pc | phone) CPU (1) PORT (5200) QS PLAIN (1: the player's own settings — sound, tips…)
 //        WAYS (0,5,9) AGAIN (drops.json: drive only a stretch round each drop of that run — FROM 250 m before to 120 m after)
 //        COMPCAR (1: the companion in his own car, following) HEADFUL (1: a real window) REVERSE (1: the last way first) COOP (n: a room of n — the server on :5280)
@@ -95,7 +96,7 @@ async function drive(P, job, k) {
   const who = COOP ? ` [${NAMES[k]}]` : '', lead = COOP ? (COOP - 1 - k) * 15 : 0
   let r, profile, tp
   try {
-    await p.evaluate((pts, lead) => { const o = window.__oth, a = pts[Math.min(lead, pts.length - 6)], q = pts[Math.min(lead + 4, pts.length - 1)]; o.car.damage?.repair?.(); o.car.placeAt(a[0], a[1], Math.atan2(-(q[0] - a[0]), -(q[1] - a[1]))) }, job.pts, lead) // (a wrecked car can't drive: whole again at each way's start — damage is on in the player's settings)
+    await p.evaluate((pts, lead) => { const o = window.__oth, a = pts[Math.min(lead, pts.length - 6)], q = pts[Math.min(lead + 4, pts.length - 1)]; o.car.damage?.repair?.(); if (o.fuel) o.fuel.level = 1; o.car.placeAt(a[0], a[1], Math.atan2(-(q[0] - a[0]), -(q[1] - a[1]))) }, job.pts, lead) // (a wrecked car can't drive: whole again at each way's start — damage is on in the player's settings)
     // (COMPCAR=1: the companion out of your car and off to HIS OWN — brought within 80 m of him: he drives after you)
     if (process.env.COMPCAR) await p.evaluate(() => { const c = window.__oth.companion; if (c) { if (c.mode === 'passenger') c.outOfYours?.(); c.mode = 'toCar' } })
     await sleep(4000)

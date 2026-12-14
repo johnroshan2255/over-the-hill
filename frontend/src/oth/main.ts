@@ -32,6 +32,8 @@ import fightUrl from '../assets/models/human/fight.glb?url'
 import climbUrl from '../assets/models/human/climb.glb?url'
 import planeClipsUrl from '../assets/models/human/plane.glb?url'
 import chuteClipsUrl from '../assets/models/human/chute.glb?url'
+import restClipsUrl from '../assets/models/human/rest.glb?url'
+import { Benches } from './Benches'
 import { burnAt, Regions, type RegionDef } from './Regions'
 import { Shops, type Shop } from './Shops'
 import { type Pump, Pumps } from './Pumps'
@@ -96,7 +98,7 @@ import { accountSlot, COOP_ON, coopKind, coopRequested, defaultName, findPublic,
 import { DOOR_TIMES, doorStand, firstFree, headingOf, SeatMove, type SeatSpot, seatsOf, seatWorld, sitAt } from './Seats'
 import { colourOf } from '../net/Session'
 import type { OnlineInfo } from '../ui/Menu'
-import { Kind } from '../net/pose'
+import { Kind, SIT_ROLL } from '../net/pose'
 import { SPEEDO } from '../gameplay/vehicle/speed'
 import { Session } from '../net/Session'
 import { Companion, type CompanionKind } from './Companion'
@@ -466,6 +468,7 @@ async function boot() {
   // (the Kestrel's door — up its step and in, down and out: fight.py SET=plane; after his own skeleton is in, as these)
   void hero.loadClips(planeClipsUrl)
   void hero.loadClips(chuteClipsUrl)
+  void hero.loadClips(restClipsUrl)
   // (its feet on what's solid under them: the terrain or a slab's top)
   // (from the terrain's own height: the slab's top if one stands there, else the terrain — asked from above, it
   //  answered with the height it was asked from)
@@ -784,7 +787,7 @@ async function boot() {
   /** Gathering on foot (Gather.ts) — a co-op world's. */
   let gather: Gather | null = null
   let ground: GroundEdits | null = null
-  const coopQ = new GFX.Quaternion(), coopUp = new GFX.Vector3(0, 1, 0), coopQ2 = new GFX.Quaternion(), coopX = new GFX.Vector3(1, 0, 0)
+  const coopQ = new GFX.Quaternion(), coopUp = new GFX.Vector3(0, 1, 0), coopQ2 = new GFX.Quaternion(), coopX = new GFX.Vector3(1, 0, 0), coopZ = new GFX.Vector3(0, 0, 1)
   const coopLocal: Local = { kind: Kind.Jeep, p: new GFX.Vector3(), q: new GFX.Quaternion(), parked: null, trailer: null }
   /** Our trailer (Trailer.ts) — a co-op world's: hauling what's gathered. */
   let trailer: Trailer | null = null
@@ -831,7 +834,13 @@ async function boot() {
     else if (onFoot && chute) { L.kind = Kind.Foot; L.aim = false; L.chute = chute.phase === 'fall' ? 1 : 2; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)) }
     // (getting into or out of the driver's seat: the others play the clip at our door)
     else if (onFoot && doorClip && performance.now() - doorClipAt < 4000) { L.kind = Kind.Door; L.door = doorClip; L.aim = false; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)) }
-    else if (onFoot) { L.kind = Kind.Foot; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading)); if (L.aim) L.q.multiply(coopQ2.setFromAxisAngle(coopX, arsenal.aimPitch)) }
+    else if (onFoot) {
+      L.kind = Kind.Foot; L.p.copy(hero.pos); L.q.copy(coopQ.setFromAxisAngle(coopUp, hero.heading))
+      if (L.aim) L.q.multiply(coopQ2.setFromAxisAngle(coopX, arsenal.aimPitch))
+      // (SAT ON A BENCH — Benches.ts: said as a roll about the way he faces, which the heading and the aim never have —
+      //  their screens seat him: Remotes. Nothing new on the wire.)
+      else if (benches?.sitting) L.q.multiply(coopQ2.setFromAxisAngle(coopZ, SIT_ROLL))
+    }
     else if (riding) { L.kind = Kind.Moto; L.p.copy(two.root.position); L.q.copy(two.root.quaternion) }
     // (flying: the plane — its CG, turned as it flies; the others draw the Kestrel there — Remotes.ts)
     else if (flying) { L.kind = Kind.Plane; L.p.copy(plane.pos); L.q.copy(plane.root.quaternion) }
@@ -902,6 +911,16 @@ async function boot() {
     puff: (x, y, z) => dust.puff(x, y, z, 1.1, 14, [0.42, 0.33, 0.2]),
     touch: () => document.body.classList.contains('touch'),
   })
+  // SIT AND REST ON A BENCH (Benches.ts — 2026-12-14): every bench and log seat the places built; on foot within
+  // reach a button — E, a click, a tap; sat, the controls held (its cut) till he stands. ?benches=0: none.
+  const benches = q.get('benches') !== '0' ? new Benches({
+    camera, hero, seats: () => world.landmarks.seats, map: { height: (x, z) => world.map.height(x, z) },
+    free: () => onFoot && !behindTitle && hero.state === 'move' && !cut && !pause && !film && !garage && !camHold && !passenger && !climb && !chute && !mapView.isOpen,
+    hold: (f) => { cut = f },
+    holds: (f) => cut === f,
+    others: () => coop?.remotes.occupied().filter((o) => o.r < 1) ?? [],
+    touch: () => document.body.classList.contains('touch'),
+  }) : null
   // THE PLACES' CIRCLES (PlaceMarks.ts — 2026-12-10, the user: "do that in all the places we discover, so to discover
   // you need to go into that circle"): a place still to be found has the garage's yellow circle; in it, it's found.
   // ?placemarks=0: found by coming near, as before
@@ -920,6 +939,7 @@ async function boot() {
   // ?wrecker=0: none.
   const wrecker = new Wrecker({
     car, scene, map: () => world.map, physics, atmos, shadow, farGrid: env.farGrid,
+    compile: (o) => renderer.compileAsync(o, camera, scene),
     shops: () => (q.get('wrecker') === '0' || map.meta.id !== 'valley' ? null : shops),
     onFoot: () => (onFoot && hero.state === 'move' && !cut && !passenger && !climb ? { x: hero.pos.x, z: hero.pos.z } : null),
     free: () => driving && !onFoot && !riding && !flying && !cut && !pause && !garage && !film && !camHold && !mapView.isOpen && !!car.sim,
@@ -3948,6 +3968,7 @@ async function boot() {
   // PAUSE (Esc, or the ❚❚ button): the frame stops entirely — no physics, no clock, no drawing (the last picture stays
   // on screen under the menu): a paused game costs nothing
   let pause: Menu | null = null
+  let wreckerFetched = q.get('wreckerfetch') === '0', wreckerWait = 0, wreckerStill = 0
   const setPaused = (on: boolean) => {
     if (on === !!pause) return
     // (in a garage: its own screen is the menu — Esc there leaves it; out of gameplay already)
@@ -4302,6 +4323,14 @@ async function boot() {
     companion?.animate(dt)
     if (coop && car.damage && !car.damage.onHit) coopTellDamage?.()
     if (coopSpread > 0 && (coopSpread -= dt) <= 0) spreadOut()
+    // (THE WRECKER'S MODEL FETCHED AT A QUIET MOMENT — 2026-12-14, the freeze recorder: 820 ms at 52 km/h, a garage's
+    //  wrecker loaded and baked as you came within 400 m of it, 3 MB: too much for the first download, so after it,
+    //  15 s into play, with the game paused or the car standing still 1.5 s — its ~0.2 s bake then unseen)
+    if (!wreckerFetched) {
+      wreckerWait += dt
+      wreckerStill = !cut && Math.abs(ride.speedKmh) < 1 ? wreckerStill + dt : 0
+      if (wreckerWait > 15 && (pause || wreckerStill > 1.5)) { wreckerFetched = true; void loadVehicle(WRECKER).catch(() => {}) }
+    }
     coop?.frame(dt, localNow())
     coopEvents?.update(dt)
     soloRace?.update(dt)
@@ -4439,7 +4468,7 @@ async function boot() {
     else if (driving && chuteCam) placeChuteCam(dt)
     else if (driving) {
       // (getting in or out: the door's camera; back to the chase camera after, from where it is — not on a ladder)
-      if (!rising && !passenger && !climb && (cut || (onFoot && hero.state === 'action'))) { if (doorCam === 0) doorCamFrom.copy(camera.position); if (!placeDoorCam(dt)) chase.update(dt) }
+      if (!rising && !passenger && !climb && !benches?.sitting && (cut || (onFoot && hero.state === 'action'))) { if (doorCam === 0) doorCamFrom.copy(camera.position); if (!placeDoorCam(dt)) chase.update(dt) }
       // (no snap after it: from the door's camera — outside, by the car's flank — the chase camera eases round behind)
       else if (fpp) { if (doorCam > 0) doorCam = 0; placeFpp(dt) }
       else { if (doorCam > 0) doorCam = 0; chase.foot = onFoot && !seatedNow(); chase.minRoom = flying || (seatedNow() && passengerHost()?.id === 'kestrel') ? 6.5 : 0; chase.update(dt) }
@@ -4543,6 +4572,7 @@ async function boot() {
     car.hidden = !!film && !!filmCar && !filmReal
     car.cull(view, world.horizon)
     crates?.update(dt, view)
+    benches?.update(dt)
     placeMarks?.update(dt, view)
     if (filmCar) { const dc = camera.position.distanceTo(filmCar.root.position); filmCar.near = dc < 25; filmCar.close = dc < 7; filmCar.cull(view, world.horizon, !!film && filmCarOn) }
     for (let i = 0; i < filmFriends.length; i++) {
@@ -4600,7 +4630,7 @@ async function boot() {
         coopWorld = w.id
         session = await Session.connect(acct, w.id)
       }
-      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, climb: climbUrl, plane: planeClipsUrl, chute: chuteClipsUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
+      coop = new Coop(session, scene, () => world.map, physics, atmos, shadow, env.farGrid, { char: charUrl, moto: motoUrl, rider: riderUrl, fight: fightUrl, climb: climbUrl, plane: planeClipsUrl, chute: chuteClipsUrl, rest: restClipsUrl }, toast, tier, camera, renderer.domElement, () => ride.pos)
       // (another player's car in a garage's bay is in their garage: not drawn, not solid — anyone in any garage at once)
       coop.remotes.inBay = (x, z) => shops.inBay(x, z)
       coop.onChat = (l) => chat.push(l)
@@ -5380,6 +5410,8 @@ async function boot() {
     hero,
     /** F: out of the vehicle / back in. */
     foot: () => pressF(),
+    /** (Benches.ts) the seats, sitting */
+    benches,
     /** the foot camera snapped behind him (a harness's walk: W then goes the way he faces) */
     footCam,
     /** (harnesses) the chase camera — turned round by `chase.turn(dx, dy)` (camplane.mjs) */

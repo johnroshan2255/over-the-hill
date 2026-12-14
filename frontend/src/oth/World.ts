@@ -290,6 +290,7 @@ export class World {
     const wonders = await step('wonders', () => new Wonders(map, atmos, shadow, tier, env.farGrid))
     wonders.horizon = horizon
     landmarks.colliders.push(...wonders.colliders)
+    landmarks.seats.push(...wonders.seats)   // (the lookouts' benches — Benches.ts)
     // THE LAKE'S ISLAND (isle.ts): its hut, wrecks and daily crate — run into as the landmarks are
     const isle = isleOf(id) && gameParams().get('isle') !== '0' ? await step('isle', () => new Isle(map, atmos, shadow, tier, env.farGrid, rocks.footprint)) : null
     if (isle) { isle.horizon = horizon; landmarks.colliders.push(...isle.colliders) }

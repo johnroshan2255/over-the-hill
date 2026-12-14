@@ -52,6 +52,8 @@ const HOLD_HZ = 1.6, HOLD_Z = 0.85, BREAK = 3.2
 
 export interface WreckerHost {
   car: Vehicle
+  /** its shaders compiled hidden before it's shown (renderer.compileAsync — 2 a frame, never all in one) */
+  compile?: (o: GFX.Object3D) => Promise<void>
   scene: GFX.Scene
   map: () => MapData
   physics: OthPhysics
@@ -217,6 +219,9 @@ const toLocal = (root: GFX.Object3D, v: GFX.Vector3, q: GFX.Quaternion) => v.sub
 /** Something the lift can go under: whose, its car (drawn), which end faces us, how far out the lift must run. */
 interface Under { to: number; name: string; tr: TruckModel; root: GFX.Object3D; end: number; ext: number; wing: number }
 
+/** the wrecker's shaders compiled once (the first bay's shown hidden first — show) */
+let wreckerWarm = false
+
 export class Wrecker {
   /** everything it draws — the parked wreckers, our own car left standing, the cars on the others' lifts: one child of
    *  the scene however many (main adds it once; a garage's focus puts it away with the world) */
@@ -307,7 +312,11 @@ export class Wrecker {
     if (b.rc || this.busy) return
     const H = this.host, rc = new RemoteCar(H.map(), H.atmos, H.shadow, H.farGrid)
     b.rc = rc
-    void rc.setCar(WRECKER, vehicleDef(WRECKER).stock.paint).then(() => {
+    void rc.setCar(WRECKER, vehicleDef(WRECKER).stock.paint).then(async () => {
+      if (b.rc !== rc) { rc.dispose(); return }
+      // (ITS SHADERS COMPILED HIDDEN FIRST, a few a frame — 2026-12-14, the freeze recorder: 600 ms the frame a
+      //  garage's wrecker was first drawn, driving toward it — every program it needs compiled at once)
+      if (!wreckerWarm && H.compile) { await H.compile(rc.root).catch(() => {}); wreckerWarm = true }
       if (b.rc !== rc) { rc.dispose(); return }
       this.group.add(rc.root, rc.shadow)
       this.stand(b)
