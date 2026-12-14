@@ -3,6 +3,7 @@ import { group, Groups, type PhysicsWorld } from '../../physics/PhysicsWorld'
 import { Drivetrain, type ChassisIn, type DriverInput, type WheelIn } from './drivetrain/Drivetrain'
 import type { Resolved } from './drivetrain/spec'
 import { Surf, TYRE_KINDS, compound, gripFor, roughness, surfaceMix, type SurfaceMix, type TyreKindDef } from './drivetrain/tyre'
+import { HOLD_FROM, HOLD_FULL } from './speed'
 
 /**
  * VEHICLE SIMULATION (no rendering — tested in Node, tests/vehicle.test.ts). Both vehicles are real Rapier
@@ -1082,14 +1083,21 @@ export class TruckSim extends VehicleBase {
    *  the limit (Over the Hill's limiter cuts the throttle there); in reverse to about half of it. Judged on the speed
    *  a third of a second ahead at the pace it is gaining: the engine's spin and the pedal's lag carry a car on past
    *  the cut (a backing E30: 16 km/h held, 21 reached — upfeel.test.ts). Gas against the way it rolls (a brake, or the
-   *  change of way) untouched. */
+   *  change of way) untouched. And DOWN A HILL: past the limit `govBrake` holds the car back through its wheels. */
   private govV = 0
+  /** the limiter's own brake this step (0 … 1): what holds the car past its limit down a slope */
+  private govBrake = 0
   private governed(thr: number, v: number, dt: number): number {
     const L = this.speedLimit, gain = dt > 0 ? (v - this.govV) / dt : 0
     this.govV = v
+    this.govBrake = 0
     if (!Number.isFinite(L)) return thr
     const ahead = v + Math.max(-12, Math.min(12, gain)) * 0.35
     const band = Math.max(0.6, L * 0.08)
+    // HELD DOWN A HILL (speed.ts): past the limiter — forward, or backing past half of it — the brakes eased on, by
+    // how far over it is and how fast it is still gaining (a quarter of a second ahead: the pedal's own lag)
+    const lim = v >= 0 ? L : L * 0.5, over = Math.abs(v) + Math.max(0, Math.min(12, v >= 0 ? gain : -gain)) * 0.25
+    if (over > lim * HOLD_FROM) this.govBrake = Math.min(1, (over - lim * HOLD_FROM) / (lim * (HOLD_FULL - HOLD_FROM)))
     if (thr > 0 && v > 0) return thr * Math.max(0, Math.min(1, (L - Math.max(v, ahead)) / band))
     if (thr < 0 && v < 0) return thr * Math.max(0, Math.min(1, (L * 0.5 + Math.min(v, ahead)) / band))
     return thr
@@ -1279,7 +1287,7 @@ export class TruckSim extends VehicleBase {
     D.nitro = c.boost
     const din = this.din
     din.throttle = this.governed(c.throttle, ch.speed, dt); din.steer = c.steer; din.handbrake = c.handbrake; din.boost = c.boost; din.parked = !!c.parked; din.towed = !!c.towed
-    din.brake = c.footBrake ?? 0
+    din.brake = Math.max(c.footBrake ?? 0, c.towed || !contacts ? 0 : this.govBrake)
     D.assistYaw = D.aids === 'full' && contacts >= 3 && u[1] > 0.6 && !c.handbrake ? -this.assistTarget(f, rt) : 0
     D.step(dt, din, ch, this.wIn)
     // Tyre forces at the contact points.

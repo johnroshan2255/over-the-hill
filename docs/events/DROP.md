@@ -23,7 +23,7 @@ How it differs from the other events (`docs/EVENTS.md`):
 ## The real thing
 
 A point-to-point stage, as a rally's, on the valley's dirt roads: 40–60 km/h on the straights, 20–30 on the hairpins.
-A kilometre and a half of road takes a good driver **about three and a half minutes** (since 2026-12-14 the cars are held to 24–48 km/h — frontend/src/gameplay/vehicle/speed.ts). The limit is the course's length at 5 m/s
+A kilometre and a half of road takes a good driver **about three and a half minutes** (since 2026-12-14 the cars are held to 32–56 km/h — frontend/src/gameplay/vehicle/speed.ts). The limit is the course's length at 5 m/s
 (18 km/h, a careful drive) plus a minute, so nobody who keeps going is cut off.
 
 ## The boxes

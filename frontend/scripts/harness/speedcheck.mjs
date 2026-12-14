@@ -1,7 +1,7 @@
 // speedcheck.mjs — THE SPEED LIMITER IN THE GAME (speed.ts — 2026-12-14): the car on the flattest straight of the ways,
 // W held: the speed it tops out at against its limiter and what the dial shows (× 2.5); then with Shift (the boost), in
-// reverse (about half), with the engine and the gearbox upgraded (raised, ≤ 48, reached); and down the steepest road
-// with W held — said, not judged: the limiter only eases the throttle off, a hill carries the car past it.
+// reverse (about half), with the engine and the gearbox upgraded (raised, ≤ 56, reached); and down the steepest road
+// with W held and off the knoll down its side — past the limiter by the slope, held from running away (the hold).
 // (No steering: each run ends when the way bends — the top is the mean of its five fastest samples.)
 //   node scripts/harness/speedcheck.mjs   (PORT=5200, CAR=<id>, TRACE=1 the speeds each second)
 import puppeteer from 'puppeteer-core'
@@ -44,16 +44,21 @@ console.log('car', spots.car, 'limiter', spots.limit.toFixed(1), 'km/h; the flat
 const place = (s) => p.evaluate((s) => { const o = window.__oth; if (o.fuel) o.fuel.level = 1; o.car.placeAt(s.a[0], s.a[1], Math.atan2(-(s.e[0] - s.a[0]), -(s.e[1] - s.a[1]))) }, s)
 const run = async (keys, secs) => {
   for (const k of keys) await p.keyboard.down(k)
-  let max = 0, dial = 0
+  let max = 0, dial = 0, ground = 0 // (ground: the most with three wheels down — a fall off a crag is not the limiter's)
   const all = [], trace = []
-  for (let t = 0; t < secs * 5; t++) { await sleep(200); const [v, d] = await p.evaluate(() => [window.__oth.car.sim.speed * 3.6, +document.querySelector('#drive .spd b').textContent]); all.push(Math.abs(v)); if (Math.abs(v) > max) { max = Math.abs(v); dial = Math.abs(d) } if (t % 5 === 0) trace.push(v.toFixed(0)) }
+  for (let t = 0; t < secs * 5; t++) { await sleep(200); const [v, d, on] = await p.evaluate(() => [window.__oth.car.sim.speed * 3.6, +document.querySelector('#drive .spd b').textContent, window.__oth.car.sim.wheels.filter((w) => w.contact).length]); all.push(Math.abs(v)); if (on >= 3) ground = Math.max(ground, Math.abs(v)); if (Math.abs(v) > max) { max = Math.abs(v); dial = Math.abs(d) } if (t % 5 === 0) trace.push(v.toFixed(0)) }
   for (const k of keys) await p.keyboard.up(k)
   const settled = all.sort((a, b) => b - a).slice(0, 5).reduce((a, c) => a + c, 0) / 5
   if (process.env.TRACE) console.log('   trace', trace.join(' '), JSON.stringify(await p.evaluate(() => { const o = window.__oth; return { x: +o.car.pos.x.toFixed(0), z: +o.car.pos.z.toFixed(0), gear: o.car.gear, fuel: o.fuel?.level, onFoot: o.onFoot, cut: o.cut } })))
-  return { max, settled, dial }
+  return { max, settled, dial, ground }
 }
-await place(spots.flat); await sleep(2500)
 const L = spots.limit
+// off the start's knoll, W held, straight down its side — off the road: the slope carries the car past its limiter,
+// the limiter's hold keeps it from running away (speed.ts) — judged with three wheels down: the knoll ends in a crag, and a fall is a fall
+const k = await run(['KeyW'], 9)
+console.log(`off the knoll, W held: ${k.ground.toFixed(1)} km/h at most on its wheels, of ${L.toFixed(1)} (${Math.round((k.ground / L - 1) * 100)} % over); ${k.max.toFixed(1)} falling off its crag`)
+ok(k.ground > L * 0.9 && k.ground < L * 1.25, `down the knoll's side the car is held (${k.ground.toFixed(1)} of ${L.toFixed(1)} on its wheels)`)
+await place(spots.flat); await sleep(2500)
 const a = await run(['KeyW'], 22)
 console.log(`W on the flat: top ${a.settled.toFixed(1)}, max ${a.max.toFixed(1)}, the dial ${a.dial}`)
 ok(a.settled > L * 0.93 && a.max < L * 1.06, `held at its limiter (${a.settled.toFixed(1)} of ${L.toFixed(1)} km/h, max ${a.max.toFixed(1)})`)
@@ -72,12 +77,13 @@ const up = await p.evaluate(() => { const o = window.__oth; const id = o.car.id,
 await place(spots.flat); await sleep(2500)
 const u = await run(['KeyW'], 24)
 console.log(`upgraded (engine 3, gearbox 2): limiter ${up.toFixed(1)}, settled ${u.settled.toFixed(1)}, max ${u.max.toFixed(1)}, the dial ${u.dial}`)
-ok(up > L * 1.3 && up <= 48.01, `the upgrades raise the limiter (${L.toFixed(1)} → ${up.toFixed(1)}, ≤ 48)`)
+ok(up > L * 1.3 && up <= 56.01, `the upgrades raise the limiter (${L.toFixed(1)} → ${up.toFixed(1)}, ≤ 56)`)
 ok(u.settled > up * 0.9 && u.max < up * 1.06, `… and the car reaches it (${u.settled.toFixed(1)} of ${up.toFixed(1)})`)
-// down the steepest road, W held (the limiter only eases the throttle: how far past it does the hill carry it?)
+// down the steepest road, W held: past the limiter by the slope, held by it (speed.ts — never 25 % over on a road)
 await place(spots.steep); await sleep(2500)
 const d = await run(['KeyW'], 16)
 console.log(`down the steepest road (${spots.steep.drop.toFixed(0)} m in ${spots.steep.len.toFixed(0)} m), W held: max ${d.max.toFixed(1)} km/h of ${up.toFixed(1)} (the dial ${(d.max * 2.5).toFixed(0)})`)
+ok(d.ground < up * 1.25, `down the steepest road the car is held (max ${d.ground.toFixed(1)} of ${up.toFixed(1)}, ${Math.round((d.ground / up - 1) * 100)} % over)`)
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`)
 console.log(fail ? `${fail} FAILED` : 'ALL PASS')
 await b.close()

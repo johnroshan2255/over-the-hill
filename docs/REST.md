@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §00000000000000000 below (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §000000000000000000 below (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,43 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 000000000000000000 · THE CARS QUICKER, HELD DOWN A HILL (2026-12-14, afternoon, on the Mac)
+
+The user, after the map's size against the morning's limits (11 km across: 21 min in the default car): **"set it to
+32-42 stock, cap 56 and deploy, make sure all the other car has its own specifications and upgrade works accordingly,
+also downhill must also work like in over the hill"**, then **"if its downhill then it may past the limit because
+gravity right"**.
+
+- **The range** (`gameplay/vehicle/speed.ts`): stock **32 … 42 km/h** (the dial 80 … 105), the cap **56** (140). Each
+  car's own from its sheet — its real top speed 95 … 235 km/h read across the range, less 1 km/h a tonne over 2 t:
+  Powerline 32.0, Boar 32.6, Woodbox 33.1 … the G-wagen 39.2, the E30 42.0; no two the same but the G-wagen's two
+  bodies (one sheet) and the Forty / the Geländewagen (155 km/h both). The upgrades as before on it: the engine × 1.10 /
+  1.20 / 1.33, the gearbox × 1.02 / 1.04 — fully upgraded 44.3 (Powerline) … 54.2 (the G-wagen), the E30 at the cap
+  (its last gearbox level adds no top speed with the engine at 3: the pull only).
+- **Down a hill** (`VehicleSim.governed`, `speed.ts HOLD_FROM` 1.02 / `HOLD_FULL` 1.45). What Over the Hill does, as far
+  as it can be read (nothing public says it outright — the community's class sheets: a limiter that cuts the gas, top
+  gear ~20–28 : 1 against a 4 000–5 000 rpm limit): a slope carries its cars past the limiter, their short gearing
+  holds them some 20–30 % over at most. Ours: past the limiter the brakes are eased on by how far over it is (from 2 %
+  over, full at 45 % — steady, the pedal's lag looked ahead of), through the wheels, gas or no gas, forward and backing
+  (half the limiter); not in the air, not on a tow. Measured, every car, stock and fully upgraded, on dirt: **20° with
+  the gas floored 7–18 % over and steady; 30° with the pedals up 0–25 % over** (1st gear's engine braking does much of
+  it); backing down 20° under 65 % of the limiter. Where the tyres can't hold it slides, and a fall is a fall: the
+  "121 on the dial" seen on the live site that morning was the car in the air off the knoll's crag — on its wheels
+  down the knoll's side it is held at 43 of 39 km/h now.
+- **With it**: the solo race's clock × 1.5 on the GPS's estimate (was × 1.8 — `SoloRace.SLACK_K`), the companion's car
+  19 m/s at most (over the 56). The events' limits left as they were (a careful drive at 5 m/s: more room now) — so
+  NOTHING OF THE SERVER'S changed, no server deploy.
+- **Checked**: `npm run test:upfeel` — new: every stock limiter in 32 … 42 and its own, every engine and gearbox level
+  raising it, never over 56 (`PARTS=limit`); the hill (`PARTS=hill`: its own long slope, `TRACE=1` the run a half
+  second); with the rest of it (each car at its limiter stock and upgraded, reverse at half, every part's levels felt):
+  all 22 cars pass; `test:upgrades`, `test:drivetrain`, `tsc`. In the game, headless: `speedcheck.mjs` (the limiter 39.2:
+  39.4 held on the flat, the dial 100; the boost never past it; reverse 19.4; engine 3 + gearbox 2 → 54.2, 52.7
+  reached; off the knoll and down the steepest road held — judged with three wheels down), `solorace.mjs` (won with
+  1:25 to spare, lost when let run out), `garagetest.mjs` — all passing.
+- **What bites**: `upfeel.test.ts`'s `straight` (the pull back to x = 0) turns a car off the side on a run longer than
+  ~15 s at speed — the hill's runs steer by their own; the knoll's side ends in a crag (the harness's first run falls
+  off it: by design, its speed in the air not judged).
 
 ## 00000000000000000 · THE BENCHES AND THE SPEEDS CHECKED (2026-12-14, midday, on the Mac)
 

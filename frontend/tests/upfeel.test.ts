@@ -176,6 +176,23 @@ const t0 = Date.now()
 // THE SPEED LIMITER (speed.ts — 2026-12-14): every car floored on asphalt for 40 s, stock and with the engine and the
 // gearbox at their top: its speed within −6 … +2 % of its limiter, the upgraded one ≥ 15 % over the stock one, and
 // backing up for 15 s at about half of it (30–58 %: the E30 runs on a little past it, the Woodbox's reverse gear tops out first).
+// EVERY CAR ITS OWN (speed.ts): each stock limiter within 32 … 42 km/h and from its own sheet — no two cars the same but
+// where their top speed and weight class are (the G-wagen's two bodies on one sheet; the Forty and the Geländewagen, 155
+// km/h both); every level of the engine and of the gearbox raises it, by itself and on top of the other, never over 56.
+if (!only || only.includes('limit')) {
+  const all = Object.keys(SPECS), stock = all.map((id) => speedLimitKmh(SPECS[id as keyof typeof SPECS], undefined))
+  check('every stock limiter within 32 … 42 km/h', stock.every((v) => v >= 32 && v <= 42), stock.map((v) => v.toFixed(1)).join(' '))
+  check('the stock limiters span the range', Math.min(...stock) <= 32.5 && Math.max(...stock) >= 41.5, `${Math.min(...stock).toFixed(1)} … ${Math.max(...stock).toFixed(1)}`)
+  const same = all.flatMap((a, i) => all.slice(i + 1).filter((b, j) => Math.abs(stock[i] - stock[i + 1 + j]) < 0.02).map((b) => `${a} = ${b}`))
+  check('each car its own limiter (two pairs share their figures)', same.length <= 2, same.join(', '))
+  for (const id of all) {
+    const spec = SPECS[id as keyof typeof SPECS], at = (e: number, g: number) => speedLimitKmh(spec, { engine: [e, e], gearbox: [g, g] } as Upgrades)
+    const rows = [0, 1, 2].map((g) => [0, 1, 2, 3].map((e) => at(e, g)))
+    const up = (a: number, b: number) => b > a * 1.015 || (b === 56 && a <= 56)
+    const ok = rows.every((r) => r.every((v, e) => v <= 56 && (!e || up(r[e - 1], v)))) && [0, 1, 2, 3].every((e) => [1, 2].every((g) => up(rows[g - 1][e], rows[g][e])))
+    check(`${id}: every engine and gearbox level raises its limiter, never over 56`, ok, rows.map((r) => r.map((v) => v.toFixed(1)).join(' → ')).join(' | '))
+  }
+}
 if (!only || only.includes('limit')) for (const id of ids) {
   const spec = SPECS[id as keyof typeof SPECS], top = { engine: [3, 3], gearbox: [2, 2] } as Upgrades
   const got: number[] = []
@@ -199,8 +216,60 @@ if (!only || only.includes('limit')) for (const id of ids) {
   check(`${id}: the top engine and gearbox raise the limiter ≥ 15 %`, got[1] >= got[0] * 1.15, got.map((v) => v.toFixed(1)).join(' → '))
   if (process.env.VERBOSE) console.log(`      ${id.padEnd(12)} limiter ${got.map((v) => v.toFixed(1)).join(' → ')} km/h`)
 }
+// DOWN A HILL (speed.ts — 2026-12-14, Over the Hill's way: gravity carries a car past its limiter, its gearing holds it
+// from running away — ours the limiter's own hold): every car, stock and with the engine and the gearbox at their top,
+// off a level pad down a long dirt slope — 20° with the gas floored for 25 s: past its limiter (≥ 3 % over) and settled
+// no more than 22 % over it, never 25 %, the hold steady; 30° with the pedals up after 5 s: never 35 % over; and
+// backing down the 20° with S held: never over 65 % of it (half + the hold's band).
+/** a level pad at the origin and a slope falling toward −Z from z = −4 (or, `back`, toward +Z from z = +4) */
+function hill(deg: number, back = false): PhysicsWorld {
+  const p = new PhysicsWorld(R), g = p.world.createRigidBody(R.RigidBodyDesc.fixed()), s = back ? -1 : 1
+  const cg = group(Groups.Terrain, 0xffff)
+  p.world.createCollider(R.ColliderDesc.cuboid(20, 0.5, 16).setTranslation(0, -0.5, s * 12).setCollisionGroups(cg), g)
+  const L = 1200, t = (-s * deg * Math.PI) / 180, q = { x: Math.sin(t / 2), y: 0, z: 0, w: Math.cos(t / 2) }
+  // (its top's near edge on the pad's: the box's centre that edge less the turned (0, ½, ±L))
+  const ey = 0.5 * Math.cos(t) - s * L * Math.sin(t), ez = 0.5 * Math.sin(t) + s * L * Math.cos(t)
+  p.world.createCollider(R.ColliderDesc.cuboid(20, 0.5, L).setRotation(q).setTranslation(0, -ey, -s * 4 - ez).setCollisionGroups(cg), g)
+  return p
+}
+if (!only || only.includes('hill')) for (const id of ids) {
+  const spec = SPECS[id as keyof typeof SPECS], top = { engine: [3, 3], gearbox: [2, 2] } as Upgrades
+  for (const u of [undefined, top]) {
+    const L = speedLimitKmh(spec, u), tag = u ? 'engine 3 + gearbox 2' : 'stock'
+    const down = (deg: number, thr: number, secs: number, back = false) => {
+      const p = hill(deg, back), c = car(p, id, u, flat(Surf.Dirt))
+      c.speedLimit = L / 3.6
+      run(p, c, 1, {})
+      let max = 0, sum = 0, n = 0, bmax = 0, bsum = 0, bsq = 0
+      run(p, c, secs, { throttle: thr || 1 }, (s) => {
+        // (held down the slope's middle — `straight`'s pull to x = 0 turns it off the side on a run this long)
+        const h = Math.atan2(Math.sin(c.heading), Math.cos(c.heading))
+        c.controls.steer = Math.max(-1, Math.min(1, (back ? -1 : 1) * (h * 3 - c.body.translation().x * 0.05)))
+        if (!thr && s > 5) c.controls.throttle = 0 // (pedals up from a standstill is the brake hold: driven off the pad first)
+        if (process.env.TRACE && Math.round(s * 60) % 30 === 0) console.log(`        ${s.toFixed(1)} s  ${(c.speed * 3.6).toFixed(1)} km/h  brake ${c.drivetrain!.brake.toFixed(2)}  gas ${c.drivetrain!.gas.toFixed(2)}  gear ${c.drivetrain!.gear}  y ${c.body.translation().y.toFixed(1)}  up ${(1 - 2 * (c.body.rotation().x ** 2 + c.body.rotation().z ** 2)).toFixed(2)}  on ${c.wheels.filter((w) => w.contact).length}  x ${c.body.translation().x.toFixed(1)} z ${c.body.translation().z.toFixed(0)} hd ${c.heading.toFixed(2)} steer ${c.controls.steer.toFixed(2)}`)
+        const v = (back ? -1 : 1) * c.speed * 3.6, b = c.drivetrain!.brake
+        max = Math.max(max, v); bmax = Math.max(bmax, b)
+        if (s > secs - 6) (sum += v), (bsum += b), (bsq += b * b), n++
+      })
+      const fell = -c.body.translation().y
+      p.dispose()
+      const bm = bsum / n
+      return { max, end: sum / n, fell, bmax, bm, bsd: Math.sqrt(Math.max(0, bsq / n - bm * bm)) }
+    }
+    const a = down(20, 1, 25), b = down(30, 0, 25)
+    check(`${id}: ${tag} — gas floored down 20°: never 25 % over its limiter ${L.toFixed(1)} km/h`, a.max <= L * 1.25 && a.fell > 60, `${a.max.toFixed(1)} km/h at most, ${a.fell.toFixed(0)} m down`)
+    check(`${id}: ${tag} — … past it by the slope, and held`, a.end >= L * 1.03 && a.end <= L * 1.22, `${a.end.toFixed(1)} km/h, ${Math.round((a.end / L - 1) * 100)} % over`)
+    check(`${id}: ${tag} — … the hold steady, not pumped`, a.bsd < 0.06, `brake ${a.bm.toFixed(2)} ± ${a.bsd.toFixed(3)}`)
+    check(`${id}: ${tag} — pedals up down 30°: never 35 % over its limiter`, b.max <= L * 1.35 && b.fell > 60, `${b.max.toFixed(1)} km/h at most, ${b.fell.toFixed(0)} m down`)
+    if (!u) {
+      const r = down(20, -1, 20, true)
+      check(`${id}: backing down 20° with S held: never over 65 % of its limiter`, r.max <= L * 0.65 && r.fell > 20, `${r.max.toFixed(1)} km/h of ${(L / 2).toFixed(1)}, ${r.fell.toFixed(0)} m down`)
+    }
+    if (process.env.VERBOSE) console.log(`      ${id.padEnd(12)} ${tag.padEnd(20)} limiter ${L.toFixed(1)}: 20° gas ${a.max.toFixed(1)} max, ${a.end.toFixed(1)} held, brake ${a.bm.toFixed(2)} ± ${a.bsd.toFixed(3)}; 30° coast ${b.max.toFixed(1)} max, ${b.end.toFixed(1)} held, brake ${b.bm.toFixed(2)}`)
+  }
+}
 for (const id of ids) {
-  if (only && !only.some((p) => p !== 'limit')) break
+  if (only && !only.some((p) => p !== 'limit' && p !== 'hill')) break
   // ENGINE, GEARBOX: the pull — a 20 s drag race from rest, felt as 1 m more ground or 2 km/h more at the end, neither
   // worse than a hair (a light rear-drive car spins its tyres to 100 km/h and more: its launch may cost what its top end
   // gives back; a governed truck's end speed can't rise)
