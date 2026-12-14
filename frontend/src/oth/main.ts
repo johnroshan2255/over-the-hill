@@ -607,13 +607,18 @@ async function boot() {
    *  hips set from the steering wheel (behind and under its hub), his hands at ten to two on its rim, turning with it. */
   let seatedIn = ''
   const shiftHand = new GFX.Vector3()
-  const seatDriver = () => {
+  /** the driver's hips in car space — where he sits (and where the get-in clip ends: 2026-12-14, the user's video — the
+   *  clip ended on the door's guess, in the WRECKER's high cab his head through its roof, then dropped into the seat) */
+  const seatHips = (): GFX.Vector3 | null => {
     const rim = car.wheelRim, d = car.driverDoor
     // (under the roof: a low car — the E30 — sits the driver lower, his head clear of it)
     // (his hips in the SEAT: the kit's cars say where — `seatHip`: their wheel sits lower than the seat was once measured
     //  from; else under the hub, as it was)
     const hipY = vehicleDef(car.id).seatHip ?? (rim ? rim.hub.y - 0.36 : 0)
-    const hips = rim ? new GFX.Vector3(rim.hub.x, Math.min(hipY, car.roofY - 0.92), rim.hub.z + 0.5) : d ? d.seat.clone() : null
+    return rim ? new GFX.Vector3(rim.hub.x, Math.min(hipY, car.roofY - 0.92), rim.hub.z + 0.5) : d ? d.seat.clone() : null
+  }
+  const seatDriver = () => {
+    const hips = seatHips()
     if (!hips) return
     hero.sitIn(car.root, hips, () => {
       const r = car.wheelRim
@@ -1068,6 +1073,7 @@ async function boot() {
     chart.farGo = playStarted
     const o = { regions, world: w.id, lm: w.landmarks, meta: w.map.meta, chart, guide, camera, carPos: () => ride.pos, carHeading: () => ride.heading, myCamp: () => myCamp, perfMarks: () => (perf.on ? perf.marks : []), others, claims: () => coop?.claims.list ?? [],
       plane: planeMark,
+      teleport: (x: number, z: number) => teleportTo(x, z),
       flight: () => (flying ? { track: plane.track, path: guide.waypoint && guide.waypoint.world === world.id ? plane.wayTo(guide.waypoint.x, guide.waypoint.z) : null } : null) }
     const mapView = new MapView(o)
     return { chart, mapView, radar: q.get('radar') === '0' ? null : new Radar({ ...o, openMap: () => mapView.toggle(), onMinimize: () => setRadar(false), onRestore: () => setRadar(true) }) }
@@ -1575,7 +1581,7 @@ async function boot() {
     clearFallen()
     if (!d || !hero.has('car_enter')) { hero.hide(); onFoot = false; car.unpark(); winch.keysOn = true; chase.frame(9, 1.6); chase.snap(); return }
     // the clip starts facing the car's side and ends seated: its end put on the driver's seat
-    const hs = h - Math.PI / 2, seat = toWorld(d.seat), e = hero.hipsAt('car_enter', 1)
+    const hs = h - Math.PI / 2, seat = toWorld(seatHips() ?? d.seat), e = hero.hipsAt('car_enter', 1)
     const [ex, ez] = rot(e[0], e[2], hs), x0 = seat.x - ex, z0 = seat.z - ez
     const gy = physics.surface(x0, z0, map.height(x0, z0)), y1 = seat.y - e[1]
     // a few steps to the start, then the clip
@@ -3133,6 +3139,39 @@ async function boot() {
     audio.chime()
   }
   callBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); callVehicle() })
+  /** TELEPORT (2026-12-14 — the user: "unlocking the map … will help you teleport: click the map, select the location, it
+   *  asks mark or teleport"; in co-op what the host unlocked too — the map shown is the host's: MapView asks only on
+   *  ground the fog is off): you, in your car, set down on dry, level-enough ground nearest the spot. Null: done. */
+  const teleportTo = (x: number, z: number): string | null => {
+    if (!car.sim || !car.model || cut || climb || garage || passenger || flying || chute || riding) return "Can't teleport right now"
+    if (trailer?.hitched) return 'Unhitch the trailer first'
+    if (winch.attached) return 'Unhook the winch first'
+    if (wreckerRef?.lifting) return 'Let the lifted car down first'
+    if (car.damage?.wrecked) return 'Your car is a burnt-out shell — call Hank'
+    const M = world.map, lim = M.play - 60
+    const dry = (px: number, pz: number) => {
+      if (Math.abs(px) > lim || Math.abs(pz) > lim || M.waterAt(px, pz) !== null || M.drowned(px, pz)) return false
+      const h = M.height(px, pz)
+      return Math.abs(M.height(px + 3, pz) - h) < 1.3 && Math.abs(M.height(px - 3, pz) - h) < 1.3 && Math.abs(M.height(px, pz + 3) - h) < 1.3 && Math.abs(M.height(px, pz - 3) - h) < 1.3
+    }
+    let at: { x: number; z: number } | null = null
+    for (const d of [0, 5, 10, 16, 24, 34, 46, 60, 80, 105, 135]) {
+      const n = d ? Math.max(8, Math.round(d * 0.8)) : 1
+      for (let k = 0; k < n && !at; k++) { const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (dry(px, pz)) at = { x: px, z: pz } }
+      if (at) break
+    }
+    if (!at) return 'No dry ground there — pick another spot'
+    physics.follow(at.x, at.z)   // (the trees and rocks there made solid first: the clear spot is clear of them)
+    const c = physics.clearSpot(at.x, at.z, car.sim.heading, car.half.x, car.half.z, 2)
+    const spot = { x: c.x, z: c.z, heading: car.sim.heading }
+    if (onFoot) { hero.hide(); onFoot = false; winch.keysOn = true }
+    if (car.parked) car.unpark(spot); else car.placeAt(spot.x, spot.z, spot.heading)
+    seatDriver()
+    chase.frame(9, 1.6); chase.snap()
+    toast('Teleported', 2000)
+    audio.chime()
+    return null
+  }
   window.addEventListener('keydown', (e) => { if (e.code === 'KeyX' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && callShown && !document.body.classList.contains('oth-build')) callVehicle() })
   const clearSpot = (s: Shop): { x: number; z: number; heading: number } => {
     const base = shops.leaveSpot(s), half = car.half

@@ -237,6 +237,8 @@ export class Wrecker {
   private anim: LiftAnim | null = null
   /** what's on our lift (up): our own car (to 0), or another player's */
   private load: Under | null = null
+  /** a car on the lift now */
+  get lifting(): boolean { return !!this.load }
   /** what the lift is under, down, waiting for I */
   private under: Under | null = null
   /** where the lifted axle was taken from (world) — eased onto the cradle as it rises */
@@ -458,9 +460,33 @@ export class Wrecker {
       this.busy = false
       return
     }
+    // (CO-OP — 2026-12-14, the user: "4 friends click drive on the wrecker at the same time … the animation shows only on
+    //  one car, and when it finishes all get separate cars": each one's truck set down in the bay, moved aside only once
+    //  seated. Now a moment for the others' word first (theirs told as they took it), set aside, THEN the walk and the clip
+    //  — each at the truck they will drive)
+    if (H.session()) {
+      await new Promise((r) => setTimeout(r, 700))
+      this.standAside()
+    }
     this.busy = false
     // (set down beside another's: the walk to its door a few metres longer)
     later(() => then(true))
+  }
+  /** TWO TAKEN AT ONCE (both pressed F before either saw the other — both in the bay, one inside the other): the later
+   *  player — the higher sid — sets theirs down beside it, as spotBy would have. */
+  private standAside(): void {
+    const H = this.host, car = H.car, S = H.session()
+    if (!S || !this.mine || !car.sim || Math.abs(car.speedKmh) > 3) return
+    const px = car.root.position.x, pz = car.root.position.z
+    for (const q of S.remotes.values()) {
+      if (q.car !== WRECKER || q.sid < S.me.sid) continue
+      const rc = H.carOf(q.sid)
+      if (!rc?.model || !rc.root.userData.on || Math.hypot(rc.root.position.x - px, rc.root.position.z - pz) > 3) continue
+      const at = this.spotBy(this.mine)
+      if (Math.hypot(at.x - px, at.z - pz) > 1) car.placeAt(at.x, at.z, at.heading)
+      this.takenAt = 0
+      return
+    }
   }
   /** EVERY PLAYER A WRECKER (2026-12-14 — the user: "A and B press F at the wrecker … each must be in a wrecker, each
    *  one's own car where they parked it"): a garage's bay has one standing whenever no wrecker — ours or another
@@ -842,17 +868,8 @@ export class Wrecker {
     const S = H.session()
     // (TWO TAKEN AT ONCE — both pressed F before either saw the other: both stand in the bay, one inside the other; the
     //  later player — the higher sid — sets theirs down beside it, as spotBy would have)
-    if (S && this.driving && this.mine && !this.busy && performance.now() - this.takenAt < 6000 && car.sim && Math.abs(car.speedKmh) < 3) {
-      for (const q of S.remotes.values()) {
-        if (q.car !== WRECKER || q.sid < S.me.sid) continue
-        const rc = H.carOf(q.sid)
-        if (!rc?.model || !rc.root.userData.on || Math.hypot(rc.root.position.x - px, rc.root.position.z - pz) > 3) continue
-        const at = this.spotBy(this.mine)
-        if (Math.hypot(at.x - px, at.z - pz) > 1) car.placeAt(at.x, at.z, at.heading)
-        this.takenAt = 0
-        break
-      }
-    }
+    // (seated only: on foot he is on his way in by the door — take() settled it before; moved now, the clip played on air)
+    if (S && this.driving && !H.onFoot() && !this.busy && performance.now() - this.takenAt < 6000) this.standAside()
     for (const b of this.bays) {
       if (!b.taken && (b.at.x !== b.home.x || b.at.z !== b.home.z)) { b.at = { ...b.home }; if (b.rc) this.stand(b) }
       // (OCCUPIED — a wrecker, ours or another player's, stands in the bay: its own not drawn there; else one stands

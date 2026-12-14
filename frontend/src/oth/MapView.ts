@@ -47,6 +47,9 @@ export interface MapViewOptions {
   /** FLYING (Plane.ts — PLANE.md §6): the plane's track (x, z pairs) and the GPS's way through the air — straight to the
    *  waypoint, onto a strip's centre line when it's a strip; null: not flying */
   flight?: () => { track: readonly number[]; path: readonly [number, number][] | null } | null
+  /** TELEPORT (2026-12-14 — the user: "if it's unlocked you can teleport there — click the map, it asks mark or teleport";
+   *  co-op: what the host unlocked, the map being the host's): there now — null when done, else why not */
+  teleport?: (x: number, z: number) => string | null
   /** YOUR PLANE where it stands (not while you fly it — then you're the arrow): marked over the fog */
   plane?: () => { x: number; z: number; heading: number } | null
 }
@@ -158,7 +161,7 @@ export class MapView {
     foot.append(this.foot, this.clearBtn)
     const hint = document.createElement('div')
     hint.className = 'oth-map-hint'
-    hint.textContent = 'Click: set waypoint · drag: move · wheel / Z: zoom · right-click / Del: clear · Tab: close'
+    hint.textContent = 'Click: mark (unlocked: mark or teleport) · drag: move · wheel / Z: zoom · right-click / Del: clear · Tab: close'
     this.root.append(bar, this.stack, foot, hint)
     document.body.appendChild(this.root)
     this.pointer(sig)
@@ -223,6 +226,7 @@ export class MapView {
 
   toggle(): void {
     this.open = !this.open
+    this.pick?.remove(); this.pick = null
     this.root.classList.toggle('on', this.open)
     // (the HUD under it hidden — index.html)
     document.body.classList.toggle('oth-map-open', this.open)
@@ -382,6 +386,7 @@ export class MapView {
 
   /** A click on the chart: on the waypoint → clear it; on a place → that; anywhere else → a waypoint there. */
   private clickAt(px: number, py: number): void {
+    if (this.pick) { this.pick.remove(); this.pick = null; return }   // (a click away from the choice: it goes)
     const s = this.shown()
     const V = this.view(this.tab), S = this.canvas.width, k = S / 640
     const P = (x: number, z: number): [number, number] => [((x - V.cx + V.v) / (2 * V.v)) * S, ((z - V.cz + V.v) / (2 * V.v)) * S]
@@ -390,7 +395,44 @@ export class MapView {
     if (w && w.world === this.tab && hit(w.x, w.z - 15 * k * ((2 * V.v) / S), 16)) { this.setWaypoint(null); return }
     for (const l of s.places) if (onMap(l, s.found.has(l.id)) && !this.o.lm.hidden(l) && hit(l.x, l.z)) { this.setWaypoint({ world: this.tab, x: l.x, z: l.z, name: s.found.has(l.id) ? l.name : 'Unexplored place' }); return }
     const [x, z] = this.unproject(px, py)
-    this.setWaypoint({ world: this.tab, x, z, name: 'Waypoint' })
+    const wp = { world: this.tab, x, z, name: 'Waypoint' }
+    // (unlocked ground — the fog off it, as shown: in co-op the host's — MARK or TELEPORT)
+    if (this.o.teleport && this.o.regions?.open(x, z)) { this.ask(px, py, wp); return }
+    this.setWaypoint(wp)
+  }
+  /** MARK / TELEPORT by the click */
+  private pick: HTMLDivElement | null = null
+  private ask(px: number, py: number, wp: Waypoint): void {
+    this.pick?.remove()
+    const d = Math.min(devicePixelRatio, 2), box = document.createElement('div')
+    box.className = 'oth-map-pick'
+    box.style.cssText = `position:absolute;z-index:5;left:${Math.min(px / d, this.css - 150)}px;top:${Math.min(py / d, this.css - 80)}px;display:flex;flex-direction:column;gap:2px;background:rgba(14,14,14,0.94);border-left:3px solid #f5a623;padding:4px;font:600 14px/1 'Oswald','Bebas Neue',sans-serif;text-transform:uppercase;letter-spacing:0.06em`
+    const btn = (t: string, fn: () => void) => {
+      const b = document.createElement('button')
+      b.textContent = t
+      b.style.cssText = 'all:unset;cursor:pointer;padding:9px 14px;color:#f2ebe0;background:rgba(255,255,255,0.06);min-width:118px'
+      b.addEventListener('pointerenter', () => { b.style.background = '#f5a623'; b.style.color = '#111' })
+      b.addEventListener('pointerleave', () => { b.style.background = 'rgba(255,255,255,0.06)'; b.style.color = '#f2ebe0' })
+      b.addEventListener('pointerdown', (e) => e.stopPropagation())
+      b.addEventListener('click', (e) => { e.stopPropagation(); box.remove(); this.pick = null; fn() })
+      box.append(b)
+    }
+    btn('◆ Mark', () => this.setWaypoint(wp))
+    btn('➜ Teleport', () => {
+      const why = this.o.teleport!(wp.x, wp.z)
+      if (why === null) { if (this.open) this.toggle() } else this.note(why)
+    })
+    box.addEventListener('pointerdown', (e) => e.stopPropagation())
+    this.stack.append(box)
+    this.pick = box
+  }
+  /** a line over the map a moment */
+  private note(t: string): void {
+    const n = document.createElement('div')
+    n.textContent = t
+    n.style.cssText = "position:absolute;z-index:6;left:50%;top:12px;transform:translateX(-50%);background:rgba(14,14,14,0.94);color:#f5a623;padding:8px 14px;font:600 14px/1 'Oswald',sans-serif;text-transform:uppercase;letter-spacing:0.05em;pointer-events:none"
+    this.stack.append(n)
+    setTimeout(() => n.remove(), 2600)
   }
 
   private setWaypoint(w: Waypoint | null): void {
