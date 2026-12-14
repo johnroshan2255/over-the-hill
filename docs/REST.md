@@ -42,6 +42,9 @@ all cars"** — read as: the lowest top speed (the slowest car, stock) 55 km/h, 
   stones are met within 40 m) — the G-wagen 61.9 of 62.6 (the dial 99), 0 → 60 in ~5 s, the boost never past it,
   reverse 29.5, fully upgraded 85.4 of 86.6 (the dial 137); `CAR=powerline` 54.2 → 74.9, `CAR=e30` 64.5 → 89.1;
   `solorace.mjs`, `garagetest.mjs` (0–60 on the dial 2.38 s → 2.06 s with Stage 3) — all passing.
+- **Committed 088f302, pushed** (`outland-handbaked` and `main`; no server build) **and the client DEPLOYED** to the
+  box's test site (`web.new` → `web`, the one before `web.old`). There, headless: PLAY, W off the knoll — the dial to
+  100 in 3 s (62 km/h real), no page errors.
 - **Not done**: the whole map driven at these speeds (`drivetour.mjs`, `waytour.mjs` — the frame drops and the streaming
   of the physics circle were last measured with the cars held to 24–48), co-op's harnesses (events' courses at the new
   pace), a phone.
