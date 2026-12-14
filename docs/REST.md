@@ -30,7 +30,9 @@ The user: **"in mobiles first show a rotate screen first"**.
 - **Checked** (`scripts/harness/rotatecheck.mjs`, headless, a phone emulated): up with the game's code held back, over
   the whole screen, its type ≥ 12 px; gone turned sideways; turned upright in play — the pause menu up under it; PLAY
   UPRIGHT a finger's size, off for the visit; TURN IT FOR ME refused by the desktop's Chrome does no harm; never on a
-  desk, a narrow desktop window, a tablet, a phone already sideways. NOT on a real phone yet — the turn-it-for-me lock
+  desk, a narrow desktop window, a tablet, a phone already sideways. **Committed cf01768, pushed, the client DEPLOYED**
+  to the box's test site — there, a phone emulated: the screen up 0.8 s into the visit, gone sideways with the title
+  under it, no page errors. NOT on a real phone yet — the turn-it-for-me lock
   above all (Android) and iPhone's Safari are the user's to try.
 
 ## 000000000000000000 · THE CARS QUICKER, HELD DOWN A HILL (2026-12-14, afternoon, on the Mac)
