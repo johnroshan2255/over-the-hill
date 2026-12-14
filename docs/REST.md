@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §0000000000000000 below (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §00000000000000000 below (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,47 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 00000000000000000 · THE BENCHES AND THE SPEEDS CHECKED (2026-12-14, midday, on the Mac)
+
+The user: "check latest commit … animation for sitting on a bench, the button by the bench, benches in camps and all
+nice view areas, the speed reduced — check all working, check for any bugs and fix it".
+- **Run and passing as committed**: `tsc`, `test:upgrades`, `test:upfeel`, `test:drivetrain`, `test:wire` (186),
+  `events.mjs --check`, `cargo test` (77 + 4 flow + the golden — a DEBUG build: `--release` has no `flat` map, its three
+  flow tests fail by that alone), `benchtest.mjs` KIND= view / camp / lookout, `coopbench.mjs`.
+- **EVERY SEAT SAT ON AND LEFT** (`scripts/harness/benchall.mjs`, new: the 62 places of the 31 seats — the button, sat,
+  the feet on what's under them, stood on what's solid there, walks off). As committed 11 fails, three faults:
+  1. **Stood up off a lookout's DECK → set down on the land under it**, 6 m and 10.5 m down (the two deck lookouts,
+     (−680, 619) and (−3540, −2870)): the step on after standing went to `map.height`.
+  2. **Stood up by a camp's fire → INSIDE its ring's box, unable to move** (Riverbend Camp's logs, three of four
+     places; Hollow Camp's stood in a prop's box): the step went half a metre straight on whatever stood there — the gap
+     between such a log and its fire is 0.43 m, a walker is 0.6 m across.
+  3. (the probe) **the pause menu's and the map's keys stood him up** — W / S / the arrows / E behind them.
+  Fixed in `Benches.ts`: the place to step to is LOOKED FOR (`exit` — `EXITS`, the nearest first: straight on, then
+  aside along the seat, then further), where his capsule meets nothing static (`Physics.standFree`, new) and the floor
+  is the seat's own (a deck's top by `Physics.surface` from above; on land the land itself, never a prop's top); the
+  keys only when they are the game's (`keys`: no pause, map, quest log, how-to, note, garage, film). After: 370 PASS,
+  nothing stuck, nothing dropped.
+- **CO-OP: the stand-up seen late, then a jump**. Sat was said in the pose (`SIT_ROLL`) for as long as `Benches.sitting`
+  — the walk to the seat and the whole stand-up too — so the others' screens held him resting till he was free again,
+  THEN played their own 1.45 s stand-up at the seat while he walked off, and jumped him to where he was. Now the pose
+  says `Benches.seated` (sitting down or resting only); `coopbench.mjs` grew the check (B stands and walks at once: A
+  sees him up by then and 0.03 m from where he is). And `Remotes`: sat, then taken into a car by an event's start, he
+  no longer "stands up from a bench" the next time he is on foot (`sitOn` let go off foot).
+- **The hulls' worker that fails** (`loadModels hullsOffThread`): left set after an error, so every later car waited
+  out its 8 s; now let go (the hulls then cut on first use, as before the worker).
+- **THE SPEEDS in the game** (`scripts/harness/speedcheck.mjs`, new — the scratch `_speedcheck` kept as a harness): the
+  offroader on the flattest straight 31.1 of its 31.6 km/h, the dial 78; Shift (the boost) 31.6 — not past it; reverse
+  15.6 (half); engine 3 + gearbox 2: limiter 43.7, reached 43.2, the dial 108. Down the steepest road (52 m in 224 m)
+  with W held: 41.6 on the stock limiter's 31.6 — the limiter only eases the throttle off, a hill carries the car on
+  (as designed; said, not judged). Nothing to fix.
+- The three new harnesses of the night had Windows' Chrome path only (`benchtest`, `coopbench`, `coopsteer`): now by
+  platform, as the others.
+- **Left / to know**: a level bench on a side slope leaves the low end's sitter's feet 0.26–0.33 m over the land
+  (Eagle Point, two lookouts — `benchall` allows 0.35): the bench's own placing, not moved. The server is NOT touched
+  by any of this (nothing on the wire, no file the pipeline watches); it already runs the events' new time limits of
+  §00000000000000 (`main` at ac4dfbc, run 49157677631). The client's deploy is the box's test site only
+  (`npx vite build`, dist/ → /srv/beyondtheridge/web).
 
 ## 0000000000000000 · THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM AGAIN (2026-12-14, 02:00–08:00)
 

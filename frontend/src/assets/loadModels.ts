@@ -333,7 +333,9 @@ function hullsOffThread(m: Pick<TruckModel, 'mesh' | 'hullArgs' | 'hullsGiven'>)
     try {
       hullWorker = new Worker(new URL('../gameplay/vehicle/hulls.worker.ts', import.meta.url), { type: 'module' })
       hullWorker.onmessage = (e: MessageEvent<{ id: number; hulls?: Float32Array[] }>) => { const f = hullWaits.get(e.data.id); hullWaits.delete(e.data.id); f?.(e.data.hulls ?? null) }
-      hullWorker.onerror = () => { for (const f of hullWaits.values()) f(null); hullWaits.clear() }
+      // (a worker that fails — its script not served, a host's rule against workers: never asked again; left set, every
+      //  car loaded after it waited out the 8 s below — 2026-12-14)
+      hullWorker.onerror = () => { hullWorker?.terminate(); hullWorker = null; for (const f of hullWaits.values()) f(null); hullWaits.clear() }
     } catch { hullWorker = null }
   }
   const w = hullWorker

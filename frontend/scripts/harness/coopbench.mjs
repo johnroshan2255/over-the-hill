@@ -3,6 +3,8 @@
 // on the same log: B's seat is not offered to A while B sits on it (a long log: the other place is).
 //   env: PORT (5201), TIER (low)
 import puppeteer from 'puppeteer-core'
+import fs from 'node:fs'
+fs.mkdirSync('benchshots', { recursive: true })
 const PORT = process.env.PORT || 5201, BASE = `http://localhost:${PORT}`
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ok = true
@@ -13,7 +15,7 @@ const world = await api('POST', '/v1/worlds', { name: 'Bench', map: 'valley' }, 
 await api('POST', '/v1/worlds/join', { code: world.code }, accts[1].token)
 const browsers = []
 const open = async (who) => {
-  const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 600000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--window-size=1000,600', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], defaultViewport: { width: 1000, height: 600 } })
+  const b = await puppeteer.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 600000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--ignore-gpu-blocklist', '--window-size=1000,600', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], defaultViewport: { width: 1000, height: 600 } })
   browsers.push(b)
   const p = await b.newPage()
   p.on('pageerror', (e) => console.log(`[${who.name}]`, e.message))
@@ -54,12 +56,24 @@ const meA = await A.evaluate(() => [window.__oth.hero.pos.x, window.__oth.hero.p
 const bAt = await B.evaluate(() => [window.__oth.hero.pos.x, window.__oth.hero.pos.z])
 check(Math.hypot(meA[0] - bAt[0], meA[1] - bAt[1]) > 0.6, `A and B sit side by side, not in one place (${Math.hypot(meA[0] - bAt[0], meA[1] - bAt[1]).toFixed(2)} m apart)`)
 await B.screenshot({ path: 'benchshots/coop-B-sees-A.png' })
-// B stands up
+// B stands up — and walks straight off: on A's screen he is up by then, and where he walks (2026-12-14: sat was said
+// in the pose through the stand too — A saw him rise 1.7 s late, held at the seat, then jump to where he had walked)
 await B.bringToFront()
 await B.keyboard.press('KeyE')
-await sleep(3500)
+await B.waitForFunction(() => window.__oth.benches.state.phase === null, { timeout: 8000 }).catch(() => {})
+const wA1 = await A.evaluate((sB) => window.__oth.coop.remotes.walkerOf(sB), sB)
+check(wA1 && !wA1.sitOn && wA1.playing !== 'sit_rest', `B free again: A sees him up already (${wA1?.playing}, sitOn ${wA1?.sitOn})`)
+await B.evaluate(() => window.__oth.footCam?.())
+await B.keyboard.down('KeyW'); await sleep(1300); await B.keyboard.up('KeyW')
+await sleep(350)
+const bNow = await B.evaluate(() => [window.__oth.hero.pos.x, window.__oth.hero.pos.z])
 const wA2 = await A.evaluate((sB) => window.__oth.coop.remotes.walkerOf(sB), sB)
-check(wA2 && !wA2.sitOn && wA2.playing !== 'sit_rest', `A sees B stood up (${wA2?.playing}, sitOn ${wA2?.sitOn})`)
+const walked = Math.hypot(bNow[0] - bAt[0], bNow[1] - bAt[1]), lag = wA2 ? Math.hypot(wA2.x - bNow[0], wA2.z - bNow[1]) : 99
+check(walked > 1.5, `B walks off (${walked.toFixed(1)} m)`)
+check(lag < 1.2, `A sees B where he walked, not held at the seat (${lag.toFixed(2)} m from him)`)
+await sleep(2000)
+const wA3 = await A.evaluate((sB) => window.__oth.coop.remotes.walkerOf(sB), sB)
+check(wA3 && !wA3.sitOn && wA3.playing !== 'sit_rest' && wA3.playing !== 'sit_up', `A sees B stood up and walking (${wA3?.playing}, sitOn ${wA3?.sitOn})`)
 console.log(ok ? '\nALL PASS' : '\nSOME FAILED')
 for (const b of browsers) await b.close()
 process.exit(ok ? 0 : 1)

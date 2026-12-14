@@ -1129,6 +1129,9 @@ export class Remotes {
         } else if (moto.root.visible) { moto.root.visible = moto.shadowMesh.visible = false }
       }
       if (hero) {
+        // (sat on a bench, then in a car or up a ladder — an event's start took them off it: not stood up from it
+        //  the next time they are on foot)
+        if ((kind !== Kind.Foot || inSeat) && (a.sitOn || a.sitUpT)) { a.sitOn = false; a.sitUpT = 0 }
         if (inSeat) { /* (Seats.ts has them) */ }
         else if (chuting) { this.chuteStep(a, hero, s.p, !!((me.last.flags ?? 0) & FLAG_AIM), dt); a.drives = null; a.landT = 0 }
         // (down from under the canopy: the landing's steps played where they touched, then walked as their poses say)

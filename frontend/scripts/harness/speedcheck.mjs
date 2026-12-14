@@ -1,0 +1,84 @@
+// speedcheck.mjs — THE SPEED LIMITER IN THE GAME (speed.ts — 2026-12-14): the car on the flattest straight of the ways,
+// W held: the speed it tops out at against its limiter and what the dial shows (× 2.5); then with Shift (the boost), in
+// reverse (about half), with the engine and the gearbox upgraded (raised, ≤ 48, reached); and down the steepest road
+// with W held — said, not judged: the limiter only eases the throttle off, a hill carries the car past it.
+// (No steering: each run ends when the way bends — the top is the mean of its five fastest samples.)
+//   node scripts/harness/speedcheck.mjs   (PORT=5200, CAR=<id>, TRACE=1 the speeds each second)
+import puppeteer from 'puppeteer-core'
+const BASE = `http://localhost:${process.env.PORT || 5200}`
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const b = await puppeteer.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 600000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--ignore-gpu-blocklist', '--window-size=1280,720', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'], defaultViewport: { width: 1280, height: 720 } })
+const p = await b.newPage()
+const errs = []; p.on('pageerror', (e) => errs.push(String(e).slice(0, 300)))
+await p.goto(`${BASE}/?save=0&tier=low&hour=12&weather=clear&intro=0&tour=0&companion=off&solorace=0&damage=0${process.env.CAR ? `&car=${process.env.CAR}` : ''}`, { waitUntil: 'load' })
+await p.waitForFunction(() => window.__oth?.ready, { timeout: 240000, polling: 300 })
+await sleep(3000)
+let fail = 0
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++ }
+// the flattest straight (≥ 320 m) and the steepest steady descent (≥ 200 m) of the ways
+const spots = await p.evaluate(() => {
+  const o = window.__oth, H = (x, z) => o.world.map.height(x, z), lines = o.world.map.meta.trails.lines
+  let flat = null, steep = null
+  for (const L of lines) {
+    // (a point every 8 m along it)
+    const pts = [L[0]]
+    let left = 8
+    for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], [bx, bz] = L[i], d = Math.hypot(bx - ax, bz - az); let s = left; for (; s <= d; s += 8) pts.push([ax + (bx - ax) * (s / d), az + (bz - az) * (s / d)]); left = s - d }
+    for (let i = 0; i + 40 < pts.length; i += 5) {
+      const a = pts[i], e = pts[i + 40], len = Math.hypot(e[0] - a[0], e[1] - a[1])
+      if (len < 300) continue   // (bent)
+      let rise = 0, bump = 0
+      for (let k = 0; k < 40; k++) { const d = H(pts[i + k + 1][0], pts[i + k + 1][1]) - H(pts[i + k][0], pts[i + k][1]); rise += d; bump = Math.max(bump, Math.abs(d)) }
+      if (!flat || bump < flat.bump) flat = { a, e, bump, rise }
+    }
+    for (let i = 0; i + 30 < pts.length; i += 5) {
+      const a = pts[i], e = pts[i + 30], len = Math.hypot(e[0] - a[0], e[1] - a[1])
+      if (len < 215) continue
+      const drop = H(a[0], a[1]) - H(e[0], e[1])
+      for (const [s, t, dr] of [[a, e, drop], [e, a, -drop]]) if (dr > 0 && (!steep || dr > steep.drop)) steep = { a: s, e: t, drop: dr, len }
+    }
+  }
+  return { flat, steep, car: o.car.id, limit: o.car.sim.speedLimit * 3.6 }
+})
+console.log('car', spots.car, 'limiter', spots.limit.toFixed(1), 'km/h; the flat', JSON.stringify(spots.flat), 'the descent', JSON.stringify(spots.steep))
+const place = (s) => p.evaluate((s) => { const o = window.__oth; if (o.fuel) o.fuel.level = 1; o.car.placeAt(s.a[0], s.a[1], Math.atan2(-(s.e[0] - s.a[0]), -(s.e[1] - s.a[1]))) }, s)
+const run = async (keys, secs) => {
+  for (const k of keys) await p.keyboard.down(k)
+  let max = 0, dial = 0
+  const all = [], trace = []
+  for (let t = 0; t < secs * 5; t++) { await sleep(200); const [v, d] = await p.evaluate(() => [window.__oth.car.sim.speed * 3.6, +document.querySelector('#drive .spd b').textContent]); all.push(Math.abs(v)); if (Math.abs(v) > max) { max = Math.abs(v); dial = Math.abs(d) } if (t % 5 === 0) trace.push(v.toFixed(0)) }
+  for (const k of keys) await p.keyboard.up(k)
+  const settled = all.sort((a, b) => b - a).slice(0, 5).reduce((a, c) => a + c, 0) / 5
+  if (process.env.TRACE) console.log('   trace', trace.join(' '), JSON.stringify(await p.evaluate(() => { const o = window.__oth; return { x: +o.car.pos.x.toFixed(0), z: +o.car.pos.z.toFixed(0), gear: o.car.gear, fuel: o.fuel?.level, onFoot: o.onFoot, cut: o.cut } })))
+  return { max, settled, dial }
+}
+await place(spots.flat); await sleep(2500)
+const L = spots.limit
+const a = await run(['KeyW'], 22)
+console.log(`W on the flat: top ${a.settled.toFixed(1)}, max ${a.max.toFixed(1)}, the dial ${a.dial}`)
+ok(a.settled > L * 0.93 && a.max < L * 1.06, `held at its limiter (${a.settled.toFixed(1)} of ${L.toFixed(1)} km/h, max ${a.max.toFixed(1)})`)
+ok(Math.abs(a.dial - a.max * 2.5) < 4, `the dial shows × 2.5 (${a.dial} for ${a.max.toFixed(1)})`)
+await place(spots.flat); await sleep(2500)
+const bo = await run(['KeyW', 'ShiftLeft'], 18)
+console.log(`W + Shift: settled ${bo.settled.toFixed(1)}, max ${bo.max.toFixed(1)}`)
+ok(bo.max < L * 1.06, `the boost does not pass the limiter (max ${bo.max.toFixed(1)} of ${L.toFixed(1)})`)
+// (reverse: from the far end, backing along it — its tail leads)
+await p.evaluate((s) => { const o = window.__oth; o.car.placeAt(s.e[0], s.e[1], Math.atan2(-(s.e[0] - s.a[0]), -(s.e[1] - s.a[1]))) }, spots.flat); await sleep(2500)
+const rv = await run(['KeyS'], 14)
+console.log(`S (reverse): settled ${rv.settled.toFixed(1)}, max ${rv.max.toFixed(1)}`)
+ok(rv.max < L * 0.5 * 1.15 && rv.max > L * 0.4, `reverse held near half (max ${rv.max.toFixed(1)} of ${(L / 2).toFixed(1)})`)
+// upgraded: engine 3 + gearbox 2
+const up = await p.evaluate(() => { const o = window.__oth; const id = o.car.id, was = o.car.upgradesOf; o.car.upgradesOf = (i) => (i === id ? { ...(was(i) ?? {}), engine: [3, 3], gearbox: [2, 2] } : was(i)); o.car.retune(); return o.car.sim.speedLimit * 3.6 })
+await place(spots.flat); await sleep(2500)
+const u = await run(['KeyW'], 24)
+console.log(`upgraded (engine 3, gearbox 2): limiter ${up.toFixed(1)}, settled ${u.settled.toFixed(1)}, max ${u.max.toFixed(1)}, the dial ${u.dial}`)
+ok(up > L * 1.3 && up <= 48.01, `the upgrades raise the limiter (${L.toFixed(1)} → ${up.toFixed(1)}, ≤ 48)`)
+ok(u.settled > up * 0.9 && u.max < up * 1.06, `… and the car reaches it (${u.settled.toFixed(1)} of ${up.toFixed(1)})`)
+// down the steepest road, W held (the limiter only eases the throttle: how far past it does the hill carry it?)
+await place(spots.steep); await sleep(2500)
+const d = await run(['KeyW'], 16)
+console.log(`down the steepest road (${spots.steep.drop.toFixed(0)} m in ${spots.steep.len.toFixed(0)} m), W held: max ${d.max.toFixed(1)} km/h of ${up.toFixed(1)} (the dial ${(d.max * 2.5).toFixed(0)})`)
+ok(errs.length === 0, `no page errors ${errs.join(' | ')}`)
+console.log(fail ? `${fail} FAILED` : 'ALL PASS')
+await b.close()
+process.exit(fail ? 1 : 0)

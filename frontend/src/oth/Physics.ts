@@ -494,6 +494,16 @@ export class OthPhysics {
   }
   private downRay: RAPIER.Ray | null = null
 
+  /** A WALKER'S ROOM at (x, z), his feet at y: nothing static — a place's box, a prop, a fire's ring, a rock, a trunk —
+   *  within his capsule from 12 cm over his feet up (the floor he stands on left out: the land, a deck's top).
+   *  Benches.ts: where one stood up from a seat is set down — 2026-12-14: stood up by a camp's fire he was given back
+   *  inside its ring's box and could not move. */
+  standFree(x: number, z: number, y: number): boolean {
+    const R = this.R, shape = (this.standShape ??= new R.Capsule(0.4, 0.3))
+    return !this.pw.world.intersectionWithShape({ x, y: y + 0.82, z }, { x: 0, y: 0, z: 0, w: 1 }, shape, R.QueryFilterFlags.EXCLUDE_DYNAMIC, group(Groups.Player, Groups.Static))
+  }
+  private standShape: RAPIER.Capsule | null = null
+
   /** One car's box (half width hx, half length hz, height hy) at (x, z) facing heading, stood on what's there: does it
    *  meet nothing static (a wall, a place's box, a rock, a trunk, a prop)? (clearSpot's test; the call for the car) */
   boxFree(x: number, z: number, heading: number, hx: number, hz: number, hy: number): boolean {

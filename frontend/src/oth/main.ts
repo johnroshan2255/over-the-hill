@@ -839,7 +839,7 @@ async function boot() {
       if (L.aim) L.q.multiply(coopQ2.setFromAxisAngle(coopX, arsenal.aimPitch))
       // (SAT ON A BENCH — Benches.ts: said as a roll about the way he faces, which the heading and the aim never have —
       //  their screens seat him: Remotes. Nothing new on the wire.)
-      else if (benches?.sitting) L.q.multiply(coopQ2.setFromAxisAngle(coopZ, SIT_ROLL))
+      else if (benches?.seated) L.q.multiply(coopQ2.setFromAxisAngle(coopZ, SIT_ROLL))
     }
     else if (riding) { L.kind = Kind.Moto; L.p.copy(two.root.position); L.q.copy(two.root.quaternion) }
     // (flying: the plane — its CG, turned as it flies; the others draw the Kestrel there — Remotes.ts)
@@ -915,6 +915,9 @@ async function boot() {
   // reach a button — E, a click, a tap; sat, the controls held (its cut) till he stands. ?benches=0: none.
   const benches = q.get('benches') !== '0' ? new Benches({
     camera, hero, seats: () => world.landmarks.seats, map: { height: (x, z) => world.map.height(x, z) },
+    ground: (x, z, from) => physics.surface(x, z, world.map.height(x, z), from),
+    room: (x, z, y) => physics.standFree(x, z, y),
+    keys: () => driving && !pause && !behindTitle && !film && !garage && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
     free: () => onFoot && !behindTitle && hero.state === 'move' && !cut && !pause && !film && !garage && !camHold && !passenger && !climb && !chute && !mapView.isOpen,
     hold: (f) => { cut = f },
     holds: (f) => cut === f,

@@ -10,12 +10,25 @@ import type { Seat } from './benchSeats'
  * the walker glides the last steps to it, turns, sits down (rest.glb — scripts/oth/fight.py SET=rest), rests — a loop,
  * breathing, looking round —, and stands up again at E, the button, a step (W A S D) or a jump. Two to a long bench, side
  * by side; a place another player sits in is not offered (co-op: their seat seen in their pose — Remotes). ?benches=0: none.
+ *
+ * STOOD UP ONTO WHAT'S THERE (2026-12-14, later — benchall.mjs, every seat sat on and left): the step on after standing
+ * went to the LAND's height half a metre before the seat whatever stood there — off a lookout's DECK he was set down
+ * on the ground 6 and 10 m under it, and by a camp's fire INSIDE its ring's box, where he could not move. Now the place
+ * to step to is looked for (`exit`): the nearest before the seat, then aside, where his capsule meets nothing and the
+ * floor is the seat's own (the deck's top, or the land — not a prop's top). And the keys that stand him up are the
+ * game's only (`keys`): the pause menu's and the map's W / S / arrows / E stood him up behind them.
  */
 export interface BenchesHost {
   camera: GFX.PerspectiveCamera
   hero: Character
   seats: () => Seat[]
   map: { height: (x: number, z: number) => number }
+  /** what's solid under (x, z) from the height `from` down: the land, a deck's top, a prop's (Physics.surface) */
+  ground: (x: number, z: number, from: number) => number
+  /** room for him to stand at (x, z), his feet at y: his capsule in nothing static (Physics.standFree) */
+  room: (x: number, z: number, y: number) => boolean
+  /** the keys are the game's now (no pause menu, no map, no card over it) */
+  keys: () => boolean
   /** on foot, free to sit (nothing else going on: no cut, no pause, no map …) */
   free: () => boolean
   /** the controls held while sat (main.ts: its cut) — null: given back */
@@ -36,6 +49,13 @@ const SEAT_H = 0.45, SEAT_BACK = 0.22
 const GLIDE = 0.35
 /** (m) the step on after standing: clear of the seat's solid (a bench's reaches 0.3 m before its middle, the walker's 0.3 m round) */
 const STEP_OFF = 0.5
+/** WHERE TO STEP TO, tried in order (m: before the place, to its right) — the nearest first: straight on, then aside
+ *  (a camp's log has its fire 1.2 m before it: the way out is along the log), then past the seat's ends */
+const EXITS: [number, number][] = []
+for (const d of [STEP_OFF, 0.75, 1.05, 1.4]) for (const l of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6]) EXITS.push([d, l])
+EXITS.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]))
+/** (m/s) the step's pace */
+const STEP_V = 1.5
 
 /** (h: the walker's heading sat — he faces (−sin h, −cos h), as the cars: the seat's way + π) */
 interface Spot { seat: Seat; x: number; z: number; y: number; h: number }
@@ -44,7 +64,7 @@ export class Benches {
   private readonly btn: HTMLButtonElement
   private at: Spot | null = null
   /** sat (or sitting down / standing up) — its spot and phase */
-  private sat: { spot: Spot; phase: 'glide' | 'down' | 'rest' | 'up' | 'off'; t: number; fx: number; fz: number; fh: number } | null = null
+  private sat: { spot: Spot; phase: 'glide' | 'down' | 'rest' | 'up' | 'off'; t: number; fx: number; fz: number; fh: number; exit?: { x: number; y: number; z: number; h: number; d: number } } | null = null
   private scanT = 0
   private readonly v = new GFX.Vector3()
 
@@ -54,6 +74,8 @@ export class Benches {
     this.btn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.press() })
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.('input, textarea')) return
+      // (the game's keys only: behind the pause menu or the map their W / S / arrows / E stood him up — 2026-12-14)
+      if (!this.h.keys()) return
       if (e.code === 'KeyE' && (this.at || this.sat)) { e.preventDefault(); e.stopImmediatePropagation(); this.press(); return }
       // (sat: a step or a jump stands him up)
       if (this.sat?.phase === 'rest' && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) this.stand()
@@ -61,8 +83,12 @@ export class Benches {
     this.label()
   }
 
-  /** sat or busy sitting / standing: (co-op) said in the pose */
+  /** sat or busy sitting / standing (the controls held, the camera its own) */
   get sitting(): boolean { return !!this.sat }
+  /** ON THE SEAT — sitting down or resting: (co-op) said in the pose. Not the walk to it nor the standing up: the
+   *  others' screens play their own sit-down and stand-up from the moment it turns (Remotes.sitStep) — said through
+   *  the stand too, they saw him get up 1.7 s late, then jump to where he had walked meanwhile. */
+  get seated(): boolean { return this.sat?.phase === 'down' || this.sat?.phase === 'rest' }
 
   private label(): void {
     const up = !!this.sat
@@ -86,6 +112,7 @@ export class Benches {
     const S = this.sat
     if (!S || S.phase !== 'rest') return
     S.phase = 'up'
+    S.exit = this.exit(S.spot)
     // (stood: a step on, clear of the seat's solid — given back there, he stood in it and could not move)
     this.h.hero.play('sit_up', { fade: 0.2, then: () => { if (this.sat !== S) return; S.phase = 'off'; S.t = 0; this.h.hero.play('walk', { fade: 0.15 }) } })
     this.label()
@@ -96,12 +123,29 @@ export class Benches {
     const S = this.sat
     if (!S) return
     this.sat = null
-    const sp = S.spot, fx = Math.sin(sp.seat.h), fz = Math.cos(sp.seat.h)
-    const x = sp.x + fx * STEP_OFF, z = sp.z + fz * STEP_OFF
+    const e = S.exit ?? this.exit(S.spot)
     this.h.hold(null)
-    this.h.hero.appear(x, z, sp.h, this.h.map.height(x, z))
+    this.h.hero.appear(e.x, e.z, e.h, e.y)
     this.btn.classList.remove('on')
     this.label()
+  }
+
+  /** WHERE HE STEPS TO, stood up from `sp`: the nearest of EXITS where his capsule meets nothing static and the floor
+   *  is the seat's own — on a DECK (the seat well over the land) its top, else the land itself, never a prop's top (a
+   *  fire ring's stones, a crate). None free: straight on, on what's solid there. (h: facing the way he steps.) */
+  private exit(sp: Spot): { x: number; y: number; z: number; h: number; d: number } {
+    const h = this.h, fx = Math.sin(sp.seat.h), fz = Math.cos(sp.seat.h), rx = fz, rz = -fx
+    const deck = sp.y - h.map.height(sp.x, sp.z) > 0.6
+    const at = (d: number, l: number) => {
+      const x = sp.x + fx * d + rx * l, z = sp.z + fz * d + rz * l
+      return { x, z, y: h.ground(x, z, sp.y + 1.2), h: Math.atan2(-(fx * d + rx * l), -(fz * d + rz * l)), d: Math.hypot(d, l) }
+    }
+    for (const [d, l] of EXITS) {
+      const e = at(d, l)
+      if (deck ? Math.abs(e.y - sp.y) > 0.25 : e.y - h.map.height(e.x, e.z) > 0.08 || Math.abs(e.y - sp.y) > 0.9) continue
+      if (h.room(e.x, e.z, e.y)) return e
+    }
+    return at(STEP_OFF, 0)
   }
 
   private readonly stepFn = (dt: number) => this.step(dt)
@@ -111,9 +155,12 @@ export class Benches {
     if (!S) return
     const H = this.h.hero, sp = S.spot
     if (S.phase === 'off') {
-      S.t = Math.min(1, S.t + dt / 0.35)
-      const fx = Math.sin(sp.seat.h), fz = Math.cos(sp.seat.h)
-      H.pos.set(sp.x + fx * STEP_OFF * S.t, H.pos.y + (this.h.map.height(sp.x + fx * STEP_OFF * S.t, sp.z + fz * STEP_OFF * S.t) - H.pos.y) * Math.min(1, dt * 10), sp.z + fz * STEP_OFF * S.t)
+      // (the step to the place found — `exit`: turned the way it goes, his feet to its floor)
+      const e = (S.exit ??= this.exit(sp))
+      S.t = Math.min(1, S.t + dt / Math.max(0.35, e.d / STEP_V))
+      const k = S.t * S.t * (3 - 2 * S.t)
+      H.pos.set(sp.x + (e.x - sp.x) * k, sp.y + (e.y - sp.y) * k, sp.z + (e.z - sp.z) * k)
+      H.heading = sp.h + Math.atan2(Math.sin(e.h - sp.h), Math.cos(e.h - sp.h)) * Math.min(1, S.t * 2)
       if (S.t >= 1) this.done()
       return
     }
