@@ -233,18 +233,18 @@ for (let m = 1; m <= MINUTES; m++) {
     await skyAgree('D joined late')
     await dmgAgree('D joined late')
   } else if (m === 5) {
-    // A's car alight (a blow in the engine's bay, hard enough), then it goes up (the fire's own clock — hurried)
-    // (real blows, till it burns — every one on the wire: the others' copy takes the same and catches as it does. Setting
-    //  the engine's health by hand isn't told, and left their copy whole enough not to catch)
-    await P.A.evaluate(() => { const dm = window.__oth.car.damage; for (let i = 0; i < 30 && !dm.burning && !dm.wrecked; i++) dm.hit(0, dm.model.half.y * 0.6, dm.model.front + 0.1, 0, 0, 1, 40) })
+    // A's ENGINE KILLED (blows in its bay, real ones — every one on the wire: the others' copy takes the same). NO FIRE
+    // AND NO BLAST since 2026-12-13 (Damage.ts CAR_FIRE off — a dead engine gets Hank's tow): dead on every page, never
+    // alight, never a burnt shell
+    await P.A.evaluate(() => { const dm = window.__oth.car.damage; for (let i = 0; i < 30 && dm.engine > 0; i++) dm.hit(0, dm.model.half.y * 0.6, dm.model.front + 0.1, 0, 0, 1, 40) })
     await sleep(1500)
     const lit = await Promise.all(Object.keys(P).map((k) => dmgOf(P[k], k === 'A' ? null : sidA)))
-    check(lit.every((d) => d?.burning || d?.wrecked), `A's car on fire on every page (${lit.map((d) => (d?.wrecked ? 'shell' : d?.burning ? 'fire' : 'no')).join(', ')})`)
+    check(lit.every((d) => d && d.engine <= 0), `A's engine dead on every page (${lit.map((d) => d?.engine).join(', ')})`)
     await P.A.evaluate(() => window.__oth.car.damage.explode())
     await sleep(1500)
     const shell = await Promise.all(Object.keys(P).map((k) => dmgOf(P[k], k === 'A' ? null : sidA)))
-    check(shell.every((d) => d?.wrecked), `A's car a burnt shell on every page (${shell.map((d) => (d?.wrecked ? 'shell' : 'not')).join(', ')})`)
-    await dmgAgree('gone up')
+    check(shell.every((d) => d && !d.burning && !d.wrecked), `no fire, no burnt shell on any page (${shell.map((d) => (d?.wrecked ? 'shell' : d?.burning ? 'fire' : 'neither')).join(', ')})`)
+    await dmgAgree('the engine dead')
   }
   // every minute: all moving, then the sky, A's car, the prompts (everyone stopped)
   const mo = await motion(`minute ${m} moving`, m === 5)

@@ -27,6 +27,8 @@ const state = () => p.evaluate(() => {
   return { regions: R.list.length, unlocked: [...R.unlocked], half: R.half, shownPlaces: shown.length, shownTowers: shown.filter((l) => l.kind === 'tower').length,
     // (the garages too: on the map from the start — docs/GARAGE.md, 2026-12-03; Shops.ts's ids 410–413)
     shownShops: shown.filter((l) => l.id >= 410 && l.id <= 413).length,
+    // (the petrol stations: on the map from the start, as the garages — 2026-12-12)
+    shownPumps: shown.filter((l) => l.kind === 'fuel').length,
     radar: { ...o.radar.lastDraw }, outlandOpen: (o.world.map.meta.outland?.places ?? []).filter((q) => R.open(q.x, q.z)).length }
 })
 // the minimap's redraws timed: 20 forced, the mean
@@ -51,7 +53,7 @@ const s0 = await state()
 console.log('a new game', JSON.stringify(s0))
 check(s0.regions === 15, 'fifteen regions — the valley\'s five, the outland\'s ten', `${s0.regions}`)
 check(s0.half === 6144, 'the fog over the whole country', `±${s0.half} m`)
-check(s0.unlocked.length === 0 && s0.shownPlaces === s0.shownTowers + s0.shownShops, 'nothing shown under the fog but the towers and the garages', `${s0.shownPlaces} shown, ${s0.shownTowers} towers, ${s0.shownShops} garages`)
+check(s0.unlocked.length === 0 && s0.shownPlaces === s0.shownTowers + s0.shownShops + s0.shownPumps, 'nothing shown under the fog but the towers, the garages and the petrol stations', `${s0.shownPlaces} shown, ${s0.shownTowers} towers, ${s0.shownShops} garages, ${s0.shownPumps} pumps`)
 check(s0.outlandOpen === 0, 'the outland\'s places all under fog')
 const t0 = await timeRadar()
 check(!t0.open, 'the minimap, all fog: drawn as fog alone', `${t0.median.toFixed(2)} ms a redraw`)

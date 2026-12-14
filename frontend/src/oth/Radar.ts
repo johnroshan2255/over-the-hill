@@ -174,7 +174,7 @@ export class Radar {
     const cl = this.o.claims?.() ?? [], ck = cl.map((c) => `${c.x},${c.z},${c.r},${c.colour}`).join('|')
     if (ck !== this.claimsKey) { this.claimsKey = ck; this.mpp0 = 0 }
     const pl = this.o.plane?.(), R = this.o.regions
-    const fk = `${R ? R.unlocked.size + (R.reveal ? 'r' : '') + (R.fogReady ? 'f' : '') : ''}|${pl ? `${Math.round(pl.x)},${Math.round(pl.z)}` : ''}`
+    const fk = `${R ? R.unlocked.size + ':' + R.rev + (R.reveal ? 'r' : '') + (R.fogReady ? 'f' : '') : ''}|${pl ? `${Math.round(pl.x)},${Math.round(pl.z)}` : ''}`
     if (fk !== this.fogKey) { this.fogKey = fk; this.mpp0 = 0 }
     // (a region burning open: redrawn as it burns, 5 times a second)
     if (R?.reveal && (this.burnT -= dt) <= 0) { this.burnT = 0.2; this.mpp0 = 0 }

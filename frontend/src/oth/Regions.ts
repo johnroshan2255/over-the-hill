@@ -97,12 +97,21 @@ export const REVEAL_MS = 4600
 export class Regions {
   /** The valley's five; the whole country played (MapData.play past the box): the outland's ten too — ids are indices */
   readonly list: RegionDef[]
+  /** THE REGIONS THAT SHOW unlocked (the fog off them). Solo: the player's own. IN A CO-OP SESSION THE ROOM'S (`view` —
+   *  2026-12-14, the user: "there will be a host so only his findings will show, even if you have a lot unlocked … once
+   *  you go back and play solo or become host, his unlocked won't be in yours"): what the host brought and what was
+   *  surveyed in the room, whoever looks. */
   readonly unlocked = new Set<number>()
+  /** THE PLAYER'S OWN: the regions they surveyed themselves, solo or in a session — what is kept in this browser. */
+  readonly own = new Set<number>()
+  /** (bumped whenever what shows changes — the minimap's key) */
+  rev = 0
   /** The towers' places (x, z), by region. */
   private readonly at: { x: number; z: number }[]
   reveal: Reveal | null = null
   /** Told on each unlock (main.ts: the money, the toast, co-op). */
-  onUnlock: ((r: RegionDef) => void) | null = null
+  /** (`fresh`: new to the player's OWN regions — false: it only shows, a room's) */
+  onUnlock: ((r: RegionDef, fresh: boolean) => void) | null = null
   /** Half the side (m) of the land the regions cover — the played land (MapData.play): the fog, its mask and the
    *  survey's grid (Survey.ts) all span it. */
   readonly half: number
@@ -113,7 +122,7 @@ export class Regions {
     this.half = map.play
     this.list = map.play > map.half + 100 ? [...VALLEY_REGIONS, ...OUTLAND_REGIONS] : VALLEY_REGIONS
     this.at = this.list.map((r) => { const l = towers.find((t) => t.id === r.tower); return { x: l?.x ?? 0, z: l?.z ?? 0 } })
-    if (keep) try { for (const id of JSON.parse(localStorage.getItem(KEY(map.meta.id)) ?? '[]') as number[]) if (this.list[id]) this.unlocked.add(id) } catch { /* (nothing kept) */ }
+    if (keep) try { for (const id of JSON.parse(localStorage.getItem(KEY(map.meta.id)) ?? '[]') as number[]) if (this.list[id]) { this.unlocked.add(id); this.own.add(id) } } catch { /* (nothing kept) */ }
   }
 
   /** The region (x, z) is in: the nearest tower's. */
@@ -132,15 +141,33 @@ export class Regions {
   hides(l: Landmark): boolean { return l.kind !== 'shop' && l.kind !== 'fuel' && !this.ofTower(l.id) && !this.open(l.x, l.z) }
   get all(): boolean { return this.unlocked.size === this.list.length }
 
-  /** Region `id` unlocked (false: it was already); `animate`: the map's burn-away is played for it. */
+  /** WHAT SHOWS, SET (a co-op session: the room's regions — the host's own with them when we host): nothing kept,
+   *  nothing paid, no burn. The player's own stays as it is. */
+  view(ids: Iterable<number>): void {
+    this.unlocked.clear()
+    for (const id of ids) if (this.list[id]) this.unlocked.add(id)
+    this.reveal = null
+    this.rev++
+  }
+  /** Region `id` unlocked → true when it newly SHOWS (false: it showed already); `animate`: the map's burn-away is
+   *  played for it. `mine`: surveyed by the player themselves (or in the room they host) — the player's own too, kept;
+   *  false: another player's survey in a session — it shows, it is not ours. */
   /** `ms`: how long the burn takes (the 3D reveal sets it from its shots — main.ts) */
-  unlock(id: number, animate = true, ms = REVEAL_MS): boolean {
-    if (this.unlocked.has(id) || !this.list[id]) return false
-    this.unlocked.add(id)
-    if (this.keep) try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.unlocked])) } catch { /* (not kept) */ }
-    if (animate) this.reveal = { id, t0: performance.now(), ms }
-    this.onUnlock?.(this.list[id])
-    return true
+  unlock(id: number, animate = true, ms = REVEAL_MS, mine = true): boolean {
+    if (!this.list[id]) return false
+    const shows = !this.unlocked.has(id), fresh = mine && !this.own.has(id)
+    if (!shows && !fresh) return false
+    if (fresh) {
+      this.own.add(id)
+      if (this.keep) try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.own])) } catch { /* (not kept) */ }
+    }
+    if (shows) {
+      this.unlocked.add(id)
+      this.rev++
+      if (animate) this.reveal = { id, t0: performance.now(), ms }
+    }
+    this.onUnlock?.(this.list[id], fresh)
+    return shows
   }
 
   /** The burn's ring now (m from its tower), null when none plays — MapView pops each place in as it passes. */

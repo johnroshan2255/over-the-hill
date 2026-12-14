@@ -5,13 +5,31 @@
  * here; loadModels.loadVehicle waits for it and hands the pieces to the model before anyone asks.
  */
 import { bodyHulls, type HullWheel } from './hulls'
+import { collisionMesh, collisionReady } from './collisionMesh'
+import { separateMeshes } from '../../oth/coplanar'
 
-interface Ask { id: number; tris: Float32Array; wheels: HullWheel[]; travel: number }
-self.onmessage = (e: MessageEvent<Ask>) => {
+interface Ask { id: number; tris: Float32Array; wheels: HullWheel[]; travel: number; collider?: boolean; sep?: { list: { pos: Float32Array; idx: Uint32Array | null }[]; gap: number } }
+self.onmessage = async (e: MessageEvent<Ask>) => {
   const { id, tris, wheels, travel } = e.data
   try {
+    // (THE FACES IN ONE PLANE HELD APART — oth/coplanar.ts separateMeshes, loadModels separateGently: the positions
+    //  moved in place, handed back)
+    if (e.data.sep) {
+      const { list, gap } = e.data.sep
+      const pairs = separateMeshes(list, gap)
+      ;(self as unknown as Worker).postMessage({ id, pairs, pos: list.map((m) => m.pos) }, list.map((m) => m.pos.buffer))
+      return
+    }
     const hulls = bodyHulls(tris, wheels, travel)
-    ;(self as unknown as Worker).postMessage({ id, hulls }, hulls.map((h) => h.buffer))
+    // (THE COLLIDER too — 2026-12-14: the simplifier fetched here as on the page, so the same mesh comes of it; a copy
+    //  of its own when the mesh was small enough to be kept as it is — `tris` is not ours to hand back)
+    let collider: Float32Array | undefined
+    if (e.data.collider) {
+      await collisionReady()
+      const c = collisionMesh(tris)
+      collider = c === tris ? tris.slice() : c
+    }
+    ;(self as unknown as Worker).postMessage({ id, hulls, collider }, [...hulls.map((h) => h.buffer), ...(collider ? [collider.buffer] : [])])
   } catch (err) {
     ;(self as unknown as Worker).postMessage({ id, error: String(err) })
   }

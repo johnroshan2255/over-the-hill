@@ -113,7 +113,8 @@ console.log('\n— 2 · the first tower —')
   for (let i = 0; i < 14; i++) { await shot(A, `2d_reveal_${String(n++).padStart(2, '0')}`); await sleep(330) }
   s = await st(A)
   check(s.unlocked.includes(0), `Eagle Point unlocked (${JSON.stringify(s.unlocked)})`)
-  check(s.coins === 250, `paid: ${s.coins} ◆`)
+  // (a new player's own ◆ 100 since 2026-12-11 — journal.ts NEW_COINS — and the tower's 250)
+  check(s.coins === 350, `paid: ${s.coins} ◆ (the player's own 100, the tower's 250)`)
   const shown = await A.evaluate(() => { const o = window.__oth, w = o.world, lm = w.landmarks; return w.places.filter((l) => o.regions.of(l.x, l.z).id === 0 && !lm.hidden(l)).map((l) => l.name) })
   check(shown.length > 5 && shown.includes('Summit Repairs'), `Eagle Point's places on the map now (${shown.length}: ${shown.slice(0, 6).join(', ')} …)`)
   await sleep(3500)
@@ -183,31 +184,14 @@ console.log('\n— 4 · the tow —')
   const c1 = (await st(A)).coins, whole = await A.evaluate(() => window.__oth.car.damage.whole)
   check(held && whole, 'towed to a shop and mended')
   const lr = await A.evaluate(() => window.__oth.lastRepair)
-  check(!!lr && c0 - c1 === lr.paid && lr.paid === Math.min(lr.cost, c0) && lr.cost >= cost + 25, `paid the repair and the truck: ${c0 - c1} ◆ (${lr?.cost} ◆ at the shop: the mending and 25 for the truck)`)
+  // (the truck's 25 ◆ gone with CALL HANK — 2026-12-12: the tow costs what the mending does)
+  void cost
+  check(!!lr && c0 - c1 === lr.paid && lr.paid === Math.min(lr.cost, c0), `paid the mending: ${c0 - c1} ◆ (${lr?.cost} ◆ at the shop)`)
 }
 
 
-// ---------------------------------------------------------------------------------------------- 5 the garage
-console.log('\n— 5 · buying a car —')
-{
-  await A.evaluate(() => window.__oth.giveCoins(500))
-  await phase(A, 'garage')
-  const c0 = (await st(A)).coins
-  await A.keyboard.press('Escape'); await sleep(700)
-  await A.evaluate(() => [...document.querySelectorAll('.oh-item')].find((e) => /garage/i.test(e.textContent))?.click()); await sleep(700)
-  const tile = await A.evaluate(() => { const t = [...document.querySelectorAll('.gx-tile')].find((e) => /Steppe/.test(e.textContent)); const locked = t?.classList.contains('locked'); t?.click(); return { locked, text: t?.textContent ?? '' } })
-  check(tile.locked, `the Steppe is locked in the garage (${tile.text.replace(/\s+/g, ' ').slice(0, 60)})`)
-  await sleep(500)
-  await shot(A, '5a_garage_locked')
-  await A.evaluate(() => document.querySelector('.gx-panel .gx-act')?.click()); await sleep(400)
-  await shot(A, '5b_garage_confirm')
-  await A.evaluate(() => document.querySelector('.gx-panel .gx-act')?.click()); await sleep(1500)
-  const c1 = (await st(A)).coins, owned = await A.evaluate(() => window.__oth.carsOwned)
-  check(owned.includes('steppe') && c0 - c1 === 400, `bought the Steppe: ${c0 - c1} ◆ (${owned.join(', ')})`)
-  await shot(A, '5c_garage_bought')
-  await A.keyboard.press('Escape'); await sleep(300); await A.keyboard.press('Escape'); await sleep(2500)
-  check((await A.evaluate(() => window.__oth.car.id)) === 'steppe', 'driving the Steppe now')
-}
+// (5 — buying a car from the pause menu's GARAGE: gone with that menu entry, 2026-12-12 — a car is bought in a garage
+//  driven into: garagetest.mjs)
 
 // ---------------------------------------------------------------------------------------------- 6 co-op
 if (process.env.CO === '1') {

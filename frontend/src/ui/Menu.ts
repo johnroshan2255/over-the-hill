@@ -94,7 +94,7 @@ interface Opt<T> { v: T; label: string }
 interface Choice<K extends keyof Settings = keyof Settings> { key: K; label: string; help: string; options: Opt<Settings[K]>[] }
 
 const GRAPHICS: Choice[] = [
-  { key: 'quality', label: 'Quality', help: 'How much the world draws: grass, trees, draw distance. Auto: Ultra, made lighter by itself on a phone or integrated graphics. A level picked here is kept as picked on every device. Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'low', label: 'Low' }, { v: 'medium', label: 'Medium' }, { v: 'high', label: 'High' }, { v: 'ultra', label: 'Ultra' }] },
+  { key: 'quality', label: 'Quality', help: 'How much the world draws: grass, trees, draw distance. Auto: Ultra on a PC and a high-end phone, Medium or Low on a mid-range or entry phone (by its graphics chip), lighter on integrated graphics. A level picked here is kept as picked on every device. Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'low', label: 'Low' }, { v: 'medium', label: 'Medium' }, { v: 'high', label: 'High' }, { v: 'ultra', label: 'Ultra' }] },
   { key: 'antialias', label: 'Anti-aliasing', help: 'Smooth edges (MSAA). Auto: 4× on a PC, 2× on a laptop\'s or Chromebook\'s integrated graphics, off on a phone. 2× is lighter than 4×; Off is fastest, with sharper stair-steps. (WebGPU has only 4×: 2× there draws 4×.) Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'off', label: 'Off' }, { v: '2', label: '2×' }, { v: '4', label: '4×' }] },
   { key: 'resolution', label: 'Resolution', help: 'The share of the screen\'s pixels the world is drawn at — always this; the game never lowers it by itself. Fewer pixels: faster, softer.', options: [{ v: '100', label: '100%' }, { v: '90', label: '90%' }, { v: '75', label: '75%' }, { v: '67', label: '67%' }, { v: '50', label: '50%' }] },
   { key: 'autoGrass', label: 'Grass thinning', help: 'Auto: when the game runs under ~52 fps the grass gets thinner by itself — fewer tufts, each a little wider, so the ground stays covered — and thick again when it is fast. Nothing else is ever changed by itself. Off: the grass as the Quality draws it, always.', options: [{ v: true, label: 'Auto' }, { v: false, label: 'Off' }] },
@@ -520,14 +520,32 @@ export class Menu {
   /** Runs a server step with a busy line; its error shown in the side panel. */
   private async coopRun(busy: string, f: () => Promise<void>): Promise<void> {
     this.co.busy = busy; this.co.msg = ''; this.co.err = false
+    // (a box being typed in let go: nothing takes a key while the loader is up — coopWait)
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
     this.render()
     try { await f() } catch (e) {
       this.co.err = true
       this.co.msg = e instanceof Error ? e.message : 'Something went wrong'
       if (e instanceof ApiError && e.status === 401) this.co.account = null
+      this.co.busy = ''
     }
+    // (STARTING — the game has the session and is going in (onCoop): the screen is the game's loading bar now, and
+    //  this one stays shut. It was drawn again here, its rows live under the load — a second click made a second
+    //  session: 2026-12-14, the user: "once they click something show a proper loader, don't allow anything else")
+    if (this.co.busy === 'Starting') return
     this.co.busy = ''
     if (this.screen === 'coop') this.render()
+  }
+
+  /** THE LOADER over the Multiplayer screen while a step runs (connecting, making a session, finding a game, joining,
+   *  starting): the screen dimmed under it and shut — no row picked, no box typed in, no key taken, no way back —
+   *  what is being done, and a bar that moves. */
+  private coopWait(busy = this.co.busy): HTMLElement {
+    const what: Record<string, string> = {
+      Connecting: 'Reaching the server', 'Finding a game': 'Looking for players online', 'Making your session': 'Getting your code',
+      'Opening your solo session': 'Opening your game', Joining: 'Going to your friend', Starting: 'Going in', Leaving: 'Back to the title',
+    }
+    return el('div', 'oh-wait', [el('div', 'oh-wait-box', [el('b', '', [`${busy}…`]), el('i', '', []), el('span', '', [what[busy] ?? 'Please wait'])])])
   }
 
   private async coopAccount(): Promise<Account> {
@@ -594,8 +612,8 @@ export class Menu {
     const co = this.co
     this.sel = Math.min(this.sel, this.coopRows() - 1)
     const pick = (i: number, e: HTMLElement) => {
-      e.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i && document.activeElement?.tagName !== 'INPUT') { this.sel = i; this.render() } })
-      if (e.tagName === 'BUTTON') e.addEventListener('click', () => { this.sel = i; this.coopGo(i) })
+      e.addEventListener('pointerenter', (ev) => { if (!co.busy && hover(ev) && this.sel !== i && document.activeElement?.tagName !== 'INPUT') { this.sel = i; this.render() } })
+      if (e.tagName === 'BUTTON') e.addEventListener('click', () => { if (co.busy) return; this.sel = i; this.coopGo(i) })
       return e
     }
     const input = (cls: string, value: string, ph: string, max: number, set: (v: string) => void) => {
@@ -604,12 +622,14 @@ export class Menu {
       i.value = value; i.placeholder = ph; i.maxLength = max; i.spellcheck = false; i.autocomplete = 'off'
       i.addEventListener('input', () => set(i.value))
       i.addEventListener('click', (e) => e.stopPropagation())
+      i.disabled = !!co.busy
       return i
     }
     const nameIn = input('oh-in-name', co.name, 'Your name', 20, (v) => (co.name = v))
     const codeIn = input('oh-in-code', co.code, 'ABC123', 6, (v) => (co.code = v.toUpperCase()))
     const joinB = el('button', 'oh-btn', ['Join'])
-    joinB.addEventListener('click', (e) => { e.stopPropagation(); this.coopJoin() })
+    joinB.addEventListener('click', (e) => { e.stopPropagation(); if (!co.busy) this.coopJoin() })
+    ;(joinB as HTMLButtonElement).disabled = !!co.busy
     const row = (i: number, kids: (Node | string)[], button = true) => pick(i, el(button ? 'button' : 'div', 'oh-row' + (this.sel === i ? ' sel' : ''), kids))
     const session = (w: WorldRow, i: number, friend: boolean) => pick(i, el('button', 'oh-row oh-world' + (this.sel === i ? ' sel' : ''), [
       el('span', '', [friend ? w.owner_name || w.name : w.name, el('small', '', [` · ${KIND_NAME[w.visibility] ?? w.visibility}`])]),
@@ -633,12 +653,16 @@ export class Menu {
         : i >= 1 && i < Menu.CODE_ROW ? [el('h4', '', [Menu.HOST[i - 1][0]]), el('p', '', [Menu.HOST[i - 1][3]])]
         : i === Menu.CODE_ROW ? [el('h4', '', ['Join a friend']), el('p', '', ["Got a code from a friend? Type it here and press JOIN. (It's 6 letters and numbers, shown top right in their game.)"])]
         : [el('h4', '', ['Multiplayer']), el('p', '', ['Drive the valley together with other players — up to 4 in a game. Pick one on the left.'])]),
-      ...(co.busy ? [el('p', 'oh-note', [`${co.busy}…`])] : co.msg ? [el('p', co.err ? 'oh-note oh-err' : 'oh-note', [co.msg])] : []),
+      ...(!co.busy && co.msg ? [el('p', co.err ? 'oh-note oh-err' : 'oh-note', [co.msg])] : []),
     ])
+    // (a step running: the loader over it all, the lists dimmed and dead under it)
+    if (co.busy) { side.classList.add('oh-held'); return [el('div', 'oh-list oh-held', [...rows, this.coopWait()]), side] }
     return [el('div', 'oh-list', rows), side]
   }
 
   private coopKey(e: KeyboardEvent): void {
+    // (a step running — the loader up: no key does anything, Esc and the browser's own Tab among them)
+    if (this.co.busy) { e.preventDefault(); return }
     const c = e.code, typing = (e.target as HTMLElement | null)?.tagName === 'INPUT'
     // (in a box: letters go to it — the window's capture listener stops the event, not its typing; Enter acts here, as
     //  the box's own listener never hears it)
@@ -671,7 +695,7 @@ export class Menu {
   private openOnline(): void {
     this.open('online')
     clearInterval(this.onlineTimer)
-    this.onlineTimer = window.setInterval(() => { if (this.screen === 'online' && document.activeElement?.tagName !== 'INPUT') this.render(); else if (this.screen !== 'online') clearInterval(this.onlineTimer) }, 1000)
+    this.onlineTimer = window.setInterval(() => { if (this.screen === 'online' && !this.onlineBusy && document.activeElement?.tagName !== 'INPUT') this.render(); else if (this.screen !== 'online') clearInterval(this.onlineTimer) }, 1000)
   }
   private onlineRows(): number {
     const o = this.h.online?.()
@@ -683,12 +707,22 @@ export class Menu {
     if (!o) return
     if (this.tab === 0) { const p = o.players[i]; if (p && !p.you) this.h.onSession?.('gps', p.sid) ; return }
     if (i === 1) { if (o.kind !== 'solo') this.onlineAsk('invite') }
-    else if (i === 2) this.h.onSession?.('public')
-    else if (i === 3) this.h.onSession?.('leave')
+    else if (i === 2) this.onlineLeave('Finding a game', 'public')
+    else if (i === 3) this.onlineLeave('Leaving', 'leave')
     else if (i === 4 && o.canCall) this.onlineAsk('event')
     else if (i === 5 && o.canCall) this.onlineAsk('drop')
   }
-  /** Something asked of the session (a vote, a report, the invite copied): its answer shown as the note. */
+  /** OUT OF THIS SESSION — a new public one, or the title: the page goes there (main.ts onlineDo), and till it does
+   *  the loader is over the screen, nothing else taken (as the Multiplayer screen's — coopWait). The server said no
+   *  (a toast says why): the screen back after 12 s. */
+  private onlineBusy = ''
+  private onlineLeave(busy: string, what: 'public' | 'leave'): void {
+    if (this.onlineBusy) return
+    this.onlineBusy = busy
+    this.render()
+    this.h.onSession?.(what)
+    setTimeout(() => { this.onlineBusy = ''; if (this.screen === 'online' && this.root.isConnected) this.render() }, 12000)
+  }
   private onlineAsk(what: 'kick' | 'report' | 'invite' | 'event' | 'drop' | 'mute', sid?: number, why?: 'name' | 'abuse' | 'cheating' | 'griefing'): void {
     const r = this.h.onSession?.(what, sid, why)
     if (!r) return
@@ -709,13 +743,19 @@ export class Menu {
     ]
   }
   private onlineNote = ''
+  /** (leaving, or off to a new public session: the loader over the screen, nothing under it taken — onlineLeave) */
   private online(): [HTMLElement, HTMLElement] {
+    const [list, side] = this.onlineView()
+    if (this.onlineBusy) { list.classList.add('oh-held'); side.classList.add('oh-held'); list.append(this.coopWait(this.onlineBusy)) }
+    return [list, side]
+  }
+  private onlineView(): [HTMLElement, HTMLElement] {
     const o = this.h.online?.()
     if (!o) return [el('div', 'oh-list', [el('div', 'oh-sub', ['Not in a session'])]), el('div', 'oh-side', [])]
     this.sel = Math.min(this.sel, Math.max(0, this.onlineRows() - 1))
     const pick = (i: number, e: HTMLElement) => {
       e.addEventListener('pointerenter', (ev) => { if (hover(ev) && this.sel !== i) { this.sel = i; this.render() } })
-      e.addEventListener('click', () => { this.sel = i; this.onlineGo(i) })
+      e.addEventListener('click', () => { if (this.onlineBusy) return; this.sel = i; this.onlineGo(i) })
       return e
     }
     if (this.tab === 0) {
@@ -757,6 +797,7 @@ export class Menu {
     return [el('div', 'oh-list', rows), side]
   }
   private onlineKey(e: KeyboardEvent): void {
+    if (this.onlineBusy) { e.preventDefault(); return }
     const c = e.code, n = Math.max(1, this.onlineRows())
     if (c === 'Escape' || c === 'Backspace') { clearInterval(this.onlineTimer); this.screen = 'main'; this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === 'Online')); this.render(); e.preventDefault(); return }
     if (c === 'KeyQ' || c === 'KeyE') { this.tab = (this.tab + 1) % 2; this.sel = 0; this.onlineNote = ''; this.render(); return }

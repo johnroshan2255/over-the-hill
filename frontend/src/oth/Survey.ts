@@ -51,9 +51,14 @@ export class Survey {
   private readonly S: number
   private readonly half: number
   private readonly reg: Uint8Array
-  private readonly seen: Uint8Array
+  /** THE CELLS THAT SHOW explored (the fog thinned, the notes' share). Solo: the player's own (`mine`, the same array).
+   *  IN A CO-OP SESSION THE ROOM'S (2026-12-14 — the user: "only [the host's] findings will show … his won't be in
+   *  yours"): an array of its own — what the room has, the host's own with it when we host; `mine` goes on being
+   *  written by where WE drive, and is all that is kept. */
+  private seen: Uint8Array
+  private readonly mine: Uint8Array
   private readonly total: number[]
-  private readonly got: number[]
+  private got: number[]
   private t = 0
   private dirty = false
   private saveT = 0
@@ -77,7 +82,7 @@ export class Survey {
     this.boxHalf = boxHalf
     this.S = Math.round((2 * half) / CELL)
     this.reg = regions.cellRegions(this.S)
-    this.seen = new Uint8Array(this.S * this.S)
+    this.seen = this.mine = new Uint8Array(this.S * this.S)
     this.total = regions.list.map(() => 0)
     this.got = regions.list.map(() => 0)
     for (let q = 0; q < this.reg.length; q++) this.total[this.reg[q]]++
@@ -87,6 +92,8 @@ export class Survey {
 
   /** The cells' size (m) and count a side (the fog's trail — MapFog). */
   get cells(): { S: number; seen: Uint8Array } { return { S: this.S, seen: this.seen } }
+  /** Told when the array that shows is another one (a session joined — main.ts: the fog reads it again). */
+  onView: (() => void) | null = null
 
   private load(): void {
     try {
@@ -111,19 +118,41 @@ export class Survey {
   private save(): void {
     if (!this.keep) return
     const bytes = new Uint8Array(Math.ceil(this.seen.length / 8))
-    for (let q = 0; q < this.seen.length; q++) if (this.seen[q]) bytes[q >> 3] |= 1 << (q & 7)
+    for (let q = 0; q < this.mine.length; q++) if (this.mine[q]) bytes[q >> 3] |= 1 << (q & 7)
     let s = ''
     for (const v of bytes) s += String.fromCharCode(v)
     try { localStorage.setItem(KEY(this.mapId), btoa(s)) } catch { /* (not kept) */ }
   }
 
   /** In a co-op room whose survey grid is `side` cells a side (on joining, and again after a reconnect: the room's
-   *  cells start from what it then says — `crewSeen`). A grid that isn't ours: the crew's cells are left alone. */
-  joinCrew(side: number): boolean {
+   *  cells start from what it then says — `cells`). WHAT SHOWS IS THE ROOM'S from here: an array of its own —
+   *  `host`: ours in it (we host: our land is the room's; the server takes it cell by cell as we pass, so the others
+   *  see it thin only where we drive again). A grid that isn't ours: no crew cells, our own shown. */
+  joinCrew(side: number, host: boolean, cells: readonly number[] = []): boolean {
     this.room = side === this.S ? new Uint8Array(this.S * this.S) : null
+    this.seen = this.room ? new Uint8Array(this.S * this.S) : this.mine
+    if (this.room) {
+      if (host) this.seen.set(this.mine)
+      for (const q of cells) if (q >= 0 && q < this.seen.length) this.room[q] = this.seen[q] = 1
+    }
+    this.count()
+    // (the notes as the room has them: what is done already is no news)
+    this.wasDone.clear()
+    for (const r of this.regions.list) if (this.state(r.id).done) this.wasDone.add(r.id)
+    this.onView?.()
     return !!this.room
   }
-  /** Cells the crew has explored — the room's on joining, a friend's just now: the room's, and ours too. */
+  /** (we host now — the one before left) our own land shown too */
+  bringMine(): void {
+    if (!this.room || this.seen === this.mine) return
+    for (let q = 0; q < this.mine.length; q++) if (this.mine[q] && !this.seen[q]) { this.seen[q] = 1; this.got[this.reg[q]]++; this.onSeen?.(q % this.S, (q / this.S) | 0) }
+    this.check()
+  }
+  private count(): void {
+    this.got = this.regions.list.map(() => 0)
+    for (let q = 0; q < this.seen.length; q++) if (this.seen[q]) this.got[this.reg[q]]++
+  }
+  /** Cells the crew has explored — the room's on joining, a friend's just now: the room's, shown; NOT ours. */
   crewSeen(cells: readonly number[]): void {
     if (!this.room) return
     let changed = false
@@ -136,7 +165,7 @@ export class Survey {
       changed = true
       this.onSeen?.(q % this.S, (q / this.S) | 0)
     }
-    if (changed) { this.dirty = true; this.saveT = 3; this.check() }
+    if (changed) this.check()
   }
   /** (the harness — coopsurvey.mjs) every cell explored: [index, its middle x, z] */
   seenCells(): [number, number, number][] {
@@ -163,19 +192,22 @@ export class Survey {
     for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
       if (i < 0 || j < 0 || i >= S || j >= S) continue
       const q = j * S + i
-      if (this.seen[q] && (!this.room || this.room[q])) continue
+      if (this.seen[q] && this.mine[q] && (!this.room || this.room[q])) continue
       const mx = -H + (i + 0.5) * CELL, mz = -H + (j + 0.5) * CELL
       if ((mx - x) ** 2 + (mz - z) ** 2 > SEE * SEE) continue
       // (the crew's: news to the room though it may be none to us)
       if (this.room && !this.room[q]) { this.room[q] = 1; (crew ??= []).push(q) }
-      if (this.seen[q]) continue
+      // (OURS: where we have driven ourselves — kept, in a session too; solo: `mine` is the array that shows)
+      const shown = this.seen[q]
+      if (!this.mine[q]) { this.mine[q] = 1; this.dirty = true; this.saveT = 3 }
+      if (shown) continue
       this.seen[q] = 1
       this.got[this.reg[q]]++
       changed = true
       this.onSeen?.(i, j)
     }
     if (crew) this.onCrew?.(crew)
-    if (changed) { this.dirty = true; this.saveT = 3; this.check() }
+    if (changed) this.check()
   }
 
   /** (a place found, a region unlocked — main.ts) see whether a note has just completed */

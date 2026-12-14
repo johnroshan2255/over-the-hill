@@ -2,7 +2,7 @@
  * THE WEAK GPU (src/rendering/quality/DeviceProfile.ts weakRenderer): real renderer strings as Chrome reports them —
  * the Chromebooks' and cheap laptops' chips drawn the phones' way (quality.ts), every other GPU as a PC.
  */
-import { strongPhoneGpu, weakRenderer } from '../src/rendering/quality/DeviceProfile'
+import { phoneGpuClass, strongPhoneGpu, weakRenderer } from '../src/rendering/quality/DeviceProfile'
 
 let failures = 0
 const check = (r: string, weak: boolean) => {
@@ -55,4 +55,33 @@ phone('Mali-G610 MC4', false)
 phone('Mali-G68 MC4', false)
 phone('PowerVR Rogue GE8320', false)
 phone('', false)
+// A PHONE'S GPU BY CLASS (phoneGpuClass — what Quality AUTO draws on it, quality.ts: ULTRA / MEDIUM / LOW; 2026-12-14,
+// the monitor's own names first: the Mali-G615 MC2 that ran ULTRA at 20–30 fps, the phones that held 60)
+const cls = (r: string, want: 'strong' | 'mid' | 'weak') => {
+  const ok = phoneGpuClass(r) === want
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${want.padEnd(6)}  ${r}`)
+  if (!ok) failures++
+}
+cls('ANGLE (ARM, Mali-G615 MC2, OpenGL ES 3.2)', 'mid')
+cls('ANGLE (ARM, Mali-G720 MC8, OpenGL ES 3.2)', 'strong')
+cls('Adreno (TM) 750', 'strong')
+cls('Apple GPU', 'strong')
+cls('ANGLE (ARM, Mali-G615 MC6, OpenGL ES 3.2)', 'strong')
+cls('Mali-G610 MC4', 'mid')
+cls('Mali-G68 MC4', 'mid')
+cls('Mali-G76 MC4', 'mid')
+cls('Adreno (TM) 710', 'mid')
+cls('Adreno (TM) 720', 'mid')
+cls('ANGLE (Qualcomm, Adreno (TM) 642L, OpenGL ES 3.2)', 'mid')
+cls('Adreno (TM) 630', 'mid')
+cls('Adreno (TM) 619', 'weak')
+cls('Adreno (TM) 610', 'weak')
+cls('Mali-G57 MC2', 'weak')
+cls('Mali-G52 MC2', 'weak')
+cls('Mali-G72 MP3', 'weak')
+cls('Mali-T830', 'weak')
+cls('PowerVR Rogue GE8320', 'weak')
+cls('ANGLE (Imagination Technologies, IMG BXM-8-256, OpenGL ES 3.2)', 'weak')
+cls('', 'mid')
+cls('Some GPU nobody has heard of', 'mid')
 if (failures) { console.log(`${failures} FAILED`); process.exit(1) }

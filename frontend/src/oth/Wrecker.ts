@@ -44,7 +44,9 @@ const DOOR_R = 2.6
 /** … and within this of the door of a bay another player's wrecker stands in: F takes one, set down beside theirs */
 const COVER_R = 6
 /** Parked wreckers drawn and solid within this of the player (m); a bay is OCCUPIED (its own not drawn) while a wrecker stands within OCC_R of it. */
-const NEAR_R = 400, OCC_R = 5
+// (OCC_R 7, not 5 — 2026-12-14: the truck is 5.7 m long; at 5 the bay's own stood up again while ours was still
+//  over its place, solid in our tail — wreckertest §7: 1 km/h after 2.5 s of W)
+const NEAR_R = 400, OCC_R = 7
 /** The lift's reach for an axle: across (m), and before / after where its cradle stands at rest (m). */
 const REACH_X = 0.5, REACH_IN = 0.35, REACH_OUT = 0.85
 /** The cradle's hold of another's car (their game): its stiffness (Hz) and damping ratio; let go past BREAK m. */
@@ -330,7 +332,10 @@ export class Wrecker {
     rc.pose(p, q, 0, 0)
     if (rc.rig) { const A = new LiftAnim(this.deployOf(rc.model)); A.apply(rc.rig) }
     this.unsolid(b)
-    b.solid = this.solid(rc, p, q)
+    // (NOT while the bay is COVERED — a wrecker, ours or another player's, standing in it; its own is not drawn there
+    //  then (update). 2026-12-14, wreckertest §7: a wrecker taken a SECOND time would not move — the bay's own, shown
+    //  again the frame after it was taken, came back solid inside ours)
+    if (!b.covered) b.solid = this.solid(rc, p, q)
   }
   private unsolid(b: { solid: RAPIER.RigidBody | null }): void {
     if (b.solid) this.host.physics.pw.world.removeRigidBody(b.solid)

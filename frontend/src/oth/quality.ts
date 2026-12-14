@@ -1,4 +1,4 @@
-import { isMobileDevice, isWeakGpu } from '../rendering/quality/DeviceProfile'
+import { gpuName, isMobileDevice, isWeakGpu, phoneGpuClass } from '../rendering/quality/DeviceProfile'
 import { gameParams } from '../settings'
 
 /**
@@ -76,7 +76,7 @@ export const TIERS: Record<TierName, Tier> = {
   ultra: { name: 'ultra', dpr: 2, msaa: true, terrainGrid: 32, terrainLeaf: 64, terrainNear: 180, grassRadius: 72, grassDensity: 26, grassFan: 9, rockReach: 900, rockNear: 90, treeNear: 50, treeMid: 95, treeFar: 380, treeReach: 900, bushNear: 60, bushReach: 260, grassSegments: 2, spec: true, far: 9000, fogNear: 130, haze: 3300, rain: 4000, bloom: 6, samples: 4, bloomStart: 1, rayDiv: 4, rockRelief: true, groundCache: 1024 },
 }
 
-/** `?tier=`, else ULTRA on every device (2026-10-26: the user plays it in ULTRA; `?tier=low` etc. to compare). The
+/** `?tier=`, else ULTRA — on a phone by its GPU's class since 2026-12-14 (below) — (2026-10-26: the user plays it in ULTRA; `?tier=low` etc. to compare). The
  *  rock relief stays off on phones and tablets (the user: "in laptops and high-end devices") — `?relief=1` forces it on,
  *  `?relief=0` off. */
 /** A machine of 4 GB of RAM or less (navigator.deviceMemory — Chrome rounds it, 0.25 … 8); ?mem=N says so for a test. */
@@ -87,8 +87,14 @@ export function smallMemory(): boolean {
 export function pickTier(): Tier {
   const p = gameParams() // (the Graphics settings, under the page's URL)
   const q = p.get('tier') as TierName | null
-  const t = q && TIERS[q] ? TIERS[q] : TIERS.ultra
   const relief = p.get('relief'), mobile = p.get('mobile') === '1' || (p.get('mobile') !== '0' && isMobileDevice())
+  // QUALITY AUTO ON A PHONE: BY ITS GPU's CLASS (2026-12-14 — the monitor, then the user: a friend's Mali-G615 MC2 phone
+  // "was like 20–30 fps in ULTRA … he had to switch to medium" — AUTO drew ULTRA on every phone, and only the grass
+  // thins by itself): the flagships' chips ULTRA as before, a mid-range chip MEDIUM, an entry chip LOW
+  // (DeviceProfile.ts phoneGpuClass — by the GPU's name, fixed at the start: nothing changes while you play). A level
+  // picked by hand is drawn as picked. ?phonegpu=strong / mid / weak: to test it (with ?mobile=1 on a desk).
+  const cls = !mobile || (q && TIERS[q]) ? 'strong' : (['strong', 'mid', 'weak'].find((c) => c === p.get('phonegpu')) ?? phoneGpuClass(gpuName()))
+  const t = q && TIERS[q] ? TIERS[q] : cls === 'weak' ? TIERS.low : cls === 'mid' ? TIERS.medium : TIERS.ultra
   const out = { ...t, rockRelief: relief === '1' || (relief !== '0' && t.rockRelief && !mobile) }
   // NO POST PASS by default on every tier (2026-10-27, the user: "remove the post-processing, even on the laptop —
   // ~400 fps there so a small phone holds 60+"): the scene straight to the canvas with its own MSAA, the bloom and the

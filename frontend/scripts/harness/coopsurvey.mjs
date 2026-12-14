@@ -5,9 +5,10 @@
 //   4 the note done for one is done for all ("your survey notes are done" on Ravi's screen)
 //   5 ASHA SURVEYS FROM THE TOWER: Ravi, stopped within 400 m of it, gets the full reveal in the world (the camera
 //     taken, the places shown); Meera, far off, a short card and the minimap's burn; both the region and its pay
-//   6 A LATE JOINER (Dev) gets the room's state: the region, the note, the places — paid, said in one line
-//   7 AN OLD HAND counts for a new crew: Asha, who knows the Fork's land and places already, in a new room with a
-//     fresh player (Wren) — she drives the land again, passes a place she'd found: Wren's note fills
+//   6 A LATE JOINER (Dev) SEES the room's state: the region, the note, the places — not paid for it, not his own
+//     (2026-12-14: in a session the map is the host's — coopmap.mjs), said in one line
+//   7 AN OLD HAND HOSTS a new crew: Asha, who knows the Fork's land and places already, in a new room of hers with a
+//     fresh player (Wren) — her region and places show to Wren from the start; she drives the land again: Wren's fills
 //   8 the room's survey outlives the server (restarted: a newcomer is told the same)
 // It runs the server itself (a scratch database): SERVER=<the binary> (../backend/target/debug/overhill-server), on
 // :5280. Needs the dev server.   env: PORT (5200)
@@ -221,15 +222,19 @@ console.log('\n— 6 · a late joiner —')
 {
   const D = await direct(await launch(), dev, W.id, 'Dev')
   await up(D)
-  await sleep(3000)
+  await sleep(7500) // (whose map it is: said 5 s in, after the room's own line)
   const s = await D.evaluate(() => ({ un: window.__oth.unlocked, coins: window.__oth.coins, crew: window.__oth.crew }))
   const n = await note(D)
   check(s.un.includes(FORK), 'Dev has the Fork')
   check(visited.every((l) => n.found.includes(l.name)) && n.exploreDone, `and its note as the crew left it: ${n.found.join(', ')} · ${pct(n.explored)}`)
   // (a new player's own ◆ 100 since 2026-12-11 — journal.ts NEW_COINS — on top)
-  check(s.coins === 100 + 250 + placesPay, `paid as if he'd been there (${s.coins} ◆: his own 100, the region's 250, the places' ${placesPay})`)
-  const line = (await D.evaluate(() => window.__toasts.slice())).find((t) => /Your crew's survey so far/.test(t)) ?? ''
-  check(new RegExp(`1 region, ${placesFound} places   \\+${250 + placesPay} ◆`).test(line), `said in one line: "${line}"`)
+  // (2026-12-14 — the user: "only [the host's] findings will show … his unlocked won't be in yours": the room's map SHOWS
+  //  to a late joiner; it is not paid for and not kept as theirs — coopmap.mjs plays that through)
+  check(s.coins === 100, `shown, not paid for (${s.coins} ◆: his own 100)`)
+  const own = await D.evaluate(() => ({ regions: [...window.__oth.regions.own], kept: localStorage.getItem('oth.regions.valley') }))
+  check(own.regions.length === 0, `and not his own (his own regions: ${own.regions.length})`)
+  const line = (await D.evaluate(() => window.__toasts.slice())).find((t) => /The map here is/.test(t)) ?? ''
+  check(/1 \/ \d+ regions/.test(line), `said in one line: "${line}"`)
   await D.screenshot({ path: `${out}/6_late_joiner.png` })
   await D.browser().close()
 }
@@ -246,7 +251,9 @@ console.log('\n— 7 · an old hand in a new crew —')
   await sleep(4000)
   const a0 = await note(A), e0 = await note(E)
   check(a0.done && (await A.evaluate(() => window.__oth.unlocked)).includes(FORK), `Asha knows the Fork: ${pct(a0.explored)}, ${a0.found.length} places, surveyed`)
-  check(!e0.exploreDone && e0.found.length === 0 && !(await E.evaluate(() => window.__oth.unlocked)).includes(FORK), `Wren doesn't: ${pct(e0.explored)}, no places, under fog — an old hand's past isn't handed over`)
+  // (2026-12-14: Asha HOSTS this room — the map in it is hers: Wren sees her region and her places from the start; her
+  //  land the server takes cell by cell as she drives it again — below)
+  check(!e0.exploreDone && e0.found.length === a0.found.length && (await E.evaluate(() => window.__oth.unlocked)).includes(FORK), `Wren sees the host's map: the Fork surveyed, ${e0.found.length} places; its land ${pct(e0.explored)} till Asha drives it`)
   await driveLand(A, FORK, 2) // (every stop again: nothing of it is new to her)
   const l = visited[0]
   await put(A, l.x + 6, l.z + 6, 1600)

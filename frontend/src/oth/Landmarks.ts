@@ -86,19 +86,27 @@ export class Landmarks {
   /** EVERY SEAT the places built (benches, log seats — benchSeats.ts): where one may sit (Benches.ts) */
   readonly seats: Seat[] = []
   /** Called when a landmark is first reached (main.ts: a toast, the map). */
-  onDiscover: ((l: Landmark, found: number, total: number) => void) | null = null
+  /** (`fresh`: new to the player's OWN finds — false: theirs already, reached again in a room that hadn't it) */
+  onDiscover: ((l: Landmark, found: number, total: number, fresh: boolean) => void) | null = null
   /** (the regions — Regions.ts) a place under fog: not on the map, the minimap or the compass till it's found; and the
    *  places that are not found by coming near (a region's tower: climbed — Climb.ts) */
   hide: ((l: Landmark) => boolean) | null = null
   noFind: ((l: Landmark) => boolean) | null = null
   /** Is `l` hidden from the map and the compass now? */
   hidden(l: Landmark): boolean { return !!this.hide?.(l) && !this.found.has(l.id) }
-  /** `l` found by other means (a tower climbed; a co-op friend found it): kept, told as if reached. */
-  markFound(l: Landmark): boolean {
-    if (this.found.has(l.id)) return false
-    this.found.add(l.id)
-    try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.found])) } catch { /* (not kept) */ }
-    return true
+  /** THE PLAYER'S OWN finds — what is kept in this browser. `found` is what SHOWS: the same in solo; in a co-op
+   *  session the ROOM'S (`view` — the host's map: Regions.unlocked says why). */
+  readonly own = new Set<number>()
+  private keepOwn(): void { try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.own])) } catch { /* (not kept) */ } }
+  /** What shows, set (a session's: the room's places): nothing kept, nothing told. */
+  view(ids: Iterable<number>): void { this.found.clear(); for (const id of ids) this.found.add(id) }
+  /** `l` found by other means (a tower climbed; a co-op friend found it) → true when it newly SHOWS. `mine`: the
+   *  player's own too, kept (false: another's find in a session — shown, not ours). */
+  markFound(l: Landmark, mine = true): boolean {
+    const shows = !this.found.has(l.id), fresh = mine && !this.own.has(l.id)
+    if (fresh) { this.own.add(l.id); this.keepOwn() }
+    if (shows) this.found.add(l.id)
+    return shows
   }
   /** The hills' occlusion (main.ts). */
   horizon: Horizon | null = null
@@ -107,7 +115,7 @@ export class Landmarks {
 
   constructor(private readonly map: MapData, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4, footprint?: GFX.DataTexture) {
     this.list = map.meta.landmarks ?? []
-    try { for (const id of JSON.parse(localStorage.getItem(KEY(map.meta.id)) ?? '[]') as number[]) this.found.add(id) } catch { /* (private window: nothing kept) */ }
+    try { for (const id of JSON.parse(localStorage.getItem(KEY(map.meta.id)) ?? '[]') as number[]) { this.found.add(id); this.own.add(id) } } catch { /* (private window: nothing kept) */ }
     if (!this.list.length) return
     const b = new Builder(0x51a3c7), ranges: [number, number][] = []
     const fp = footprint?.image.data as Uint8Array | undefined, gi = map.inner
@@ -222,9 +230,10 @@ export class Landmarks {
   /** `l` found here and now: kept, paid and told (onDiscover). */
   discover(l: Landmark): void {
     if (this.found.has(l.id)) return
+    const fresh = !this.own.has(l.id)
     this.found.add(l.id)
-    try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.found])) } catch { /* (not kept) */ }
-    this.onDiscover?.(l, this.found.size, this.list.length)
+    if (fresh) { this.own.add(l.id); this.keepOwn() }
+    this.onDiscover?.(l, this.found.size, this.list.length, fresh)
   }
 }
 

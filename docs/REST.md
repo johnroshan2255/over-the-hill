@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §000000000000000000000 below (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §0000000000000000000000 below (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,117 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 0000000000000000000000 · THE HOST'S MAP IN A SESSION; WHAT THE MONITOR SHOWED; THE MULTIPLAYER LOADER; THE DAMAGE % THE ENGINE'S (2026-12-14 → 15, on the Mac)
+
+The user: "there will be a host so only his findings will show, even if you have a lot of findings or unlocked a lot …
+you unlock nothing but in the host's room he unlocked all, so you can see all — but once you go back and play solo or
+become host, his unlocked won't be in yours"; then "check /monitor … you can see issues of our game and fix all"; "my
+friend's phone in ultra was too bad, so he had to switch to medium … it was like 20–30 fps in ultra". Then, while it
+was being checked: "in the co-op menu once they click something show a proper loader, don't allow to do anything
+else"; "car won't blast right, we have removed that, only the engine will stop working — make sure the damage
+percentage is shown according to the engine"; "make REST.md and commit and push all".
+
+**Where it stands:** all of it is the GAME's side — nothing in `backend/` or `proto/`, so no server deploy is needed
+for it; the client is built and put on the box by hand (§000000000's steps).
+
+**1. IN A SESSION THE MAP IS THE HOST'S** (the game's side only — nothing new on the wire, the server untouched).
+What SHOWS and what is YOURS are two things now: `Regions.unlocked` / `own`, `Landmarks.found` / `own`, `Survey`'s
+shown cells / `mine` — only the OWN is kept (`oth.regions.*`, `oth.found.*`, the survey's cells), and solo they are
+one and the same.
+
+| | in a room you JOINED | in a room you HOST | solo |
+|---|---|---|---|
+| what shows (regions, places, explored land) | the ROOM's: what its host brought and what was done in it — not your own | the room's and your own | your own |
+| your own map | as it was; it does not show | brought in: your game tells the room your regions and places as it enters (`main.ts hostBrings`, 8 a half second — the server's rate limit), your land as you drive it (the server judges cells by where you are) | — |
+| you survey a tower / find a place yourself | YOURS (kept), paid; the room gets it | the same | yours, paid |
+| a friend surveys / finds while you are in the room | shows, PAID to you (as before) — NOT yours | shows, paid, and YOURS: it is your map | — |
+| a place of your own, reached again in a room that hadn't it | "found for your crew", nothing paid twice | — | — |
+| what the room had when you came in | shows; NOT paid for, not yours ("The map here is Asha's — 3 / 15 regions surveyed") | — | — |
+| ◆, cars, kits, upgrades | one wallet everywhere (as before) | | |
+
+Who hosts: the server's word (`Ev::Host` — the world's owner while in, else whoever has been in longest); a host who
+leaves: the next host's game shows and brings its own (`hostNow`). Known and left as they are: a room KEEPS what
+earlier hosts brought (the server keeps the room's set — emptying it is a change of the server's); a joiner paid for a
+friend's find while in the room is paid again on finding that place alone later (it was never theirs).
+`scripts/harness/coopmap.mjs` — two players, each with a map of their own, 24 of 24: the host's own shown and brought
+in, the joiner sees regions 0 1 2 and not their own 3, nothing paid for it; the joiner's own survey paid and kept, and
+the host's too; the host's survey shown and paid to the joiner and not theirs; back in solo the joiner has 3 and 4 only;
+hosting a room of their own: their own map there, none of the first host's. `coopsurvey.mjs` 32 of 32 with its late
+joiner and old hand rewritten to the rule (shown, not paid for, not their own; an old hand who HOSTS brings their map);
+`savecheck.mjs` as before.
+
+**2. WHAT THE MONITOR SHOWED** (`/monitor` on the box — 46 sessions off localhost in the last day), and what was done:
+
+| the monitor | what it was | now |
+|---|---|---|
+| 3 sessions with errors — 183 536 in one: `GPUCommandEncoder.finish: Unable to finish`, `createShaderModule: Unable to make shader module` | Safari 27 on WebGPU, build `DWl1C0dT` (20 h old): its device gone, every frame throwing | gone since the build after it: WebGL 2 for everyone (`devtools.ts GFX_API`); no error in any session since. Safari on WebGL 2 has NOT been seen yet — no Safari session since |
+| a freeze in 8 sessions, every phone in co-op: 350–860 ms, `Promise.resolve gfx…:2569414`, standing on the pad | the gltf loader's chain: A CAR'S MODEL LOADED IN PLAY — the wrecker fetched 15 s into EVERY session, each friend's car as they arrive — baked in ONE task (`bakeVehicle`: 410 ms at a phone's speed; the fix of that morning had only taken the hulls out) | **THE BAKE CUT AT ITS STEPS** in play (`loadModels breath` / `bakeGently` — each frame gets what is left of ~11 ms after the game's own work, 3 ms at least; behind the title it is not cut: the load no slower; `?gentle=0`), the faces-in-one-plane pass and THE COLLIDER in the hulls' worker (`hulls.worker.ts`, `separateGently`, `colliderGiven`). At the CPU 4× slower: the wrecker 459 → < 50 ms, the lynx 275 → < 50 (`carloadcost.mjs`); a friend's arrival 323 → 77 ms (`joincost.mjs`); a co-op game's first 90 s: the 446 ms freeze at 14 s gone, the worst frame 100 ms (`firstminute.mjs`) |
+| a Mali-G615 MC2 phone: 37–46 fps at ULTRA (the user's eye: 20–30), 1 % low 4–6; MEDIUM 37–59 — a Mali-G720 MC8 holds 60 | Quality AUTO drew ULTRA on EVERY phone (1900 × 854, 0.9 M triangles) and only the grass thins by itself | **QUALITY AUTO BY THE PHONE'S GPU** (`DeviceProfile.ts phoneGpuClass`, `quality.ts pickTier` — by the chip's name, fixed at the start, nothing moving while you play): the flagships' chips ULTRA as before, a mid-range chip (Adreno 630–724, Mali-G610 / G615 / G620 under 5 cores, G68, G76) MEDIUM — 1188 × 534, 0.59 M triangles —, an entry chip (Adreno ≤ 620, Mali-G5x, PowerVR) LOW; a level picked by hand drawn as picked; `?phonegpu=`; `npm run test:gpu` (58). The monitor's tier says ` auto` when AUTO chose it |
+
+**2b. THE MULTIPLAYER SCREEN'S LOADER** (2026-12-14 — the user: "in the co-op menu once they click something show a
+proper loader, don't allow to do anything else. now we can select or click other buttons"): a step running
+(connecting, QUICK JOIN, HOST A GAME, JOIN, one of your games) puts a LOADER over the whole page — what is being done,
+a moving bar — and shuts everything under it: no row hovered or clicked, the boxes disabled, no key taken (Esc among
+them) — `Menu.coopWait`, `.oh-wait` / `.oh-held`. It had only written "Joining…" in the side panel, the rows live; and
+once the game was going in, the screen was drawn AGAIN with live rows till the loading bar's next line replaced it — a
+second click there made a second session: `coopRun` now leaves the screen shut on `Starting`. The pause menu's ONLINE ›
+*Find a new public session* and *Leave* show the same (`onlineLeave`; back after 12 s if the server said no). A server
+call is given up after 15 s (`api.ts call` — it had no limit: a loader that never ends). `coopmenu.mjs`: the answer to
+HOST A GAME held 3 s, QUICK JOIN and JOIN clicked under the loader, keys pressed — one session asked for, none looked
+for, the row the same, the rows never back while going in (15 PASS). WHOSE MAP IT IS is said to a joiner 5 s in, once
+the server has said who hosts (`main.ts tellMap`) — it had been said to a HOST over their own invite code (the survey
+can arrive before the host's name; `coopmenu` caught it).
+
+**2c. THE DAMAGE PERCENTAGE IS THE ENGINE'S** (2026-12-14 — the user: "car won't blast right, we have removed that,
+only the engine will stop working. also make sure the damage percentage is shown according to the engine"): fire and
+the blast are off since 2026-12-13 (`Damage.ts CAR_FIRE`) — a car's end is its engine stopping; so `Damage.percent`
+(the DAMAGE panel's number, and when it shows: from 60 %) is now the share of the ENGINE's health gone and nothing
+else — 100 % is the engine dead, a running one 99 % at most. It was the worse of the engine and the body: a battered
+body read 90 % on a sound engine. The body is still on the repair bill (`cost`), and "badly damaged" is still said for
+a wheel gone or jammed. `dmgcall.mjs` (made to run on the Mac): 89 % shown at engine 108 / 1000, a battered body on a
+sound engine 0 %, 100 % only dead. `skysync.mjs` minute 5 had still asked for a fire and a burnt shell — now: the
+engine killed by real blows, dead on all four pages, no fire, no shell.
+
+**3. FOUND ON THE WAY — A WRECKER TAKEN A SECOND TIME WOULD NOT MOVE** (`wreckertest.mjs` §7; the same at the last
+commit — from "every player a wrecker", 2026-12-14): the bay's own wrecker, shown again the frame after ours was
+taken, came back SOLID inside ours (`Wrecker.stand` made it solid whatever the bay's cover); and with `OCC_R` 5 m — the
+truck is 5.7 m long — the bay's own stood up again in our tail as we pulled out (1 km/h after 2.5 s of W). Now a
+covered bay's wrecker is never solid and `OCC_R` is 7: taken again it drives 14 m in 2.5 s. The harnesses that had
+drifted, brought up to what the game does: `wreckertest` (the wrecker home AT ONCE since 2026-12-13, not "left where we
+left it"), `mapfog` (the six petrol stations shown under the fog as the garages are), `explore` (a new player's ◆ 100;
+the tow's 25 ◆ gone with CALL HANK; buying a car from the pause menu's GARAGE gone with that entry — `garagetest`),
+`coopsurvey` (above); `coopsuite.sh` runs `coopmap` too.
+
+**4. CHECKED** (the Mac, headless Chrome, the dev server; `tsc` clean, `npm test` 890 PASS, the wire 186):
+- SOLO: `garagetest` 18, `hanktest` 39, `compram` 13, `newgame` 14, `benchcount` 35, `collidecost` 8, `winchtest` 19,
+  `wreckertest` 37, `savecheck` 20, `mapfog` 8, `towtest` 23, `climbout` 70, `explore` 17, `dmgcall` (every line OK),
+  `carloadcost` / `firstminute` / `joincost` (above) — all pass.
+- CO-OP, the whole suite (`coopsuite.sh`, 35 tests, each on a fresh server, no server panic): `coopsession` 32,
+  `coopmenu` 15, `coophost` 15, `coopmap` 23, `coopcrate` 15, `coopgarage` 17, `coophill` 14, `coopkeepdamage` 6,
+  `coopplane` 3, `coopplanedrop` 8, `coopplane4` 8, `coopwalkcar` 10, `coopwreck` 13, `cooptouch` 31, `coopstrangers`
+  64, `coopsurvey` 32, `coopevent` 93, `coopdrop` 47, `udpcheck` 22, `skysync` 48, `towtest` 23, `winchtest` 19,
+  `compwinch` 8, `coop` 9, `posejump` 3, `coopram` 13, `coopram4` 26, `coopdoor` 34, `coopvanish` 3, `coopfuel` 8,
+  `coopchute` 20, `coopwrecker` 29, `coophank` 22, `coopall` 286 — ALL PASS. Brought up to the game on the way:
+  `cooptouch` (CHAT is its own button since 2026-12-13, off the wheel — its step 1b had failed since, and left the
+  wheel open over step 4), `skysync` (no fire — 2c). `coopdoor`'s "sat at its wheel" failed once in the suite and
+  passed alone (34): a third climb-in not finished in its 270 frames with the machine loaded.
+- **OPEN — `coopwet` 5 / 6, NOT from this work** (the same at the last commit 6748ffa and at this morning's 3d1c6ac,
+  before the speeds — run against each in a side checkout): the Powerline on the dry, backing away with the bogged E30
+  on its line, draws it 2–4 m and then both stand still (A at 0 km/h for 25 s; 14 m and 33 m on 2026-12-13, on the
+  laptop, and here once when the E30 happened to stop on a shallow). The same kind as PLAN_wetland's "A ran out of
+  grip". Next: the pull A can give in reverse against a car bogged in 0.7 mud (`Winch.pull` — `K_TOW` 9 000 N/m,
+  `TMAX` 42 kN; the towed car's wheels in the mud in neutral) — the user's "others with powerful cars can help".
+- Seen in `cooptouch`'s shot, not touched: on a phone an event's OFFER card (ACCEPT / DECLINE) lies under the GET OUT
+  button when the car stands still — DECLINE is hard to tap (`cardclear.mjs` is the place to check it).
+- The production build made (305 files, the hulls' worker bundled); `prodcheck.mjs` on three cars run at the end.
+
+NOT measured on that phone: what MEDIUM holds there now that the freezes are out (the monitor will say — its next
+session's row reads `medium auto`). What a friend costs each frame at the CPU 4× slower: 1–2 ms of the thread
+(`joincost.mjs`); draws 168–241 on the pad — not a draw-call problem. LEFT: the frame a friend's car is first drawn
+(70 ms at 4×: its buffers and texture to the GPU at once); the first key's sound start (94 ms at 4× — in a real game
+that is PLAY's press, under the title); the monitor cannot tell CPU from GPU (a `cpu ms` in the report is a change of
+the server's).
 
 ## 000000000000000000000 · A SEAT AT EVERY CAMP AND LOOKOUT; ONE PROGRESS, SOLO AND CO-OP (2026-12-14, late, on the Mac)
 
@@ -47,7 +158,7 @@ left, but in co-op the user will spawn next to the host; other than that all are
 | what | key | solo | co-op |
 |---|---|---|---|
 | money, cars bought, upgrades, kits, cans, a parachute | `overhill.journal.v1` | kept | THE SAME |
-| regions surveyed, places found, the survey's notes, the Wardens' vaults | `oth.regions.*`, `oth.found.*`, … | kept | THE SAME — and a crew's survey is taken in on joining, paid |
+| regions surveyed, places found, the survey's notes, the Wardens' vaults | `oth.regions.*`, `oth.found.*`, … | kept | YOUR OWN, kept — a room SHOWS its host's map, which never becomes yours (§0000000000000000000000) |
 | each car's damage, each car's petrol | `overhill.damage.v1`, `overhill.fuel.v1` | kept | THE SAME |
 | the car picked, its paints, the settings | `overhill.settings.v1` | kept | THE SAME |
 | WHERE YOU ARE, the hour, your camp | `overhill.progress.v1` | kept — CONTINUE goes back there | NOT written: set down BY THE HOST, the room's hour |

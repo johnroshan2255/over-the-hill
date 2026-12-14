@@ -87,16 +87,13 @@ console.log('\n— 1 · SAY —')
   check(told.some((t) => t.includes(c.items[0].t.replace(/^\d/, '').trim().slice(0, 10))), `a phrase TAPPED reaches Ravi: "${told.join(' | ')}"`)
 }
 
-console.log('\n— 1b · CHAT from the wheel —')
+console.log('\n— 1b · CHAT from its button —')
 {
+  // (2026-12-13: CHAT is its own round button in the top-right corner, off the wheel — main.ts chatBtn)
   await sleep(2100)
-  const btn = (await boxes(A, '.oth-menubtn')).items[0]
-  await tap(A, btn)
-  await sleep(500)
-  const slice = await A.evaluate(() => { const g = [...document.querySelectorAll('.oth-wheel .sec')].find((e) => /chat/i.test(e.textContent)); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })
-  check(!!slice, 'the wheel has CHAT')
-  await A.screenshot({ path: `${out}/1b_wheel.jpg`, quality: 75 })
-  if (slice) await tap(A, slice)
+  const btn = await sized(A, 'the CHAT button', '.oth-chatbtn.on')
+  await A.screenshot({ path: `${out}/1b_button.jpg`, quality: 75 })
+  if (btn.items[0]) await tap(A, btn.items[0])
   await sleep(500)
   check(await A.evaluate(() => document.querySelector('.oth-chat')?.classList.contains('on') && document.activeElement === document.querySelector('.oth-chat input')), 'CHAT tapped: the line open, the cursor in it (a phone\'s keyboard comes up)')
   const line = await boxes(A, '.oth-chat.on .oth-chat-line')

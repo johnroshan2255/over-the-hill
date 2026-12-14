@@ -111,17 +111,20 @@ export const COOP_ON: boolean = (() => {
 })()
 
 async function call<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
-  let res: Response
+  // (15 s, then given up: the Multiplayer screen is shut under its loader while a call runs — Menu.coopWait — and a
+  //  server that never answers would keep it shut)
+  let res: Response, text: string
   try {
     res = await fetch(SERVER + path, {
       method,
       headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      ...(typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? { signal: AbortSignal.timeout(15000) } : {}),
     })
+    text = await res.text()
   } catch {
     throw new ApiError(0, "Can't reach the server")
   }
-  const text = await res.text()
   let data: unknown = null
   try { data = text ? JSON.parse(text) : null } catch { /* (not JSON: a proxy's error page) */ }
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string } | null)?.error ?? (res.status >= 500 ? "Can't reach the game server — try again in a minute" : `Error ${res.status}`))

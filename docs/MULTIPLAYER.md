@@ -491,9 +491,15 @@ bit a 64 m cell, the places found, the regions surveyed — kept with the room's
 driving counts for a new crew, and passing a place they'd found finds it for the crew), takes the crew's as its own,
 and the note is done for all when it's done for one. A tower surveyed by anyone: **the full reveal in the world for
 whoever stands within 400 m and can look** (on foot, a passenger, or stopped) — "Surveyed by Asha from Fork Lookout"
-—, **a card and the minimap's burn for the rest**; everyone paid. A late joiner gets the room's regions, places and
-land, paid as if they'd been there, said in one line. An old hand's own past is NOT handed to a room by their joining
-it — only what they do there. Found on the way: a jump (a reset) could have its cells judged by where the player had
+—, **a card and the minimap's burn for the rest**; everyone paid. **IN A SESSION THE MAP IS THE HOST'S (2026-12-14 —
+the user: "there will be a host so only his findings will show, even if you have a lot … you can see all, but once you go
+back and play solo or become host, his unlocked won't be in yours"; the game's side only, nothing new on the wire —
+docs/REST.md §0000000000000000000000, `coopmap.mjs`)**: what SHOWS in a room — regions, places, land — is the room's:
+what its host brought in (the host's game tells the room its own regions and places as it enters, `main.ts
+hostBrings`) and what was surveyed and found there. A joiner SEES it, is not paid for it, and none of it becomes
+their own; their own map does not show in another's room. What a player surveys or finds THEMSELVES is theirs and
+kept (and the host's too: it is the host's map); a friend's survey or find while you are in the room still pays you —
+without becoming yours. A late joiner is told in one line whose map it is. Found on the way: a jump (a reset) could have its cells judged by where the player had
 been — `seen` goes after the pose now (`Coop.tell`); "Asha found …" was said over "your notes are done" — one line
 now, the note's after it. **`coopsurvey.mjs`**, 31 of 31: one drives a region's land and two others' notes fill, the
 places and their pay shared, the reveal near and the card far, a late joiner, an old hand in a new crew, and the

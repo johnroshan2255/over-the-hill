@@ -80,6 +80,8 @@ export interface TruckModel {
   /** (loadVehicle) what the hulls are cut with — in a worker — and where the cut pieces are given */
   readonly hullArgs: { wheels: { hub: [number, number, number]; radius: number; halfWidth: number }[]; travel: number }
   hullsGiven(h: Float32Array[]): void
+  /** (loadVehicle) the collider as `get collider` would make it — made in the hulls' worker */
+  colliderGiven(c: Float32Array): void
   /** Body texture, or null for flat-coloured models (colour is in the vertices). */
   map: GFX.Texture | null
   /** Per-pixel paint mask for textured models (R = 1 on the body paint, 0 on rims, glass, trim, lights, rust),
@@ -326,27 +328,59 @@ export function carDetailFor(tier: { name: string; weakGpu?: boolean }): void { 
  *  or isn't there (a test under node): `get hulls` cuts them on first use, as before. `?hulls=old`: as before. */
 let hullWorker: Worker | null | undefined
 let hullAsk = 0
-const hullWaits = new Map<number, (h: Float32Array[] | null) => void>()
-function hullsOffThread(m: Pick<TruckModel, 'mesh' | 'hullArgs' | 'hullsGiven'>): Promise<void> {
-  if (typeof Worker === 'undefined' || (typeof location !== 'undefined' && urlParams().get('hulls') === 'old')) return Promise.resolve()
+type WorkerSaid = { id: number; hulls?: Float32Array[]; collider?: Float32Array; pairs?: number; pos?: Float32Array[] }
+const hullWaits = new Map<number, (d: WorkerSaid | null) => void>()
+function bakeWorker(): Worker | null {
+  if (typeof Worker === 'undefined' || (typeof location !== 'undefined' && urlParams().get('hulls') === 'old')) return null
   if (hullWorker === undefined) {
     try {
       hullWorker = new Worker(new URL('../gameplay/vehicle/hulls.worker.ts', import.meta.url), { type: 'module' })
-      hullWorker.onmessage = (e: MessageEvent<{ id: number; hulls?: Float32Array[] }>) => { const f = hullWaits.get(e.data.id); hullWaits.delete(e.data.id); f?.(e.data.hulls ?? null) }
+      hullWorker.onmessage = (e: MessageEvent<WorkerSaid & { error?: string }>) => { const f = hullWaits.get(e.data.id); hullWaits.delete(e.data.id); f?.(e.data.error ? null : e.data) }
       // (a worker that fails — its script not served, a host's rule against workers: never asked again; left set, every
       //  car loaded after it waited out the 8 s below — 2026-12-14)
       hullWorker.onerror = () => { hullWorker?.terminate(); hullWorker = null; for (const f of hullWaits.values()) f(null); hullWaits.clear() }
     } catch { hullWorker = null }
   }
-  const w = hullWorker
-  if (!w) return Promise.resolve()
-  const id = ++hullAsk, tris = m.mesh.slice()
-  return new Promise<void>((res) => {
-    // (never held up: 8 s and the model goes without — its hulls then cut on first use)
-    const t = setTimeout(() => { hullWaits.delete(id); res() }, 8000)
-    hullWaits.set(id, (h) => { clearTimeout(t); if (h) m.hullsGiven(h); res() })
-    w.postMessage({ id, tris, wheels: m.hullArgs.wheels, travel: m.hullArgs.travel }, [tris.buffer])
+  return hullWorker
+}
+/** (asked, answered — or null: the worker failed, or said nothing for 8 s: never held up) */
+function askWorker(w: Worker, msg: Record<string, unknown>, transfer: Transferable[]): Promise<WorkerSaid | null> {
+  const id = ++hullAsk
+  return new Promise((res) => {
+    const t = setTimeout(() => { hullWaits.delete(id); res(null) }, 8000)
+    hullWaits.set(id, (d) => { clearTimeout(t); res(d) })
+    w.postMessage({ id, ...msg }, transfer)
   })
+}
+async function hullsOffThread(m: Pick<TruckModel, 'mesh' | 'hullArgs' | 'hullsGiven' | 'colliderGiven'>): Promise<void> {
+  const w = bakeWorker()
+  if (!w) return
+  const tris = m.mesh.slice()
+  // (THE COLLIDER with them — collisionMesh's simplifier, 60 ms of a phone's frame: not under ?carmesh=exact, where
+  //  the collider is the mesh itself. Nothing said in 8 s: the model goes without — cut and made on first use)
+  const d = await askWorker(w, { tris, wheels: m.hullArgs.wheels, travel: m.hullArgs.travel, collider: urlParams().get('carmesh') !== 'exact' }, [tris.buffer])
+  if (d?.hulls) m.hullsGiven(d.hulls)
+  if (d?.collider) m.colliderGiven(d.collider)
+}
+/** `separateGeos` IN THE WORKER, in play (`gentle`): the body with its cabin was the bake's longest step left — 60–90 ms
+ *  at a phone's speed. The same arithmetic on copies of the positions, written back as they come; no worker, or none
+ *  that answers: here, as before. */
+async function separateGently(geos: (GFX.BufferGeometry | null | undefined)[], gap = 0.002): Promise<number> {
+  const w = SEP && gentle ? bakeWorker() : null
+  if (!w) return separateGeos(geos, gap)
+  const attrs: GFX.BufferAttribute[] = [], list: { pos: Float32Array; idx: Uint32Array | null }[] = []
+  for (const g of geos) {
+    if (!g) continue
+    const a = g.getAttribute('position') as GFX.BufferAttribute | undefined
+    if (!a || !(a.array instanceof Float32Array) || a.itemSize !== 3 || a.array.length !== a.count * 3) continue
+    const I = g.getIndex()?.array as ArrayLike<number> | undefined
+    attrs.push(a); list.push({ pos: a.array.slice(), idx: I ? Uint32Array.from(I) : null })
+  }
+  if (!list.length) return 0
+  const d = await askWorker(w, { sep: { list, gap } }, list.flatMap((m) => (m.idx ? [m.pos.buffer, m.idx.buffer] : [m.pos.buffer])))
+  if (!d || !d.pos || d.pos.length !== attrs.length) return separateGeos(geos, gap)
+  if (d.pairs) attrs.forEach((a, k) => { (a.array as Float32Array).set(d.pos![k]); a.needsUpdate = true })
+  return d.pairs ?? 0
 }
 
 export function loadVehicle(id: string, onProgress?: (f: number) => void): Promise<VehicleModel> {
@@ -362,12 +396,13 @@ export function loadVehicle(id: string, onProgress?: (f: number) => void): Promi
     })
     // (the collider's simplifier with it — collisionMesh: the model's `collider` is made when the car is built)
     p = Promise.all([car, loadHull(), collisionReady()]).then(async ([g, hull]) => {
-      const m = bakeVehicle(g.scene, def)
+      const m = await bakeVehicle(g.scene, def)
       // (the paint mask has read the full image: now the size this device draws)
       if (m.map && detail.maxTexture) m.map = downscaleTexture(m.map, detail.maxTexture)
       // (onto the model itself, not a copy: a spread READ every lazy getter — the hulls, the collider — 0.3–0.5 s on the
       //  main thread at every car loaded in play: the 820 ms freeze, 2026-12-14)
       const out = Object.assign(m, { hull })
+      await breath()
       await hullsOffThread(out)
       keyOf.set(out, key)
       return out
@@ -832,11 +867,40 @@ function lampsOf(def: VehicleDef, body: GFX.BufferGeometry, glass: GFX.BufferGeo
  * (`def.wheelRegex`) or split out of the body by shape (parts touching the ground, round in side view), and the
  * whole thing is normalised: metres (`def.length`), facing −Z, origin on the ground at the wheelbase centre.
  */
-function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, 'hull'> {
+/** A BREATH BETWEEN A BAKE'S STEPS (2026-12-14 — the monitor: every phone froze 350–860 ms once a session, at the
+ *  gltf loader's promise: a car's model loaded IN PLAY — the wrecker 15 s in, a friend's car as they arrive — was baked
+ *  in one task, ~410 ms at a phone's speed). In play (`bakeGently` — main.ts, from the first frame of play) the bake
+ *  is cut at its steps: each frame gets what is left of ~11 ms after the game's own work, 3 ms at least, and the bake
+ *  goes on in the next (a hidden tab draws no frames: 120 ms and it goes on all the same). Behind the title, in a
+ *  test under node: not cut — the load is no slower. `?gentle=0`: as before, in one task. */
+let gentle = false
+export function bakeGently(on: boolean): void { gentle = on && (typeof location === 'undefined' || urlParams().get('gentle') !== '0') }
+let sliceEnd = 0
+function breath(): Promise<void> | void {
+  if (!gentle || typeof requestAnimationFrame === 'undefined' || performance.now() < sliceEnd) return
+  return new Promise<void>((res) => {
+    let done = false
+    const go = (t?: number) => {
+      if (done) return
+      done = true
+      clearTimeout(late)
+      const now = performance.now()
+      // (`t`: when this frame began — the game's own callback ran before this one, so now − t is what it took)
+      sliceEnd = Math.max(now + 3, (typeof t === 'number' ? t : now) + 11)
+      res()
+    }
+    const late = setTimeout(() => go(), 120)
+    requestAnimationFrame(go)
+  })
+}
+
+async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<VehicleModel, 'hull'>> {
   // Models prepared by vehicle_realism.py carry baked AMBIENT OCCLUSION in their vertex colours (scene extra
   // `vertex_ao`): multiplied into every part's material colour. (Older models' vertex colours are not trusted.)
   const vertexAo = !!scene.userData.vertex_ao
+  await breath()
   const meshes = bakedMeshes(scene)
+  await breath()
   let rim = 0.6
   const bodies: GFX.BufferGeometry[] = [], glasses: GFX.BufferGeometry[] = []
   const wheelParts: { geo: GFX.BufferGeometry; name: string }[] = []
@@ -863,6 +927,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
   let lensTags: { kind: 'head' | 'brake' | 'tail'; glass: boolean; start: number; count: number }[] | null = []
   let bodyVerts = 0, glassVerts = 0
   for (const m of meshes) {
+    await breath()
     const { color, map: mm, glass } = matColor(m.mat)
     const lens = lensKind(m.name, m.mat.name)
     const doorKey = /door_(FL|FR|RL|RR)/i.exec(m.name)?.[1].toUpperCase()
@@ -938,6 +1003,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
       bodies.push(g)
     }
   }
+  await breath()
   const neutral = map ? neutralTexel(map) : { uv: [0, 0] as [number, number], color: [1, 1, 1] as [number, number, number] }
   const neutralUv = neutral.uv
   if (map) {
@@ -951,12 +1017,15 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
       for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * nr, c.getY(i) * ng, c.getZ(i) * nb)
     }
   }
+  await breath()
   let body = mergeGeometries(bodies, false)!
+  await breath()
   const glass = glasses.length ? mergeGeometries(glasses, false)! : new GFX.BufferGeometry()
   const doorGeo = [...doorParts.entries()].map(([key, d]) => ({
     key, hinge: new GFX.Vector3(...d.hinge),
     body: mergeGeometries(d.body, false)!, glass: d.glass.length ? mergeGeometries(d.glass, false)! : null,
   }))
+  await breath()
   // Normalise: forward axis → −Z, metres, wheel bottoms on y = 0, origin at the wheelbase centre.
   const size = new GFX.Vector3()
   const all = mergeGeometries([body, ...wheelParts.map((w) => w.geo), ...doorGeo.map((d) => d.body)], false)!
@@ -966,6 +1035,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
   const k = def.length / fwdLen
   const rot = def.forward === '+z' ? Math.PI : def.forward === '-z' ? 0 : def.forward === '+x' ? -Math.PI / 2 : Math.PI / 2
   const norm = new GFX.Matrix4().makeRotationY(rot).multiply(new GFX.Matrix4().makeScale(k, k, k))
+  await breath()
   // Wheels by name (centres from their bounds) or by shape (connected components of the body).
   let wheels: { c: GFX.Vector3; r: number; geo: GFX.BufferGeometry }[]
   if (wheelParts.length) {
@@ -995,6 +1065,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     body = subset(body, (t) => !isWheel.has(triComp[t]))
     lensTags = null
   }
+  await breath()
   // Steering wheel: a named part, or (catalogue `steering`) the ring in front of the left seat, found in normalised space.
   let steeringWheel: GFX.BufferGeometry | null = null
   let pivot = new GFX.Vector3(), axis = new GFX.Vector3(0, 0, -1), steeringRadius = 0.19
@@ -1034,24 +1105,32 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     steeringRadius = (P(rx).x - P(lx).x) / 2
     steeringWheel.translate(-pivot.x, -pivot.y, -pivot.z)
   }
+  await breath()
   body.applyMatrix4(norm)
+  await breath()
   glass.applyMatrix4(norm)
+  await breath()
   const cabin = cabParts.length ? mergeGeometries(cabParts, false)!.applyMatrix4(norm) : null
+  await breath()
   const dials = dialParts.length ? mergeGeometries(dialParts, false)!.applyMatrix4(norm) : null
   const turn = new GFX.Matrix4().makeRotationY(rot)
   for (const c of controlParts) (c.geo.applyMatrix4(norm), c.pivot.applyMatrix4(norm), c.axis.applyMatrix4(turn).normalize(), c.col?.applyMatrix4(turn).normalize(), c.knob?.applyMatrix4(norm))
-  for (const w of wheels) (w.c.applyMatrix4(norm), (w.r *= k), w.geo.applyMatrix4(norm))
-  for (const d of doorGeo) (d.body.applyMatrix4(norm), d.glass?.applyMatrix4(norm), d.hinge.applyMatrix4(norm))
+  for (const w of wheels) { await breath(); w.c.applyMatrix4(norm); w.r *= k; w.geo.applyMatrix4(norm) }
+  for (const d of doorGeo) { await breath(); d.body.applyMatrix4(norm); d.glass?.applyMatrix4(norm); d.hinge.applyMatrix4(norm) }
+  await breath()
   const brakeGeo = new Map([...brakeParts.entries()].map(([k, parts]) => [k, mergeGeometries(parts, false)!.applyMatrix4(norm)]))
   for (const h of hookParts.values()) (h.geo.applyMatrix4(norm), h.eye.applyMatrix4(norm), h.fairlead.applyMatrix4(norm))
   // Ground = wheel bottoms; origin = wheelbase centre.
   const groundY = Math.min(...wheels.map((w) => w.c.y - w.r))
   const cx = wheels.reduce((a, w) => a + w.c.x, 0) / 4, cz = wheels.reduce((a, w) => a + w.c.z, 0) / 4
   const shift = new GFX.Matrix4().makeTranslation(-cx, -groundY, -cz)
+  await breath()
   body.applyMatrix4(shift)
+  await breath()
   glass.applyMatrix4(shift)
   cabin?.applyMatrix4(shift)
   dials?.applyMatrix4(shift)
+  await breath()
   const controls: CockpitPart[] = controlParts.map((c) => {
     c.geo.applyMatrix4(shift)
     c.pivot.applyMatrix4(shift)
@@ -1065,17 +1144,29 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
       shift: ex.shift === 'floor' || ex.shift === 'column' || ex.shift === 'auto' || ex.shift === 'autofloor' ? ex.shift : undefined,
       col: c.col ? (c.col.toArray() as [number, number, number]) : undefined, knob: c.knob ? (c.knob.toArray() as [number, number, number]) : undefined }
   })
+  await breath()
   if (cabin) (zeroTyre(cabin), cabin.computeBoundingSphere())
   // (what lies just behind the cabin cut away — the body's inner faces under its trim, the trim under the body's: a dent
   //  brought one through the other — underCabin.ts)
   if (cabin && CAB_CUT) {
-    const t0 = performance.now(), a = dropHidden(body, cabin), b = dropHidden(cabin, body, 0.008, false)
-    underCabinLog.push([def.id, a.dropped, a.added, b.dropped, b.added, +(performance.now() - t0).toFixed(1)])
+    await breath()
+    let t0 = performance.now()
+    const a = dropHidden(body, cabin)
+    let ms = performance.now() - t0
+    await breath()
+    t0 = performance.now()
+    const b = dropHidden(cabin, body, 0.008, false)
+    ms += performance.now() - t0
+    underCabinLog.push([def.id, a.dropped, a.added, b.dropped, b.added, +ms.toFixed(1)])
   }
   // (faces of one part in one plane held apart — the body with its cabin, then each door, the wheel below)
-  const sepT0 = performance.now()
-  let sepPairs = separateGeos([body, cabin])
-  for (const d of doorGeo) sepPairs += separateGeos([d.body])
+  // (its ms: this step's own — in play that is the worker's answer waited for, separateGently)
+  let sepMs = 0, sepPairs = 0
+  const sep = async (geos: (GFX.BufferGeometry | null)[]) => { const t0 = performance.now(); sepPairs += await separateGently(geos); sepMs += performance.now() - t0 }
+  await breath()
+  await sep([body, cabin])
+  for (const d of doorGeo) { await breath(); await sep([d.body]) }
+  await breath()
   dials?.computeBoundingSphere()
   for (const w of wheels) (w.c.applyMatrix4(shift), w.geo.applyMatrix4(shift))
   for (const g of brakeGeo.values()) g.applyMatrix4(shift)
@@ -1091,6 +1182,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     return { geo: h.geo, eye: h.eye.toArray() as [number, number, number], fairlead: h.fairlead.toArray() as [number, number, number] }
   }
   const hooks = { front: hook('F'), rear: hook('R') }
+  await breath()
   // THE RIG into car space (as the body): its points normalised and shifted, its directions turned
   const toCar = new GFX.Matrix4().multiplyMatrices(shift, norm), v3 = new GFX.Vector3()
   const point = (v: unknown): [number, number, number] | null => (Array.isArray(v) && v.length === 3 ? (v3.set(v[0] as number, v[1] as number, v[2] as number).applyMatrix4(toCar).toArray() as [number, number, number]) : null)
@@ -1110,6 +1202,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     }
   })
   if (steeringWheel) pivot.applyMatrix4(shift)
+  await breath()
   // Doors: into door space (hinge at the origin). Closed-door bounds still count for the body box below.
   const outline = new GFX.Box3()
   const doors: CarDoor[] = doorGeo.map((d) => {
@@ -1128,9 +1221,11 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
   })
   doors.sort((a, b) => a.side - b.side) // driver's (left) door first
   const fl = wheels.reduce((a, b) => (b.c.x + b.c.z < a.c.x + a.c.z ? b : a)) // most −x (left) and −z (front)
+  await breath()
   const wheel = fl.geo.clone().translate(-fl.c.x, -fl.c.y, -fl.c.z)
-  sepPairs += separateGeos([wheel])
-  coplanarLog.push([def.id, sepPairs, +(performance.now() - sepT0).toFixed(1)])
+  await sep([wheel])
+  coplanarLog.push([def.id, sepPairs, +sepMs.toFixed(1)])
+  await breath()
   const pick = (sx: number, sz: number) => wheels.reduce((a, b) => (b.c.x * sx + b.c.z * sz > a.c.x * sx + a.c.z * sz ? b : a))
   const wheelPos = [pick(-1, -1), pick(1, -1), pick(-1, 1), pick(1, 1)].map((w) => [w.c.x, w.c.y, w.c.z] as [number, number, number])
   // Brakes into the left hubs' space; their vertex colours divided by the neutral texel they sample (textured
@@ -1156,20 +1251,29 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     }
     wheel.setAttribute('tyreW', new GFX.BufferAttribute(tw, 1))
   }
+  await breath()
   for (const g of [body, steeringWheel, brakes.front, brakes.rear, ...doors.map((d) => d.body)]) if (g) zeroTyre(g)
+  await breath()
   for (const g of [body, wheel, glass, steeringWheel]) if (g) (g.computeBoundingBox(), g.computeBoundingSphere())
   const bb = body.boundingBox!.clone()
   const tyreHalfWidth = (wheel.boundingBox!.max.x - wheel.boundingBox!.min.x) / 2
   let mesh: Float32Array | undefined, hulls: Float32Array[] | undefined, collider: Float32Array | undefined
   if (doors.length) bb.union(outline)
   if (map) map.colorSpace = GFX.SRGBColorSpace
+  await breath()
   const paintMap = map ? buildPaintMap(map, !!def.whitePaint) : null
+  await breath()
   const lamps = lampsOf(def, body, glass, lensTags)
+  await breath()
   const overhang = overhangs(body, wheelPos, fl.r, (bb.max.x - bb.min.x) / 2)
   meshes.forEach((m) => m.geo.dispose())
   all.dispose()
+  await breath()
   if (map && def.grade) gradeTexture(map, def.grade.sat, def.grade.gain)
-  return {
+  await breath()
+  const tow = towOf(body, (bb.max.x - bb.min.x) / 2, overhang)
+  await breath()
+  const out: Omit<VehicleModel, 'hull'> = {
     id: def.id,
     body, glass, wheel, wheelPos,
     steeringWheel, steeringPivot: pivot.toArray() as [number, number, number], steeringAxis: axis.toArray() as [number, number, number],
@@ -1179,7 +1283,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     front: bb.min.z,
     rear: bb.max.z,
     overhang,
-    tow: towOf(body, (bb.max.x - bb.min.x) / 2, overhang),
+    tow,
     tyreHalfWidth,
     // Built on first use (the car you drive), then kept with the model.
     get mesh() {
@@ -1203,6 +1307,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     /** (loadVehicle) the hulls as `get hulls` would cut them — cut in a worker (hullsOffThread); null: none come */
     hullArgs: { wheels: wheelPos.map((hub) => ({ hub: [hub[0], hub[1], hub[2]] as [number, number, number], radius: fl.r, halfWidth: tyreHalfWidth })), travel: 0.3 },
     hullsGiven(h: Float32Array[]) { hulls ??= h },
+    colliderGiven(c: Float32Array) { collider ??= c },
     map,
     paintMap,
     lamps,
@@ -1218,6 +1323,7 @@ function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Omit<VehicleModel, '
     hooks,
     rig,
   }
+  return out
 }
 
 /** Downscaled copy of a texture (LOW tier: 1024² → 512² saves ~4 MB of GPU memory). */

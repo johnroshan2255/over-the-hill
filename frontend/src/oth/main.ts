@@ -19,7 +19,7 @@ import { Menu } from '../ui/Menu'
 import { Garage, type GarageHost } from '../ui/Garage'
 import { GarageCam, restoreLight, studioLight } from './GarageSet'
 import { GarageRoom, TABLE } from './GarageRoom'
-import { loadVehicle, releaseVehicles, vehiclesKept } from '../assets/loadModels'
+import { bakeGently, loadVehicle, releaseVehicles, vehiclesKept } from '../assets/loadModels'
 import { Atmosphere, LOOK } from './Atmosphere'
 import { Bike, MotoBike } from './Bike'
 import { Plane, type PlaneCopy } from './Plane'
@@ -298,14 +298,18 @@ async function boot() {
   // what lasts across worlds reads the current one's map through this
   const map = liveMap(() => world.map)
   const enterWorld = (w: World) => {
-    w.landmarks.onDiscover = (l, n, total) => {
-      const pay = l.kind === 'camp' ? REWARD.camp : l.kind === 'falls' || l.kind === 'meadow' ? REWARD.hidden : REWARD.place
+    w.landmarks.onDiscover = (l, n, total, fresh) => {
+      // (PAID when it is new to OUR OWN finds, or a friend found it while we were in the session; a place of ours reached
+      //  again in a room that hadn't it — the host's map shows there, not ours: found for the crew, nothing paid twice)
+      const pay = fresh || foundByFriend ? (l.kind === 'camp' ? REWARD.camp : l.kind === 'falls' || l.kind === 'meadow' ? REWARD.hidden : REWARD.place) : 0
       // (co-op: found together — the others get it too, Session.unlock)
       if (coop && !foundByFriend) { crewFound.add(l.id); coop.session.unlock(1, l.id) }
-      journal.coins += pay
-      keepJournal()
-      readouts.coins(journal.coins, pay)
-      toast(foundByFriend ? `${foundByFriend} found ${l.name}   +${pay} ◆` : `${SECRET.has(l.style ?? '') ? 'Secret place found' : 'Discovered'} · ${l.name}   +${pay} ◆   ${n} / ${total}`, 4200)
+      if (pay) {
+        journal.coins += pay
+        keepJournal()
+        readouts.coins(journal.coins, pay)
+      }
+      toast(foundByFriend ? `${foundByFriend} found ${l.name}   +${pay} ◆` : !pay ? `${l.name} · found for your crew   ${n} / ${total}` : `${SECRET.has(l.style ?? '') ? 'Secret place found' : 'Discovered'} · ${l.name}   +${pay} ◆   ${n} / ${total}`, 4200)
       audio.chime()
       // (a place visited: a line of a region's survey note — done now?)
       survey.check()
@@ -314,9 +318,9 @@ async function boot() {
         w.wardens.light([l.id])
         const [lit, all] = w.wardens.beacons()
         setTimeout(() => {
-          toast(lit < all ? `Beacon lit · ${lit} / ${all}` : `The last beacon burns — the chain is whole   +${REWARD.place * 10} ◆`, 5200)
+          toast(lit < all ? `Beacon lit · ${lit} / ${all}` : `The last beacon burns — the chain is whole${fresh ? `   +${REWARD.place * 10} ◆` : ''}`, 5200)
           audio.chime()
-          if (lit === all) { journal.coins += REWARD.place * 10; keepJournal(); readouts.coins(journal.coins, REWARD.place * 10) }
+          if (lit === all && fresh) { journal.coins += REWARD.place * 10; keepJournal(); readouts.coins(journal.coins, REWARD.place * 10) }
         }, 4400)
       }
     }
@@ -343,6 +347,8 @@ async function boot() {
   regions.seen = survey.cells
   regions.seenRev++
   survey.onSeen = (i, j) => regions.seenCell(i, j)
+  // (a session joined: the cells that show are the room's — another array; the fog reads it again)
+  survey.onView = () => { regions.seen = survey.cells; regions.seenRev++ }
   const shops = new Shops(world.places, atmos, shadow, tier, env.farGrid, (x, z) => world.map.height(x, z))
   scene.add(shops.group)
   // THE PETROL PUMPS (docs/PLAN_fuel_chute.md §5.3 — Pumps.ts): the stations' and the shops' yellow circles
@@ -693,7 +699,9 @@ async function boot() {
   // CO-OP: the session (null: playing alone), and what we are this frame for it — Coop.ts
   let coop: Coop | null = null
   // THE GAME'S REPORT (net/report.ts → the server's /monitor): started at the title (or at play, without one)
-  const reports = () => startReports({ tier: tier.name, api: renderer.backend, gpu: gpuName() || 'unknown', context: () => ({ mode: behindTitle ? 'title' : coop ? 'coop' : 'solo', players: coop ? 1 + coop.remotes.count : undefined, car: car.id }),
+  // (the level as drawn — and ' auto' when Quality AUTO chose it: a phone's by its GPU's class, quality.ts — so the
+  //  monitor tells a level the game picked from one the player did)
+  const reports = () => startReports({ tier: tier.name + (q.get('tier') ? '' : ' auto'), api: renderer.backend, gpu: gpuName() || 'unknown', context: () => ({ mode: behindTitle ? 'title' : coop ? 'coop' : 'solo', players: coop ? 1 + coop.remotes.count : undefined, car: car.id }),
     // (a FREEZE's where — report.ts: the place, the speed, on foot / in the car, a wetland's water or a river under it, a cut)
     where: () => { const p = onFoot ? hero.pos : car.pos, m = world.map; return `(${Math.round(p.x)}, ${Math.round(p.z)}) ${onFoot ? 'on foot' : Math.round(Math.abs(car.speedKmh ?? 0)) + ' km/h'}${m && m.wetLevel(p.x, p.z, -0.5) !== null ? ' · wetland' : ''}${m && m.waterLevel(p.x, p.z) !== null ? ' · water' : ''}${cut ? ' · cut' : ''}` } })
   // THE DAILY CRATE on the lake's island (dailyCrate.ts — docs/CRATE.md): ◆ 200 a day — solo, once a day for this player;
@@ -2659,7 +2667,9 @@ async function boot() {
     const reach = regions.reachOf(r.id) + 120
     let R = (total - BACK * 0.5) * 1000
     picked.forEach((c, i) => { const tS = (CRANE + i * SHOT + PAN * 0.6) * 1000, need = burnAt((c.d + 90) / reach); if (need > 0.02) R = Math.min(R, tS / need) })
-    if (!regions.unlock(r.id, true, Math.max(2500, R))) return
+    // (`by`: a friend's survey, watched from near — it shows and pays as theirs; OURS only when we host)
+    crewPay = !!by
+    try { if (!regions.unlock(r.id, true, Math.max(2500, R), !by || hostMe())) return } finally { crewPay = false }
     crewRegions.add(r.id)
     if (!by) coop?.session.unlock(0, r.id)
     const targets = picked.map((c) => new GFX.Vector3(c.p.x, (c.p.y ?? world.map.height(c.p.x, c.p.z)) + 6, c.p.z))
@@ -2754,15 +2764,22 @@ async function boot() {
   }
   /** (the crew's survey taken in on joining: its regions paid, said in one line — not one each) */
   let quietUnlock = false
-  regions.onUnlock = (r) => {
-    // (the tower's own place found with it; the money — each player's, in co-op too)
+  /** (a friend's survey while we are in the session: paid as theirs is — it shows; ours only when we host) */
+  let crewPay = false
+  regions.onUnlock = (r, fresh) => {
+    // (the tower's own place found with it; the money — each player's, in co-op too: when the region is new to OUR OWN,
+    //  or a friend surveyed it with us in the session. A region of ours surveyed again in a room that hadn't it — the
+    //  host's map shows there —: for the crew, nothing paid twice)
     const l = world.places.find((p) => p.id === r.tower)
-    if (l) world.landmarks.markFound(l)
-    journal.coins += REWARD.tower
-    keepJournal()
-    readouts.coins(journal.coins, REWARD.tower)
+    if (l) world.landmarks.markFound(l, fresh)
+    const pay = fresh || crewPay ? REWARD.tower : 0
+    if (pay) {
+      journal.coins += pay
+      keepJournal()
+      readouts.coins(journal.coins, pay)
+    }
     if (!quietUnlock) audio.say('objective_achieved') // (the announcer: a region surveyed — ours or the crew's)
-    if (!quietUnlock) toast(`${r.name} unlocked · ${regions.unlocked.size} / ${regions.list.length} regions   +${REWARD.tower} ◆`, 5000)
+    if (!quietUnlock) toast(pay ? `${r.name} unlocked · ${regions.unlocked.size} / ${regions.list.length} regions   +${pay} ◆` : `${r.name} surveyed for your crew · ${regions.unlocked.size} / ${regions.list.length} regions`, 5000)
   }
   /** A SHORT CARD on the HUD (co-op: a friend surveyed a region and we were far off, or busy at the wheel): its name,
    *  who, the pay — the map's own banner, over the game; the minimap burns it open meanwhile. */
@@ -2775,31 +2792,60 @@ async function boot() {
     document.body.appendChild(b)
     setTimeout(() => { b.classList.add('out'); setTimeout(() => { b.remove(); if (crewCardEl === b) crewCardEl = null }, 600) }, 5200)
   }
-  /** What a place found pays (onDiscover's own). */
-  const placePay = (l: Landmark) => (l.kind === 'camp' ? REWARD.camp : l.kind === 'falls' || l.kind === 'meadow' ? REWARD.hidden : REWARD.place)
-  /** THE CREW'S SURVEY TAKEN IN (on joining a room, and again after a reconnect — the server's `survey`): the land the
-   *  crew has explored, the places it has found, the regions it has surveyed are ours too — paid as if we'd been
-   *  there, said in one line. */
+  /** THE ROOM'S MAP SHOWN (on joining a room, and again after a reconnect — the server's `survey`; 2026-12-14, the
+   *  user: "there will be a host so only his findings will show, even if you have a lot … you can see all, but once you
+   *  go back and play solo or become host, his unlocked won't be in yours"): in a session the regions unlocked, the
+   *  places found and the land explored that SHOW are the ROOM'S — what its host brought and what was surveyed in it.
+   *  Nothing of it becomes ours, nothing is paid for it; our own (Regions.own, Landmarks.own, Survey's) is as it was and
+   *  gets only what we survey and find ourselves. THE HOST brings their own into the room (`hostBrings`). */
+  const hostMe = () => !!coop && coop.session.host !== 0 && coop.session.host === coop.session.me.sid
+  /** (the host's own, still to tell the room: [what, id] — a few a tick, crewTick: the server takes 40 a second) */
+  const ownToTell: [0 | 1, number][] = []
+  const showRoom = () => {
+    const host = hostMe()
+    regions.view(host ? [...crewRegions, ...regions.own] : crewRegions)
+    // (a surveyed region's tower is a place found — as a climb marks it)
+    const towers = [...regions.unlocked].map((id) => regions.list[id]?.tower).filter((t): t is number => t !== undefined)
+    world.landmarks.view(host ? [...crewFound, ...world.landmarks.own, ...towers] : [...crewFound, ...towers])
+    return host
+  }
+  const hostBrings = () => {
+    if (!hostMe()) return
+    for (const id of regions.own) if (!crewRegions.has(id)) { crewRegions.add(id); ownToTell.push([0, id]) }
+    for (const id of world.landmarks.own) if (!crewFound.has(id) && !regions.list.some((r) => r.tower === id)) { crewFound.add(id); ownToTell.push([1, id]) }
+  }
+  let joinedAs: boolean | null = null
+  /** WHOSE MAP IT IS, said to a JOINER once — when the server has said who hosts (the survey can come first: a host was
+   *  told "the map here is the host's" over their own invite code), and 5 s in: after the room's own line (its name,
+   *  its code, who is here — Coop.ts) */
+  let mapTold = false
+  const tellMap = () => {
+    if (mapTold || !coop || coop.session.host === 0) return
+    mapTold = true
+    if (hostMe()) return
+    setTimeout(() => {
+      if (!coop || coop.session.closed || hostMe()) return
+      const who = coop.session.remotes.get(coop.session.host)?.name
+      toast(`The map here is ${who ? who + "'s" : "the host's"} — ${regions.unlocked.size} / ${regions.list.length} regions surveyed`, 6000)
+    }, 5000)
+  }
   const joinCrew = (e: { side: number; runs: number[]; found: number[]; regions: number[] }) => {
-    crewFound.clear(); crewRegions.clear()
+    crewFound.clear(); crewRegions.clear(); ownToTell.length = 0
     for (const id of e.found) crewFound.add(id)
     for (const id of e.regions) crewRegions.add(id)
-    if (survey.joinCrew(e.side)) survey.crewSeen(Survey.cellsOf(e.runs))
-    let pay = 0, places = 0, regs = 0
-    for (const id of e.found) {
-      const l = world.places.find((p) => p.id === id)
-      if (!l || regions.ofTower(l.id) || !world.landmarks.markFound(l)) continue
-      pay += placePay(l); places++
-    }
-    if (pay) { journal.coins += pay; keepJournal(); readouts.coins(journal.coins, pay) }
-    quietUnlock = true
-    try { for (const id of e.regions) { const r = regions.list[id]; if (r && regions.unlock(r.id, false)) { regs++; pay += REWARD.tower } } } finally { quietUnlock = false }
-    survey.check()
-    if (places || regs) {
-      const what = [regs ? `${regs} ${regs === 1 ? 'region' : 'regions'}` : '', places ? `${places} ${places === 1 ? 'place' : 'places'}` : ''].filter(Boolean).join(', ')
-      toast(`Your crew's survey so far: ${what}   +${pay} ◆`, 6000)
-      audio.chime()
-    }
+    const host = showRoom()
+    survey.joinCrew(e.side, host, Survey.cellsOf(e.runs))
+    hostBrings()
+    tellMap()
+    joinedAs = host
+  }
+  /** (who hosts was told after the survey, or the host left and it is us now: our own shown and brought in) */
+  const hostNow = () => {
+    if (joinedAs !== false || !hostMe()) return   // (null: the survey isn't here yet — joinCrew will see that we host)
+    joinedAs = true
+    showRoom()
+    survey.bringMine()
+    hostBrings()
   }
   /**
    * A CAR COMES ONTO SOMEONE ON FOOT (2026-11-30 — the user: "human and car does not have collision"). His own steps
@@ -2848,6 +2894,8 @@ async function boot() {
   const crewTick = (dt: number) => {
     if (!coop || coop.session.closed || (crewT -= dt) > 0) return
     crewT = 0.5
+    // (THE HOST'S OWN told to the room: 8 a tick — hostBrings)
+    for (let n = 0; n < 8 && ownToTell.length; n++) { const [what, id] = ownToTell.shift()!; coop.session.unlock(what, id) }
     const p = ride.pos
     for (const l of world.places) {
       if (crewFound.has(l.id) || !world.landmarks.found.has(l.id) || regions.ofTower(l.id) || (l.x - p.x) ** 2 + (l.z - p.z) ** 2 > (l.r + 40) ** 2) continue
@@ -4768,6 +4816,7 @@ async function boot() {
       session.on((e) => {
         if (e.t === 'survey') joinCrew(e)
         else if (e.t === 'seen') survey.crewSeen(e.cells)
+        else if (e.t === 'host') { hostNow(); tellMap() }
       })
       session.on((e) => {
         if (e.t !== 'unlock' || session.resyncing) return
@@ -4785,18 +4834,20 @@ async function boot() {
           if (near && free && l) { note.close(); reveal3d(l, r, who) }
           // (the card says it all: the unlock's own line isn't said over it)
           if (!regions.unlocked.has(r.id)) {
-            quietUnlock = true
-            try { if (regions.unlock(r.id, true)) { crewCard(r.name, `Surveyed by ${who}`, `+${REWARD.tower} ◆`); audio.chime() } } finally { quietUnlock = false }
+            // (it SHOWS for all in the room and pays them; OURS — kept for solo — only when we host: it is our map)
+            quietUnlock = crewPay = true
+            try { if (regions.unlock(r.id, true, undefined, hostMe())) { crewCard(r.name, `Surveyed by ${who}`, `+${REWARD.tower} ◆`); audio.chime() } } finally { quietUnlock = crewPay = false }
           }
         }
         else {
           crewFound.add(e.id)
           const l = world.places.find((p) => p.id === e.id)
           if (l && !world.landmarks.found.has(l.id)) {
-            world.landmarks.markFound(l)
+            // (shown for all in the room; ours — kept — only when we host)
+            world.landmarks.markFound(l, hostMe())
             // (said as theirs — "Asha found …  +60 ◆" —, and a note this completes says so after it)
             foundByFriend = who
-            try { world.landmarks.onDiscover?.(l, world.landmarks.found.size, world.landmarks.list.length) } finally { foundByFriend = null }
+            try { world.landmarks.onDiscover?.(l, world.landmarks.found.size, world.landmarks.list.length, false) } finally { foundByFriend = null }
           }
         }
       })
@@ -5318,6 +5369,8 @@ async function boot() {
   performance.mark('oth:shown')
   reports()
   dispatchEvent(new Event('overhill:started')) // (the title screen closes)
+  // (IN PLAY: a car's model loaded from now on — the wrecker, a friend's — is baked a few ms a frame: loadModels breath)
+  bakeGently(true)
   // (the outland's part of the map painted from now on — Chart.farGo: not while the world was still building)
   playStarted = true
   chart.farGo = true
@@ -5497,6 +5550,8 @@ async function boot() {
     garageLog,
     leaveGarage,
     get sceneKids() { return scene.children.filter((o) => o.visible).length },
+    /** (carloadcost.mjs) a car's model loaded as the game loads one, and what a car built on it reads at once */
+    loadCar: (id: string) => loadVehicle(id).then((m) => { void m.collider; void m.hulls; return m.id }),
     /** (the harness — coopevent.mjs) the room's event as this game shows it; (coopcost.mjs MODE=event) shown or not */
     get events() { return coopEvents },
     get soloRace() { return soloRace },

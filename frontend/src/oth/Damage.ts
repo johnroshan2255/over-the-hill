@@ -289,19 +289,15 @@ export class CarDamage {
     return k
   }
   /** What mending it costs (◆). */
-  /** HOW HURT, 0–1 (2026-12-13 — the user: "if damage is like 60 % show an icon to call Hank or repair"): the engine's
-   *  health lost, or the body's — crush, wheels, glass, lamps, doors on the repair bill's own scale, 1000 points the
-   *  whole of it — whichever is worse; 100 % only when the engine is dead or the car wrecked (the user, 2026-12-13:
-   *  "100 % means all down, the engine is down"): the body alone tops out at 90 %, a running engine at 99 %. */
+  /** HOW HURT, 0–1 — THE ENGINE'S (2026-12-14 — the user: "car won't blast, we have removed that, only the engine will
+   *  stop working … make sure the damage percentage is shown according to the engine"): the share of the engine's
+   *  health gone — what a driver has to know now that a car never burns or blows up: how far it is from stopping.
+   *  100 % is the engine dead, and only that (a running one reads 99 % at most); the body — dents, glass, lamps,
+   *  wheels, doors — is on the repair bill (`cost`) and not in this number (it was the worse of the two since
+   *  2026-12-13: a battered body read 90 % on a sound engine). */
   get percent(): number {
     if (this.dead) return 1
-    if (this.whole) return 0
-    let body = this.crush * 400
-    for (const w of this.wheels) body += (w.bend / C.wheel.maxCamber) * 150 + (w.flat ? 80 : 0) + (w.off ? 250 : 0)
-    for (const p of this.panes) body += p.state === 2 ? 60 : p.state === 1 ? 30 : 0
-    for (const l of this.lamps) if (l) body += 40
-    for (const d of this.doorsOff) if (d) body += 120
-    return Math.min(0.99, Math.max(1 - this.engine / C.engine.health, 0.9 * Math.min(1, body / 1000)))
+    return Math.min(0.99, Math.max(0, 1 - this.engine / C.engine.health))
   }
   get cost(): number {
     if (this.whole) return 0

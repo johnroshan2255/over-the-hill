@@ -4,7 +4,8 @@ import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 const GAME = process.env.GAME || 'http://localhost:5200', OUT = process.env.OUT || '.'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oth-dc-'))
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 900000, userDataDir: dir, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
+const CHROME = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', protocolTimeout: 900000, userDataDir: dir, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message))
 await p.goto(`${GAME}/?save=0&intro=0&sound=0&report=0`, { waitUntil: 'load' })
 await p.waitForFunction(() => performance.getEntriesByName('oth:warm-done').length, { timeout: 400000, polling: 200 })
@@ -40,6 +41,14 @@ for (let i = 0; i < 30; i++) await p.evaluate(() => window.__oth.car.damage.hit(
 await new Promise((r) => setTimeout(r, 600))
 const body = await p.evaluate(() => { const d = window.__oth.car.damage; return { pct: Math.round(d.percent * 100), engine: Math.round(d.engine), dead: d.dead, text: document.querySelector('.oth-dmgcall em')?.textContent } })
 console.log('side blows (body):', JSON.stringify(body), body.dead || body.pct < 100 ? 'OK' : 'FAIL — 100 % with a running engine')
+// THE PERCENTAGE IS THE ENGINE'S (2026-12-14 — the user: "car won't blast, only the engine will stop working … make
+// sure the damage percentage is shown according to the engine"): the share of the engine's health gone — a battered
+// body with a sound engine reads low, and the panel's number is that same share
+const eng = (d) => Math.min(99, Math.round((1 - d.engine / 1000) * 100))
+console.log("the engine's share:", `${body.pct} % shown, engine ${body.engine} / 1000 → ${eng(body)} %`, body.dead || Math.abs(body.pct - eng(body)) <= 1 ? 'OK' : "FAIL — not the engine's")
+// (the body wrecked on a mended engine: every pane, lamp and wheel — still the engine's share)
+const bodyOnly = await p.evaluate(() => { const d = window.__oth.car.damage; d.engine = 1000; for (const w of d.wheels) w.flat = true; for (let k = 0; k < d.lamps.length; k++) d.lamps[k] = true; return { pct: Math.round(d.percent * 100), engine: d.engine, whole: d.whole } })
+console.log('a battered body, the engine sound:', JSON.stringify(bodyOnly), bodyOnly.pct === 0 ? 'OK' : 'FAIL — the body counted')
 await p.evaluate(() => { const d = window.__oth.car.damage; for (let i = 0; i < 40 && !d.dead; i++) d.hit(0, 0.6, -2.1, 0, 0, 1, 16, 'crash') })
 await new Promise((r) => setTimeout(r, 600))
 const dead = await p.evaluate(() => { const d = window.__oth.car.damage; return { pct: Math.round(d.percent * 100), engine: Math.round(d.engine), dead: d.dead, text: document.querySelector('.oth-dmgcall em')?.textContent } })

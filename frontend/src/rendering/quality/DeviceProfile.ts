@@ -65,6 +65,33 @@ export function strongPhoneGpu(r: string): boolean {
   return false
 }
 
+/**
+ * A PHONE'S GPU BY CLASS — what Quality AUTO draws on it (quality.ts pickTier; 2026-12-14 — the monitor and the user: a
+ * friend's Mali-G615 MC2 phone ran ULTRA at 20–30 fps and "had to switch to medium", while a Mali-G720 MC8 held 60):
+ *   'strong' — the flagships' chips (strongPhoneGpu), and a Mali-G6xx with 5 cores or more: ULTRA, as before;
+ *   'mid'    — the 7-series Snapdragons' and their like: Adreno 630 – 724, Mali-G610 / G615 / G620 with fewer cores,
+ *              G68, G76, a big G72 — about a third of a flagship's frame: MEDIUM;
+ *   'weak'   — the entry chips: Adreno 5xx / 61x / 620, Mali-G5x / G31 / G71 / a small G72 / the T-series, PowerVR,
+ *              software rendering: LOW.
+ * A name it cannot read (a browser that hides it): 'mid'. Only under AUTO — a level picked by hand is drawn as picked.
+ */
+export function phoneGpuClass(r: string): 'strong' | 'mid' | 'weak' {
+  if (!r) return 'mid'
+  if (strongPhoneGpu(r)) return 'strong'
+  if (/SwiftShader|llvmpipe|softpipe|Software|PowerVR|Imagination|IMG |Vivante|VideoCore|Mali-T/i.test(r)) return 'weak'
+  const m = /Mali-G(\d{2,3})(?:\s*M[CP]\s*(\d+))?/i.exec(r)
+  if (m) {
+    const n = Number(m[1]), cores = m[2] ? Number(m[2]) : 0
+    if (n >= 610) return cores >= 5 ? 'strong' : 'mid'
+    if (n === 68 || n === 76) return 'mid'
+    if (n === 72) return cores >= 10 ? 'mid' : 'weak'
+    return 'weak'
+  }
+  const a = /Adreno \(TM\) (\d{3})|Adreno[^0-9]{0,6}(\d{3})/i.exec(r)
+  if (a) { const n = Number(a[1] ?? a[2]); return n >= 630 ? 'mid' : 'weak' }
+  return 'mid'
+}
+
 /** (isWeakGpu's test on a GPU name — kept apart for DeviceProfile.test.ts) */
 export function weakRenderer(r: string): boolean {
   if (!r) return false
