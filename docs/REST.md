@@ -111,7 +111,18 @@ the tow's 25 ◆ gone with CALL HANK; buying a car from the pause menu's GARAGE 
   `TMAX` 42 kN; the towed car's wheels in the mud in neutral) — the user's "others with powerful cars can help".
 - Seen in `cooptouch`'s shot, not touched: on a phone an event's OFFER card (ACCEPT / DECLINE) lies under the GET OUT
   button when the car stands still — DECLINE is hard to tap (`cardclear.mjs` is the place to check it).
-- The production build made (305 files, the hulls' worker bundled); `prodcheck.mjs` on three cars run at the end.
+- The production build made (305 files, the hulls' worker bundled). NOT VERIFIED IN A BROWSER: `prodcheck.mjs` (three
+  cars, the bike, on foot) said "did not start" for all five with no page error, failed request or warning listed —
+  it waits on `window.__oth`, the developer's hooks, which are off in a production build since 2026-12-13; the check
+  needs a start mark the production build has (the `oth:shown` performance mark, as `dmgcall.mjs` waits on).
+
+**5. COMMITTED AND PUSHED (2fdc3bb, `outland-handbaked` and `main`) — NOT ON THE BOX.** The user: "just make REST.md
+and commit and push and stop". The box still serves the build before this one (`index-CGpUlRM7.js`). LEFT, in order:
+`prodcheck` made to work on a production build and run; the client built and put on the box (§000000000's steps —
+nothing of the server's changed, so no server deploy); then `/monitor` read again — new sessions' rows should read
+the new build, a tier ending ` auto` on a phone that never picked one, and no `Promise.resolve` freeze of 350–860 ms
+when a friend's car or the wrecker comes in; the friend's phone at MEDIUM-auto; `coopwet`'s tow; the offer card under
+GET OUT on a phone.
 
 NOT measured on that phone: what MEDIUM holds there now that the freezes are out (the monitor will say — its next
 session's row reads `medium auto`). What a friend costs each frame at the CPU 4× slower: 1–2 ms of the thread
