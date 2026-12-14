@@ -34,6 +34,9 @@ import { markerMaterial, markerMesh } from './Marker'
  *  DOM node, moved only while it shows.
  */
 export const CRATE_REACH = 4
+/** (a starter's — the tutorial's first crate, Tutorial.ts: a wider ring, an easy first stop) */
+const STARTER_REACH = 6.5
+const reachOf = (id: number): number => (id >= 900000 ? STARTER_REACH : CRATE_REACH)
 const STEP = 800, SHARE = 0.55, SCALE = 1.6
 const NEAR = 260, SETTLE = 150, SURE = 55
 const KEY = 'overhill.crates.v1'
@@ -195,6 +198,10 @@ export class Crates {
   private settleFree(s: Spot): void {
     const h = this.h, map = h.map, hx = LOOT_CRATE.hx * SCALE, hz = LOOT_CRATE.hz * SCALE, hy = (LOOT_CRATE.h * SCALE) / 2
     let best = Infinity
+    // (the tutorial's crate — Tutorial.ts: in the open first, 6 m clear of any trunk — its ring is driven into, not threaded
+    //  between spruces; then as any starter)
+    for (const clear of s.id >= 900000 ? [6, 2.4] : [2.4]) {
+    if (s.state === 1) break
     for (const r of [0, 3, 6, 9, 12, 14]) for (let k = 0; k < (r ? 10 : 1); k++) {
       const a = (k / 10) * Math.PI * 2, x = s.tx + Math.cos(a) * r, z = s.tz + Math.sin(a) * r, y = map.height(x, z)
       const w = map.waterLevel(x, z)
@@ -202,9 +209,10 @@ export class Crates {
       const sl = Math.hypot(map.height(x + 0.8, z) - map.height(x - 0.8, z), map.height(x, z + 0.8) - map.height(x, z - 0.8)) / 1.6
       if (sl > 0.5) continue
       if (map.trackDist(x, z) < 5 || map.roadEdge(x, z) < 2.5 || map.pathEdge(x, z) < 1.5) continue
-      if (h.tree(x, z, 2.4) || h.rock(x, z, 2.2) || !h.boxFree(x, z, s.rot, hx + 0.3, hz + 0.3, hy)) continue
+      if (h.tree(x, z, clear) || h.rock(x, z, 2.2) || !h.boxFree(x, z, s.rot, hx + 0.3, hz + 0.3, hy)) continue
       const score = sl * 20 + r
       if (score < best) { best = score; s.x = x; s.z = z; s.y = y - 0.03; s.state = 1 }
+    }
     }
   }
 
@@ -241,7 +249,7 @@ export class Crates {
     h.scene.add(m)
     s.mesh = m
     // (its circle — the reach the button comes up in)
-    s.ring = markerMesh(s.x, s.z, CRATE_REACH, 1.1, (x, z) => map.height(x, z), this.ringMat)
+    s.ring = markerMesh(s.x, s.z, reachOf(s.id), 1.1, (x, z) => map.height(x, z), this.ringMat)
     h.scene.add(s.ring)
     const hy = (LOOT_CRATE.h * SCALE) / 2
     s.solid = h.solid(s.x, s.y + hy, s.z, s.rot, LOOT_CRATE.hx * SCALE, hy, LOOT_CRATE.hz * SCALE)
@@ -279,7 +287,7 @@ export class Crates {
     if ((this.t -= dt) <= 0) {
       this.t = 0.25
       const p = h.pos(), idle = h.idle()
-      let at: Spot | null = null, best = CRATE_REACH
+      let at: Spot | null = null, best = Infinity
       let settled = false
       for (const s of this.spots) {
         if (s.state >= 2) continue
@@ -296,7 +304,7 @@ export class Crates {
         }
         if (dc < NEAR && !s.mesh) this.show(s)
         else if (dc > NEAR + 30 && s.mesh) this.hide(s)
-        if (dc < best && Math.abs(p.y - s.y) < 4) { best = dc; at = s }
+        if (dc < reachOf(s.id) && dc < best && Math.abs(p.y - s.y) < 4) { best = dc; at = s }
       }
       this.at = idle ? null : at
       if (!this.at) this.btn.classList.remove('on')
@@ -308,7 +316,7 @@ export class Crates {
       if (!m) continue
       this.sphere.center.set(s.x, s.y + 0.4, s.z)
       m.visible = view.intersectsSphere(this.sphere) && !hz.hidden(s.x - 1, s.z - 1, s.x + 1, s.z + 1, s.y + 1)
-      if (s.ring) { this.ringSphere.center.set(s.x, s.y + 0.5, s.z); s.ring.visible = view.intersectsSphere(this.ringSphere) && !hz.hidden(s.x - CRATE_REACH, s.z - CRATE_REACH, s.x + CRATE_REACH, s.z + CRATE_REACH, s.y + 1.2) }
+      if (s.ring) { const rr = reachOf(s.id); this.ringSphere.center.set(s.x, s.y + 0.5, s.z); this.ringSphere.radius = rr + 0.3; s.ring.visible = view.intersectsSphere(this.ringSphere) && !hz.hidden(s.x - rr, s.z - rr, s.x + rr, s.z + rr, s.y + 1.2) }
     }
     // the button: over the crate where it shows; the crate out of the view (behind the car's own camera) — low in the
     // middle of the screen, still to be tapped

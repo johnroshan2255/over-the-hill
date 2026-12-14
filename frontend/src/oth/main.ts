@@ -2348,13 +2348,8 @@ async function boot() {
       const a = w.cum[i - 1], b = w.cum[i], k = b > a ? Math.min(1, Math.max(0, (d - a) / (b - a))) : 0
       return { x: w.pts[2 * i - 2] + (w.pts[2 * i] - w.pts[2 * i - 2]) * k, z: w.pts[2 * i - 1] + (w.pts[2 * i + 1] - w.pts[2 * i - 1]) * k }
     },
-    tree: (x, z, r) => {
-      const tr: number[] = [], rk: number[] = []
-      physics.near(x, z, r, tr, rk)
-      let best: { x: number; z: number } | null = null, bd = Infinity
-      for (let i = 0; i < tr.length; i += 2) { const d = Math.hypot(tr[i] - x, tr[i + 1] - z); if (d < bd && d <= r) { bd = d; best = { x: tr[i], z: tr[i + 1] } } }
-      return best
-    },
+    // (the world's trees — the physics' reach only so far round the car; a few calls at the lesson's start)
+    tree: (x, z, r) => { const t = world.trees.nearest(x, z, r); return t ? { x: t.x, z: t.z } : null },
     height: (x, z) => world.map.height(x, z),
     crate: (x, z) => crates?.starter([[x, z, 50]]),
     hold: (on) => holdCar('tutorial', on),
@@ -2408,7 +2403,8 @@ async function boot() {
     // (not over an event we're in: a race ends at a tower — its card and its ladder are what matter there)
     if (cut || climb || mapView.isOpen || note.isOpen || coopEvents?.mine) return
     for (const r of regions.list) {
-      if (regions.unlocked.has(r.id)) continue
+      // (the tutorial's tower: its lesson is the climb — the notes' "visit places first" not shown over it)
+      if (regions.unlocked.has(r.id) || (tutorial?.isOpen && r.id === tutRegion)) continue
       const t = regions.towerAt(r), d = Math.hypot(t.x - p.x, t.z - p.z)
       if (d > 60) noteShownAt.delete(r.id)
       // (only once you're slow or on foot: popped up at speed it covered the road — and a phone's pads)

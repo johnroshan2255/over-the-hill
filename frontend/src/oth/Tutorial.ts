@@ -71,13 +71,15 @@ interface Task {
   dim?: boolean
   /** on a PC too */
   spotPc?: string | (() => string)
-  target?: () => { x: number; y: number; z: number; label: string; kind: 'tower' | 'place' } | null
+  target?: () => { x: number; y: number; z: number; label: string; kind: 'tower' | 'place'; near?: boolean } | null
   start?: () => void
   done: () => boolean
   /** Hank's word when it's slow (s) */
   nudge?: [number, string]
   /** done anyway after this long (s) — what a player can't make happen (Hank's way blocked) never holds the rest */
   giveUp?: number
+  /** undone: back to the step before (off the ladder half way up) */
+  back?: () => boolean
 }
 interface Step { hank?: string; card?: Card; task?: Task; end?: true }
 
@@ -128,6 +130,7 @@ body.touch .oth-tut-do{bottom:max(58px,13vh);font-size:14px;max-width:52vw;white
 .oth-tut-spot.dim{box-shadow:0 0 0 200vmax rgba(0,0,0,.5)}
 .oth-tut-spot i{position:absolute;left:50%;top:100%;transform:translate(-50%,8px);background:#f5a623;color:#111;font:600 12px/1 var(--oh-ui);letter-spacing:.14em;padding:5px 9px;white-space:nowrap;font-style:normal}
 .oth-tut-spot.up i{top:auto;bottom:100%;transform:translate(-50%,-8px)}
+.oth-tut-spot.side i{left:100%;top:50%;bottom:auto;transform:translate(8px,-50%)}
 @keyframes othTutPulse{from{transform:scale(1);opacity:.9}to{transform:scale(1.18);opacity:0}}
 .oth-tut-hank{position:fixed;left:16px;top:40vh;z-index:31;display:none;align-items:center;gap:10px;max-width:min(440px,40vw);padding:8px 14px 8px 8px;background:rgba(12,12,14,.9);border-left:3px solid #f5a623;color:#efe8dc;cursor:pointer}
 .oth-tut-hank.on{display:flex;animation:othTutUp .25s ease-out}
@@ -136,6 +139,7 @@ body.touch .oth-tut-do{bottom:max(58px,13vh);font-size:14px;max-width:52vw;white
 .oth-tut-hank p{margin:0;font:500 15px/1.35 var(--oh-ui)}
 body.touch .oth-tut-hank{left:10px;max-width:min(380px,42vw);padding:6px 10px 6px 6px}body.touch .oth-tut-hank i{flex-basis:34px;width:34px;height:34px}body.touch .oth-tut-hank p{font-size:13px}
 .oth-tut-hank.over,.oth-tut-do.over{visibility:hidden}
+body.oth-tutorial .oth-obj .skip{display:none}
 .oth-tut-hank.away,.oth-tut-do.away,.oth-tut-spot.away,.oth-tut-card.away{visibility:hidden}
 `
 
@@ -198,9 +202,10 @@ export class Tutorial {
     return { i: this.i, n: this.steps.length, task: this.task?.text ?? null, card: this.cardOn ? this.steps[this.i]?.card?.title ?? null : null, hank: this.line }
   }
   /** THE QUEST LINE while it runs (Objectives' lesson): TUTORIAL · n / N, what to do, its marker */
-  lesson(): { head: string; text: string; sub: string; target?: { x: number; y: number; z: number; label: string; kind: 'tower' | 'place' } } | null {
+  lesson(): { head: string; text: string; sub: string; target?: { x: number; y: number; z: number; label: string; kind: 'tower' | 'place'; near?: boolean } } | null {
     if (!this.open) return null
-    if (!this.task) return this.lastLesson
+    // (a card up before the first task: the line is the tutorial's already, never the tips')
+    if (!this.task) return this.lastLesson ?? { head: 'Tutorial', text: 'Hank is on the radio', sub: '' }
     const total = this.steps.filter((s) => s.task).length
     const t = this.task.target?.() ?? undefined
     return (this.lastLesson = { head: `Tutorial · ${this.taskN} / ${total}`, text: this.task.text, sub: this.task.sub ?? '', target: t })
@@ -266,12 +271,14 @@ export class Tutorial {
     if (!this.open) return
     if (this.cardOn) return
     const t = this.task
-    if (!t) { if (!this.saying && !this.queue.length) this.next(); return }
+    // (the next step once Hank's line is out and read a moment — he talks on over it, as Genshin's guide does)
+    if (!t) { if (!this.queue.length && (!this.saying || (this.shown >= this.line.length && this.stood > 1.2))) this.next(); return }
     this.taskT += dt
     // the spotlight on its button (a phone's — or a PC's own), read 6 times a second
-    if ((this.spotT -= dt) <= 0) { this.spotT = 0.16; this.placeSpot(t) }
+    if (this.okT < 0 && (this.spotT -= dt) <= 0) { this.spotT = 0.16; this.placeSpot(t) }
     if (this.okT >= 0) { if ((this.okT += dt) > 0.75) { this.okT = -1; this.doEl.classList.remove('on', 'ok'); this.task = null; this.next() } return }
     if (t.nudge && !this.nudged && this.taskT > t.nudge[0]) { this.nudged = true; this.say(t.nudge[1]) }
+    if (t.back?.()) { this.task = null; this.taskN -= 2; this.i -= 2; this.next(true); return }
     if (t.done() || (t.giveUp !== undefined && this.taskT > t.giveUp)) {
       this.okT = 0
       this.doEl.classList.add('ok')
@@ -284,11 +291,11 @@ export class Tutorial {
   say(line: string): void { if (this.saying || this.queue.length) this.queue.push(line); else this.speak(line) }
 
   // ---------------------------------------------------------------------------------------------- the steps
-  private next(): void {
+  private next(quiet = false): void {
     this.i++
     if (this.i >= this.steps.length) { this.end(true); return }
     const s = this.steps[this.i]
-    if (s.hank) this.say(s.hank)
+    if (s.hank && !quiet) this.say(s.hank)
     if (s.card) { this.showCard(s.card); return }
     if (s.task) { this.begin(s.task); return }
     if (s.end) this.end(true)
@@ -342,6 +349,8 @@ export class Tutorial {
     this.spot.style.left = `${r.left - p}px`; this.spot.style.top = `${r.top - p}px`
     this.spot.style.width = `${r.width + 2 * p}px`; this.spot.style.height = `${r.height + 2 * p}px`
     this.spot.classList.toggle('up', r.bottom > innerHeight * 0.72)
+    // (the minimap, top left: the quest line is under it — the tag beside it instead)
+    this.spot.classList.toggle('side', r.top < innerHeight * 0.3 && r.right < innerWidth * 0.4)
     ;(this.spot.firstChild as HTMLElement).textContent = this.h.touch ? 'Tap' : 'Click'
     this.spot.classList.add('on')
     this.spot.classList.toggle('dim', !!t.dim && this.h.speed() < 1.5)
@@ -361,11 +370,12 @@ export class Tutorial {
   // ---------------------------------------------------------------------------------------------- the script
   private script(): Step[] {
     const H = this.h, T = H.touch, tw = H.tower()
-    const at = (p: { x: number; z: number } | null, label: string, kind: 'tower' | 'place' = 'place') => (p ? { x: p.x, y: H.height(p.x, p.z) + (kind === 'tower' ? 15 : 3), z: p.z, label, kind } : null)
+    const at = (p: { x: number; z: number } | null, label: string, kind: 'tower' | 'place' = 'place') => (p ? { x: p.x, y: H.height(p.x, p.z) + (kind === 'tower' ? 15 : 3), z: p.z, label, kind, near: kind === 'place' } : null)
     const moved = () => { const m = H.moved(), b = this.base; return { lr: m.left - b.left + m.right - b.right, z: m.zin - b.zin + m.zout - b.zout, ud: m.up - b.up + m.down - b.down } }
     // (the crate on the way: ~70 m along the GPS's line to the tower — a tree within the winch's reach, if one's near)
     let crate = H.along(70), crateD = 70
-    for (const d of [70, 85, 55, 100, 115, 130]) { const p = H.along(d), tr = H.tree(p.x + 0, p.z + 0, 16); if (tr && Math.hypot(tr.x - p.x, tr.z - p.z) > 5) { crate = p; crateD = d; break } }
+    // (on open ground — no tree within 7 m: the ring is driven into, not threaded — and one in the winch's reach)
+    for (const d of [70, 80, 60, 90, 100, 110, 120, 130]) { const p = H.along(d); if (H.tree(p.x, p.z, 7)) continue; if (H.tree(p.x, p.z, 18)) { crate = p; crateD = d; break } }
     // (the tree to winch to: AHEAD, up the road — Hank parks behind the car, and a pull back to a tree there drew it into him)
     const winchTree = () => {
       const c = H.car()
@@ -406,7 +416,7 @@ export class Tutorial {
       { task: { text: 'Call Hank from the wheel', sub: 'He drives out to you', keys: T ? [] : ['Q'], say: T ? 'Tap the wheel, then CALL HANK' : 'Q — then CALL HANK', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="hank"]' : '.oth-menubtn'), spotPc: () => (H.wheelOpen() ? '.oth-wheel [data-id="hank"]' : '.oth-menubtn'), dim: true, start: () => H.allowHank(true), done: () => H.hank() !== 'off', nudge: [20, T ? 'The round button top right — then Call Hank.' : 'Q opens the wheel — pick Call Hank.'] } },
       { hank: "On my way. Have a look round while I drive over.", task: { text: 'Look around', sub: 'While Hank drives over', keys: T ? [] : ['Mouse', 'Wheel'], say: T ? 'Drag to look · pinch to zoom' : 'Look round · zoom', giveUp: 45, start: () => { this.base = { ...H.moved() } }, done: () => { const m = moved(); return m.lr > 240 || (m.lr > 120 && (m.z > 0 || m.ud > 40)) } } },
       { task: { text: 'Wait for Hank', sub: 'He stops behind your car', say: 'Hank is on his way', done: () => H.hank() === 'ready' || H.hank() === 'working' || H.hank() === 'off', giveUp: 150 } },
-      { hank: "Here I am. Repairs, petrol, kits, cans — call me anywhere. Nothing needed today: send me off.", task: { text: "Send Hank off", sub: 'DONE on his card', keys: T ? [] : ['N'], say: T ? 'Tap DONE on Hank\'s card' : 'N — done', spot: '.oth-hankcall .oth-event-acts button:last-child', spotPc: '.oth-hankcall .oth-event-acts button:last-child', done: () => H.hank() !== 'ready' && H.hank() !== 'working', nudge: [25, T ? 'Tap DONE on my card.' : 'Press N — done.'] } },
+      { hank: "Here I am. Repairs, petrol, kits, cans — call me anywhere, half the garage's price. Take what you need, then send me off.", task: { text: "Send Hank off", sub: 'Repair if you like — then DONE', keys: T ? [] : ['N'], say: T ? 'Tap DONE on Hank\'s card' : 'N — done', spot: '.oth-hankcall .oth-event-acts button:last-child', spotPc: '.oth-hankcall .oth-event-acts button:last-child', done: () => H.hank() !== 'ready' && H.hank() !== 'working', nudge: [25, T ? 'Tap DONE on my card.' : 'Press N — done.'] } },
       { hank: "One more thing before the tower — the winch. Try it on that tree.", card: winch },
       { task: { text: 'Aim the winch', keys: T ? [] : ['E'], say: T ? 'Wheel › WINCH' : 'E — aim the winch', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="winch"]' : '.oth-menubtn'), start: () => { this.treeAt = winchTree() }, target: () => at(this.treeAt, 'Tree'), done: () => H.winch().state !== 'stowed', nudge: [20, T ? 'Open the wheel and pick WINCH.' : 'Press E.'] } },
       { task: { text: 'Hook the marked tree', sub: 'Within 25 m — drive nearer if it says too far', say: T ? 'Tap the tree' : 'Click the tree', target: () => at(this.treeAt, 'Tree'), done: () => { const w = H.winch(); if (w.state === 'hooked') this.hookLen = w.len; return w.state === 'hooked' && (w.on === 'tree' || w.on === 'stump') } } },
@@ -414,7 +424,8 @@ export class Tutorial {
       { task: { text: 'Unhook the winch', keys: T ? [] : ['Hold E'], say: T ? 'Wheel › UNHOOK' : 'Hold E — unhook', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="unhook"]' : '.oth-menubtn'), done: () => H.winch().state === 'stowed' } },
       { hank: `That's the winch. Now — ${tw.name}. Follow the marker; the GPS has the way.`, task: { text: `Drive to ${tw.name}`, sub: 'Follow the GPS', target: () => at(tw, tw.name, 'tower'), done: () => { const c = H.onFoot() ? H.me() : H.car(); return Math.hypot(c.x - tw.x, c.z - tw.z) < 14 } } },
       { task: { text: 'Get out of the car', keys: T ? [] : ['F'], say: T ? 'Tap the door button' : 'F — get out', spot: '.oth-door', done: () => H.onFoot() } },
-      { hank: 'Up you go. From the top you survey the land.', task: { text: `Climb ${tw.name}`, sub: 'Walk to the ladder', keys: T ? [] : ['F'], say: T ? 'Walk to the ladder — tap the button' : 'At the ladder: F — climb', spot: '.oth-door', target: () => at(tw, 'Ladder', 'place'), done: () => H.climb() === 2 || H.unlocked() } },
+      { hank: 'Up you go. From the top you survey the land.', task: { text: `Climb ${tw.name}`, sub: 'Walk to the ladder', keys: T ? [] : ['F'], say: T ? 'Walk to the ladder — tap the button' : 'At the ladder: F — climb', spot: '.oth-door', target: () => at(tw, 'Ladder', 'place'), done: () => H.climb() >= 1 || H.unlocked() } },
+      { task: { text: `Climb ${tw.name}`, sub: 'Up the ladder', say: 'Climbing…', done: () => H.climb() === 2 || H.unlocked(), back: () => H.climb() === 0 && !H.unlocked() } },
       { task: { text: 'Survey the land', say: 'Watch the fog lift', done: () => H.unlocked() } },
       { hank: 'There she goes — the fog\'s off. That\'s your land now.', card: regions },
       { task: { text: 'Climb down', keys: T ? [] : ['F'], say: T ? 'Tap the button' : 'F — climb down', spot: '.oth-door', done: () => H.climb() === 0 } },

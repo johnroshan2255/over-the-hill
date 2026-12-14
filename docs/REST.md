@@ -41,6 +41,15 @@ tower and it gets unlocked … do it like Genshin Impact, how they teach … mak
   the host's climb surveys for the crew as before; a room whose host isn't known yet (`host` 0) as before. In co-op the
   map is the host's already (§0000000000000000000000), so a guest teleports to what the host has unlocked.
 - **NOT CHECKED**: the guest's refusal with two real players (no local server run tonight); the tutorial on a real phone.
+- **PLAYED IN CHROME (later that night)** — a new game on the production build and the whole lesson by hand; what it
+  showed, fixed: the first card held ~11 s behind Hank's greeting (the next step now 1.2 s after his line is typed); the
+  quest line said "read the card" before the card (now "Hank is on the radio"); the crate set among the trees and its 4 m
+  reach tight from a seat (a STARTER crate's reach 6.5 m — `Crates.STARTER_REACH` — and 6 m clear of trees, 2.4 m if it
+  must; the tutorial's trees the world's own, `world.trees.nearest`); Hank's "nothing needed today" over a damaged car
+  ("take what you need, then send me off"); no ring over a step's tick; the lesson's markers shown however near (the tree,
+  the ladder — `Objectives` `near`); the survey notes popping up at the tutorial's tower (not there during the lesson);
+  "AT THE LADDER: F — CLIMB" left up while climbing (a CLIMBING step — back to the ladder's if he steps off,
+  `Task.back`); the minimap's "Click" tag over the quest line (beside it now). `tutorial.mjs` PC 29/29, phone 29/29.
 
 ## 00000000000000000000000 · §0000000000000000000000's LEFT LIST: ON THE BOX, THE CARD CLEAR OF GET OUT (2026-12-14, evening, on the Windows laptop)
 

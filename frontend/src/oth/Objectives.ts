@@ -39,7 +39,7 @@ export interface ObjectiveHost {
 }
 
 type Stage = 'goto' | 'notes' | 'climb' | 'next' | 'off'
-interface Target { x: number; y: number; z: number; label: string; kind: 'tower' | 'place' }
+interface Target { x: number; y: number; z: number; label: string; kind: 'tower' | 'place'; /** shown however near (the tutorial's tree, crate, ladder) */ near?: boolean }
 const KEY = 'oth.tutorial'
 /** how long the line's detail shows after what to do changes (s) */
 const FRESH_S = 8
@@ -266,7 +266,7 @@ export class Objectives {
     const T = this.target, m = this.mark
     if (!T || hidden) { this.markState(''); return }
     const p = this.h.pos(), d = Math.hypot(T.x - p.x, T.z - p.z)
-    if (d < 14) { this.markState(''); return }
+    if (d < (T.near ? 2.5 : 14)) { this.markState(''); return }
     const cam = this.h.camera, v = this.v.set(T.x, T.y, T.z).project(cam)
     const W = innerWidth, H = innerHeight, behind = v.z > 1
     let x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H
