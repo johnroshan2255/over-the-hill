@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §0000000000000000000000 below (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §00000000000000000000000 below (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,43 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 00000000000000000000000 · §0000000000000000000000's LEFT LIST: ON THE BOX, THE CARD CLEAR OF GET OUT (2026-12-14, evening, on the Windows laptop)
+
+The user: "check the latest commit and continue using the rest .md"; then "make it fast".
+
+- **`prodcheck.mjs` works on a production build again.** A plain `vite build` ignores URL parameters and has no
+  `window.__oth`. The harness now tells the two builds apart by `?play=1`: with the tools, the game goes straight into
+  play; a plain build shows the title. On a PLAIN build it presses PLAY, waits on `oth:shown`, drives 5 s and lists any
+  page error. On `build:test` it runs every vehicle by `?car=` as before. `GAME=` checks any page, the box too. The
+  game's report (`/v1/report`) is blocked so the harness stays off `/monitor`. A streamed sound's `ERR_ABORTED` is not
+  counted (the `<audio>` element asks again in ranges). Plain build: clean, in play 26 s from the start. The
+  per-vehicle run on `build:test` was NOT run through: its first try took the build for a plain one (fixed after) and
+  there was no time left.
+- **THE CLIENT ON THE BOX** (`index-B42AWTh9.js`, 306 files; the one before kept as `web.old`). Checked there with
+  `prodcheck` (`GAME=https://139-99-97-108.sslip.io`): clean, in play 30 s. Its only 404 was the optional
+  `oth/audio/engine/bank/cars.json`, asked by every game since the engines became recordings. Now shipped as `{}`, which
+  behaves the same (`Audio.ts` bankOf).
+- **`/monitor` read**: no player's session on the new build yet, only this laptop's harness runs (800×600, before the
+  report was blocked). The last real ones were ~4 h earlier on `BFOmoW3Q`. The friend's Mali-G615 still reads
+  `ultra` / `medium`, not yet `medium auto`. Still to read: a phone's row on `B42AWTh9`.
+- **THE OFFER CARD UNDER GET OUT — FIXED.** The card was moved beside the door only on landscape screens ≤ 380 px tall.
+  The monitor's phones are 849×391 and 950×427, and Pixel 5 is 851×393; on those the door (196 px off the bottom) lay
+  over the card and its DECLINE. Now the door's place and the card beside it apply up to **480 px** tall
+  (`index.html`); the stick's smaller size stays at ≤ 380. `cardclear.mjs` at 780×360, 851×393 and 950×427: ALL PASS.
+  The harness had drifted: no race fits from the knoll, so it now drives onto the road first, as `solorace` does, and
+  calls `offer()`. `cooptouch.mjs` now counts the door and its word as pads: 31 / 31. It FAILS on the old CSS
+  ("over: Get out") and passes on the new.
+- **`coopwet` 5 / 6, diagnosed, NOT fixed.** The trace (`coopwet.mjs` §4 now prints it) rules out the line and the grip.
+  A, the Powerline backing with S held, is in R with full gas and no brake. The line holds only 3–5 kN, but A stands at
+  0 km/h. Its engine bogs to ~115 rad/s (~1 100 rpm) on a half-slipping clutch (0.49). Two DIAGONAL wheels are stopped
+  and the other two turn ~2 rad/s, all four touching the ground. So A is HUNG UP on the ground where it's put, not
+  pulled back by B. It is the same as PLAN_wetland's "backing up a rock slab". Next: what is under / behind A at its
+  spot (a lip, a rock, the clay bank); try A put 3–5 m off along the line; then whether the drivetrain's
+  open-differential cross-axle case is what stops a 3 t truck there.
+- **Seen, not touched**: `prodcheck`'s 5 s of W from a new game's knoll ran the car off the knoll's edge at 78 km/h and
+  rolled it on the rock. The camera starts held on the view with the car side-on (`ChaseCam.hold`). It's worth your
+  eye: at 55–90 km/h, a new player who holds W leaves the knoll in seconds.
 
 ## 0000000000000000000000 · THE HOST'S MAP IN A SESSION; WHAT THE MONITOR SHOWED; THE MULTIPLAYER LOADER; THE DAMAGE % THE ENGINE'S (2026-12-14 → 15, on the Mac)
 

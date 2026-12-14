@@ -42,10 +42,12 @@ const open = async (b, acct, id, who, device) => {
   return p
 }
 /** The boxes of what matches `sel` that are shown (CSS px), the screen's size, and the touch pads' boxes. */
+// (the pads: the touch buttons, the corner buttons and THE DOOR with its word — 2026-12-14: on Pixel 5's 393 px an offer's
+//  card lay under GET OUT, DECLINE hard to tap; index.html's sideways rules now reach 480 px tall)
 const boxes = (p, sel) => p.evaluate((sel) => {
   const vis = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 0 && r.height > 0 }
   const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, t: e.textContent.trim().slice(0, 24) } }
-  return { items: [...document.querySelectorAll(sel)].filter(vis).map(box), W: innerWidth, H: innerHeight, pads: [...document.querySelectorAll('.oth-touch button, .oth-menubtn, .oth-fs')].filter(vis).map(box), touch: document.body.classList.contains('touch') }
+  return { items: [...document.querySelectorAll(sel)].filter(vis).map(box), W: innerWidth, H: innerHeight, pads: [...document.querySelectorAll('.oth-touch button, .oth-menubtn, .oth-fs, .oth-door, .oth-door span')].filter(vis).map(box), touch: document.body.classList.contains('touch') }
 }, sel)
 const onScreen = (r, W, H) => r.x >= -0.5 && r.y >= -0.5 && r.x + r.w <= W + 0.5 && r.y + r.h <= H + 0.5
 const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h

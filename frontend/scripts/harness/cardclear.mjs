@@ -21,9 +21,12 @@ const errs = []
 p.on('pageerror', (e) => { if (!/AudioContext/.test(e.message)) errs.push(e.message) })
 await p.goto(`http://localhost:${process.env.PORT || 5200}/?tier=low&dpr=fixed&time=0&hour=12&weather=clear&sound=0&save=0&tips=0&tour=0`, { waitUntil: 'load' })
 await p.waitForFunction(() => window.__oth?.ready, { timeout: 240000, polling: 500 })
+// (onto the start's road, as solorace.mjs: a new game begins on the ridge's knoll, off every road — no race fits from
+//  there; then an offer NOW — SoloRace.offer, the harness's)
+await p.evaluate(() => { const o = window.__oth, m = o.world.map, P = o.car.pos; let best = null, bd = 1e9; for (const L of m.meta.trails.lines) for (const [x, z] of L) { const d = Math.hypot(x - P.x, z - P.z); if (d > 150 && d < bd) { bd = d; best = [x, z] } } o.car.physics.follow(best[0], best[1]); o.car.placeAt(best[0], best[1], 0) })
 await sleep(3000)
 check(await p.evaluate(() => document.body.classList.contains('touch')), 'the phone\'s pads (body.touch)')
-await p.evaluate(() => { window.__oth.soloRace.wait = 1 })
+console.log(`  offered: ${await p.evaluate(() => window.__oth.soloRace.offer())}`)
 await p.waitForFunction(() => window.__oth.soloRace.state?.phase === 'offer', { timeout: 30000, polling: 200 }).catch(() => {})
 await p.waitForFunction(() => document.querySelector('.oth-door.on'), { timeout: 10000, polling: 200 }).catch(() => {})
 await sleep(500)

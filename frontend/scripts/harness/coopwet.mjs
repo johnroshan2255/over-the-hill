@@ -127,12 +127,12 @@ const b4 = await me(B)
 await front(A)
 await A.keyboard.down('KeyS')
 const tr = []
-for (let i = 0; i < 44; i++) { await sleep(700); const bb = await me(B), aa = await me(A); tr.push(`${aa.kmh.toFixed(0)}/${bb.kmh.toFixed(0)}/${bb.water.toFixed(1)}`) }
+for (let i = 0; i < 44; i++) { await sleep(700); const bb = await me(B), aa = await me(A), wa = await A.evaluate(() => { const w = window.__oth.winch, sm = window.__oth.car.sim, sl = sm.wheelSlip, D = sm.drivetrain; return { T: w.tension, len: w.len, sl: sl.map((x) => x.toFixed(1)).join('') + ' ' + (D ? D.selector + D.gear + ' g' + D.gas.toFixed(2) + ' b' + D.brake.toFixed(2) + ' thr' + sm.controls.throttle.toFixed(1) + ' tw' + !!sm.controls.towed + ' we' + D.we.toFixed(0) + ' cl' + D.clutch.toFixed(2) + ' om' + [...D.omega].map((x) => x.toFixed(1)).join(',') + ' ct' + sm.wheels.map((x) => (x.contact ? 1 : 0)).join('') + ' p' + sm.body.translation().x.toFixed(1) + ',' + sm.body.translation().z.toFixed(1) + ' mode ' + sm.mode : 'noD') } }), wb = await B.evaluate(() => { const w = window.__oth.winch, s = window.__oth.car.sim; return { F: w.felt, sl: s.wheelSlip.map((x) => x.toFixed(1)).join('') } }); tr.push(`${aa.kmh.toFixed(0)}/${bb.kmh.toFixed(0)}/${bb.water.toFixed(1)} T${(wa.T / 1000).toFixed(0)} F${(wb.F / 1000).toFixed(0)} L${wa.len.toFixed(1)} a${wa.sl} b${wb.sl}`) }
 await A.keyboard.up('KeyS')
 await sleep(1500)
 const b5 = await me(B)
 const pulled = Math.hypot(b5.x - b4.x, b5.z - b4.z)
-console.log(`  A km/h / B km/h / water under B, every 0.7 s: ${tr.join(' · ')}`)
+console.log(`  A km/h / B km/h / water under B, every 0.7 s:\n    ${tr.join('\n    ')}`)
 check(pulled > 6 && b5.water < 0.3, `4 A backs away: B drawn ${pulled.toFixed(1)} m, out of the water (water under it ${b5.water.toFixed(2)})`)
 const seen = await A.evaluate((who) => { const c = window.__oth.coop.remotes.towCar(who); return c ? { x: c.root.position.x, z: c.root.position.z } : null }, sB)
 check(!!seen && Math.hypot(seen.x - b5.x, seen.z - b5.z) < 3, `   A sees B out too (${seen ? Math.hypot(seen.x - b5.x, seen.z - b5.z).toFixed(1) : '?'} m from where B has it)`)
