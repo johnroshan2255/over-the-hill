@@ -1,5 +1,6 @@
 import * as GFX from './gfx'
 import { type Builder, SURF } from './Bridges'
+import { seatHere } from './benchSeats'
 
 /**
  * THE ENVIRONMENT KIT (2026-11-06, the user: "every important location should look like a place that belongs in a
@@ -493,7 +494,7 @@ export function lootCrate(b: Builder, s = 1, flag = true, mark: RGB = [0.85, 0.5
   b.setSurf(SURF.wood)
 }
 /** A folding CAMP CHAIR: a fabric seat and back on a steel frame, turned rot. */
-export function campChair(b: Builder, x: number, y: number, z: number, rot: number, col: RGB): void {
+export function campChair(b: Builder, x: number, y: number, z: number, rot: number, col: RGB, seat = true): void {
   const u = V(Math.cos(rot), 0, -Math.sin(rot)), w = V(Math.sin(rot), 0, Math.cos(rot))
   const P = (a: number, h: number, c: number) => V(x, y, z).addScaledVector(u, a).addScaledVector(w, c).setY(y + h)
   b.setSurf(SURF.fabric)
@@ -505,6 +506,9 @@ export function campChair(b: Builder, x: number, y: number, z: number, rot: numb
     b.log(P(s * 0.27, 0, -0.25), P(s * 0.27, 0.44, 0.24), 0.012, C.steel)
   }
   b.setSurf(SURF.wood)
+  // (a seat for one, facing the way the chair does — Benches.ts; a place's chair only: nothing hears it elsewhere;
+  //  `seat` false: a chair on a porch — its deck is no floor to stand on)
+  if (seat) seatHere(x, y + 0.44, z, rot, 0.25)
 }
 /** A folding TABLE (a slatted top on X legs). */
 export function campTable(b: Builder, x: number, y: number, z: number, rot: number): void {

@@ -227,14 +227,19 @@ export class Wonders {
     b.box(v3(px + 0.55, py + 4.85, pz), v3(1, 0, 0), UP, v3(0, 0, 1), 0.5, 0.3, 0.015, [0.9, 0.55, 0.08])
     // a bench past the road's end looking on the way it went — on ground level enough, clear of the cairn and the pole
     const f = v3(Math.cos(p.rot ?? 0), 0, Math.sin(p.rot ?? 0)), ax = v3(-f.z, 0, f.x)
-    for (const [a, s] of [[3, 0], [3, 2.2], [3, -2.2], [5, 0], [1.5, 3.5], [1.5, -3.5], [6, 2.5], [6, -2.5]]) {
+    // (EVERY lookout has one — 2026-12-14, later: five on a shoulder too steep for the first eight places had none: the
+    //  first place level within 0.45 m, else, of more places further out, the most level one — its legs reach down)
+    let best: [number, number, number] | null = null
+    for (const [a, s] of [[3, 0], [3, 2.2], [3, -2.2], [5, 0], [1.5, 3.5], [1.5, -3.5], [6, 2.5], [6, -2.5],
+      [4.5, 4.5], [4.5, -4.5], [8, 0], [8, 3.5], [8, -3.5], [2, 6], [2, -6], [0.5, 5], [0.5, -5], [10, 0], [10, 5], [10, -5], [6, 7], [6, -7]]) {
       const x = p.x + f.x * a + ax.x * s, z = p.z + f.z * a + ax.z * s
       if (Math.hypot(x - cx, z - cz) < 2.2 || Math.hypot(x - px, z - pz) < 1.6) continue
       const hs = [-0.85, 0, 0.85].flatMap((u) => [-0.3, 0.6].map((w) => map.height(x + ax.x * u + f.x * w, z + ax.z * u + f.z * w)))
-      if (Math.max(...hs) - Math.min(...hs) > 0.45) continue
-      this.bench(b, x, z, f, null)
-      break
+      const d = Math.max(...hs) - Math.min(...hs)
+      if (!best || d < best[2]) best = [x, z, d]
+      if (d <= 0.45) break
     }
+    if (best) this.bench(b, best[0], best[1], f, null)
     b.setSurf(SURF.wood)
   }
 

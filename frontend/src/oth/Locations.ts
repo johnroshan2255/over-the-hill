@@ -146,7 +146,7 @@ export function cabinYard(c: Ctx, kind: 'trapper' | 'pond' | 'birch' | 'ruin'): 
     lantern(b, 1.9, 0.5 + 2.6, 3.4 + 0.2)
   } else if (kind === 'pond') {
     mailbox(b, 5.5, 8.6, 0.3, g)
-    for (const [x, z, r] of [[-1.6, 4.5, 0.2], [-2.6, 4.4, -0.2]] as const) campChair(b, x, 0.5, z, r + Math.PI, [0.2, 0.3, 0.38])
+    for (const [x, z, r] of [[-1.6, 4.5, 0.2], [-2.6, 4.4, -0.2]] as const) campChair(b, x, 0.5, z, r + Math.PI, [0.2, 0.3, 0.38], false)
     clothesline(b, V(-7.5, 2.2, -3.5), V(-7.2, 2.2, 2.5), g, [[0.6, 0.6, 0.55], [0.4, 0.1, 0.08], [0.15, 0.25, 0.4], [0.55, 0.5, 0.2]])
     pickup(b, 6.8, 6.0, -1.1, g, [0.45, 0.42, 0.36], { rust: 0.1 }); c.col(6.8, 1.1, 6.0, 2.7, 1.1, 1.0)
     woodpile(b, V(-5.4, 0, -1.6), Math.PI / 2, 2.4, 5, g)

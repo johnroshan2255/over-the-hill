@@ -443,6 +443,12 @@ export class Remotes {
     return { x: a.pos.x, z: a.pos.z, heading: a.heading }
   }
   /** Where their cars (driven or parked) and walkers stand — a newcomer's car is set down clear of them (main.ts). */
+  /** The others SAT on a bench now — where, and who (Benches' `rival`: one a place). */
+  sitters(): { x: number; z: number; sid: number }[] {
+    const out: { x: number; z: number; sid: number }[] = []
+    for (const a of this.avatars.values()) if (a.shown && a.kind === Kind.Foot && a.sitOn) out.push({ x: a.pos.x, z: a.pos.z, sid: a.r.sid })
+    return out
+  }
   occupied(): { x: number; z: number; r: number; h?: number; hx?: number; hz?: number }[] {
     const out: { x: number; z: number; r: number; h?: number; hx?: number; hz?: number }[] = []
     for (const a of this.avatars.values()) {

@@ -34,6 +34,8 @@ import planeClipsUrl from '../assets/models/human/plane.glb?url'
 import chuteClipsUrl from '../assets/models/human/chute.glb?url'
 import restClipsUrl from '../assets/models/human/rest.glb?url'
 import { Benches } from './Benches'
+import type { Seat } from './benchSeats'
+import { campSeatsAt } from './Landmarks'
 import { burnAt, Regions, type RegionDef } from './Regions'
 import { Shops, type Shop } from './Shops'
 import { type Pump, Pumps } from './Pumps'
@@ -922,6 +924,7 @@ async function boot() {
     hold: (f) => { cut = f },
     holds: (f) => cut === f,
     others: () => coop?.remotes.occupied().filter((o) => o.r < 1) ?? [],
+    rival: (x, z) => { const me = coop?.session.me.sid; return me !== undefined && !!coop && coop.remotes.sitters().some((o) => o.sid < me && (o.x - x) ** 2 + (o.z - z) ** 2 < 0.3 * 0.3) },
     touch: () => document.body.classList.contains('touch'),
   }) : null
   // THE PLACES' CIRCLES (PlaceMarks.ts — 2026-12-10, the user: "do that in all the places we discover, so to discover
@@ -3816,15 +3819,35 @@ async function boot() {
   // the player's own camp (pitched with C), back where it was
   // (one per world: `camps` keeps the other's while you're away — save.ts)
   const camps: Partial<Record<WorldId, Camp | null>> = { ...(saved?.camps ?? {}), ...(saved?.camp && saved.map ? { [saved.map]: saved.camp } : {}) }
+  // (THE PLAYER'S OWN CAMP has the camps' two log seats too — Benches.ts: among the world's while it stands)
+  const ownSeats: Seat[] = []
+  const pitchCamp = (c: Camp | null): void => {
+    world.props.pitch(c)
+    const all = world.landmarks.seats
+    for (const s of ownSeats) { const i = all.indexOf(s); if (i >= 0) all.splice(i, 1) }
+    ownSeats.length = 0
+    if (c) { ownSeats.push(...campSeatsAt(c)); all.push(...ownSeats) }
+  }
   let myCamp: Camp | null = camps[world.id] ?? null
-  if (myCamp) world.props.pitch(myCamp)
+  if (myCamp) pitchCamp(myCamp)
   const lastPos = new GFX.Vector3().copy(ride.pos)
+  /** (co-op) the metres and seconds of this session already added to the journey */
+  const coopKept = { m: 0, s: 0 }
   const save = () => {
     if (behindTitle || !saving) return
     // (THE CARS' DAMAGE first, and in co-op too — the journey below is solo's alone: save.ts `saveDamage`)
     saveDamage(car.damageLogs())
     if (car.id) { fuelLevels[car.id] = car.fuel; saveFuel(fuelLevels) }
-    if (Number.isNaN(safe.x) || coop) return
+    // (IN CO-OP the journey's place, hour and camp stay solo's — CONTINUE goes back where SOLO was left, a session sets
+    //  you down by its host; what was driven and played there is added to the journey's totals: 2026-12-14, the user:
+    //  "all earnings in co-op and solo must be one progress")
+    if (coop) {
+      const p = loadProgress()
+      if (p) { p.travelled += travelled - coopKept.m; p.playSeconds += playSeconds - coopKept.s; saveProgress(p) }
+      coopKept.m = travelled; coopKept.s = playSeconds
+      return
+    }
+    if (Number.isNaN(safe.x)) return
     const dmgLogs = car.damageLogs()
     delete dmgLogs[WRECKER]
     saveProgress({ v: 1, map: map.meta.id, car: wrecker.ownId === WRECKER ? DEFAULT_VEHICLE : wrecker.ownId, x: safe.x, z: safe.z, heading: safe.heading, hour: atmos.hour, travelled, playSeconds, savedAt: Date.now(), camp: myCamp, camps: { ...camps, [world.id]: myCamp }, damage: dmgLogs })
@@ -4158,7 +4181,7 @@ async function boot() {
       const h = ride.heading, p = ride.pos
       const spot = [4.6, -4.6].map((side) => [p.x + Math.cos(h) * side, p.z - Math.sin(h) * side]).find(([x, z]) => map.waterAt(x, z) === null) ?? [p.x, p.z]
       myCamp = { x: spot[0], y: map.height(spot[0], spot[1]), z: spot[1], rot: h + Math.PI / 2 }
-      world.props.pitch(myCamp)
+      pitchCamp(myCamp)
       toast('Camp pitched · progress saved')
       here = { name: 'Your camp', own: true }
     }
@@ -4173,7 +4196,7 @@ async function boot() {
         { label: 'Rest until evening', note: '17:30', go: () => rest(17.5) },
         { label: 'Rest until night', note: '21:30', go: () => rest(21.5) },
         ...(wet ? [{ label: 'Wait out the weather', note: 'clear skies', go: () => rest(null) }] : []),
-        ...(here.own ? [{ label: 'Pack up camp', go: () => { myCamp = null; world.props.pitch(null); save(); closeMenu(); toast('Camp packed up') } }] : []),
+        ...(here.own ? [{ label: 'Pack up camp', go: () => { myCamp = null; pitchCamp(null); save(); closeMenu(); toast('Camp packed up') } }] : []),
         { label: 'Back on the road', go: closeMenu },
       ],
     })
@@ -4996,7 +5019,7 @@ async function boot() {
       if (!q.has('hour')) atmos.hour = saved.hour
       Object.assign(camps, saved.camps ?? {}, saved.camp && saved.map ? { [saved.map]: saved.camp } : {})
       myCamp = camps[world.id] ?? null
-      if (myCamp) world.props.pitch(myCamp)
+      if (myCamp) pitchCamp(myCamp)
       // (a frame for the car to stand and the sun to move: the camera put behind it, and the land's shadow — baked
       //  again for the new hour — waited for below)
       await new Promise<void>((res) => requestAnimationFrame(() => requestAnimationFrame(() => res())))

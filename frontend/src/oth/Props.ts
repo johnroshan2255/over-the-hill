@@ -334,7 +334,7 @@ export class Props {
     // the camps' fires, then a slot for the player's
     for (const c of camps) {
       const cs = Math.cos(c.rot), sn = Math.sin(c.rot), [fx, fz] = c.fire!
-      this.fires.push(V(c.x + fx * cs + fz * sn, c.y + FIRE_LOCAL.y, c.z - fx * sn + fz * cs))
+      this.fires.push(V(c.x + fx * cs + fz * sn, c.y + FIRE_LOCAL.y + (c.tilt ? c.tilt[0] * fx + c.tilt[1] * fz : 0), c.z - fx * sn + fz * cs))
     }
     this.fires.push(V(0, -1e5, 0))
     for (const [per, mat] of [[3, fireMaterial(atmos, FLAME_GLSL, FLAME_FRAG, true)], [14, glowMaterial(atmos, SPARK_GLSL)], [7, fireMaterial(atmos, SMOKE_GLSL, SMOKE_FRAG, false)]] as [number, GFX.ShaderMaterial][]) {
@@ -365,9 +365,10 @@ export class Props {
     footprint.needsUpdate = true
     // the evening lights: a halo on each lantern / lit window, a swarm of fireflies round each camp and cabin (the
     // player's camp: the last of each, moved when it's pitched)
-    const at = (l: { x: number; y: number; z: number; rot: number }, lx: number, ly: number, lz: number, S = 1): [number, number, number] => {
+    const at = (l: { x: number; y: number; z: number; rot: number; tilt?: [number, number] }, lx: number, ly: number, lz: number, S = 1): [number, number, number] => {
       const c = Math.cos(l.rot), sn = Math.sin(l.rot)
-      return [l.x + (lx * c + lz * sn) * S, l.y + ly * S, l.z + (-lx * sn + lz * c) * S]
+      // (a Wardens' camp laid on its slope — Wardens.tiltCamps: what stands in it that much higher)
+      return [l.x + (lx * c + lz * sn) * S, l.y + (ly + (l.tilt ? l.tilt[0] * lx + l.tilt[1] * lz : 0)) * S, l.z + (-lx * sn + lz * c) * S]
     }
     const halos: number[] = [], flies: number[] = []
     const swarm = (x: number, y: number, z: number, seed: number) => { for (let k = 0; k < FLIES; k++) flies.push(x, y, z, seed * 0.618 + k * 0.1319) }

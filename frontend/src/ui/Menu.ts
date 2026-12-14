@@ -262,7 +262,10 @@ export class Menu {
     }
     const p = this.progress
     return [
-      ...(p ? [{ label: 'Continue', note: `${(p.travelled / 1000).toFixed(1)} km · ${ago(p.savedAt)}`, go: () => this.h.onPlay?.(true) }] : []),
+      // (CONTINUE with no journey kept — a player who has only played CO-OP so far, their money, cars and regions earned
+      //  there: into a solo game from the start with all of it; without it the title offered NEW GAME alone — which erases)
+      ...(p ? [{ label: 'Continue', note: `${(p.travelled / 1000).toFixed(1)} km · ${ago(p.savedAt)}`, go: () => this.h.onPlay?.(true) }]
+        : this.hasProgress() ? [{ label: 'Continue', note: `solo · ${this.j.coins.toLocaleString()} ◆ kept`, go: () => this.h.onPlay?.(true) }] : []),
       { label: this.hasProgress() ? 'New game' : 'Play', note: 'The Valley', go: () => { if (this.hasProgress() && this.h.onNewGame) { this.warn = 0; this.render() } else this.h.onPlay?.(false) } },
       { label: 'Garage', go: () => this.openGarage() },
       { label: 'Settings', go: () => this.open('settings') },

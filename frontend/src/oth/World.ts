@@ -11,7 +11,7 @@ import { Glow } from './Glow'
 import { Grass } from './Grass'
 import { CROWN } from './treeGeometry'
 import { Horizon } from './Horizon'
-import { Landmarks, pavePatch } from './Landmarks'
+import { Landmarks, campSeatsAt, pavePatch } from './Landmarks'
 import { Wonders } from './Wonders'
 import { planWardens, Wardens } from './Wardens'
 import { loadWardens } from './wardenRec'
@@ -291,6 +291,9 @@ export class World {
     wonders.horizon = horizon
     landmarks.colliders.push(...wonders.colliders)
     landmarks.seats.push(...wonders.seats)   // (the lookouts' benches — Benches.ts)
+    // … and the WARDENS' CAMPS' log seats (their ruins' camps and the start's outpost — the camps' own kit, built by no
+    // place: 2026-12-14, the user: "make sure all camps and view points has it")
+    for (const c of wplan.fires) if (c.kind === 'camp') landmarks.seats.push(...campSeatsAt(c))
     // THE LAKE'S ISLAND (isle.ts): its hut, wrecks and daily crate — run into as the landmarks are
     const isle = isleOf(id) && gameParams().get('isle') !== '0' ? await step('isle', () => new Isle(map, atmos, shadow, tier, env.farGrid, rocks.footprint)) : null
     if (isle) { isle.horizon = horizon; landmarks.colliders.push(...isle.colliders) }

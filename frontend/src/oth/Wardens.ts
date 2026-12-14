@@ -1030,6 +1030,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
     dropInWays(plan, map)
     if (plan.pieces.length !== n0) console.info(`[wardens] the recorded plan: ${n0 - plan.pieces.length} piece(s) out of a narrow way`)
     keepOffOutcrops(plan, map, R.flat)
+    tiltCamps(plan, map)
     return plan
   }
   const hb = map.half + 90, ho = map.play - 130
@@ -2116,7 +2117,31 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
   // NO OUTCROPS UNDER WHAT THE PLAN LAID (ocrop.ts): its towns and their lanes, its places' ground, every piece — the
   // rock let down there (MapData.keepOutcrops): the ground the plan read (coarseHeight) is the ground they stand on
   keepOffOutcrops(plan, map, flat)
+  tiltCamps(plan, map)
   return plan
+}
+
+/** A CAMP LIES ON ITS SLOPE (2026-12-14 — the benches: a camp's kit is flat, set at the height of its middle, and the
+ *  outland's camps stand on ground sloping up to 12°: 2 m from the middle its fire and its log seats were up to 0.6 m
+ *  in the ground or over it — nothing to sit on). The kit is laid on the plane of the ground under it instead (the
+ *  piece's own tilt), and what stands in it follows by `tilt` (the fire and the lantern's light — Props; the seats —
+ *  Landmarks.campSeatsAt). Level ground (under 3 cm a metre: the valley's camps): as it was. */
+function tiltCamps(plan: WardenPlan, map: MapData): void {
+  for (const l of plan.fires) {
+    if (l.kind !== 'camp') continue
+    const q = plan.pieces.find((p) => p.k === 'camp' && Math.abs(p.x - l.x) < 0.01 && Math.abs(p.z - l.z) < 0.01)
+    if (!q) continue
+    const c = Math.cos(l.rot), sn = Math.sin(l.rot), h = (lx: number, lz: number) => map.height(l.x + lx * c + lz * sn, l.z - lx * sn + lz * c)
+    // (the plane through the ground under the tent, the fire and the two seats: least squares over a 5 × 5 m grid)
+    let sx = 0, sz = 0, sh = 0, sxx = 0, szz = 0, sxh = 0, szh = 0, n = 0
+    for (let lx = -3; lx <= 2.01; lx += 1.25) for (let lz = -2.5; lz <= 2.51; lz += 1.25) { const y = h(lx, lz); sx += lx; sz += lz; sh += y; sxx += lx * lx; szz += lz * lz; sxh += lx * y; szh += lz * y; n++ }
+    const mx = sx / n, mz = sz / n, mh = sh / n, gx = (sxh - n * mx * mh) / (sxx - n * mx * mx), gz = (szh - n * mz * mh) / (szz - n * mz * mz)
+    if (Math.hypot(gx, gz) < 0.03) continue
+    // (its middle on that plane, sunk as it was; the piece turned to it — the instance's own tilt: YXZ, Wardens.place)
+    q.y = l.y = mh - gx * mx - gz * mz - 0.04
+    q.tx = -Math.atan(gz); q.tz = Math.atan(gx)
+    l.tilt = [gx, gz]
+  }
 }
 
 // ------------------------------------------------------------------------------------------------------------ drawing

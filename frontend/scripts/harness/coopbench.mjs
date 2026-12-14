@@ -28,10 +28,10 @@ const A = await open(accts[0]), B = await open(accts[1])
 await sleep(4000)
 const sB = await B.evaluate(() => window.__oth.coop.session.me.sid)
 for (const p of [A, B]) { await p.evaluate(() => window.__oth.foot()); await p.waitForFunction(() => window.__oth.onFoot && window.__oth.hero.state === 'move', { timeout: 30000 }) }
-// a camp's long log: B 1.4 m before it, A 5 m off to watch
+// a camp's long log: B 0.9 m before it, A 5 m off to watch
 const seat = await A.evaluate(() => { const o = window.__oth, L = o.world.landmarks.list, S = o.world.landmarks.seats; return S.find((s) => s.half >= 0.75 && L.some((l) => l.kind === 'camp' && Math.hypot(l.x - s.x, l.z - s.z) < 14)) })
 const put = (p, d, side) => p.evaluate((s, d, side) => { const o = window.__oth, fx = Math.sin(s.h), fz = Math.cos(s.h); const x = s.x + fx * d + fz * side, z = s.z + fz * d - fx * side; o.physics?.follow?.(x, z); o.hero.appear(x, z, s.h); o.footCam?.() }, seat, d, side)
-await put(B, 1.4, 0.4)
+await put(B, 0.9, 0.4)   // (0.9 m before it: the camp's chairs by the fire are seats too since 2026-12-14 — at 1.4 m one of them was nearer)
 await put(A, 5, 2)
 await sleep(7000)
 await B.bringToFront()
@@ -46,7 +46,7 @@ check(dSeat < 0.7, `… at the log (${dSeat.toFixed(2)} m from its place)`)
 await A.bringToFront()
 await A.screenshot({ path: 'benchshots/coop-A-sees-B.png' })
 // A by the same log: B's place not offered — the other end is
-await put(A, 1.4, -0.4)
+await put(A, 0.9, -0.4)
 await sleep(1500)
 const atA = await A.evaluate(() => { const o = window.__oth; return o.benches.state.at })
 check(atA, 'A: the other place on the log is offered')

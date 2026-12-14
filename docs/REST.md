@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §00000000000000000000 below (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §000000000000000000000 below (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,73 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 000000000000000000000 · A SEAT AT EVERY CAMP AND LOOKOUT; ONE PROGRESS, SOLO AND CO-OP (2026-12-14, late, on the Mac)
+
+The user, twice: "did you add the bench in all camps, and proper sit animation, and in a bench max 2 people can sit …
+make sure all camps and view points has it"; then "check how data is saved, progress and all — does co-op progress save
+in solo as well … all earnings in co-op and solo must be one progress; in solo when you continue you start from where you
+left, but in co-op the user will spawn next to the host; other than that all are shared".
+
+**The seats — what was missing, and what is there now** (`benchcount.mjs`, new: the count, the two-a-bench rule, shots)
+
+| where | before | now |
+|---|---|---|
+| the 9 campsites | their logs (2 each) | + their folding CHAIRS, one place each (`Kit.campChair` → `seatHere`) |
+| the survey camp | nothing | its chair |
+| the Wardens' camps (the ruins', the start's outpost — 11) | nothing: built by no place | the kit's two logs (`Landmarks.CAMP_SEATS`, `campSeatsAt` — `World`) |
+| the player's own camp | nothing | its two logs while it stands (`main.ts pitchCamp`), gone when packed up |
+| the 2 valley viewpoints | a bench each | as before |
+| the 21 outland lookouts | 14 had a bench: 5 on a shoulder too steep for the first eight places, and 2 more, had none | all 21 (`Wonders.lookout`: more places tried, the most level taken) |
+| the cabins' yards | nothing | the chairs on the ground; the Pond Cabin's two on its PORCH are not seats (the porch is no floor) |
+
+31 seats / 62 places → **67 seats / 125 places**. `benchall.mjs` sits on and leaves every one of them.
+
+- THE WARDENS' CAMPS LIE ON THEIR SLOPE (`Wardens.tiltCamps`): a camp's kit is flat, set at its middle's height, and the
+  outland's camps stand on ground sloping up to 12° — 2 m from the middle the fire and the logs were up to 0.6 m in the
+  ground or over it (7 of them; nothing to sit on, and the camp looked sunk). The kit is laid on the plane of the ground
+  under it (the piece's own tilt), the fire, the lantern's light and the seats with it (`Landmark.tilt` — Props,
+  `campSeatsAt`). Level ground (the valley's camps): as it was. Nothing a frame.
+- TWO TO A BENCH, at most: a seat has one place (a chair) or two (a log, a bench — `Benches.spots`); a place another
+  player is on is not offered; with both taken a third gets no button. NEW: two who press SIT on ONE place in the same
+  moment (before either saw the other there) — the one who goes second gets up again by himself (`BenchesHost.rival`,
+  `Remotes.sitters`; the lower session id keeps the place). Checked: `benchcount.mjs` §3, `coopbench.mjs`.
+- The clips (`sit_down` → `sit_rest` looped → `sit_up`, `rest.glb`) as they were: `benchtest.mjs`.
+- NOT done: the cabins' porches as floors; a companion who sits with you.
+
+**The saves — what is kept, and where** (all in this browser's localStorage; `savecheck.mjs`, new)
+
+| what | key | solo | co-op |
+|---|---|---|---|
+| money, cars bought, upgrades, kits, cans, a parachute | `overhill.journal.v1` | kept | THE SAME |
+| regions surveyed, places found, the survey's notes, the Wardens' vaults | `oth.regions.*`, `oth.found.*`, … | kept | THE SAME — and a crew's survey is taken in on joining, paid |
+| each car's damage, each car's petrol | `overhill.damage.v1`, `overhill.fuel.v1` | kept | THE SAME |
+| the car picked, its paints, the settings | `overhill.settings.v1` | kept | THE SAME |
+| WHERE YOU ARE, the hour, your camp | `overhill.progress.v1` | kept — CONTINUE goes back there | NOT written: set down BY THE HOST, the room's hour |
+| metres driven, time played | `overhill.progress.v1` | kept | NEW: added to the journey's totals (its place untouched) |
+| event rewards (titles, paints, gear), friends | the SERVER, by account | — | kept there |
+
+So it already was one progress, with two gaps, both fixed:
+- A PLAYER WHO HAD ONLY PLAYED CO-OP had no CONTINUE on the title — only NEW GAME, which erases everything. Now
+  CONTINUE shows whenever there is anything to keep (`Menu.ts`: "solo · N ◆ kept"): a solo game from the start, with it all.
+- Co-op's driving and time were not counted: now added to the journey as it saves (`main.ts save`, `coopKept`).
+
+Not a bug, but to know: IT IS THIS BROWSER'S. Another phone or a cleared browser starts empty — only the account's event
+rewards are on the server. The server's save API (`PUT /v1/saves/:player`) exists and is not used yet: moving the
+progress there (so it follows the account to any device) is the next step if wanted — the user's decision.
+
+**Checked** (headless Chrome, the dev server; a fresh local server for the co-op ones) — `benchcount.mjs` ALL PASS (a seat
+at 9 / 9 campsites, the survey camp, every Wardens' camp, 2 / 2 viewpoints, 21 / 21 lookouts; the own camp pitched, packed,
+pitched; two to a bench, a third refused, two on one place — one up; one sat at each kind); `benchall.mjs` ALL PASS (125
+places on 67 seats, 751 checks: the button, sat on what is under him, stood on what is solid, walks off); `benchtest.mjs`
+KIND=view / camp / lookout ALL PASS (PORT=5200 — it defaults to 5201); `coopbench.mjs` ALL PASS (its player now put 0.9 m
+before the log: a chair was nearer at 1.4 m); `savecheck.mjs` ALL PASS (solo: left 1.3 km out, CONTINUE 0.5 m from there,
+the money and the hour with it; co-op: set down 7 m from the host, 1.85 km from where solo was left, the same wallet,
+◆ 200 and a region earned there; solo again: where SOLO was left, with co-op's money and region; a co-op-only player:
+CONTINUE on the title, into solo with it all); `newgame.mjs` ALL PASS; `zfightbuilt.mjs` 0.50 m² as before; `tsc` clean.
+Not run: the whole co-op suite, a real phone.
+
+**Left**: commit, push, the client on the box (nothing of the server's changed).
 
 ## 00000000000000000000 · THE CARS AT 55–90 KM/H (2026-12-14, night, on the Mac)
 

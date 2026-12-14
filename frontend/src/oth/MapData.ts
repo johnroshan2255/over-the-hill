@@ -59,6 +59,9 @@ export interface Landmark {
   /** Its style (a camp's: expedition / hikers / fishers / abandoned; a cabin's story). */
   style?: string
   /** A FIRE burning at this local (x, z) (Props.ts: flames, sparks, smoke, its light) — camps and others. */
+  /** (a Wardens' camp on sloping ground — Wardens.tiltCamps) the slope its kit lies on, in its own frame: metres up a
+   *  metre along its x and its z; what stands in it (the fire, the lantern's light, the seats) is that much higher */
+  tilt?: [number, number]
   fire?: [number, number]
   /** Lit windows / lanterns (local x, y, z): their evening halos (Props.ts). */
   lights?: [number, number, number][]

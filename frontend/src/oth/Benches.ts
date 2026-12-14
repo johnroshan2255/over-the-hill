@@ -37,6 +37,9 @@ export interface BenchesHost {
   holds: (f: (dt: number) => void) => boolean
   /** the other players on foot near (a seat taken by one is not offered) */
   others: () => { x: number; z: number }[]
+  /** (co-op) another player who goes first sits on this very place — two pressed SIT on one place at the same moment,
+   *  before either saw the other there: the one who goes second gets up again (main.ts: the lower session id first) */
+  rival?: (x: number, z: number) => boolean
   /** (phones: no key on the button) */
   touch: () => boolean
 }
@@ -64,8 +67,9 @@ export class Benches {
   private readonly btn: HTMLButtonElement
   private at: Spot | null = null
   /** sat (or sitting down / standing up) — its spot and phase */
-  private sat: { spot: Spot; phase: 'glide' | 'down' | 'rest' | 'up' | 'off'; t: number; fx: number; fz: number; fh: number; exit?: { x: number; y: number; z: number; h: number; d: number } } | null = null
+  private sat: { spot: Spot; phase: 'glide' | 'down' | 'rest' | 'up' | 'off'; t: number; fx: number; fz: number; fh: number; exit?: { x: number; y: number; z: number; h: number; d: number }; yield?: boolean } | null = null
   private scanT = 0
+  private rivalT = 0
   private readonly v = new GFX.Vector3()
 
   constructor(private readonly h: BenchesHost) {
@@ -174,7 +178,7 @@ export class Benches {
         H.pos.set(sp.x, sp.y, sp.z)
         H.heading = sp.h
         S.phase = 'down'
-        H.play('sit_down', { fade: 0.15, then: () => { if (this.sat === S) { S.phase = 'rest'; H.play('sit_rest', { fade: 0.3 }) } } })
+        H.play('sit_down', { fade: 0.15, then: () => { if (this.sat !== S) return; S.phase = 'rest'; if (S.yield) this.stand(); else H.play('sit_rest', { fade: 0.3 }) } })
       }
     }
   }
@@ -200,6 +204,11 @@ export class Benches {
       return
     }
     if (S) {
+      // (ONE A PLACE — co-op: taken at the same moment by a player who goes first: up again, once sat)
+      if (h.rival && S.phase !== 'up' && S.phase !== 'off' && (this.rivalT -= dt) <= 0) {
+        this.rivalT = 0.25
+        if (h.rival(S.spot.x, S.spot.z)) { if (S.phase === 'rest') this.stand(); else S.yield = true }
+      }
       // the button: over his head, to stand up
       if (S.phase === 'rest') this.place(S.spot.x, S.spot.y + 1.75, S.spot.z)
       else this.btn.classList.remove('on')

@@ -681,6 +681,15 @@ const PLACES: Partial<Record<Landmark['kind'], (c: Ctx, l: Landmark, map: MapDat
 }
 const CANVAS: RGB = [0.62, 0.22, 0.05]
 
+/** THE CAMP KIT'S TWO LOG SEATS, in its frame (x, the top's height, z, the way one sat faces, half its length): by the
+ *  fire, both facing it. */
+export const CAMP_SEATS: [number, number, number, number, number][] = [[FIRE_AT.x, 0.4, FIRE_AT.z + 1.4, Math.PI, 0.85], [FIRE_AT.x + 1.47, 0.4, FIRE_AT.z, -Math.PI / 2, 0.75]]
+/** … and in the world, for a camp kit stood at `l` by something other than a place (the Wardens' camps and the start's
+ *  outpost — World; the player's own, pitched — main.ts): the places' own come through `seatHere` as they are built. */
+export function campSeatsAt(l: { x: number; y: number; z: number; rot: number; tilt?: [number, number] }): Seat[] {
+  const c = Math.cos(l.rot), sn = Math.sin(l.rot), t = l.tilt
+  return CAMP_SEATS.map(([lx, ly, lz, yaw, half]) => ({ x: l.x + lx * c + lz * sn, y: l.y + ly + (t ? t[0] * lx + t[1] * lz : 0), z: l.z - lx * sn + lz * c, h: l.rot + yaw, half }))
+}
 /** A CAMP: an orange A-frame canvas tent (its door open, dark inside), a ring of stones round crossed logs (the
  *  embers glow from dusk), two log seats, a lantern on a pole, a red cooler. ~1.4 k vertices. Local frame: the camp
  *  faces +z (the view); `col` takes its colliders (the player's camp: none). */
@@ -707,9 +716,8 @@ export function campKit(b: Builder, col?: Col): void {
   b.log(V(f.x + 1.45, 0.2, f.z - 0.9), V(f.x + 1.5, 0.2, f.z + 0.9), 0.2, b.wood(0.95))
   col?.(f.x, 0.2, f.z + 1.4, 1.0, 0.2, 0.22)
   col?.(f.x + 1.47, 0.2, f.z, 0.22, 0.2, 0.9)
-  // (both sat on facing the fire — Benches.ts)
-  seatHere(f.x, 0.4, f.z + 1.4, Math.PI, 0.85)
-  seatHere(f.x + 1.47, 0.4, f.z, -Math.PI / 2, 0.75)
+  // (both sat on facing the fire — Benches.ts; CAMP_SEATS: the same two for the camps no place builds)
+  for (const [lx, ly, lz, yaw, half] of CAMP_SEATS) seatHere(lx, ly, lz, yaw, half)
   // a lantern on a pole by the tent's door
   b.log(V(-0.6, 0, 1.3), V(-0.6, 1.9, 1.3), 0.04, b.wood(0.7))
   b.setGlow(1)
