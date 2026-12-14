@@ -42,6 +42,9 @@ gravity right"**.
   39.4 held on the flat, the dial 100; the boost never past it; reverse 19.4; engine 3 + gearbox 2 → 54.2, 52.7
   reached; off the knoll and down the steepest road held — judged with three wheels down), `solorace.mjs` (won with
   1:25 to spare, lost when let run out), `garagetest.mjs` — all passing.
+- **Committed cbdc071, pushed** (`outland-handbaked` and `main`; no server build) **and the client DEPLOYED** to the
+  box's test site as before (`web.new` → `web`, the one before `web.old`). There, headless: PLAY, W off the knoll —
+  the dial up to 108 against its 98 (10 % over, held), no page errors.
 - **What bites**: `upfeel.test.ts`'s `straight` (the pull back to x = 0) turns a car off the side on a run longer than
   ~15 s at speed — the hill's runs steer by their own; the knoll's side ends in a crag (the harness's first run falls
   off it: by design, its speed in the air not judged).
