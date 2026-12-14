@@ -1,6 +1,6 @@
 // rotatecheck.mjs — THE ROTATE SCREEN (ui/rotate.ts, index.html `.oth-rotate` — 2026-12-14): a phone held upright sees
 // it first — up before the game's code has come down, over the whole screen, its type ≥ 12 px; turned sideways it is
-// gone; turned upright in play the game is PAUSED under it; PLAY UPRIGHT leaves it off; TURN IT FOR ME does no harm
+// gone; turned upright in play the game is PAUSED under it; MANDATORY — no way past it but the turn; TURN IT FOR ME does no harm
 // where the browser refuses; never on a desk, a narrow desktop window or a tablet. Shots → rotateshots/.
 //   node scripts/harness/rotatecheck.mjs   (PORT=5200)
 import puppeteer from 'puppeteer-core'
@@ -71,17 +71,22 @@ const menu = await p.evaluate(() => [...document.querySelectorAll('.oh-item')].f
 ok(menu.length > 0, `the game paused under it: turned back, the pause menu is up (${menu.join(', ')}; before ${before}, items ${paused.menu})`)
 await p.screenshot({ path: 'rotateshots/4_sideways_paused.png' })
 
-console.log('— 4 · PLAY UPRIGHT: off for this visit —')
+console.log('— 4 · mandatory: no way past it but turning the phone —')
 await p.emulate({ viewport: up, userAgent: UA }); await sleep(700)
-const box = await p.evaluate(() => { const r = document.querySelector('.oth-rotate .rt-skip').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height } })
-ok(box.h >= 30, `the button a finger's size (${box.h.toFixed(0)} px tall)`)
-await p.touchscreen.tap(box.x, box.y); await sleep(500)
+const ways = await p.evaluate(() => [...document.querySelectorAll('.oth-rotate button')].filter((x) => getComputedStyle(x).display !== 'none').map((x) => x.textContent.trim()))
+ok(!ways.some((t) => !/turn/i.test(t)) && !(await p.evaluate(() => !!document.querySelector('.oth-rotate .rt-skip'))), `no button but the one that turns it (${ways.join(', ') || 'none'})`)
+// (taps all over it, Escape: still up, nothing under it touched — the pause menu as it was)
+const menu0 = await p.evaluate(() => [...document.querySelectorAll('.oh-item')].filter((e) => e.offsetParent).length)
+for (const [x, y] of [[195, 60], [20, 20], [370, 20], [20, 824], [370, 824], [40, 300]]) await p.touchscreen.tap(x, y)
+await p.keyboard.press('Escape'); await sleep(600)
 s = await state(p)
-ok(s && !s.on, 'tapped: gone')
-await p.emulate({ viewport: side, userAgent: UA }); await sleep(400); await p.emulate({ viewport: up, userAgent: UA }); await sleep(600)
+const menu1 = await p.evaluate(() => [...document.querySelectorAll('.oh-item')].filter((e) => e.offsetParent).length)
+ok(s?.on && s.onTop, 'tapped all over, Escape pressed: still up')
+ok(menu1 === menu0, `nothing under it touched (the menu's ${menu0} items → ${menu1})`)
+await p.emulate({ viewport: side, userAgent: UA }); await sleep(500); await p.emulate({ viewport: up, userAgent: UA }); await sleep(600)
 s = await state(p)
-ok(s && !s.on, 'turned and turned back: still off')
-await p.screenshot({ path: 'rotateshots/5_upright_played.png' })
+ok(s?.on, 'turned and turned back upright: up again')
+await p.screenshot({ path: 'rotateshots/5_upright_again.png' })
 await p.close()
 
 console.log('— 5 · TURN IT FOR ME, where the browser refuses —')

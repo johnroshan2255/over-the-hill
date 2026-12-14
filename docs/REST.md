@@ -18,18 +18,20 @@ The user: **"in mobiles first show a rotate screen first"**.
   else: it is IN THE PAGE (`index.html` `.oth-rotate`), shown by a media query alone (`orientation: portrait`, a coarse
   pointer with no hover, ≤ 600 px wide — a phone; not a tablet, not a narrow desktop window), so it is up before the
   game's code has come down and gone the moment the phone is turned.
-- **Its buttons** (`src/ui/rotate.ts`, called first thing in `src/main.ts`): TURN IT FOR ME — full screen and the
+- **Its button** (`src/ui/rotate.ts`, called first thing in `src/main.ts`): TURN IT FOR ME — full screen and the
   orientation locked to landscape, only where the browser can (Android's Chrome, the page not framed: it turns even with
   the phone's auto-rotate off; never on CrazyGames — full screen is theirs; iPhone has no such lock, the button isn't
-  there); PLAY UPRIGHT — carried on as it is till the page is loaded again (the upright layout is still there: nobody
-  with a stuck rotation lock is shut out — one line to take away if the user wants it a wall). Coming up IN PLAY (the
-  phone turned upright while driving) it PAUSES the game (the `Pause` key, as pressed). Nothing under it gets a touch.
+  there). **MANDATORY** (the user, later: "remove the play upright button, make rotate mandatory" — the PLAY UPRIGHT
+  button it first had is gone): no way past it but turning the phone; nothing under it gets a touch or a key (caught
+  at the window before the game listens). Coming up IN PLAY (the phone turned upright while driving) it PAUSES the
+  game (the `Pause` key, as pressed). A phone whose rotation lock is on and whose browser can't turn it (iPhone) must
+  switch the lock off — the line under the title says so.
 - **Off**: `?rotate=0`; and under automation (`navigator.webdriver`) unless `?rotate=1` — the harnesses that shoot and
   tap an upright phone (`garageui`, `garagemem`, `uishot`, `phonepads` …) see the game as before.
 - **Cost**: nothing a frame (a hidden element; the screen's own animation runs only while it is up, over a covered game).
 - **Checked** (`scripts/harness/rotatecheck.mjs`, headless, a phone emulated): up with the game's code held back, over
-  the whole screen, its type ≥ 12 px; gone turned sideways; turned upright in play — the pause menu up under it; PLAY
-  UPRIGHT a finger's size, off for the visit; TURN IT FOR ME refused by the desktop's Chrome does no harm; never on a
+  the whole screen, its type ≥ 12 px; gone turned sideways; turned upright in play — the pause menu up under it; mandatory — no
+  button but the one that turns it, taps all over and Escape leave it up and the menu under it as it was; TURN IT FOR ME refused by the desktop's Chrome does no harm; never on a
   desk, a narrow desktop window, a tablet, a phone already sideways. **Committed cf01768, pushed, the client DEPLOYED**
   to the box's test site — there, a phone emulated: the screen up 0.8 s into the visit, gone sideways with the title
   under it, no page errors. NOT on a real phone yet — the turn-it-for-me lock
