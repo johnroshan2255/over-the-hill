@@ -62,7 +62,7 @@ const cls = (r: string, want: 'strong' | 'mid' | 'weak') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${want.padEnd(6)}  ${r}`)
   if (!ok) failures++
 }
-cls('ANGLE (ARM, Mali-G615 MC2, OpenGL ES 3.2)', 'mid')
+cls('ANGLE (ARM, Mali-G615 MC2, OpenGL ES 3.2)', 'weak') // (2026-12-14: MEDIUM was 37–59 fps in co-op there — LOW)
 cls('ANGLE (ARM, Mali-G720 MC8, OpenGL ES 3.2)', 'strong')
 cls('Adreno (TM) 750', 'strong')
 cls('Apple GPU', 'strong')

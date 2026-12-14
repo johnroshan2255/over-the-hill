@@ -82,7 +82,8 @@ export function phoneGpuClass(r: string): 'strong' | 'mid' | 'weak' {
   const m = /Mali-G(\d{2,3})(?:\s*M[CP]\s*(\d+))?/i.exec(r)
   if (m) {
     const n = Number(m[1]), cores = m[2] ? Number(m[2]) : 0
-    if (n >= 610) return cores >= 5 ? 'strong' : 'mid'
+    // (a 2-core one — the monitor's Mali-G615 MC2: 37–59 fps at MEDIUM in co-op, 1 % low 4–14, its stalls the GPU's: LOW)
+    if (n >= 610) return cores >= 5 ? 'strong' : cores > 0 && cores <= 2 ? 'weak' : 'mid'
     if (n === 68 || n === 76) return 'mid'
     if (n === 72) return cores >= 10 ? 'mid' : 'weak'
     return 'weak'

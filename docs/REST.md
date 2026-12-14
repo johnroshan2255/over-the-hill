@@ -55,6 +55,27 @@ The user: "check the latest commit and continue using the rest .md"; then "make 
   rolled it on the rock. The camera starts held on the view with the car side-on (`ChaseCam.hold`). It's worth your
   eye: at 55–90 km/h, a new player who holds W leaves the knoll in seconds.
 
+- **/monitor read with the user (their session 37b8b6, the RTX 4050 laptop, co-op alone, 20:00–20:30 IST, build
+  B42AWTh9)**: 142–144 fps on average, but in 7 of 32 minutes the 1 % low was 36–59 fps, about 86 frames a minute of
+  ~21–28 ms. Those are 3 and 4 frames at 144 Hz, with the main thread idle: presented late, not the game's code. The
+  bad minutes are 0 (the load) and 20:05–20:16. That is when this laptop was also running two headless games at ULTRA
+  (`brakecheck`), the slide test, `npm run build` and `prodcheck` against the box. Afterwards, with nothing of
+  ours running, the next 14 minutes had lows of 97–137. Reproduced alone it is smooth (`gcdrops.mjs`, new: the car
+  carried at 22 m/s on the longest straight, 1920×1080 ULTRA, vsync kept, every frame beside the ground cache's texels
+  baked). Frozen clock: 0 of 5 758 frames slow, the worst 10.7 ms. Live clock and weather: 6 of 12 952, the worst
+  14.5 ms. In a REAL WINDOW with sound: 1 of 12 953, the worst 17.3 ms. The ground cache's bakes (up to 1.1 M texels a
+  frame) are NOT a cause. `drivetour` (solo, vsync, 8 ways): about 1.5 frames a minute of 21–28 ms, the main thread
+  idle. The CO-OP drive (`COOP=1`) on the `build:test` preview never opened its room (10 min) — not looked into.
+  **Lesson: no harness runs on this laptop while the user plays on it** (the memory's note).
+- **Quality AUTO: a 2-core Mali-G6xx (the friend's G615 MC2) is now WEAK → LOW** (`DeviceProfile.phoneGpuClass`). At
+  MEDIUM in co-op it was 37–59 fps, lows 4–14, with stalls of 257–382 ms and almost no script time (the GPU's).
+  `npm run test:gpu` 58 pass.
+- **Tried and taken out**: a friend's car kept hidden until the scene's warm-up had made and compiled it (up to 3 s). In
+  `joincost` at CPU ×4 it did not help (the longest task 238 ms with it, 156 without; both runs had a 1.2–1.4 s frame,
+  and a friend standing by cost 6.3 against 2.8 ms a frame — noisy). OPEN, from those runs: a friend's arrival costs
+  156–238 ms tasks and a 1.2–1.4 s frame here on the laptop, against REST's 77 ms on the Mac. To look at with
+  `PROFILE=1` on a quiet machine.
+
 ## 0000000000000000000000 · THE HOST'S MAP IN A SESSION; WHAT THE MONITOR SHOWED; THE MULTIPLAYER LOADER; THE DAMAGE % THE ENGINE'S (2026-12-14 → 15, on the Mac)
 
 The user: "there will be a host so only his findings will show, even if you have a lot of findings or unlocked a lot …
