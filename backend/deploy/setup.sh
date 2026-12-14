@@ -14,9 +14,10 @@
 #   SSH_LOCK=0           leave SSH's password logins as they are (default: keys only — refused if the admin has no key
 #                        on the box yet, so it can't lock you out)
 #   ADMIN_USER=ubuntu    who administers the box by SSH
+#   SSH_PORT2=2222       SSH answers here as well as on 22: some networks (the user's WiFi, 2026-12-11) block 22 going out
 #
 # WHAT IS OPEN AFTERWARDS, and nothing else (ufw: everything in denied but these):
-#   22/tcp     SSH — keys only, no root, only ADMIN_USER and deploy; fail2ban bans an address that keeps failing
+#   22, 2222/tcp  SSH — keys only, no root, only ADMIN_USER and deploy; fail2ban bans an address that keeps failing
 #   80, 443/tcp  Caddy (with DOMAIN): the certificate's challenge and https / wss → the server on 127.0.0.1:5280
 #   5290/udp   the poses (WebRTC data channel — src/udp.rs), straight to the server
 # The server itself (5280) listens on the loopback only; the database is a file; nothing else listens.
@@ -27,6 +28,7 @@ DOMAIN=${DOMAIN:-}
 DEPLOY_PUBKEY=${DEPLOY_PUBKEY:-}
 SSH_LOCK=${SSH_LOCK:-1}
 ADMIN_USER=${ADMIN_USER:-${SUDO_USER:-ubuntu}}
+SSH_PORT2=${SSH_PORT2:-2222}
 PUBLIC_IP=${PUBLIC_IP:-$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')}
 D=/srv/beyondtheridge
 say() { printf '\n== %s\n' "$*"; }
@@ -40,6 +42,7 @@ say "the firewall: everything in denied but SSH, the poses' UDP port$([ -n "$DOM
 ufw default deny incoming >/dev/null
 ufw default allow outgoing >/dev/null
 ufw limit 22/tcp comment 'ssh (6 tries in 30 s an address)' >/dev/null
+ufw limit "$SSH_PORT2"/tcp comment 'ssh too — networks that block 22 (6 tries in 30 s an address)' >/dev/null
 ufw allow 5290/udp comment 'the poses (WebRTC)' >/dev/null
 if [ -n "$DOMAIN" ]; then
   ufw allow 80/tcp comment 'caddy: the certificate, → https' >/dev/null
@@ -58,11 +61,13 @@ say "fail2ban on SSH"
 cat >/etc/fail2ban/jail.d/beyondtheridge.local <<'EOF'
 [sshd]
 enabled = true
+port = 22,SSH_PORT2
 backend = systemd
 maxretry = 4
 findtime = 10m
 bantime = 1h
 EOF
+sed -i "s/SSH_PORT2/$SSH_PORT2/" /etc/fail2ban/jail.d/beyondtheridge.local
 systemctl enable fail2ban >/dev/null 2>&1 || true
 systemctl restart fail2ban
 
@@ -117,6 +122,17 @@ if [ -n "$DEPLOY_PUBKEY" ]; then
   echo "the pipeline's key is in"
 else
   echo "(no DEPLOY_PUBKEY given: the deploy user answers to nobody yet)"
+fi
+
+say "SSH on 22 and $SSH_PORT2"
+# (a Port line replaces the default 22, so both are named; Ubuntu's ssh.socket takes its ports from this at daemon-reload)
+printf 'Port 22\nPort %s\n' "$SSH_PORT2" >/etc/ssh/sshd_config.d/01-beyondtheridge-ports.conf
+if sshd -t; then
+  systemctl daemon-reload
+  if systemctl is-enabled --quiet ssh.socket 2>/dev/null; then systemctl restart ssh.socket; else systemctl restart ssh; fi
+else
+  rm -f /etc/ssh/sshd_config.d/01-beyondtheridge-ports.conf
+  echo "sshd refused the second port — SSH on 22 only" >&2
 fi
 
 say "SSH: keys only, no root"
