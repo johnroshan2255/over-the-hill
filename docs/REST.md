@@ -48,6 +48,15 @@ reduce RAM so that a 4 GB Chromebook can easily play".
   heap 663 → 485 MB, the whole of Chrome after a lap 1 565 → 1 397 MB; the same picture (`pixcmp.mjs`: max 1 of 255 on
   three views, the spawn's own noise bigger than the difference); `damagetest.mjs` the same with and without (its fails
   are older — no fire since 11b5a03, the speed limit); `garagemem.mjs` PASS.
+- **THE MAP DRIVEN** (`drivetour.mjs`, the harness build `npm run build:test` on `vite preview` :4174 — the production
+  build has no `__oth`; SHARD 0/4 — 35 ways, every 4th track and road; ULTRA, the player's own settings): 46.4 km,
+  2 001 045 frames, p50 2.6–3.9 ms, p99 4.3–6.1, ONE frame ≥ 40 ms (41 ms, road 44). From road 8 on hundreds of
+  "stuck" resets: the TANK RAN DRY (~30 min a tank — docs/PLAN_fuel_chute.md), the harness repaired but never filled
+  it; now each way begins full. Driven by hand there: 35 km/h up the road. A second run, the outland roads only
+  (SHARD 1/4), refuelled: 18 roads, 53.2 km, 1 370 253 frames, p50 2.9–3.7 ms, 19 resets (one a road), 12 frames of
+  40–56 ms (0.0009 %) — all (native): GC / the GPU's, no game function in them. Nothing of the game's own to fix.
+- **Deployed** (3d1c6ac, the client only — nothing on the wire changed): the live site loads to play in ~55 s from
+  the box, `hulls.worker` and `rest.glb` fetched, no errors (one 404, older: `engine/bank/cars.json`, optional).
 
 ## 000000000000000 · EVERY PLAYER A WRECKER; THE OTHERS' WHEELS STEERED THE RIGHT WAY (2026-12-14)
 
