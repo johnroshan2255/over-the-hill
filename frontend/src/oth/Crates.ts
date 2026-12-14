@@ -252,6 +252,8 @@ export class Crates {
     s.solid?.(); s.solid = null
   }
 
+  /** (the tutorial) a new game's starter crates opened so far */
+  get startersOpened(): number { let n = 0; for (const id of this.taken) if (id >= 900000) n++; return n }
   /** The crate in reach opened: paid, gone, kept as taken. */
   open(): void {
     const s = this.at

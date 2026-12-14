@@ -77,12 +77,16 @@ export const START_SPOTS: Record<string, StartSpot> = {
     // (… that night, the user's second picture — "zoom out a bit more, show like this": 26 m off (the normal 9 m once
     //  it drives off), from a little higher, the view ~15° further east — the sun up to its left, the lake past the
     //  knoll's left shoulder; 06:57 — matched by its compass, the car's size and place on the screen)
-    spawn: { x: -1084, z: -1476, heading: 2.23, hour: 6.95, orbit: 1.85, pitch: 0.18, dist: 26 },
+    // (2026-12-15 — the user: "right now in solo we spawn at a rock; spawn at the first tower, and Hank tells him how to
+    //  unlock it" — Tutorial.ts: on the dirt road 220 m under FORK LOOKOUT, The Fork's tower (the GPS's way there 504 m),
+    //  facing down the road it takes, at 09:00. The knoll's view, its pad and its crates were the one before)
+    spawn: { x: -245, z: -341, heading: 1.02, hour: 9, orbit: 0, pitch: 0.16, dist: 12 },
     // (the first straight AHEAD of the car — it faces WSW, off the knoll onto a bench 8 m down, 40 m on: W alone reaches
     //  it; the second on the natural right-hand sweep back round the knoll's north side (no three-point turn); the third
     //  ~95 m on east along the knoll's north shoulder — the open line the autopilot takes (the hillside straight down to
     //  the track below is rough and wooded: 100 s round it, firstminute.mjs) — on towards Lookout Peak, the first tower)
-    starters: [[-1116, -1452, 40], [-1062, -1418, 50], [-972, -1398, 60]],
+    // (the tutorial puts its own on the way — Tutorial.ts; these were the knoll's)
+    starters: [],
     // (round the spawn: the slots 7 m beside and 12 m behind the host, each tested 3 m round — 17 m; eased out over 18)
     crown: [-1084, -1476, 17, 18],
     car: BAYS[0],

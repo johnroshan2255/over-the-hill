@@ -34,6 +34,8 @@ export interface ObjectiveHost {
   /** THE TIPS MOVED ON (Hank says what's next — Tour.say, main.ts): at the first tower's region, its notes done, its fog
    *  lifted */
   tip?(stage: 'notes' | 'climb' | 'next', at: { region: string; tower: string }): void
+  /** THE TUTORIAL's step (Tutorial.ts): while it runs, the line is its own — what to do, its marker */
+  lesson?(): { head: string; text: string; sub: string; target?: Target } | null
 }
 
 type Stage = 'goto' | 'notes' | 'climb' | 'next' | 'off'
@@ -107,6 +109,8 @@ export class Objectives {
   }
   /** The tour played through (Tour.ts): driving's been taught — the tips start at the tower. */
   taught(): void { /* (2026-12-03: the tips start on the way, tour or not) */ }
+  /** The tutorial done (Tutorial.ts taught it all — the first tower climbed): no tips after it */
+  finish(): void { if (this.stage !== 'off') this.end() }
   /** The first tower the tips are for — the nearest region's still under fog (its name: Hank's quest — Tour.ts). */
   firstTower(): string {
     const R = this.h.regions, p = this.h.pos()
@@ -184,6 +188,8 @@ export class Objectives {
   }
 
   private objective(): { head: string; text: string; sub: string; target?: Target; region?: number } {
+    const L = this.h.lesson?.()
+    if (L) return L
     const h = this.h, R = h.regions, p = h.pos()
     const towerOf = (id: number) => h.places().find((l) => l.id === R.list[id].tower)
     const tgtTower = (id: number): Target | undefined => { const l = towerOf(id); if (!l) return undefined; const f = h.foot(l); return { x: f.x, y: (l.y ?? h.height(l.x, l.z)) + 15, z: f.z, label: l.name, kind: 'tower' } }

@@ -158,6 +158,7 @@ export class ActionWheel {
       const a0 = (i - 0.5) * step + gap, a1 = (i + 0.5) * step - gap, big = a1 - a0 > Math.PI ? 1 : 0, am = i * step
       const g = document.createElementNS(NS, 'g')
       g.setAttribute('class', 'sec' + (it.on?.() ? ' lit' : ''))
+      g.setAttribute('data-id', it.id)   // (the tutorial rings it — Tutorial.ts; a harness finds it)
       const p = document.createElementNS(NS, 'path')
       p.setAttribute('class', 'bg')
       p.setAttribute('d', `M${pt(R, a0)}A${R} ${R} 0 ${big} 1 ${pt(R, a1)}L${pt(r, a1)}A${r} ${r} 0 ${big} 0 ${pt(r, a0)}Z`)

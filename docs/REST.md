@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §00000000000000000000000 below (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §000000000000000000000000 below (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,39 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 000000000000000000000000 · THE FIRST GAME'S TUTORIAL; CO-OP'S SURVEY THE HOST'S (2026-12-15, night, on the Windows laptop)
+
+The user: "right now in solo we spawn at a rock; spawn at the first tower, and helper Hank will tell him how to unlock it —
+small tasks like check the controls, then call Hank and tell how to use the winch and all, then ask him to climb the
+tower and it gets unlocked … do it like Genshin Impact, how they teach … make sure it works well on PC and phone"; then
+"once unlocked show users he can teleport. In co-op if he is the host then he can do the unlocking and all, else he can't
+— same as in Genshin".
+
+- **A NEW SOLO GAME STARTS UNDER FORK LOOKOUT** (`start.ts` valley `spawn`: −245, −341 on the dirt road 504 m by the GPS
+  below The Fork's tower, facing down it, 09:00; the knoll's starter crates gone — the tutorial puts its own on the way).
+- **THE TUTORIAL** (`Tutorial.ts`, replacing `Tour.ts` for a new SOLO game in the valley — the tour stays for co-op and
+  other worlds; `oth.tour` the same "seen" mark; the pause menu's TUTORIAL plays it again or skips it): Genshin's three
+  pieces in our look — a CARD for each new thing (DRIVING, THE WHEEL, THE WINCH, REGIONS & TELEPORT: the screen dimmed, the
+  keys drawn — or on a phone its pads and buttons —, two lines, GOT IT; the car held, the cursor freed by the game's own
+  `releaseMouse` — a lock lost otherwise is Esc, the pause), a TASK at a time on the quest line (`Objectives`' new
+  `lesson` hook: TUTORIAL · n / 17, its world marker, the GPS to the tower) with the keys under the middle, and a
+  SPOTLIGHT ring round the button to press (the wheel's button, then its slice — `Wheel` tags each `data-id` —, the
+  door, the minimap, Hank's DONE, the crate's OPEN); HANK ON THE RADIO between, under the quest line. The steps: drive to
+  a crate put 70 m up the GPS's way (a tree in winch reach there) and open it → open the wheel and CALL HANK (allowed
+  near a garage for the lesson, `tutHank`) → look round while he drives over → send him off (DONE / N) → aim the winch,
+  hook the marked tree (one UP the road: Hank parks behind), pull, unhook (a phone: the wheel's WINCH / WINCH IN /
+  UNHOOK) → drive to Fork Lookout → get out → climb (its region SURVEYED AT ONCE for the lesson — no notes) → climb down →
+  open the map → teleport (`teleportTo` counts). A wait a player can't force gives up (Hank's coming 150 s, the look 45 s).
+  Paused or in a menu, it all stands and steps aside (the gate lets the pause menu's keys through). The costs: no blur
+  behind a card; the ring's pulse a pseudo-element's transform / opacity (compositor only).
+  Checked: `scripts/harness/tutorial.mjs` (a new game played through with the keys and the mouse — `TOUCH=1` an emulated
+  phone held sideways, its pads, the wheel's slices, the door, tapped; `FROM=tower` from the drive to the tower; the long
+  drives shortened by setting the car down): PC 29/29, phone 29/29, no page errors; `npm test` all green.
+- **CO-OP: ONLY THE HOST SURVEYS** (`main.ts` `c.onTop`): a guest's climb is the view only — "Only the host can survey …";
+  the host's climb surveys for the crew as before; a room whose host isn't known yet (`host` 0) as before. In co-op the
+  map is the host's already (§0000000000000000000000), so a guest teleports to what the host has unlocked.
+- **NOT CHECKED**: the guest's refusal with two real players (no local server run tonight); the tutorial on a real phone.
 
 ## 00000000000000000000000 · §0000000000000000000000's LEFT LIST: ON THE BOX, THE CARD CLEAR OF GET OUT (2026-12-14, evening, on the Windows laptop)
 

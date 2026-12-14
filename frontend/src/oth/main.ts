@@ -15,6 +15,7 @@ import { Objectives } from './Objectives'
 import { HowTo } from './HowTo'
 import { QuestLog } from './QuestLog'
 import { Tour } from './Tour'
+import { Tutorial } from './Tutorial'
 import { Menu } from '../ui/Menu'
 import { Garage, type GarageHost } from '../ui/Garage'
 import { GarageCam, restoreLight, studioLight } from './GarageSet'
@@ -2256,7 +2257,10 @@ async function boot() {
   let objWp: object | null = null
   /** (a drop race's waypoint — the next box: Events.ts sets it, gives it back) */
   let eventWp: object | null = null
+  /** THE FIRST GAME'S TUTORIAL (Tutorial.ts — 2026-12-15, Genshin's way): solo, a new game's; made below */
+  let tutorial: Tutorial | null = null
   const objectives = new Objectives({
+    lesson: () => tutorial?.lesson() ?? null,
     camera, regions, survey, places: () => world.places, isFound: (l) => world.landmarks.found.has(l.id),
     pos: () => ride.pos, height: (x, z) => world.map.height(x, z), onFoot: () => onFoot, foot: (l) => ladderFoot(l),
     touch: isMobileDevice(),
@@ -2295,13 +2299,83 @@ async function boot() {
     sound: (k) => { if (k === 'tick') audio.tick(); else audio.radio() },
     onEnd: (completed) => { if (completed) objectives.taught() },
   })
-  keyGate = (e) => tour.gate(e)
+  keyGate = (e) => (tutorial ? tutorial.gate(e) : true) && tour.gate(e)
+  // (its state: the region taught and its tower, the GPS's way there from where it began, the lesson's Hank, teleports)
+  let tutHank = false, teleports = 0, tutRegion = -1
+  let tutTower: { name: string; x: number; z: number } | null = null
+  let tutWay: { pts: ArrayLike<number>; cum: number[] } | null = null
+  const tutFirst = () => {
+    const p = ride.pos
+    let best: (typeof regions.list)[number] | null = null, bd = Infinity
+    for (const r of regions.list) { if (regions.unlocked.has(r.id)) continue; const t = regions.towerAt(r), d = Math.hypot(t.x - p.x, t.z - p.z); if (d < bd) { bd = d; best = r } }
+    if (!best) { let d0 = Infinity; for (const r of regions.list) { const t = regions.towerAt(r), d = Math.hypot(t.x - p.x, t.z - p.z); if (d < d0) { d0 = d; best = r } } }
+    const l = best ? world.landmarks.list.find((q) => q.id === best!.tower) : undefined
+    if (!best || !l) return false
+    const f = ladderFoot(l)
+    tutRegion = best.id
+    tutTower = { name: l.name, x: f.x, z: f.z }
+    const r = RoadGraph.of(world.map.meta).route(p.x, p.z, f.x, f.z, world.map)
+    const cum = [0]
+    for (let i = 2; i < r.pts.length; i += 2) cum.push(cum[cum.length - 1] + Math.hypot(r.pts[i] - r.pts[i - 2], r.pts[i + 1] - r.pts[i - 1]))
+    tutWay = r.pts.length >= 4 ? { pts: r.pts, cum } : null
+    return true
+  }
+  tutorial = new Tutorial({
+    touch: isMobileDevice(),
+    paused: () => !!pause,
+    busy: () => !!garage || !!film || behindTitle || howTo.isOpen || questLog.isOpen,
+    mapOpen: () => mapView.isOpen,
+    wheelOpen: () => document.body.classList.contains('oth-wheel-open'),
+    speed: () => Math.abs(ride.sim?.speed ?? 0),
+    car: () => ({ x: car.pos.x, z: car.pos.z }),
+    onFoot: () => onFoot,
+    me: () => ({ x: hero.pos.x, z: hero.pos.z }),
+    moved: () => chase.moved,
+    crateNear: () => !!crates?.near,
+    cratesOpened: () => crates?.startersOpened ?? 0,
+    hank: () => hank.state,
+    hankEta: () => hank.eta,
+    winch: () => ({ state: winch.state, len: winch.len, reel: winch.reel, on: winch.hooked?.kind ?? null }),
+    climb: () => (climb ? (climb.atTop ? 2 : 1) : 0),
+    unlocked: () => tutRegion >= 0 && regions.unlocked.has(tutRegion),
+    teleports: () => teleports,
+    tower: () => tutTower ?? { name: 'the tower', x: car.pos.x, z: car.pos.z },
+    along: (d) => {
+      const w = tutWay
+      if (!w) return { x: car.pos.x, z: car.pos.z }
+      let i = 1
+      while (i < w.cum.length - 1 && w.cum[i] < d) i++
+      const a = w.cum[i - 1], b = w.cum[i], k = b > a ? Math.min(1, Math.max(0, (d - a) / (b - a))) : 0
+      return { x: w.pts[2 * i - 2] + (w.pts[2 * i] - w.pts[2 * i - 2]) * k, z: w.pts[2 * i - 1] + (w.pts[2 * i + 1] - w.pts[2 * i - 1]) * k }
+    },
+    tree: (x, z, r) => {
+      const tr: number[] = [], rk: number[] = []
+      physics.near(x, z, r, tr, rk)
+      let best: { x: number; z: number } | null = null, bd = Infinity
+      for (let i = 0; i < tr.length; i += 2) { const d = Math.hypot(tr[i] - x, tr[i + 1] - z); if (d < bd && d <= r) { bd = d; best = { x: tr[i], z: tr[i + 1] } } }
+      return best
+    },
+    height: (x, z) => world.map.height(x, z),
+    crate: (x, z) => crates?.starter([[x, z, 50]]),
+    hold: (on) => holdCar('tutorial', on),
+    allowHank: (on) => { tutHank = on },
+    sound: (k) => { if (k === 'tick') audio.tick(); else if (k === 'radio') audio.radio(); else audio.chime() },
+    quest: () => objectives.flash(),
+    onEnd: (completed) => { tutHank = false; if (completed) objectives.finish() },
+  })
+  /** the tutorial's run: solo, the valley's world; false — not here (the tour instead) */
+  const startTutorial = (): boolean => {
+    if (coop || world.id !== 'valley' || !tutFirst()) return false
+    note.close(); tour.skip()
+    tutorial!.start()
+    return true
+  }
   // THE SOLO TIME RACE (SoloRace.ts): offered while we drive our own car in solo play, nothing else on (not the tour,
   // a menu, the map, the garage, a ladder, the plane); its place the GPS's waypoint while it runs — set over the
   // objective's or the player's own (it was accepted), given back after
   soloRace = new SoloRace({
     map: () => world.map, camera, scene, pos: () => ride.pos,
-    canOffer: () => !coop && !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !tour.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
+    canOffer: () => !coop && !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !tour.isOpen && !tutorial?.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
     live: () => !coop && !behindTitle,
     toast, chime: () => audio.chime(), tick: () => audio.tick(),
     say: (l) => { if (audio.announcer) audio.say(l); else if (/^[123]$/.test(l)) audio.tick(); else if (l !== 'hurry_up') audio.chime() },
@@ -2611,10 +2685,15 @@ async function boot() {
       // (the survey only once the region's note is done — Survey.ts; else its note, what's left on it)
       // (up it for a race: the deck is the finish — no word of notes then)
       if (coopEvents?.mine) { /* (the event's own card says what's next) */ }
+      // (CO-OP: THE HOST ALONE SURVEYS — 2026-12-15, the user: "in co-op if he is the host then he can do the unlocking
+      //  and all, else he can't — same as in Genshin": the map is the host's; a guest's climb is the view only)
+      else if (r && coop && !coop.session.closed && coop.session.host !== 0 && !hostMe() && !regions.unlocked.has(r.id)) toast(`Only the host can survey ${r.name} — F: climb down`, 4200)
+      // (the tutorial's first tower: surveyed at once — its lesson is the climb, not the notes)
+      else if (r && !regions.unlocked.has(r.id) && tutorial?.isOpen && r.id === tutRegion) { toast('Survey the land', 2200); c.survey() }
       else if (r && !regions.unlocked.has(r.id) && !survey.done(r.id)) { toast(`Your notes for ${r.name} aren't done yet — F: climb down`, 4200); note.show(survey.state(r.id)) }
       else if (r && !regions.unlocked.has(r.id)) { toast('Survey the land', 2200); c.survey() }
       // (mapped by us long since, but not by this crew: surveyed for them — they get the region, its reveal and its pay)
-      else if (r && coop && !coop.session.closed && !crewRegions.has(r.id)) { crewRegions.add(r.id); coop.session.unlock(0, r.id); audio.chime(); toast(`${r.name} surveyed for your crew — F: climb down`, 4500) }
+      else if (r && coop && !coop.session.closed && (hostMe() || coop.session.host === 0) && !crewRegions.has(r.id)) { crewRegions.add(r.id); coop.session.unlock(0, r.id); audio.chime(); toast(`${r.name} surveyed for your crew — F: climb down`, 4500) }
       else toast(`${r?.name ?? l.name} is mapped already — F: climb down`, 3500)
     }
     c.onSurvey = (stage) => { if (stage === 'up' && r) reveal3d(l, r) }
@@ -3169,6 +3248,7 @@ async function boot() {
     seatDriver()
     chase.frame(9, 1.6); chase.snap()
     toast('Teleported', 2000)
+    teleports++
     audio.chime()
     return null
   }
@@ -3524,7 +3604,7 @@ async function boot() {
     if (!hankMay()) { toast('Hank comes to your own car — be in it, or by it', 2800); return }
     const p = car.pos, g = nearestGarage(p.x, p.z)
     if (!g) { toast('No garage on this map — no Hank here', 2600); return }
-    if (g.d < HANK_FAR) {
+    if (g.d < HANK_FAR && !tutHank) {
       guide.set({ world: world.id, x: g.at.x, z: g.at.z, name: g.s.l.name }, ride.pos)
       toast(`${g.s.l.name} is ${Math.round(g.d / 10) * 10} m away — GPS set: drive into its yellow circle`, 3600)
       return
@@ -4097,8 +4177,8 @@ async function boot() {
         onRestart: () => { save(); requestContinue(true); location.reload() },
         onQuit: () => { save(); requestContinue(false); requestCoop(null); location.href = location.pathname },
         onHowTo: () => howTo.open(),
-        onTutorial: () => { setPaused(false); if (tour.isOpen) tour.skip(); else startTour() },
-        tutorialOn: () => tour.isOpen,
+        onTutorial: () => { setPaused(false); if (tutorial?.isOpen) tutorial.skip(); else if (tour.isOpen) tour.skip(); else if (!startTutorial()) startTour() },
+        tutorialOn: () => tour.isOpen || !!tutorial?.isOpen,
         // (the car chosen: swapped as the menu closes, behind a fade — 2026-11-28: built while the menu was open, a new car
         //  froze it ~600 ms)
         onVehicle: (r, carId) => { rideAfterMenu = { r, carId } },
@@ -4196,7 +4276,7 @@ async function boot() {
       { id: 'can', label: () => `Use petrol can (${journal.cans ?? 0})`, short: () => `Use can (${journal.cans ?? 0})`, icon: ICONS.can, run: useCan, show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && !canBusy && (journal.cans ?? 0) > 0 && car.fuel < 0.98 },
       { id: 'pumpgps', label: 'GPS: nearest petrol pump', short: 'GPS · pump', icon: ICONS.can, run: () => { const p = pumps.nearest(ride.pos.x, ride.pos.z); if (!p) return; guide.set({ world: world.id, x: p.p.x, z: p.p.z, name: p.p.name }, ride.pos); toast(`GPS set: ${p.p.name}, ${(p.d / 1000).toFixed(1)} km — stop in its yellow circle`, 3200) }, show: () => driving && !riding && !onFoot && !flying && !passenger && !cut && car.fuel < 0.35 && !pumpAt },
       // (CALL HANK — docs/PLAN_hank.md: no garage within HANK_FAR and the car hurt or low; nearer, the GPS to the garage)
-      { id: 'hank', label: () => (hank.state === 'coming' ? `Hank · ${Math.max(1, Math.round(hank.eta))} s — call off` : hank.active ? 'Send Hank home' : 'Call Hank'), short: () => (hank.state === 'coming' ? `Hank · ${Math.max(1, Math.round(hank.eta))} s` : hank.active ? 'Hank · home' : 'Call Hank'), icon: ICONS.repair, run: () => { if (hank.active) hank.dismiss(); else callHank() }, show: () => hank.active || (hankMay() && hankNeeded() && (nearestGarage(car.pos.x, car.pos.z)?.d ?? 0) >= HANK_FAR) },
+      { id: 'hank', label: () => (hank.state === 'coming' ? `Hank · ${Math.max(1, Math.round(hank.eta))} s — call off` : hank.active ? 'Send Hank home' : 'Call Hank'), short: () => (hank.state === 'coming' ? `Hank · ${Math.max(1, Math.round(hank.eta))} s` : hank.active ? 'Hank · home' : 'Call Hank'), icon: ICONS.repair, run: () => { if (hank.active) hank.dismiss(); else callHank() }, show: () => hank.active || (hankMay() && tutHank) || (hankMay() && hankNeeded() && (nearestGarage(car.pos.x, car.pos.z)?.d ?? 0) >= HANK_FAR) },
       { id: 'garagegps', label: 'GPS: nearest garage', short: 'GPS · garage', icon: ICONS.repair, run: callHank, show: () => !hank.active && hankMay() && !!car.damage && !car.damage.whole && (nearestGarage(car.pos.x, car.pos.z)?.d ?? Infinity) < HANK_FAR },
       // (THE PLANE mended at a strip's hangar — stopped in its yard; or R anywhere: towed in, the tow on top)
       { id: 'planefix', label: () => `Repair the Kestrel · ${plane.repairCost()} ◆`, short: () => `Repair · ${plane.repairCost()} ◆`, icon: ICONS.repair, run: () => plane.repair(), show: () => flying && !!plane.yard && plane.canLeave && plane.repairCost() > 0 },
@@ -4459,6 +4539,7 @@ async function boot() {
     // (what to do now — Objectives.ts: the line, the marker, the GPS; the notes' panel sliding away on its own)
     objectives.update(dt, behindTitle || !driving || !!camHold || !!pause || howTo.isOpen || questLog.isOpen || mapView.isOpen || (!!climb && !onFoot))
     tour.update(dt)
+    tutorial?.update(dt)
     note.update(dt)
     // (the map's fog made a slice a frame once the world's in — its first opening pays nothing: Regions.warm)
     if (!fogWarm && shadowReady && q.get('fogwarm') !== '0') fogWarm = regions.warm(3)
@@ -5211,7 +5292,7 @@ async function boot() {
         film = null
         camHold = null
         chase.hold(sp.orbit, sp.pitch, sp.dist)
-        if (tourDue()) { startTour(); firstSteps() }
+        if (tourDue() && !startTutorial()) { startTour(); firstSteps() }
         gameplayStart()
       },
     })
@@ -5477,7 +5558,7 @@ async function boot() {
     filmHeld = false
     loadingStop()
   } else {
-    if (tourDue()) { startTour(); firstSteps() }
+    if (tourDue() && !startTutorial()) { startTour(); firstSteps() }
     // (CrazyGames: the player's in control — the initial download is measured to here)
     loadingStop()
     gameplayStart()
@@ -5487,6 +5568,10 @@ async function boot() {
   // the shot harness
   ;(window as unknown as { __oth: unknown }).__oth = {
     get ready() { return shadowReady },
+    /** (tutorial.mjs) the tutorial: its step, its card, Hank's line; the tower it teaches */
+    get tutorial() { return tutorial?.step ?? null }, get tutTower() { return tutTower },
+    tutJump: (re: string) => tutorial?.jump(new RegExp(re, 'i')) ?? false,
+    get tutMark() { return tutorial?.lesson()?.target ?? null },
     /** (introshots.mjs, introcheck.mjs) the opening film: on, its clock, a second of it drawn (seek), held (pause) */
     intro: { get on() { return !!film }, get t() { return film?.t ?? -1 }, seek: (t: number) => film?.seek(t), set paused(v: boolean) { filmPaused = v },
       /** the film's own car while it is the one drawn (the drive home) — where it is */
