@@ -1,6 +1,6 @@
-// speedcheck.mjs — THE SPEED LIMITER IN THE GAME (speed.ts — 2026-12-14): the car on the flattest straight of the ways,
-// W held: the speed it tops out at against its limiter and what the dial shows (× 2.5); then with Shift (the boost), in
-// reverse (about half), with the engine and the gearbox upgraded (raised, ≤ 56, reached); and down the steepest road
+// speedcheck.mjs — THE SPEED LIMITER IN THE GAME (speed.ts — 2026-12-14): the car along an airstrip (flat, long, clear),
+// W held: the speed it tops out at against its limiter and what the dial shows (× 1.6); then with Shift (the boost), in
+// reverse (about half), with the engine and the gearbox upgraded (raised, ≤ 90, reached); and down the steepest road
 // with W held and off the knoll down its side — past the limiter by the slope, held from running away (the hold).
 // (No steering: each run ends when the way bends — the top is the mean of its five fastest samples.)
 //   node scripts/harness/speedcheck.mjs   (PORT=5200, CAR=<id>, TRACE=1 the speeds each second)
@@ -14,6 +14,8 @@ await p.goto(`${BASE}/?save=0&tier=low&hour=12&weather=clear&intro=0&tour=0&comp
 await p.waitForFunction(() => window.__oth?.ready, { timeout: 240000, polling: 300 })
 await sleep(3000)
 let fail = 0
+/** the dial's factor (speed.ts SPEEDO) */
+const DIAL = 1.6
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++ }
 // the flattest straight (≥ 320 m) and the steepest steady descent (≥ 200 m) of the ways
 const spots = await p.evaluate(() => {
@@ -40,6 +42,14 @@ const spots = await p.evaluate(() => {
   }
   return { flat, steep, car: o.car.id, limit: o.car.sim.speedLimit * 3.6 }
 })
+// THE FLAT RUNS ON AN AIRSTRIP (since the cars do 55–90 km/h: nothing steers here, and at 60 the flattest road's
+// verge stones are met within 40 m): end to end along the first strip, 30 m in from its ends
+{
+  const strip = await p.evaluate(async () => { const m = await import('/src/oth/Airstrips.ts'); return JSON.parse(JSON.stringify(m.STRIPS[0])) })
+  const h = (strip.heading * Math.PI) / 180, d = [-Math.sin(h), -Math.cos(h)], half = (strip.len ?? strip.length ?? 600) / 2 - 30
+  spots.road = spots.flat
+  spots.flat = { a: [strip.x - d[0] * half, strip.z - d[1] * half], e: [strip.x + d[0] * half, strip.z + d[1] * half], strip: strip.name ?? strip.id, len: half * 2 }
+}
 console.log('car', spots.car, 'limiter', spots.limit.toFixed(1), 'km/h; the flat', JSON.stringify(spots.flat), 'the descent', JSON.stringify(spots.steep))
 const place = (s) => p.evaluate((s) => { const o = window.__oth; if (o.fuel) o.fuel.level = 1; o.car.placeAt(s.a[0], s.a[1], Math.atan2(-(s.e[0] - s.a[0]), -(s.e[1] - s.a[1]))) }, s)
 const run = async (keys, secs) => {
@@ -58,12 +68,12 @@ const L = spots.limit
 const k = await run(['KeyW'], 9)
 console.log(`off the knoll, W held: ${k.ground.toFixed(1)} km/h at most on its wheels, of ${L.toFixed(1)} (${Math.round((k.ground / L - 1) * 100)} % over); ${k.max.toFixed(1)} falling off its crag`)
 ok(k.ground > L * 0.9 && k.ground < L * 1.25, `down the knoll's side the car is held (${k.ground.toFixed(1)} of ${L.toFixed(1)} on its wheels)`)
-await place(spots.flat); await sleep(2500)
+await place(spots.flat); await sleep(5000)
 const a = await run(['KeyW'], 22)
 console.log(`W on the flat: top ${a.settled.toFixed(1)}, max ${a.max.toFixed(1)}, the dial ${a.dial}`)
 ok(a.settled > L * 0.93 && a.max < L * 1.06, `held at its limiter (${a.settled.toFixed(1)} of ${L.toFixed(1)} km/h, max ${a.max.toFixed(1)})`)
-ok(Math.abs(a.dial - a.max * 2.5) < 4, `the dial shows × 2.5 (${a.dial} for ${a.max.toFixed(1)})`)
-await place(spots.flat); await sleep(2500)
+ok(Math.abs(a.dial - a.max * DIAL) < 4, `the dial shows × ${DIAL} (${a.dial} for ${a.max.toFixed(1)})`)
+await place(spots.flat); await sleep(5000)
 const bo = await run(['KeyW', 'ShiftLeft'], 18)
 console.log(`W + Shift: settled ${bo.settled.toFixed(1)}, max ${bo.max.toFixed(1)}`)
 ok(bo.max < L * 1.06, `the boost does not pass the limiter (max ${bo.max.toFixed(1)} of ${L.toFixed(1)})`)
@@ -71,18 +81,20 @@ ok(bo.max < L * 1.06, `the boost does not pass the limiter (max ${bo.max.toFixed
 await p.evaluate((s) => { const o = window.__oth; o.car.placeAt(s.e[0], s.e[1], Math.atan2(-(s.e[0] - s.a[0]), -(s.e[1] - s.a[1]))) }, spots.flat); await sleep(2500)
 const rv = await run(['KeyS'], 14)
 console.log(`S (reverse): settled ${rv.settled.toFixed(1)}, max ${rv.max.toFixed(1)}`)
-ok(rv.max < L * 0.5 * 1.15 && rv.max > L * 0.4, `reverse held near half (max ${rv.max.toFixed(1)} of ${(L / 2).toFixed(1)})`)
+const RV = Math.min(L / 2, 30)
+// (the heavy trucks' reverse gears top out first: the Powerline's at 13 km/h)
+ok(rv.max < RV * 1.15 && rv.max > 12, `reverse held near half, 30 km/h at most (max ${rv.max.toFixed(1)} of ${RV.toFixed(1)})`)
 // upgraded: engine 3 + gearbox 2
 const up = await p.evaluate(() => { const o = window.__oth; const id = o.car.id, was = o.car.upgradesOf; o.car.upgradesOf = (i) => (i === id ? { ...(was(i) ?? {}), engine: [3, 3], gearbox: [2, 2] } : was(i)); o.car.retune(); return o.car.sim.speedLimit * 3.6 })
-await place(spots.flat); await sleep(2500)
+await place(spots.flat); await sleep(5000)
 const u = await run(['KeyW'], 24)
 console.log(`upgraded (engine 3, gearbox 2): limiter ${up.toFixed(1)}, settled ${u.settled.toFixed(1)}, max ${u.max.toFixed(1)}, the dial ${u.dial}`)
-ok(up > L * 1.3 && up <= 56.01, `the upgrades raise the limiter (${L.toFixed(1)} → ${up.toFixed(1)}, ≤ 56)`)
+ok(up > L * 1.3 && up <= 90.01, `the upgrades raise the limiter (${L.toFixed(1)} → ${up.toFixed(1)}, ≤ 90)`)
 ok(u.settled > up * 0.9 && u.max < up * 1.06, `… and the car reaches it (${u.settled.toFixed(1)} of ${up.toFixed(1)})`)
 // down the steepest road, W held: past the limiter by the slope, held by it (speed.ts — never 25 % over on a road)
 await place(spots.steep); await sleep(2500)
 const d = await run(['KeyW'], 16)
-console.log(`down the steepest road (${spots.steep.drop.toFixed(0)} m in ${spots.steep.len.toFixed(0)} m), W held: max ${d.max.toFixed(1)} km/h of ${up.toFixed(1)} (the dial ${(d.max * 2.5).toFixed(0)})`)
+console.log(`down the steepest road (${spots.steep.drop.toFixed(0)} m in ${spots.steep.len.toFixed(0)} m), W held: max ${d.max.toFixed(1)} km/h of ${up.toFixed(1)} (the dial ${(d.max * DIAL).toFixed(0)})`)
 ok(d.ground < up * 1.25, `down the steepest road the car is held (max ${d.ground.toFixed(1)} of ${up.toFixed(1)}, ${Math.round((d.ground / up - 1) * 100)} % over)`)
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`)
 console.log(fail ? `${fail} FAILED` : 'ALL PASS')

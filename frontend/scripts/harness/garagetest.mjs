@@ -47,7 +47,7 @@ const pull = async (label) => {
   await sleep(4500)
   await p.keyboard.down('KeyW')
   const t0 = Date.now(); let t60 = 0, v = 0
-  while (Date.now() - t0 < 9000) { await sleep(100); v = await p.evaluate(() => window.__oth.car.speedKmh); if (!t60 && v >= 24) t60 = (Date.now() - t0) / 1000 } // (24 km/h: 60 on the speedometer — speed.ts)
+  while (Date.now() - t0 < 9000) { await sleep(100); v = await p.evaluate(() => window.__oth.car.speedKmh); if (!t60 && v >= 37.5) t60 = (Date.now() - t0) / 1000 } // (37.5 km/h: 60 on the speedometer — speed.ts)
   await p.keyboard.up('KeyW')
   await shot(`pull_${label.split(' ')[0]}`)
   console.log(`  ${label}: 0–60 km/h ${t60 ? t60.toFixed(2) + ' s' : '—'}, ${v.toFixed(0)} km/h after 9 s (from ${r.sx.toFixed(0)}, ${r.sz.toFixed(0)})`)

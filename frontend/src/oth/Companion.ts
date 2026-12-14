@@ -210,9 +210,9 @@ const INSET = 0.03
 const TAG_FAR = 900
 
 const NONE: readonly { x: number; z: number; heading: number; colour: string; name: string }[] = []
-/** his car's pace at most (m/s — 68 km/h): over the fastest car's limiter (56, speed.ts), to catch you up
+/** his car's pace at most (m/s — 101 km/h): over the fastest car's limiter (90, speed.ts), to catch you up
  *  (it was 45 / 60 m/s before the cars were held down, 2026-12-14) */
-const CAR_MAX = 19
+const CAR_MAX = 28
 
 export class Companion {
   readonly hero: Character

@@ -22,6 +22,7 @@ import WRECKER from '../src/gameplay/vehicle/wrecker.json'
 import { resolveSpec, type VehicleSpec } from '../src/gameplay/vehicle/drivetrain/spec'
 import { Surf, type SurfaceMix } from '../src/gameplay/vehicle/drivetrain/tyre'
 import { notFor, partDef, speedLimitKmh, upgradedSpec, type Part, type Upgrades } from '../src/gameplay/vehicle/upgrades'
+import { REVERSE_MAX } from '../src/gameplay/vehicle/speed'
 
 let failures = 0
 const check = (name: string, ok: boolean, detail = '') => {
@@ -175,22 +176,23 @@ function ladder(id: string, part: Part, what: string, measure: (u: Upgrades | un
 const t0 = Date.now()
 // THE SPEED LIMITER (speed.ts — 2026-12-14): every car floored on asphalt for 40 s, stock and with the engine and the
 // gearbox at their top: its speed within −6 … +2 % of its limiter, the upgraded one ≥ 15 % over the stock one, and
-// backing up for 15 s at about half of it (30–58 %: the E30 runs on a little past it, the Woodbox's reverse gear tops out first).
-// EVERY CAR ITS OWN (speed.ts): each stock limiter within 32 … 42 km/h and from its own sheet — no two cars the same but
-// where their top speed and weight class are (the G-wagen's two bodies on one sheet; the Forty and the Geländewagen, 155
-// km/h both); every level of the engine and of the gearbox raises it, by itself and on top of the other, never over 56.
+// backing up for 15 s at about half of it, 30 km/h at most (the E30 runs on a little past it; the heavy
+// trucks' reverse gears top out first — 13 km/h and up).
+// EVERY CAR ITS OWN (speed.ts): each stock limiter within 55 … 65 km/h and from its own sheet — no two cars the same but
+// the G-wagen's two bodies (one sheet); every level of the engine and of the gearbox raises it, by itself and on top of
+// the other, never over 90 — and no car is at the cap before its last level.
 if (!only || only.includes('limit')) {
   const all = Object.keys(SPECS), stock = all.map((id) => speedLimitKmh(SPECS[id as keyof typeof SPECS], undefined))
-  check('every stock limiter within 32 … 42 km/h', stock.every((v) => v >= 32 && v <= 42), stock.map((v) => v.toFixed(1)).join(' '))
-  check('the stock limiters span the range', Math.min(...stock) <= 32.5 && Math.max(...stock) >= 41.5, `${Math.min(...stock).toFixed(1)} … ${Math.max(...stock).toFixed(1)}`)
+  check('every stock limiter within 55 … 65 km/h', stock.every((v) => v >= 55 && v <= 65), stock.map((v) => v.toFixed(1)).join(' '))
+  check('the stock limiters span the range', Math.min(...stock) <= 55.5 && Math.max(...stock) >= 64.5, `${Math.min(...stock).toFixed(1)} … ${Math.max(...stock).toFixed(1)}`)
   const same = all.flatMap((a, i) => all.slice(i + 1).filter((b, j) => Math.abs(stock[i] - stock[i + 1 + j]) < 0.02).map((b) => `${a} = ${b}`))
-  check('each car its own limiter (two pairs share their figures)', same.length <= 2, same.join(', '))
+  check('each car its own limiter (but the two on one sheet)', same.length <= 1, same.join(', '))
   for (const id of all) {
     const spec = SPECS[id as keyof typeof SPECS], at = (e: number, g: number) => speedLimitKmh(spec, { engine: [e, e], gearbox: [g, g] } as Upgrades)
     const rows = [0, 1, 2].map((g) => [0, 1, 2, 3].map((e) => at(e, g)))
-    const up = (a: number, b: number) => b > a * 1.015 || (b === 56 && a <= 56)
-    const ok = rows.every((r) => r.every((v, e) => v <= 56 && (!e || up(r[e - 1], v)))) && [0, 1, 2, 3].every((e) => [1, 2].every((g) => up(rows[g - 1][e], rows[g][e])))
-    check(`${id}: every engine and gearbox level raises its limiter, never over 56`, ok, rows.map((r) => r.map((v) => v.toFixed(1)).join(' → ')).join(' | '))
+    const up = (a: number, b: number) => b > a * 1.015
+    const ok = rows.every((r) => r.every((v, e) => v <= 90 && (!e || up(r[e - 1], v)))) && [0, 1, 2, 3].every((e) => [1, 2].every((g) => up(rows[g - 1][e], rows[g][e])))
+    check(`${id}: every engine and gearbox level raises its limiter, never over 90`, ok, rows.map((r) => r.map((v) => v.toFixed(1)).join(' → ')).join(' | '))
   }
 }
 if (!only || only.includes('limit')) for (const id of ids) {
@@ -209,7 +211,8 @@ if (!only || only.includes('limit')) for (const id of ids) {
       run(p, c, 8, { footBrake: 1 })
       let back = 0
       run(p, c, 15, { throttle: -1 }, () => { back = Math.max(back, -c.speed * 3.6) })
-      check(`${id}: reverse held to half of its limiter`, back <= L * 0.58 && back > L * 0.3, `${back.toFixed(1)} km/h of ${(L / 2).toFixed(1)}`)
+      const Rv = Math.min(L / 2, REVERSE_MAX)
+      check(`${id}: reverse held to half of its limiter, never over ${REVERSE_MAX} km/h`, back <= Rv * 1.16 && back > 12, `${back.toFixed(1)} km/h of ${Rv.toFixed(1)}`) // (the Powerline's and the Woodbox's reverse gears top out at 13 and 16)
     }
     p.dispose()
   }
@@ -220,7 +223,7 @@ if (!only || only.includes('limit')) for (const id of ids) {
 // from running away — ours the limiter's own hold): every car, stock and with the engine and the gearbox at their top,
 // off a level pad down a long dirt slope — 20° with the gas floored for 25 s: past its limiter (≥ 3 % over) and settled
 // no more than 22 % over it, never 25 %, the hold steady; 30° with the pedals up after 5 s: never 35 % over; and
-// backing down the 20° with S held: never over 65 % of it (half + the hold's band).
+// backing down the 20° with S held: never 30 % over its reverse limit (half the limiter, 30 km/h at most).
 /** a level pad at the origin and a slope falling toward −Z from z = −4 (or, `back`, toward +Z from z = +4) */
 function hill(deg: number, back = false): PhysicsWorld {
   const p = new PhysicsWorld(R), g = p.world.createRigidBody(R.RigidBodyDesc.fixed()), s = back ? -1 : 1
@@ -263,7 +266,8 @@ if (!only || only.includes('hill')) for (const id of ids) {
     check(`${id}: ${tag} — pedals up down 30°: never 35 % over its limiter`, b.max <= L * 1.35 && b.fell > 60, `${b.max.toFixed(1)} km/h at most, ${b.fell.toFixed(0)} m down`)
     if (!u) {
       const r = down(20, -1, 20, true)
-      check(`${id}: backing down 20° with S held: never over 65 % of its limiter`, r.max <= L * 0.65 && r.fell > 20, `${r.max.toFixed(1)} km/h of ${(L / 2).toFixed(1)}, ${r.fell.toFixed(0)} m down`)
+      const Rv = Math.min(L / 2, REVERSE_MAX)
+      check(`${id}: backing down 20° with S held: never 30 % over its reverse limit`, r.max <= Rv * 1.3 && r.fell > 20, `${r.max.toFixed(1)} km/h of ${Rv.toFixed(1)}, ${r.fell.toFixed(0)} m down`)
     }
     if (process.env.VERBOSE) console.log(`      ${id.padEnd(12)} ${tag.padEnd(20)} limiter ${L.toFixed(1)}: 20° gas ${a.max.toFixed(1)} max, ${a.end.toFixed(1)} held, brake ${a.bm.toFixed(2)} ± ${a.bsd.toFixed(3)}; 30° coast ${b.max.toFixed(1)} max, ${b.end.toFixed(1)} held, brake ${b.bm.toFixed(2)}`)
   }

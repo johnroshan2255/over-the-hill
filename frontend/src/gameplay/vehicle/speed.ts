@@ -10,8 +10,7 @@
  *
  * Ours the same way, a little quicker for a far bigger map: a LIMITER on every car (VehicleSim `speedLimit` — the
  * throttle eased off over the last 8 % below it; reverse at half of it), its STOCK speed from the car's own sheet
- * (its real top speed — 95 … 235 km/h → 32 … 42 — less 1 km/h a tonne over 2 t: no two sheets the same speed but
- * where their figures are), the ENGINE's three stages × 1.10,
+ * (its real top speed read across the range, less for its weight — `stockLimitKmh`), the ENGINE's three stages × 1.10,
  * 1.20, 1.33 and the GEARBOX's × 1.02 … 1.05 on it (upgrades.ts `speedLimitKmh`), never over CAP. The car itself is the
  * same simulation, its power and gears its own: only how fast it may go is held.
  *
@@ -23,16 +22,29 @@
  * — a 10° road ~8 % over, 20° ~15 %, 30° ~25 %), gas or no gas, forward and backing; where the tyres can't hold (ice,
  * a wet clay bank) it slides as it would. Not in the air, not on a tow.
  *
- * THE SPEEDOMETER shows SPEEDO × the real speed (the HUD's number, the cockpit's needle, the garage's figures): a car
- * at its 40 km/h reads 100.
+ * THE SPEEDOMETER shows SPEEDO × the real speed (the HUD's number, the cockpit's needle, the garage's figures): the
+ * start's car at its stock 62 km/h reads 100.
+ *
+ * QUICKER AGAIN (2026-12-14, night — the user, after driving it: "still the speed feels slow make 60 -90, differs for
+ * other cars, max low 55 max high 90 … make sure upgrade works accordingly … don't have same speed setting for all
+ * cars"): the slowest car's stock limiter 55 km/h, the fastest fully upgraded 90 — stock 55 … 65, each car's own (its
+ * real top speed read across three points, so the thirteen 4×4s between 125 and 165 km/h are told apart; less 1 km/h
+ * a tonne over the lightest's 1.2 t), the engine's and the gearbox's levels on it as before (× 1.38 at their top: 76 …
+ * 90, no car at the cap before its last level). The dial × 1.6 (was × 2.5): what it reads at a car's limiter is what
+ * it read before — the start's car ~100 stock, ~136 upgraded. Reverse at half the limiter, never over 30 km/h.
  */
-export const SPEEDO = 2.5
+export const SPEEDO = 1.6
 /** the stock limiter's range (km/h, real) and the most any car may be upgraded to */
-export const STOCK_LO = 32
-export const STOCK_HI = 42
-export const CAP = 56
-/** the real top speeds (km/h) the stock range is read across: the slowest sheet's (the Powerline, ~100) … the E30's */
-const TOP_LO = 95, TOP_HI = 235
+export const STOCK_LO = 55
+export const STOCK_HI = 65
+export const CAP = 90
+/** backing: half the limiter, never over this (km/h) */
+export const REVERSE_MAX = 30
+/** the real top speeds (km/h) the stock range is read across, and how far up it each stands (0 … 1): the slowest
+ *  sheet's (the Powerline, ~100, heavy) … the 4×4s' upper end … the E30's — two slopes, the 4×4s given most of it */
+const TOPS: [number, number][] = [[89, 0], [170, 0.85], [235, 1]]
+/** less for its weight: km/h a tonne over the lightest car's */
+const KG_FROM = 1200, KMH_A_TONNE = 1
 /** past the limiter the car is HELD BACK (the brakes' share, 0 … 1): from this × the limit, full at this × — the
  *  steeper the slope the further past it runs, never away */
 export const HOLD_FROM = 1.02
@@ -43,8 +55,10 @@ export const GEARBOX_LIMIT = [1, 1.02, 1.04]
 
 /** A car's stock limiter (km/h, real) from its real top speed (km/h — the sheet's published figure) and weight (kg). */
 export function stockLimitKmh(realTop: number | undefined, kg: number | undefined): number {
-  const t = realTop ?? 150
-  const v = STOCK_LO + ((t - TOP_LO) / (TOP_HI - TOP_LO)) * (STOCK_HI - STOCK_LO) - Math.max(0, ((kg ?? 1800) - 2000) / 1000)
+  const t = Math.max(TOPS[0][0], Math.min(TOPS[TOPS.length - 1][0], realTop ?? 150))
+  let k = 0
+  for (let i = 1; i < TOPS.length; i++) if (t >= TOPS[i - 1][0]) k = TOPS[i - 1][1] + ((t - TOPS[i - 1][0]) / (TOPS[i][0] - TOPS[i - 1][0])) * (TOPS[i][1] - TOPS[i - 1][1])
+  const v = STOCK_LO + k * (STOCK_HI - STOCK_LO) - (Math.max(0, (kg ?? 1800) - KG_FROM) / 1000) * KMH_A_TONNE
   return Math.max(STOCK_LO, Math.min(STOCK_HI, v))
 }
 

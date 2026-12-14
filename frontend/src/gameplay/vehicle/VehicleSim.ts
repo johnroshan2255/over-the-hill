@@ -3,7 +3,7 @@ import { group, Groups, type PhysicsWorld } from '../../physics/PhysicsWorld'
 import { Drivetrain, type ChassisIn, type DriverInput, type WheelIn } from './drivetrain/Drivetrain'
 import type { Resolved } from './drivetrain/spec'
 import { Surf, TYRE_KINDS, compound, gripFor, roughness, surfaceMix, type SurfaceMix, type TyreKindDef } from './drivetrain/tyre'
-import { HOLD_FROM, HOLD_FULL } from './speed'
+import { HOLD_FROM, HOLD_FULL, REVERSE_MAX } from './speed'
 
 /**
  * VEHICLE SIMULATION (no rendering — tested in Node, tests/vehicle.test.ts). Both vehicles are real Rapier
@@ -1080,7 +1080,7 @@ export class TruckSim extends VehicleBase {
    * the contact points; aero drag at the COM.
    */
   /** The throttle as the limiter lets it through at forward speed `v` (m/s): eased to nothing over the last 8 % below
-   *  the limit (Over the Hill's limiter cuts the throttle there); in reverse to about half of it. Judged on the speed
+   *  the limit (Over the Hill's limiter cuts the throttle there); in reverse to about half of it, never over 30 km/h. Judged on the speed
    *  a third of a second ahead at the pace it is gaining: the engine's spin and the pedal's lag carry a car on past
    *  the cut (a backing E30: 16 km/h held, 21 reached — upfeel.test.ts). Gas against the way it rolls (a brake, or the
    *  change of way) untouched. And DOWN A HILL: past the limit `govBrake` holds the car back through its wheels. */
@@ -1096,10 +1096,10 @@ export class TruckSim extends VehicleBase {
     const band = Math.max(0.6, L * 0.08)
     // HELD DOWN A HILL (speed.ts): past the limiter — forward, or backing past half of it — the brakes eased on, by
     // how far over it is and how fast it is still gaining (a quarter of a second ahead: the pedal's own lag)
-    const lim = v >= 0 ? L : L * 0.5, over = Math.abs(v) + Math.max(0, Math.min(12, v >= 0 ? gain : -gain)) * 0.25
+    const back = Math.min(L * 0.5, REVERSE_MAX / 3.6), lim = v >= 0 ? L : back, over = Math.abs(v) + Math.max(0, Math.min(12, v >= 0 ? gain : -gain)) * 0.25
     if (over > lim * HOLD_FROM) this.govBrake = Math.min(1, (over - lim * HOLD_FROM) / (lim * (HOLD_FULL - HOLD_FROM)))
     if (thr > 0 && v > 0) return thr * Math.max(0, Math.min(1, (L - Math.max(v, ahead)) / band))
-    if (thr < 0 && v < 0) return thr * Math.max(0, Math.min(1, (L * 0.5 + Math.min(v, ahead)) / band))
+    if (thr < 0 && v < 0) return thr * Math.max(0, Math.min(1, (back + Math.min(v, ahead)) / band))
     return thr
   }
   private afterReal(dt: number): void {

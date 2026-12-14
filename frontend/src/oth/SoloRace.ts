@@ -51,9 +51,10 @@ const COUNTDOWNS = [25, 50, 90, 180, 300]
 const WITHIN = 0.2
 /** never more than 5 minutes on the clock */
 const MAX_LIMIT = 300
-/** the GPS's estimate → the time allowed: × this + this (s), to the next 5 s — × 1.5: the GPS reckons the tracks at
- *  40 km/h, the cars are held to 32–56, down a hill too (speed.ts; × 1.8 while they were held to 24–48) */
-const SLACK_K = 1.15 * 1.5
+/** the GPS's estimate → the time allowed: × this + this (s), to the next 5 s — the GPS reckons the tracks at 40 km/h,
+ *  the cars do 55–90 (speed.ts): × 1.35 — at the old × 1.15 the harness's driver made it with 6 s in hand (× 1.8 and
+ *  × 1.5 on it while the cars were held to 24–48 and 32–56, 2026-12-14) */
+const SLACK_K = 1.35
 /** finishes tried for one offer (one route planned a frame) */
 const TRIES = 10
 /** a road point's name: the nearest place within this (m), else "a checkpoint" */

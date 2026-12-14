@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §0000000000000000000 below (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §00000000000000000000 below (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,43 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 00000000000000000000 · THE CARS AT 55–90 KM/H (2026-12-14, night, on the Mac)
+
+The user, after driving the 32–56: **"i drive around and still the speed feels slow make 60 -90, differs for other
+cars, max low 55 max high 90. make sure upgrade works accordingly. do it for all cars, dont have same speed setting for
+all cars"** — read as: the lowest top speed (the slowest car, stock) 55 km/h, the highest (the fastest, fully upgraded)
+90, real speeds.
+
+- **The range** (`gameplay/vehicle/speed.ts`): stock **55 … 65 km/h**, the cap **90**. Each car's own from its sheet
+  (`stockLimitKmh`): its real top speed read across three points (89 → 0, 170 → 0.85, 235 → 1 of the range — the
+  thirteen 4×4s between 125 and 165 km/h spread over 4 km/h instead of 2), less 1 km/h a tonne over the lightest's
+  1.2 t. Powerline 55.0, Boar 55.9, Woodbox 56.5, Eighty-Eight 58.6, Wrecker 58.7, Lynx 59.2, Seventy 59.3, Steppe /
+  Guardian 59.5, Scoutling 60.4, Forty-Five 60.8, Geländewagen 61.2, Wagon 63 61.3, Forty 61.5, Sierra 61.7,
+  Grandwagon 61.9, Squarebody 62.0, Bronc and the G-wagen (its two bodies, one sheet) 62.6, Wayfarer 63.2, E30 65.0.
+- **The upgrades on it** as before — the engine × 1.10 / 1.20 / 1.33, the gearbox × 1.02 / 1.04: fully upgraded
+  **76.1 (Powerline) … 89.9 (E30)**, the G-wagen 86.6; no car reaches the cap before its last level, so every level
+  of both parts adds speed on every car.
+- **The dial × 1.6** (`SPEEDO`, was × 2.5): at a car's limiter it reads what it read before — the start's car ~100
+  stock, ~137 fully upgraded; the E30 104 → 143. (The user's numbers were taken as real speeds; an honest dial is
+  `SPEEDO = 1` — one number.) The garage's figures follow it (0–60 and the stop from 100 are the dial's).
+- **Reverse** at half the limiter, never over 30 km/h (`REVERSE_MAX`); the heavy trucks' reverse gears top out first
+  (the Powerline's at 13, the Woodbox's at 16 — their gearing, as before).
+- **Down a hill** as built that afternoon, at the new speeds: 20° with the gas floored 8–18 % over and steady, 30°
+  with the pedals up 0–24 % (the G-wagen fully upgraded 102 km/h there).
+- **With it**: the solo race's clock × 1.35 on the GPS's estimate (`SoloRace.SLACK_K`; at the old × 1.15 the harness's
+  driver made it with 6 s in hand), the companion's car 28 m/s at most. The events' limits untouched (a careful drive
+  at 5 m/s: far more room now — they only cut off a player who has stopped) — NOTHING OF THE SERVER'S, no server deploy.
+- **Checked**: `npm run test:upfeel` (all 22 cars: every stock limiter in 55 … 65 and its own, every engine and gearbox
+  level raising it and none over 90, each car floored reaching its limiter stock and fully upgraded, reverse, the
+  hill, every part's levels still felt), `test:upgrades`, `test:drivetrain`, `tsc`. In the game, headless:
+  `speedcheck.mjs` — its flat runs moved to an AIRSTRIP (nothing steers there, and at 60 km/h the flattest road's verge
+  stones are met within 40 m) — the G-wagen 61.9 of 62.6 (the dial 99), 0 → 60 in ~5 s, the boost never past it,
+  reverse 29.5, fully upgraded 85.4 of 86.6 (the dial 137); `CAR=powerline` 54.2 → 74.9, `CAR=e30` 64.5 → 89.1;
+  `solorace.mjs`, `garagetest.mjs` (0–60 on the dial 2.38 s → 2.06 s with Stage 3) — all passing.
+- **Not done**: the whole map driven at these speeds (`drivetour.mjs`, `waytour.mjs` — the frame drops and the streaming
+  of the physics circle were last measured with the cars held to 24–48), co-op's harnesses (events' courses at the new
+  pace), a phone.
 
 ## 0000000000000000000 · THE ROTATE SCREEN (2026-12-14, evening, on the Mac)
 
