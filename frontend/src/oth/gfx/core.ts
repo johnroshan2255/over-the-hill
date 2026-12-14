@@ -57,6 +57,17 @@ export async function initGfx(canvas: HTMLCanvasElement, o: { api?: 'webgl2' | '
   // (one pipeline per description — scene.ts; ?pipedupe=0: PlayCanvas's own, the A/B)
   const wgpu = (device as unknown as { wgpu?: GPUDevice }).wgpu
   if (wgpu && urlParams().get('pipedupe') !== '0') installPipelineDedupe(wgpu)
+  // (A DRAW OF A DESTROYED MESH SKIPPED — 2026-12-14: one mesh instance left on a mesh whose buffers were freed threw in
+  //  the render — "reading 'impl'" — and the throw ended the whole frame's drawing: the picture held while the game ran
+  //  on, frame after frame, as long as it was there. One thing not drawn instead.)
+  {
+    const d = device as unknown as { draw: (p: { indexed?: boolean } | undefined, ib: unknown, ...r: unknown[]) => unknown; vertexBuffers: unknown[]; clearVertexBuffer(): void }
+    const draw = d.draw.bind(d)
+    d.draw = (p, ib, ...r) => {
+      if (p?.indexed && !ib) { if (r[3] ?? true) d.clearVertexBuffer(); return }
+      return draw(p, ib, ...r)
+    }
+  }
   // (REVERSED-Z — depth.ts: the float depth buffer, the clip range, the shaders' projection; ?revz=0 the standard depth)
   initDepth(device)
   const opts = new pc.AppOptions()

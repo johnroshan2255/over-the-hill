@@ -105,7 +105,7 @@ export function startReports(o: { tier: string; api: string; gpu: string; contex
     mem: nav.deviceMemory ?? 0, cores: nav.hardwareConcurrency ?? 0, tz, lang: navigator.language ?? '',
     build: (document.querySelector('script[type=module][src*="assets/"]') as HTMLScriptElement | null)?.src.match(/-([\w-]{6,})\.js/)?.[1] ?? 'dev',
   }
-  addEventListener('error', (e) => { errorCount++; if (errors.length < 3) errors.push(`${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno}`) })
+  addEventListener('error', (e) => { errorCount++; if (errors.length < 3) errors.push(`${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno}:${e.colno}`) })
   addEventListener('unhandledrejection', (e) => { errorCount++; if (errors.length < 3) errors.push(`promise: ${String((e.reason as Error)?.message ?? e.reason).slice(0, 180)}`) })
   // the browser's frames, while shown (a hidden tab's frames are not the game's)
   since = last = performance.now()

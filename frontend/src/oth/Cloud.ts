@@ -50,7 +50,7 @@ export class Cloud {
   private lz = 0
   private readonly px: [number, number, number, number] = [0, 0, 0, 0]
 
-  constructor(private readonly o: { map: () => MapData; atmos: Atmosphere; grass: () => { aloft: boolean } | null }) {}
+  constructor(private readonly o: { map: () => MapData; atmos: Atmosphere; grass: () => { aloft: boolean } | null; /** in the air — the plane flown or ridden, the parachute: the only time the layer forms */ air?: () => boolean }) {}
 
   /** After PassMist.update (the mist is the thicker of the two). */
   update(dt: number, cam: GFX.Vector3): void {
@@ -73,7 +73,9 @@ export class Cloud {
     // forms as you climb past ON_LO … ON_HI, clears as you come down
     // (and only well up over the ground under you too — 2026-12-10: a camera 45 m over a high ridge stood 150 m over
     //  the land's mean and flew in a white-out)
-    const kTo = this.agl < 12 ? 0 : GFX.MathUtils.smoothstep(cam.y - this.ref, ON_LO, ON_HI) * GFX.MathUtils.smoothstep(this.agl, 60, 120)
+    // (ONLY IN THE AIR — 2026-12-14, the user's video: a car's camera zoomed far out stood 150 m over the land and the
+    //  layer formed round IT: a brown veil over everything but a clear circle under the camera, round the car)
+    const kTo = this.agl < 12 || (this.o.air && !this.o.air()) ? 0 : GFX.MathUtils.smoothstep(cam.y - this.ref, ON_LO, ON_HI) * GFX.MathUtils.smoothstep(this.agl, 60, 120)
     this.k += (kTo - this.k) * Math.min(1, dt * (kTo > this.k ? 0.5 : 0.4))
     if (this.k < 0.002 && kTo === 0) this.k = 0
     u.uDeck.value.set(DENSITY * this.k, lo, hi, 0)

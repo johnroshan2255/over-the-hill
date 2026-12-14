@@ -747,7 +747,10 @@ function warmBegin(): void {
   // (WebGL2's parallel link: a warm draw whose program is still linking is kept — drawn again next frame, skipped till
   //  it's ready; 300 frames at most, then the real draw finishes it)
   const keep: pc.MeshInstance[] = [], drop: pc.MeshInstance[] = []
-  for (const mi of warmMis) (parallelOk && linking(mi) && (warmAge.get(mi) ?? 0) < 300 ? keep : drop).push(mi)
+  // (and never one whose mesh is gone — 2026-12-14, the user's video: a thing's geometry disposed while its warm draw
+  //  waited for the link drew a destroyed mesh — PlayCanvas's "reading 'impl'" thrown in the render, every frame for
+  //  the 300, the picture held 2 s while the game ran on: "the camera got stuck")
+  for (const mi of warmMis) (parallelOk && mi.mesh?.vertexBuffer && linking(mi) && (warmAge.get(mi) ?? 0) < 300 ? keep : drop).push(mi)
   for (const mi of keep) warmAge.set(mi, (warmAge.get(mi) ?? 0) + 1)
   if (drop.length) { warmLayerOf().removeMeshInstances(drop); for (const mi of drop) mi.destroy() }
   warmMis = keep

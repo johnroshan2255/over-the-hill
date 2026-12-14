@@ -3826,7 +3826,7 @@ async function boot() {
   // THE CLOUD ON THE PASS (PassMist.ts): thickening up the Great Cliff's ledge road, thickest at its top
   const passMist = new PassMist({ world: () => world, atmos })
   // THE CLOUD DECK UNDER THE PLANE (Cloud.ts): high over the land, a deck of cloud under you; the grass not drawn up there
-  const cloud = new Cloud({ map: () => world.map, atmos, grass: () => world.grass })
+  const cloud = new Cloud({ map: () => world.map, atmos, grass: () => world.grass, air: () => flying || !!chute || (!!passenger && passengerHost()?.id === 'kestrel') })
 
   let baseDpr = Math.min(devicePixelRatio, num('maxdpr', tier.dpr)) * num('scale', 100) / 100 // (?maxdpr=: the pixel-ratio cap, cost tests)
   // (dprScale stays 1: the resolution is never lowered by the game — 2026-12-10, the user; the automatic step below
