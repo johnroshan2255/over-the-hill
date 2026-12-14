@@ -49,6 +49,12 @@ nice view areas, the speed reduced — check all working, check for any bugs and
   by any of this (nothing on the wire, no file the pipeline watches); it already runs the events' new time limits of
   §00000000000000 (`main` at ac4dfbc, run 49157677631). The client's deploy is the box's test site only
   (`npx vite build`, dist/ → /srv/beyondtheridge/web).
+- **Committed 1cefd41, pushed** (`outland-handbaked` and `main` — no server build: nothing it watches changed) **and
+  the client DEPLOYED** to the box's test site: the build copied beside the live one (`web.new`, 304 files), swapped
+  in, the one before kept as `web.old` (the rollback). Checked from here in headless Chrome: the title in 15 s, PLAY
+  into the game, a short drive, `hulls.worker` and `rest.glb` fetched, no page errors (the one 404 the old optional
+  `engine/bank/cars.json`). The benches themselves not sat on there (the production build has no `__oth` to go to
+  one by) — by hand.
 
 ## 0000000000000000 · THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM AGAIN (2026-12-14, 02:00–08:00)
 
