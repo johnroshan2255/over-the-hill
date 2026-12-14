@@ -11,6 +11,9 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
 
 ## 00000000000000000000000 · §0000000000000000000000's LEFT LIST: ON THE BOX, THE CARD CLEAR OF GET OUT (2026-12-14, evening, on the Windows laptop)
 
+- **THE PICTURE HELD 2 s ("camera got stuck") — FIXED, 13b02c7, on the box (`index-DSaWXh2p.js`)**: the user's session logged 10 415 × PlayCanvas `reading 'impl'` (gfx:443). A geometry disposed while its WebGL2 warm draw waited for the link (`warmBegin` keeps it ≤ 300 frames) drew a destroyed mesh; the throw ended each frame's drawing — 2.04 / 2.17 s stills in the video at 143 fps. `warmBegin` drops one whose mesh is gone; the device skips an indexed draw with no index buffer (`core.ts`). `warmdispose.mjs` reproduces it (before: the error; after: 0, WebGL2 and WebGPU). The report now sends the error's column.
+- **"A circle in front" over the wetland — FIXED, same commit**: a car's camera far up (agl > 60 m) formed the PLANE'S cloud layer round it — a veil over the land with a clear circle under the camera. `Cloud` forms only flying, on the parachute or riding in the plane (`air`). Checked: a car's camera 150 m up, cover 0.78 → 0.
+
 The user: "check the latest commit and continue using the rest .md"; then "make it fast".
 
 - **THE BRAKE "GOES A LOT FORWARD, THEN BRAKES"** (the user, later). S on its own was fine: 80 on the dial (50 km/h real)
