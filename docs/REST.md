@@ -13,6 +13,15 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
 
 The user: "check the latest commit and continue using the rest .md"; then "make it fast".
 
+- **THE BRAKE "GOES A LOT FORWARD, THEN BRAKES"** (the user, later). S on its own was fine: 80 on the dial (50 km/h real)
+  stopped in 12.9–13.9 m, 1.75–1.94 s, about 0.8 g (`brakecheck.mjs`, new: a straight road, W to SPEED, then S; KEY=touch
+  presses the BRAKE pad, KEY=both keeps W held). The phone's pads had two faults. (1) GAS still held as BRAKE went down
+  summed to NOTHING (`w = gas − brake`): the car coasted until the gas let go. Now, while moving, the brake wins
+  (`Vehicle.ts`; at a stand both cancel as before): W + S from 50 stops in 13.3 m. (2) A thumb slid from GAS onto
+  BRAKE stayed GAS (a touch is held by the button it began on). Now each pad lets go of the touch and presses on
+  `pointerenter` with the finger down (`main.ts` pads). On an emulated phone: GAS 1 → slid → BRAKE 1, GAS 0 → lifted
+  → both 0. Deployed to the box.
+
 - **`prodcheck.mjs` works on a production build again.** A plain `vite build` ignores URL parameters and has no
   `window.__oth`. The harness now tells the two builds apart by `?play=1`: with the tools, the game goes straight into
   play; a plain build shows the title. On a PLAIN build it presses PLAY, waits on `oth:shown`, drives 5 s and lists any

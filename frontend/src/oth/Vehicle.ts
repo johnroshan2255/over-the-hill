@@ -732,7 +732,12 @@ export class Vehicle {
     this.shoveApply()
     this.crashWatch(dt)
     const up = k.has('KeyW') || k.has('ArrowUp'), down = k.has('KeyS') || k.has('ArrowDown')
-    const w = (up ? 1 : 0) - (down ? 1 : 0) + this.touch.gas - this.touch.brake
+    let w = (up ? 1 : 0) - (down ? 1 : 0) + this.touch.gas - this.touch.brake
+    // (THE BRAKE WINS — 2026-12-14, the user: "when I click brake the car goes a lot forward, then it brakes": on a
+    //  phone the GAS pad is often still held as BRAKE goes down, and gas + brake summed to nothing — the car COASTED
+    //  until the gas let go. Both held while moving: the brake, whichever way it rolls; at a stand both cancel as before)
+    const gasOn = up || this.touch.gas > 0, brakeOn = down || this.touch.brake > 0
+    if (gasOn && brakeOn && Math.abs(this.sim.speed) > 1) w = this.sim.speed > 0 ? -1 : 1
     const ad = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + this.touch.right - this.touch.left
     // keys as a foot and hands (as the game does it): the gas squeezes on over 0.6 s, the brake over 0.3 s, the
     // wheel winds on over 0.45 s and centres in 0.15 s

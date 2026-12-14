@@ -5984,7 +5984,12 @@ function driveUi(car: Vehicle, ride: { readonly speedKmh: number; readonly speed
       if (b.dataset.key) { b.addEventListener('pointerdown', tap(b.dataset.key)); continue }
       const k = b.dataset.k as 'gas' | 'brake' | 'left' | 'right'
       const on = (v: number) => (e: Event) => { e.preventDefault(); car.touch[k] = v; hero.touch[k] = v; for (const bk of twos) bk.touch[k] = v }
-      b.addEventListener('pointerdown', on(1)); b.addEventListener('pointerup', on(0)); b.addEventListener('pointercancel', on(0)); b.addEventListener('pointerleave', on(0))
+      // (a THUMB SLID from one pad onto another presses the one it is on — 2026-12-14: a touch is held by the button it
+      //  began on, so a thumb slid from GAS onto BRAKE kept the gas down and never braked; let go of it, the pads
+      //  hear the finger come and go — pointerenter with it down presses)
+      b.addEventListener('pointerdown', (e) => { on(1)(e); if (b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId) })
+      b.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse' && e.buttons & 1) on(1)(e) })
+      b.addEventListener('pointerup', on(0)); b.addEventListener('pointercancel', on(0)); b.addEventListener('pointerleave', on(0))
     }
   }
   let actLabel: string | null = ''
