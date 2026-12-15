@@ -250,7 +250,8 @@ export class Tutorial {
     for (const el of [this.radio, this.doEl, this.spot, this.card]) el.classList.toggle('away', away)
     // (the wheel or the map open: they're what to look at — the words out of their way, the ring on its slice kept)
     const over = this.h.wheelOpen() || this.h.mapOpen()
-    this.radio.classList.toggle('over', over); this.doEl.classList.toggle('over', this.h.wheelOpen())
+    // (the map's MARK / TELEPORT choice up: the line off it — on a phone's small map it lay on the TELEPORT button)
+    this.radio.classList.toggle('over', over); this.doEl.classList.toggle('over', this.h.wheelOpen() || (this.h.mapOpen() && !!document.querySelector('.oth-map-pick')))
     // (the radio under the quest line, wherever the GPS's bar has pushed it — measured, twice a second; the top's
     //  middle is the game's own toasts')
     if (this.saying && (this.placeT -= dt) <= 0) {
@@ -400,8 +401,8 @@ export class Tutorial {
     }
     const regions: Card = {
       title: 'Regions & teleport',
-      art: col(k('Tower', 'hot'), 'Climb') + `<span class="oth-tut-arrow">➜</span>` + col(k('Fog lifts'), 'Its land on the map') + `<span class="oth-tut-arrow">➜</span>` + col(`<div style="display:flex;flex-direction:column;gap:3px">${k('◆ Mark')}${k('➜ Teleport', 'hot')}</div>`, T ? 'Tap the map' : 'Click the map'),
-      lines: ['Every tower you climb lifts the fog off its land: its places on the map, and ◆ for the survey.', `Anywhere you've unlocked, ${T ? 'tap' : 'click'} the map and choose <b>TELEPORT</b> — you and your car, there at once.`],
+      art: col(k('Tower', 'hot'), 'Climb') + `<span class="oth-tut-arrow">➜</span>` + col(k('Fog lifts'), 'Its land on the map') + `<span class="oth-tut-arrow">➜</span>` + col(`<div style="display:flex;flex-direction:column;gap:3px">${k('◆ Mark')}${k('➜ Teleport', 'hot')}</div>`, T ? 'Tap its tower on the map' : 'Click its tower on the map'),
+      lines: ['Every tower you climb lifts the fog off its land: its places on the map, and ◆ for the survey.', `A tower you've climbed turns amber on the map: ${T ? 'tap' : 'click'} it and choose <b>TELEPORT</b> — you and your car, at that tower at once.`],
     }
     const steps: Step[] = [
       { hank: `Morning, ranger! Hank here — I keep this valley's cars going. ${tw.name} is up the road; let's get you ready for it.` },
@@ -430,7 +431,7 @@ export class Tutorial {
       { hank: 'There she goes — the fog\'s off. That\'s your land now.', card: regions },
       { task: { text: 'Climb down', keys: T ? [] : ['F'], say: T ? 'Tap the button' : 'F — climb down', spot: '.oth-door', done: () => H.climb() === 0 } },
       { task: { text: 'Open the map', keys: T ? [] : ['Tab'], say: T ? 'Tap the minimap' : 'Tab — the map', spot: '.oth-radar', spotPc: '.oth-radar', dim: true, done: () => H.mapOpen() } },
-      { task: { text: 'Teleport', sub: T ? 'Tap the cleared land — TELEPORT' : 'Click the cleared land — TELEPORT', say: T ? 'Tap the cleared land → TELEPORT' : 'Click the cleared land → TELEPORT', start: () => { this.mark = H.teleports() }, done: () => H.teleports() > this.mark, nudge: [30, T ? 'Tap anywhere the fog is off, then TELEPORT.' : 'Click anywhere the fog is off, then TELEPORT.'] } },
+      { task: { text: 'Teleport', sub: T ? `Tap ${tw.name}'s amber tower — TELEPORT` : `Click ${tw.name}'s amber tower — TELEPORT`, say: T ? 'Tap the amber tower → TELEPORT' : 'Click the amber tower → TELEPORT', start: () => { this.mark = H.teleports() }, done: () => H.teleports() > this.mark, nudge: [30, T ? `Tap the amber tower on the map — ${tw.name} — then TELEPORT. Pinch to zoom in.` : `Click the amber tower on the map — ${tw.name} — then TELEPORT. The wheel zooms in.`] } },
       { hank: "That's the job, ranger. Climb every tower, find every place — the whole country's out there. I'm on the wheel if you need me.", end: true },
     ]
     return steps.filter((s) => s.hank || s.card || s.task || s.end)

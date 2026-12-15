@@ -31,7 +31,7 @@ tower and it gets unlocked … do it like Genshin Impact, how they teach … mak
   near a garage for the lesson, `tutHank`) → look round while he drives over → send him off (DONE / N) → aim the winch,
   hook the marked tree (one UP the road: Hank parks behind), pull, unhook (a phone: the wheel's WINCH / WINCH IN /
   UNHOOK) → drive to Fork Lookout → get out → climb (its region SURVEYED AT ONCE for the lesson — no notes) → climb down →
-  open the map → teleport (`teleportTo` counts). A wait a player can't force gives up (Hank's coming 150 s, the look 45 s).
+  open the map → teleport (to the tower — `teleportTower` counts). A wait a player can't force gives up (Hank's coming 150 s, the look 45 s).
   Paused or in a menu, it all stands and steps aside (the gate lets the pause menu's keys through). The costs: no blur
   behind a card; the ring's pulse a pseudo-element's transform / opacity (compositor only).
   Checked: `scripts/harness/tutorial.mjs` (a new game played through with the keys and the mouse — `TOUCH=1` an emulated
@@ -50,6 +50,31 @@ tower and it gets unlocked … do it like Genshin Impact, how they teach … mak
   the ladder — `Objectives` `near`); the survey notes popping up at the tutorial's tower (not there during the lesson);
   "AT THE LADDER: F — CLIMB" left up while climbing (a CLIMBING step — back to the ladder's if he steps off,
   `Task.back`); the minimap's "Click" tag over the quest line (beside it now). `tutorial.mjs` PC 29/29, phone 29/29.
+
+- **TELEPORT TO THE TOWERS ONLY; THE MAP ZOOMED IN, ITS ICONS BIG (2026-12-15, later, on the Mac — NOT committed, NOT
+  on the box)** — the user, after playing the lesson: *"the map needs to be zoomed more, and the icons in it must be
+  easily clickable, now it's so small … the teleportation is wrong now, it must be only to the tower, not anywhere: once
+  a tower is unlocked you can teleport to that tower only … so to click a tower it must be big, that means it can be
+  zoomed a lot"*.
+  - **Teleport** (`main.ts teleportTower`, `MapView` `teleport(tower)`): only the tower of a region that shows unlocked
+    (co-op: the host's — the map is the host's). A click on it asks MARK / TELEPORT (its name over the two; the box
+    BESIDE the icon, never on it); open land and a locked tower only mark, as before 12-14. The car is set down beside
+    the tower — its ladder's side first, 9 m and more from its middle, dry, level, clear of trees and the others' cars
+    (8.7–9.4 m in the checks). Those towers are AMBER with a ring (`drawTeleport`), bigger than any other place, drawn
+    over every other mark but your own arrow. The lesson's card and its last step say so ("Click Fork Lookout's amber
+    tower"); its line steps off the choice box (it lay on TELEPORT on a phone).
+  - **The map** (`MapView.ts`): opens ON YOU, 2 km across the first time, then at the zoom you left (it was the valley's
+    box, 4 km, centred on its middle); zooms in to 100 m across (`ZOOM_IN` 50 — was 300 m), a PINCH on a phone (it had
+    + / − alone), the roads never thinner than 5 m of ground; Z: the whole country ⇄ 500 m round you. THE ICONS BY THE
+    SCREEN'S PIXELS (`markK`) — they were a share of the chart's size, so a phone's 309 px map drew a place 9 px across
+    with a 6 px click round it: now ~24 px there when it opens (a tower ~31, one to teleport to ~42), growing × 1.9 as
+    you zoom in, × 0.75 with the whole country in view; a click takes the NEAREST place within its disc or 16 px
+    (24 under a finger), a teleport tower first; far out on a small map only towers, garages and pumps are named.
+  - **Cost**: nothing in play — the map draws only while open (5 times a second; three passes over the places now).
+  - **Checked** (headless Chrome, the dev server): `scripts/harness/maptower.mjs` (new; `teleport.mjs` gone) PC 15/15,
+    phone (`TOUCH=1`, a real pinch through CDP) 15/15; `tutorial.mjs` (its last step now the tower; it launches Chrome
+    on the Mac too) PC 32/32, phone 32/32. NOT checked: two real players (the co-op suite not run — no wire change), a
+    real phone. Left: commit, the client on the box (nothing of the server's), the CrazyGames zip.
 
 ## 00000000000000000000000 · §0000000000000000000000's LEFT LIST: ON THE BOX, THE CARD CLEAR OF GET OUT (2026-12-14, evening, on the Windows laptop)
 

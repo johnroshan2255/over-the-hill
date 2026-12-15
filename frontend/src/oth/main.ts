@@ -1074,7 +1074,7 @@ async function boot() {
     chart.farGo = playStarted
     const o = { regions, world: w.id, lm: w.landmarks, meta: w.map.meta, chart, guide, camera, carPos: () => ride.pos, carHeading: () => ride.heading, myCamp: () => myCamp, perfMarks: () => (perf.on ? perf.marks : []), others, claims: () => coop?.claims.list ?? [],
       plane: planeMark,
-      teleport: (x: number, z: number) => teleportTo(x, z),
+      teleport: (l: Landmark) => teleportTower(l),
       flight: () => (flying ? { track: plane.track, path: guide.waypoint && guide.waypoint.world === world.id ? plane.wayTo(guide.waypoint.x, guide.waypoint.z) : null } : null) }
     const mapView = new MapView(o)
     return { chart, mapView, radar: q.get('radar') === '0' ? null : new Radar({ ...o, openMap: () => mapView.toggle(), onMinimize: () => setRadar(false), onRestore: () => setRadar(true) }) }
@@ -3214,28 +3214,43 @@ async function boot() {
     audio.chime()
   }
   callBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); callVehicle() })
-  /** TELEPORT (2026-12-14 — the user: "unlocking the map … will help you teleport: click the map, select the location, it
-   *  asks mark or teleport"; in co-op what the host unlocked too — the map shown is the host's: MapView asks only on
-   *  ground the fog is off): you, in your car, set down on dry, level-enough ground nearest the spot. Null: done. */
-  const teleportTo = (x: number, z: number): string | null => {
+  /** TELEPORT — TO A TOWER (2026-12-14: anywhere unlocked; 2026-12-15 — the user: "it must be only to the tower, not
+   *  anywhere: once a tower is unlocked you can teleport to that tower only"): the towers of the regions that show
+   *  unlocked are the map's teleport points (in co-op the host's — the map shown is the host's); you, in your car, set
+   *  down beside it — its ladder's side first, 9 m and more from its middle, on dry, level-enough ground clear of trees
+   *  and of the others' cars. Null: done. */
+  const teleportTower = (l: Landmark): string | null => {
+    const reg = regions.ofTower(l.id)
+    if (!reg || !regions.unlocked.has(reg.id)) return 'Climb this tower first'
     if (!car.sim || !car.model || cut || climb || garage || passenger || flying || chute || riding) return "Can't teleport right now"
     if (trailer?.hitched) return 'Unhitch the trailer first'
     if (winch.attached) return 'Unhook the winch first'
     if (wreckerRef?.lifting) return 'Let the lifted car down first'
     if (car.damage?.wrecked) return 'Your car is a burnt-out shell — call Hank'
-    const M = world.map, lim = M.play - 60
+    const M = world.map, lim = M.play - 60, half = car.half, rr = Math.hypot(half.x, half.z), h0 = car.sim.heading
     const dry = (px: number, pz: number) => {
       if (Math.abs(px) > lim || Math.abs(pz) > lim || M.waterAt(px, pz) !== null || M.drowned(px, pz)) return false
       const h = M.height(px, pz)
       return Math.abs(M.height(px + 3, pz) - h) < 1.3 && Math.abs(M.height(px - 3, pz) - h) < 1.3 && Math.abs(M.height(px, pz + 3) - h) < 1.3 && Math.abs(M.height(px, pz - 3) - h) < 1.3
     }
+    const others: Foot[] = [...(coop && !coop.session.closed ? coop.remotes.occupied() : [])]
+    const cc = companion?.car
+    if (cc?.root.visible && cc.model) others.push({ x: cc.root.position.x, z: cc.root.position.z, r: Math.hypot(cc.half.x, cc.half.z) })
+    if (plane.root.visible) others.push({ x: plane.root.position.x, z: plane.root.position.z, r: 7 })
+    const f = ladderFoot(l), a0 = Math.atan2(f.z - l.z, f.x - l.x)
     let at: { x: number; z: number } | null = null
-    for (const d of [0, 5, 10, 16, 24, 34, 46, 60, 80, 105, 135]) {
-      const n = d ? Math.max(8, Math.round(d * 0.8)) : 1
-      for (let k = 0; k < n && !at; k++) { const a = (k / n) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (dry(px, pz)) at = { x: px, z: pz } }
+    for (const d of [9, 11, 13.5, 16, 20, 25, 32, 40, 52, 66, 84, 105]) {
+      const n = Math.max(10, Math.round(d * 0.9))
+      for (let k = 0; k < n && !at; k++) {
+        // (the ladder's side first, then round both ways)
+        const j = k === 0 ? 0 : (k & 1 ? 1 : -1) * Math.ceil(k / 2), a = a0 + (j / n) * Math.PI * 2, px = l.x + Math.cos(a) * d, pz = l.z + Math.sin(a) * d
+        if (!dry(px, pz) || world.trees.nearestIndex(px, pz, rr + 0.3, 0) >= 0) continue
+        if (!others.every((o) => footGap({ x: px, z: pz, r: rr, h: h0, hx: half.x, hz: half.z }, o) >= 1)) continue
+        at = { x: px, z: pz }
+      }
       if (at) break
     }
-    if (!at) return 'No dry ground there — pick another spot'
+    if (!at) return 'No room by that tower right now'
     physics.follow(at.x, at.z)   // (the trees and rocks there made solid first: the clear spot is clear of them)
     const c = physics.clearSpot(at.x, at.z, car.sim.heading, car.half.x, car.half.z, 2)
     const spot = { x: c.x, z: c.z, heading: car.sim.heading }
@@ -5657,6 +5672,7 @@ async function boot() {
     eventPays,
     get camHeld() { return !!camHold },
     get mapOpen() { return mapView.isOpen },
+    mapAt: (x: number, z: number) => mapView.clientOf(x, z),
     get lastRepair() { return lastRepair },
     /** THE GARAGE (docs/GARAGE.md — scripts/harness/garagetest.mjs): where we are in one, its screen, out of it */
     get garage() { return garage ? { shop: garage.s.l.id, name: garage.s.l.name, driven: garage.driven, ui: garage.ui?.state ?? null, leaving: garage.leaving, drawn: scene.children.filter((o) => o.visible).length, focused: world.focused } : null },

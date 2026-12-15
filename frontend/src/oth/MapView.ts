@@ -17,8 +17,12 @@ import { urlParams } from '../devtools'
  * Tab (or the MAP button) opens the CHART (Chart.ts) with the tracks (rock-crawling routes dashed), the bridges, every
  * LANDMARK (its icon and name once discovered, a "?" until then), your camp and the car as an arrow. (The pass to
  * the desert and the desert's tab went with the desert, 2026-11-18.)
- *   click / tap   set the WAYPOINT there (on a place: that place); on the waypoint: clear it
- *   drag          move the chart · wheel, + / −: zoom (about the pointer) · Z: the whole map ⇄ 800 m round the car
+ *   click / tap   set the WAYPOINT there (on a place: that place); on the waypoint: clear it; on a TOWER whose region
+ *                 is unlocked: MARK or TELEPORT (the only places to teleport to — 2026-12-15)
+ *   drag          move the chart · wheel, pinch, + / −: zoom (about the pointer, in to 100 m across) · Z: the whole map
+ *                 ⇄ 500 m round you
+ * It opens ON YOU, zoomed in (2 km across the first time, then as you left it); the places' icons are sized in screen
+ * pixels — not by the chart's size: a phone's small map had them 9 px across — and grow as you zoom in.
  *   right-click, Delete: clear the waypoint · Tab / Esc: close
  * The ROUTE (Nav.ts: the fastest way, along the tracks) is drawn violet, off-road legs dashed; the foot says how far and
  * The COMPASS (always on, top centre): the heading's letters and ticks, the landmarks ahead (within 2.5 km, ±80°) — a
@@ -47,9 +51,11 @@ export interface MapViewOptions {
   /** FLYING (Plane.ts — PLANE.md §6): the plane's track (x, z pairs) and the GPS's way through the air — straight to the
    *  waypoint, onto a strip's centre line when it's a strip; null: not flying */
   flight?: () => { track: readonly number[]; path: readonly [number, number][] | null } | null
-  /** TELEPORT (2026-12-14 — the user: "if it's unlocked you can teleport there — click the map, it asks mark or teleport";
-   *  co-op: what the host unlocked, the map being the host's): there now — null when done, else why not */
-  teleport?: (x: number, z: number) => string | null
+  /** TELEPORT (2026-12-14; TO THE TOWERS ONLY since 2026-12-15 — the user: "it must be only to the tower, not anywhere:
+   *  once a tower is unlocked you can teleport to that tower only"): a click on the tower of a region that shows
+   *  unlocked (co-op: the host's, the map being the host's) asks MARK or TELEPORT — there now: null when done, else
+   *  why not */
+  teleport?: (tower: Landmark) => string | null
   /** YOUR PLANE where it stands (not while you fly it — then you're the arrow): marked over the fog */
   plane?: () => { x: number; z: number; heading: number } | null
 }
@@ -71,6 +77,24 @@ function drawFlight(g: CanvasRenderingContext2D, track: readonly number[], path:
     g.stroke()
   }
   g.restore()
+}
+
+/** HOW FAR IN the map zooms (the view's half width, m — 150 until 2026-12-15: "to click a tower it must be big, that
+ *  means it can be zoomed a lot"), and what it opens at the first time */
+const ZOOM_IN = 50, OPEN_V = 1000
+const TP = '#f5a623'
+/** A TOWER YOU CAN TELEPORT TO: the game's amber, a ring round it — told from every other place at a glance. */
+function drawTeleport(g: CanvasRenderingContext2D, x: number, y: number, k: number): void {
+  const r = 10.5 * k
+  g.strokeStyle = 'rgba(245,166,35,0.55)'; g.lineWidth = 2.2 * k
+  g.beginPath(); g.arc(x, y, r + 4.2 * k, 0, Math.PI * 2); g.stroke()
+  g.fillStyle = TP
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill()
+  g.strokeStyle = '#1a1208'; g.lineWidth = 1.8 * k; g.stroke()
+  g.fillStyle = '#1a1208'
+  g.font = `${Math.round(13 * k)}px system-ui`
+  g.textAlign = 'center'; g.textBaseline = 'middle'
+  g.fillText(ICON.tower, x, y + 0.5 * k)
 }
 
 /** (co-op) another player: where, which way, their colour, their name. */
@@ -161,7 +185,7 @@ export class MapView {
     foot.append(this.foot, this.clearBtn)
     const hint = document.createElement('div')
     hint.className = 'oth-map-hint'
-    hint.textContent = 'Click: mark (unlocked: mark or teleport) · drag: move · wheel / Z: zoom · right-click / Del: clear · Tab: close'
+    hint.textContent = 'Click: mark · an amber tower: teleport · drag: move · wheel / Z: zoom · right-click / Del: clear · Tab: close'
     this.root.append(bar, this.stack, foot, hint)
     document.body.appendChild(this.root)
     this.pointer(sig)
@@ -213,7 +237,7 @@ export class MapView {
     const V = this.view(this.tab)
     V.cx = x; V.cz = z; V.v = v
     this.clampView(this.tab)
-    if (!this.open) this.toggle()
+    if (!this.open) this.toggle(true)
     this.banner?.remove()
     const b = (this.banner = document.createElement('div'))
     b.className = 'oth-map-unlock'
@@ -224,9 +248,15 @@ export class MapView {
   }
   private banner: HTMLDivElement | null = null
 
-  toggle(): void {
+  /** `held`: opened on a view already set (a region burning open) — else ON YOU, at the zoom it was left at */
+  toggle(held = false): void {
     this.open = !this.open
     this.pick?.remove(); this.pick = null
+    if (this.open && !held) {
+      const V = this.view(this.tab), p = this.o.carPos()
+      V.cx = p.x; V.cz = p.z
+      this.clampView(this.tab)
+    }
     this.root.classList.toggle('on', this.open)
     // (the HUD under it hidden — index.html)
     document.body.classList.toggle('oth-map-open', this.open)
@@ -300,13 +330,13 @@ export class MapView {
 
   private view(id: WorldId): { cx: number; cz: number; v: number } {
     let v = this.views.get(id)
-    if (!v) this.views.set(id, (v = { cx: 0, cz: 0, v: this.half(id) }))
+    if (!v) this.views.set(id, (v = { cx: 0, cz: 0, v: Math.min(OPEN_V, this.half(id)) }))
     return v
   }
 
   private clampView(id: WorldId): void {
     const V = this.view(id), H = this.reach(id)
-    V.v = Math.max(150, Math.min(H, V.v))
+    V.v = Math.max(ZOOM_IN, Math.min(H, V.v))
     V.cx = Math.max(-H + V.v, Math.min(H - V.v, V.cx))
     V.cz = Math.max(-H + V.v, Math.min(H - V.v, V.cz))
   }
@@ -315,7 +345,7 @@ export class MapView {
   private zoomBy(k: number, px?: number, py?: number): void {
     const V = this.view(this.tab)
     const [wx, wz] = px === undefined ? [V.cx, V.cz] : this.unproject(px, py!)
-    const v = Math.max(150, Math.min(this.reach(this.tab), V.v * k)), f = v / V.v
+    const v = Math.max(ZOOM_IN, Math.min(this.reach(this.tab), V.v * k)), f = v / V.v
     V.cx = wx - (wx - V.cx) * f
     V.cz = wz - (wz - V.cz) * f
     V.v = v
@@ -323,16 +353,22 @@ export class MapView {
     this.draw()
   }
 
-  /** Z: the whole map ⇄ 800 m round the car. */
+  /** Z: the whole map ⇄ 500 m round you. */
   private zoomToggle(): void {
     const V = this.view(this.tab), H = this.reach(this.tab)
-    if (V.v > 900) {
+    if (V.v >= H * 0.98) {
       const p = this.o.carPos()
-      V.v = 800
+      V.v = 500
       V.cx = p.x; V.cz = p.z
     } else { V.v = H; V.cx = V.cz = 0 }
     this.clampView(this.tab)
     this.draw()
+  }
+
+  /** (the harnesses — `__oth.mapAt`) where a spot of the world is on the screen (client px), and the view's half width */
+  clientOf(x: number, z: number): { x: number; y: number; v: number } {
+    const V = this.view(this.tab), r = this.canvas.getBoundingClientRect()
+    return { x: r.left + ((x - V.cx + V.v) / (2 * V.v)) * r.width, y: r.top + ((z - V.cz + V.v) / (2 * V.v)) * r.height, v: V.v }
   }
 
   private unproject(px: number, py: number): [number, number] {
@@ -343,14 +379,30 @@ export class MapView {
   private pointer(sig: { signal: AbortSignal }): void {
     const c = this.canvas
     let down: { x: number; y: number; cx: number; cz: number; moved: boolean } | null = null
+    // (TWO FINGERS — 2026-12-15: a phone had the + / − buttons alone: the pinch zooms about its middle, and moves with it)
+    const pts = new Map<number, { x: number; y: number }>()
+    let pinch: { d: number; mx: number; my: number } | null = null
+    const two = () => { const [a, b] = [...pts.values()]; return { d: Math.max(8, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 } }
     const dpr = () => c.width / c.clientWidth
     c.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      c.setPointerCapture(e.pointerId)
+      if (pts.size === 2) { pinch = two(); if (down) down.moved = true; this.pick?.remove(); this.pick = null; return }
+      if (pts.size > 2) return
       const V = this.view(this.tab)
       down = { x: e.clientX, y: e.clientY, cx: V.cx, cz: V.cz, moved: false }
-      c.setPointerCapture(e.pointerId)
     }, sig)
     c.addEventListener('pointermove', (e) => {
+      const q = pts.get(e.pointerId)
+      if (q) { q.x = e.clientX; q.y = e.clientY }
+      if (pinch && pts.size >= 2) {
+        const n = two(), r = c.getBoundingClientRect(), V = this.view(this.tab), mpp = (2 * V.v) / c.clientWidth
+        V.cx -= (n.mx - pinch.mx) * mpp; V.cz -= (n.my - pinch.my) * mpp
+        this.zoomBy(pinch.d / n.d, (n.mx - r.left) * dpr(), (n.my - r.top) * dpr())
+        pinch = n
+        return
+      }
       if (!down) return
       const dx = e.clientX - down.x, dy = e.clientY - down.y
       if (!down.moved && Math.hypot(dx, dy) < 6) return
@@ -362,15 +414,25 @@ export class MapView {
       this.clampView(this.tab)
       this.draw()
     }, sig)
+    const lift = (e: PointerEvent): boolean => {
+      pts.delete(e.pointerId)
+      if (!pinch) return false
+      // (one finger left: it drags on from where it is — never a click)
+      pinch = null
+      const [rest] = [...pts.values()], V = this.view(this.tab)
+      down = rest ? { x: rest.x, y: rest.y, cx: V.cx, cz: V.cz, moved: true } : null
+      return true
+    }
     c.addEventListener('pointerup', (e) => {
+      if (lift(e)) return
       const d = down
-      down = null
+      if (!pts.size) down = null
       c.style.cursor = ''
-      if (!d || d.moved) return
+      if (!d || d.moved || pts.size) return
       const r = c.getBoundingClientRect()
       this.clickAt((e.clientX - r.left) * dpr(), (e.clientY - r.top) * dpr())
     }, sig)
-    c.addEventListener('pointercancel', () => { down = null }, sig)
+    c.addEventListener('pointercancel', (e) => { if (!lift(e) && !pts.size) down = null }, sig)
     c.addEventListener('wheel', (e) => {
       e.preventDefault()
       const r = c.getBoundingClientRect()
@@ -384,33 +446,74 @@ export class MapView {
     return { meta: this.o.meta, places: this.o.lm.list, found: this.o.lm.found }
   }
 
-  /** A click on the chart: on the waypoint → clear it; on a place → that; anywhere else → a waypoint there. */
+  /** THE MARKS' SIZE (canvas px a unit — a place's disc is 9 of them): by the SCREEN's pixels, not the chart's (it was
+   *  S / 640: on a phone held sideways, a 300 px map, a place was 9 px across and its click 6 px round it), bigger under
+   *  a finger, and GROWING AS THE MAP IS ZOOMED IN — by the pixels a metre gets: × 0.75 with the whole country on a
+   *  small map (600 places on it), × 1 at 0.15 px a metre, × 1.9 from 0.9 px a metre. `names`: the labels' — they grow
+   *  less (× 1.3 at most: a name twice the size ran off a phone's map). */
+  private markK(names = false): number {
+    const d = this.css ? this.canvas.width / this.css : 1
+    const u = Math.log(this.ppm() / 0.15), z = u >= 0 ? 1 + 0.9 * Math.min(1, u / Math.log(6)) : 1 - 0.25 * Math.min(1, -u / Math.log(5))
+    return d * (document.body.classList.contains('touch') ? 1.3 : 1.15) * (names ? Math.min(1.3, z) : z)
+  }
+  /** the screen's pixels a metre of ground gets */
+  private ppm(): number { return (this.css || 600) / (2 * this.view(this.tab).v) }
+  /** the tower of a region that shows unlocked: one to teleport to */
+  private teleports(l: Landmark): boolean {
+    const R = this.o.regions, r = this.o.teleport && R ? R.ofTower(l.id) : null
+    return !!r && R!.unlocked.has(r.id)
+  }
+  /** a place's size on the map, of markK's units (a small ruin smaller, a tower bigger — one to teleport to the biggest) */
+  private sizeOf(l: Landmark): number { return l.kind === 'warden' && !wardenBig(l) ? 0.72 : this.teleports(l) ? 1.5 : this.o.regions?.ofTower(l.id) ? 1.3 : 1 }
+
+  /** A click on the chart: on the waypoint → clear it; on a place → that (a tower to teleport to: MARK or TELEPORT);
+   *  anywhere else → a waypoint there. THE PLACE: the nearest whose disc — or the 16 px round it, 24 under a finger —
+   *  holds the click; a tower to teleport to wins over a ruin beside it. */
   private clickAt(px: number, py: number): void {
     if (this.pick) { this.pick.remove(); this.pick = null; return }   // (a click away from the choice: it goes)
     const s = this.shown()
-    const V = this.view(this.tab), S = this.canvas.width, k = S / 640
+    const V = this.view(this.tab), S = this.canvas.width, k = this.markK(), d = S / this.css
     const P = (x: number, z: number): [number, number] => [((x - V.cx + V.v) / (2 * V.v)) * S, ((z - V.cz + V.v) / (2 * V.v)) * S]
-    const hit = (x: number, z: number, r = 14) => { const [a, b] = P(x, z); return Math.hypot(a - px, b - py) < r * k }
     const w = this.o.guide.waypoint
-    if (w && w.world === this.tab && hit(w.x, w.z - 15 * k * ((2 * V.v) / S), 16)) { this.setWaypoint(null); return }
-    for (const l of s.places) if (onMap(l, s.found.has(l.id)) && !this.o.lm.hidden(l) && hit(l.x, l.z)) { this.setWaypoint({ world: this.tab, x: l.x, z: l.z, name: s.found.has(l.id) ? l.name : 'Unexplored place' }); return }
+    if (w && w.world === this.tab) { const [a, b] = P(w.x, w.z); if (Math.hypot(a - px, b - 15 * k - py) < 16 * k) { this.setWaypoint(null); return } }
+    const R = this.o.regions, reach = (document.body.classList.contains('touch') ? 24 : 16) * d
+    let best: Landmark | null = null, bs = 1
+    for (const l of s.places) {
+      const found = s.found.has(l.id) || !!R?.ofTower(l.id) || l.kind === 'shop' || l.kind === 'fuel'
+      if (!onMap(l, found) || this.o.lm.hidden(l)) continue
+      const [a, b] = P(l.x, l.z), tp = this.teleports(l)
+      const sc = Math.hypot(a - px, b - py) / Math.max(reach, 11 * k * this.sizeOf(l)) * (tp ? 0.6 : 1)
+      if (sc < bs) { bs = sc; best = l }
+    }
+    if (best) {
+      const found = s.found.has(best.id) || !!R?.ofTower(best.id) || best.kind === 'shop' || best.kind === 'fuel'
+      const wp = { world: this.tab, x: best.x, z: best.z, name: found ? best.name : 'Unexplored place' }
+      if (this.teleports(best)) this.ask(wp, best); else this.setWaypoint(wp)
+      return
+    }
     const [x, z] = this.unproject(px, py)
-    const wp = { world: this.tab, x, z, name: 'Waypoint' }
-    // (unlocked ground — the fog off it, as shown: in co-op the host's — MARK or TELEPORT)
-    if (this.o.teleport && this.o.regions?.open(x, z)) { this.ask(px, py, wp); return }
-    this.setWaypoint(wp)
+    this.setWaypoint({ world: this.tab, x, z, name: 'Waypoint' })
   }
-  /** MARK / TELEPORT by the click */
+  /** MARK / TELEPORT by a click on a tower you can teleport to */
   private pick: HTMLDivElement | null = null
-  private ask(px: number, py: number, wp: Waypoint): void {
+  private ask(wp: Waypoint, tower: Landmark): void {
     this.pick?.remove()
-    const d = Math.min(devicePixelRatio, 2), box = document.createElement('div')
+    const d = this.canvas.width / this.css, touch = document.body.classList.contains('touch'), box = document.createElement('div')
     box.className = 'oth-map-pick'
-    box.style.cssText = `position:absolute;z-index:5;left:${Math.min(px / d, this.css - 150)}px;top:${Math.min(py / d, this.css - 80)}px;display:flex;flex-direction:column;gap:2px;background:rgba(14,14,14,0.94);border-left:3px solid #f5a623;padding:4px;font:600 14px/1 'Oswald','Bebas Neue',sans-serif;text-transform:uppercase;letter-spacing:0.06em`
+    // (BESIDE the tower's icon, never on it: to its right, else its left, else over it, else under — a phone's map is 300 px)
+    const V = this.view(this.tab), tx = ((tower.x - V.cx + V.v) / (2 * V.v)) * this.css, ty = ((tower.z - V.cz + V.v) / (2 * V.v)) * this.css
+    const rad = (15 * this.markK() * this.sizeOf(tower)) / d + 6, bw = touch ? 178 : 168, bh = touch ? 122 : 100, C = this.css
+    const fit = (v: number, size: number) => Math.max(2, Math.min(C - size - 2, v))
+    const [bx, by] = tx + rad + bw <= C ? [tx + rad, fit(ty - bh / 2, bh)] : tx - rad - bw >= 0 ? [tx - rad - bw, fit(ty - bh / 2, bh)] : ty - rad - bh >= -12 || ty + rad + bh > C ? [fit(tx - bw / 2, bw), fit(ty - rad - bh, bh)] : [fit(tx - bw / 2, bw), ty + rad]
+    box.style.cssText = `position:absolute;z-index:5;left:${Math.round(bx)}px;top:${Math.round(by)}px;width:${bw - 8}px;display:flex;flex-direction:column;gap:2px;background:rgba(14,14,14,0.94);border-left:3px solid #f5a623;padding:4px;font:600 ${touch ? 16 : 14}px/1 'Oswald','Bebas Neue',sans-serif;text-transform:uppercase;letter-spacing:0.06em`
+    const head = document.createElement('div')
+    head.textContent = tower.name
+    head.style.cssText = 'padding:5px 10px 4px;color:#f5a623;font-size:12px;letter-spacing:0.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'
+    box.append(head)
     const btn = (t: string, fn: () => void) => {
       const b = document.createElement('button')
       b.textContent = t
-      b.style.cssText = 'all:unset;cursor:pointer;padding:9px 14px;color:#f2ebe0;background:rgba(255,255,255,0.06);min-width:118px'
+      b.style.cssText = `all:unset;cursor:pointer;padding:${touch ? 13 : 9}px 14px;color:#f2ebe0;background:rgba(255,255,255,0.06)`
       b.addEventListener('pointerenter', () => { b.style.background = '#f5a623'; b.style.color = '#111' })
       b.addEventListener('pointerleave', () => { b.style.background = 'rgba(255,255,255,0.06)'; b.style.color = '#f2ebe0' })
       b.addEventListener('pointerdown', (e) => e.stopPropagation())
@@ -419,7 +522,7 @@ export class MapView {
     }
     btn('◆ Mark', () => this.setWaypoint(wp))
     btn('➜ Teleport', () => {
-      const why = this.o.teleport!(wp.x, wp.z)
+      const why = this.o.teleport!(tower)
       if (why === null) { if (this.open) this.toggle() } else this.note(why)
     })
     box.addEventListener('pointerdown', (e) => e.stopPropagation())
@@ -455,7 +558,7 @@ export class MapView {
       this.fog = urlParams().get('mapfog') === '0' ? null : MapFog.make(document.body.classList.contains('touch'))
       if (this.fog) { this.fog.canvas.className = 'oth-map-fog'; this.stack.insertBefore(this.fog.canvas, this.canvas) }
     }
-    const k = S / 640
+    const k = S / 640, mk = this.markK(), nk = this.markK(true)
     // (the chart and its ways: the layer under the fog)
     let g = this.uctx
     const V = this.view(this.tab), half = this.half(this.tab)
@@ -479,8 +582,12 @@ export class MapView {
     }
     const s = this.shown()
     const gd = this.o.guide, w = gd.waypoint
+    // (the towers to teleport to: drawn over every other mark — your parked car's, a friend's — under your own arrow alone:
+    //  at a tower's foot they lay on its icon and hid it)
+    let teleTowers: (() => void) | null = null
     if (s) {
-      const zoomK = Math.max(0.55, 1 + 0.8 * (1 - V.v / half))
+      // (the ways' strokes: as they were — and zoomed far in, never thinner than the road on the ground: 5 m)
+      const zoomK = Math.max(0.55, 1 + 0.8 * (1 - V.v / half), (2.5 * S) / (2 * V.v) / (1.9 * k))
       const R = this.o.regions
       // (only the roads in view — padded by 10 px of ground: zoomed out, a stroke is many metres wide — and none lying
       //  wholly under the fog: Regions.lineOpen)
@@ -507,9 +614,14 @@ export class MapView {
       else if (gd.route) drawRoute(g, gd.route.pts, gd.route.off, P, 3.2 * k * zoomK, gd.route.seg, gd.route.pos())
       // the places (under fog: none but the towers — a region burning open: each popped in as the ring passes it)
       const R2 = this.o.regions, rv = R2?.reveal, ring = R2?.ring() ?? null
-      for (const l of s.places) {
-        const [x, y] = P(l.x, l.z)
+      // (the towers LAST, over the ruins and lookouts beside them — the ones to teleport to over all: zoomed out, the
+      //  valley's places lie on one another, and a tower is what's clicked; far out on a small map — under 0.045 px a
+      //  metre — only the towers, the garages and the pumps are named)
+      const wide = this.ppm() < 0.045
+      const put = (pass: number) => { for (const l of s.places) {
         const tower = !!R2?.ofTower(l.id), shop = l.kind === 'shop' || l.kind === 'fuel'
+        if ((tower ? (this.teleports(l) ? 2 : 1) : 0) !== pass) continue
+        const [x, y] = P(l.x, l.z)
         const found = s.found.has(l.id) || tower || shop
         if (!onMap(l, found) || this.o.lm.hidden(l)) continue
         let pop = 1
@@ -520,18 +632,21 @@ export class MapView {
           pop = u < 1 ? 1 + 0.6 * Math.sin(u * Math.PI) * (1 - u * 0.4) : 1
         }
         // (a small ruin: a smaller disc, its name only when the map is zoomed in — the big ones as every other place)
-        const small = l.kind === 'warden' && !wardenBig(l)
-        drawPlace(g, l, found, x, y, (small ? k * 0.72 : k) * (tower ? 1.25 : 1) * pop)
-        if (found && (!small || V.v < 2200)) label(g, l.name, x, y + (small ? 13 : tower ? 20 : 17) * k, '#3a2414', Math.round((small ? 9 : 10.5) * k), false)
-      }
+        const small = l.kind === 'warden' && !wardenBig(l), tp = pass === 2, sz = this.sizeOf(l) * pop
+        if (tp) drawTeleport(g, x, y, mk * sz); else drawPlace(g, l, found, x, y, mk * sz)
+        if (found && (!small || V.v < 2200) && (!wide || tower || shop)) label(g, l.name, x, y + (tp ? 15 : 10) * mk * sz + (small ? 6 : 7.5) * nk, tp ? '#3a2000' : '#3a2414', Math.round((small ? 9 : tp ? 12 : 10.5) * nk), false)
+      } }
+      put(0)
       // the outland's places and its great peaks (always named: they are what there is to drive out to)
       // (under the fog: not shown — 2026-12-02, the whole country locked)
       for (const q of s.meta.outland?.places ?? []) {
         if (R2 && !R2.open(q.x, q.z)) continue
         const [x, y] = P(q.x, q.z)
-        drawOutPlace(g, q.kind, x, y, k)
-        label(g, q.name, x, y + 17 * k, q.kind === 'worldtree' ? '#234d19' : '#3a2414', Math.round((q.kind === 'worldtree' ? 12.5 : 10.5) * k), false)
+        drawOutPlace(g, q.kind, x, y, mk)
+        if (!wide || q.kind === 'worldtree') label(g, q.name, x, y + 10 * mk + 7.5 * nk, q.kind === 'worldtree' ? '#234d19' : '#3a2414', Math.round((q.kind === 'worldtree' ? 12.5 : 10.5) * nk), false)
       }
+      put(1)
+      teleTowers = () => put(2)
       if (V.v < 5200) for (const pk of (s.meta.outland?.peaks ?? []).slice(1, 9)) {
         if (!pk.name || (R2 && !R2.open(pk.x, pk.z))) continue
         const [x, y] = P(pk.x, pk.z)
@@ -539,9 +654,9 @@ export class MapView {
       }
       // the camp (the spawn), your own
       const [sx, sy] = P(s.meta.spawn.x, s.meta.spawn.z)
-      label(g, '⛺ Camp', sx, sy, '#3a2414', Math.round(10.5 * k), false)
+      label(g, '⛺ Camp', sx, sy, '#3a2414', Math.round(10.5 * nk), false)
       const mine = this.o.myCamp()
-      if (mine) { const [cx, cy] = P(mine.x, mine.z); label(g, '⛺ Your camp', cx, cy, '#5a2a14', Math.round(10.5 * k), false) }
+      if (mine) { const [cx, cy] = P(mine.x, mine.z); label(g, '⛺ Your camp', cx, cy, '#5a2a14', Math.round(10.5 * nk), false) }
     }
     // the FPS DROPS marked (PerfMarks.ts): a red ✕, its fps beside it (a stall: '!')
     for (const m of this.o.perfMarks?.() ?? []) {
@@ -553,11 +668,11 @@ export class MapView {
     }
     // YOUR PLANE where it stands (over the fog — you'll want to find it)
     const pl = this.o.plane?.()
-    if (pl) { const [px, py] = P(pl.x, pl.z); drawPlane(g, px, py, k * 1.1, -pl.heading); label(g, 'Your plane', px, py + 21 * k, '#16120d', Math.round(10.5 * k), false) }
+    if (pl) { const [px, py] = P(pl.x, pl.z); drawPlane(g, px, py, mk * 1.1, -pl.heading); label(g, 'Your plane', px, py + 13 * mk + 8 * nk, '#16120d', Math.round(10.5 * nk), false) }
     // the waypoint
     if (w?.world === this.tab) {
       const [wx, wy] = P(w.x, w.z)
-      drawPin(g, wx, wy, k)
+      drawPin(g, wx, wy, mk)
     }
     // (co-op) the land claimed: each circle in its owner's colour, its flag, whose it is
     for (const c of this.o.claims?.() ?? []) {
@@ -569,19 +684,20 @@ export class MapView {
     for (const o of this.o.others?.() ?? []) {
       const [ox, oy] = P(o.x, o.z)
       g.save(); g.translate(ox, oy); g.rotate(-o.heading)
-      g.fillStyle = o.colour; g.strokeStyle = '#fff'; g.lineWidth = 2 * k
+      g.fillStyle = o.colour; g.strokeStyle = '#fff'; g.lineWidth = 2 * mk
       // (a weapon lying in a ruin — Weapons.ts Pickups.marks: a diamond; a player: an arrow)
-      if ((o as { site?: boolean }).site) { g.beginPath(); g.moveTo(0, -8 * k); g.lineTo(7 * k, 0); g.lineTo(0, 8 * k); g.lineTo(-7 * k, 0); g.closePath(); g.fill(); g.stroke() }
-      else { g.beginPath(); g.moveTo(0, -10 * k); g.lineTo(6.5 * k, 7 * k); g.lineTo(0, 3.5 * k); g.lineTo(-6.5 * k, 7 * k); g.closePath(); g.fill(); g.stroke() }
+      if ((o as { site?: boolean }).site) { g.beginPath(); g.moveTo(0, -8 * mk); g.lineTo(7 * mk, 0); g.lineTo(0, 8 * mk); g.lineTo(-7 * mk, 0); g.closePath(); g.fill(); g.stroke() }
+      else { g.beginPath(); g.moveTo(0, -10 * mk); g.lineTo(6.5 * mk, 7 * mk); g.lineTo(0, 3.5 * mk); g.lineTo(-6.5 * mk, 7 * mk); g.closePath(); g.fill(); g.stroke() }
       g.restore()
-      label(g, o.name, ox, oy + 17 * k, '#16120d', Math.round(11 * k), false)
+      label(g, o.name, ox, oy + 9 * mk + 8 * nk, '#16120d', Math.round(11 * nk), false)
     }
+    teleTowers?.()
     // the car
     {
       const p = this.o.carPos(), [px, py] = P(p.x, p.z), h = this.o.carHeading()
       g.save(); g.translate(px, py); g.rotate(-h)
-      g.fillStyle = '#e8492b'; g.strokeStyle = '#fff'; g.lineWidth = 2 * k
-      g.beginPath(); g.moveTo(0, -11 * k); g.lineTo(7 * k, 8 * k); g.lineTo(0, 4 * k); g.lineTo(-7 * k, 8 * k); g.closePath(); g.fill(); g.stroke()
+      g.fillStyle = '#e8492b'; g.strokeStyle = '#fff'; g.lineWidth = 2 * mk
+      g.beginPath(); g.moveTo(0, -11 * mk); g.lineTo(7 * mk, 8 * mk); g.lineTo(0, 4 * mk); g.lineTo(-7 * mk, 8 * mk); g.closePath(); g.fill(); g.stroke()
       g.restore()
     }
     // the bar and the foot

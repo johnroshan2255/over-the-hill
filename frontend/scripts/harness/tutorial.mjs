@@ -9,7 +9,8 @@ const out = process.argv[2] || 'tutorial'
 fs.mkdirSync(out, { recursive: true })
 const PORT = process.env.PORT || 5200, TOUCH = process.env.TOUCH === '1'
 const VW = +(process.env.W || (TOUCH ? 851 : 1280)), VH = +(process.env.H || (TOUCH ? 393 : 720))
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 900000, args: ['--use-angle=d3d11', '--mute-audio', '--disable-background-timer-throttling'], defaultViewport: { width: VW, height: VH, hasTouch: TOUCH, isMobile: TOUCH, deviceScaleFactor: TOUCH ? 2 : 1 } })
+const WIN = process.platform === 'win32'
+const b = await puppeteer.launch({ executablePath: WIN ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 900000, args: [WIN ? '--use-angle=d3d11' : '--use-angle=metal', '--mute-audio', '--disable-background-timer-throttling'], defaultViewport: { width: VW, height: VH, hasTouch: TOUCH, isMobile: TOUCH, deviceScaleFactor: TOUCH ? 2 : 1 } })
 const p = await b.newPage()
 if (TOUCH) await p.setUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36')
 const errs = []
@@ -185,22 +186,23 @@ if (TOUCH) await tap('.oth-radar'); else await press('Tab')
 s = await taskIs(/Teleport/)
 check(!!s, 'the map open → teleport')
 await sleep(900)
-// (a click on the cleared land: near the tower, then TELEPORT)
-const mp = await p.evaluate((t) => { const c = document.querySelector('.oth-map-stack > canvas:last-child').getBoundingClientRect(); return { l: c.left, t: c.top, w: c.width, h: c.height } }, tw)
-const spot = await p.evaluate((t) => { const v = window.__oth; return null }, tw)
-void spot
-// (the map centred on you: a little off the middle — the region just cleared round the tower)
-let tele = false
-for (const [fx, fy] of [[0.56, 0.5], [0.45, 0.45], [0.5, 0.58], [0.6, 0.42]]) {
-  const x = mp.l + mp.w * fx, y = mp.t + mp.h * fy
-  if (TOUCH) await p.touchscreen.tap(x, y); else await p.mouse.click(x, y)
-  await sleep(500)
-  const btn = await p.$$eval('.oth-map-pick button', (bs) => bs.map((b) => b.textContent))
-  if (btn.length) { await shot('12-map-pick'); await p.evaluate(() => [...document.querySelectorAll('.oth-map-pick button')].find((b) => /Teleport/i.test(b.textContent)).click()); tele = true; break }
-}
-check(tele, 'the cleared land clicked: MARK / TELEPORT offered')
+// (TO THE TOWERS ONLY — 2026-12-15: a click on the cleared land marks, and offers no teleport; the amber tower does)
+const mp = await p.evaluate(() => { const c = document.querySelector('.oth-map-stack > canvas:last-child').getBoundingClientRect(); return { l: c.left, t: c.top, w: c.width, h: c.height } })
+const clickMap = async (x, y) => { if (TOUCH) await p.touchscreen.tap(x, y); else await p.mouse.click(x, y); await sleep(500) }
+const twr = await p.evaluate(() => { const o = window.__oth, R = o.regions, r = R.list.find((q) => R.unlocked.has(q.id)), t = R.towerAt(r); return { ...o.mapAt(t.x, t.z), wx: t.x, wz: t.z } })
+check(twr.x > mp.l + 20 && twr.x < mp.l + mp.w - 20 && twr.y > mp.t + 20 && twr.y < mp.t + mp.h - 20, 'the map opens with the tower in view', `${Math.round(twr.v * 2)} m across`)
+{ const far = [[0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]].map(([fx, fy]) => [mp.l + mp.w * fx, mp.t + mp.h * fy]).sort((a, b) => Math.hypot(b[0] - twr.x, b[1] - twr.y) - Math.hypot(a[0] - twr.x, a[1] - twr.y))[0]
+  await clickMap(far[0], far[1])
+  check((await p.$$eval('.oth-map-pick button', (bs) => bs.length)) === 0, 'a click on the cleared land: no TELEPORT (a waypoint)')
+  await p.keyboard.press('Delete'); await sleep(200) }
+await clickMap(twr.x, twr.y)
+const btn = await p.$$eval('.oth-map-pick button', (bs) => bs.map((b) => b.textContent))
+const tele = btn.some((t) => /Teleport/i.test(t))
+if (tele) { await shot('12-map-pick'); await p.evaluate(() => [...document.querySelectorAll('.oth-map-pick button')].find((b) => /Teleport/i.test(b.textContent)).click()) }
+check(tele, 'the amber tower clicked: MARK / TELEPORT offered', JSON.stringify(btn))
 s = await until(async () => { const q = await S(); return q === null ? 'done' : null }, 15000)
 check(!!s, 'teleported → the tutorial ends')
+{ const d = await p.evaluate((t) => Math.hypot(window.__oth.car.pos.x - t.wx, window.__oth.car.pos.z - t.wz), twr); check(d >= 6 && d < 60, 'the car set down by the tower', `${d.toFixed(1)} m from it`) }
 await sleep(1500); await shot('13-after')
 const after = await p.evaluate(() => ({ obj: document.querySelector('.oth-obj b')?.textContent, coins: window.__oth.journal?.coins }))
 console.log('  after:', JSON.stringify(after))
