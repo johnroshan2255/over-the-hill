@@ -796,3 +796,39 @@ player's car was a wall (a kinematic proxy: no end of weight). Now — all of it
 - The wrecker itself (anyone drives it, its lift — `lift`, 85 / 112): docs/WRECKER.md.
 - **DEPLOY THE SERVER FIRST:** an old server does not know `hank` (the caller's own Hank works; the room just
   doesn't see him).
+
+## 20 · THE HIRED PILOT in co-op (2026-12-15) — `taxi`, `taxi_ask` on the wire, docs/PLAN_pilot.md
+
+A room has ONE pilot and one plane of his (solo: the game's own). The rule is the tow rope's and Hank's: ONE game
+drives it and tells it, the others draw what they are told.
+
+- **Who keeps it.** Whoever hires him (`taxi` with `state 1`, asked with a `req` — the server's word: nobody keeps it,
+  or it stands after a landing — `state 3` — and the hirer is within 60 m of it) is its KEEPER: their game flies it
+  (`PilotFlight`, on rails) and tells it — at once on a change, 8 a second while it moves (`main.ts pilotTell`; 46
+  bytes). The server relays each to the others as `taxi` with the keeper's `sid`, keeps the last (`World.taxi`) and
+  tells a newcomer. Another player's `taxi` is refused ("the pilot is hired").
+- **What is told** (`TaxiWire`): `state` 0 home · 1 hired, boarding (`left` s to go) · 2 on its way · 3 landed and
+  stood; the flight's `phase` (0–8), pose (`x y z course v vy pitch bank`), the strips (`dest`, `from`: number + 1) and
+  `bits` (1 the landing's way, 2 the take-off's, 4 the circuit's side, 8 asked to land) — ALL the flight's state: any
+  game can fly it on from the last one (`PilotFlight.unpack`).
+- **The others** (`Pilot.net` / `follow`): the plane carried on at its own speed along its course and eased onto where
+  the last message, run on by its age, has it (0.1–0.4 m off the keeper's in a climb; a passenger's ride even to
+  0.15 m a frame — `cooppilot.mjs`); over 80 m off, or the first word of it: there at once.
+- **Its seats** are `seat`s with `to` = `TAXI` (1 000 000 000 — `proto::TAXI`, `net/wire.ts TAXI`; no player's number):
+  three, the pilot has the fourth ("with the pilot all 4 can't get in"); taken only while he boards (`state 1`) from
+  within 20 m of the plane — or again after a reconnect, wherever it is; left with `seat 0` as any seat. The others'
+  walkers are drawn in it by the passenger code as it is (`Remotes.taxiHost`). Home (`state 0`): the server empties
+  them (`unseat(TAXI)`).
+- **Boarding.** Hired, he waits `PILOT_BOARD` (12 s) at the controls; anyone by the plane: F — RIDE WITH THE PILOT.
+  GO NOW (Y) by anyone aboard. Nobody aboard when the time is up: he gets out and stands by it.
+- **Asking** (`taxi_ask`, `what` 1 land · 2 go now): from one aboard, relayed to the others; the keeper's game does it.
+- **The 500 m rule** is the keeper's game's: nobody aboard and EVERY player (its own, and the others as drawn) at
+  least 500 m from the plane → `state 0`, home in every game.
+- **The keeper gone** (left, dropped): the server names another — one aboard first, else whoever is left — and tells
+  everyone (`taxi` with the new `sid`); that game flies it on from where it had it (`Pilot.takeOver`). A keeper alone
+  in the room, back after a reconnect, tells it on (accepted before their first pose).
+- Refused: a state over 3, a phase or strip over 8, a value not finite or over 1e5, |v| over 90.
+- **DEPLOY THE SERVER FIRST:** an old server knows neither message nor a `seat` to `TAXI` — the hire's ask fails
+  ("someone has hired him already" would not be said: the error's own words are shown) and nobody boards.
+- Checked: `cargo test` (`the_hired_pilot`, the golden frames), `npm run test:wire`, `cooppilot.mjs` (four players).
+

@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §00000000000000000000000000 below (2026-12-15: THE DAMPERS FIRMER — every car's, for the bob along the roads at 55–90 km/h: `spec.ts CLASS_DEFAULTS`, `bounceroads.mjs`; committed c84c97a, on the box). Before it §0000000000000000000000000 (2026-12-15: CO-OP — EVERYONE SET DOWN ON FREE GROUND, anywhere on the map: `freeSpot.ts`, `spotmap.mjs`, `coophost.mjs`; committed 98d1601, on the box). Before it §000000000000000000000000 (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §000000000000000000000000000 below (2026-12-15, afternoon, NOT committed: the REPAIR / PETROL buttons and their choices, Hank's cap and shirt, the hired pilot solo and co-op behind `?pilot=1` — a wire change, the server first). Before it §00000000000000000000000000 (2026-12-15: THE DAMPERS FIRMER — every car's, for the bob along the roads at 55–90 km/h: `spec.ts CLASS_DEFAULTS`, `bounceroads.mjs`; committed c84c97a, on the box). Before it §0000000000000000000000000 (2026-12-15: CO-OP — EVERYONE SET DOWN ON FREE GROUND, anywhere on the map: `freeSpot.ts`, `spotmap.mjs`, `coophost.mjs`; committed 98d1601, on the box). Before it §000000000000000000000000 (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,45 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 000000000000000000000000000 · REPAIR AND PETROL WITH THEIR CHOICES; HANK'S CAP; THE HIRED PILOT (2026-12-15, afternoon, on the Mac — NOT committed, NOT on the box; the client only)
+
+**1 · A broken car, two kits, no money** (the user: "my car is fully damaged, I have 2 repair kits left but it still shows
+314 to repair, I don't have that much so it's disabled … it must show a repair button; clicking it gives 3 options: pay,
+use kit, Hank; no money — disable it, no kit — disable it, no money to call Hank — disable it … the same on mobile … the
+same with petrol: a button only if we have a petrol kit, else call Hank if we have money; later, watch an ad").
+
+- The panel top right (`.oth-dmgcall`, `main.ts` «THE DAMAGE CALL») is now a header and one or two BUTTONS:
+  **REPAIR (5)** from 60 % damage, **PETROL (6)** when the tank is dry and no pump is by you. A button opens its choices
+  beside it — REPAIR: `7 Pay · N ◆` (twice the garage's price, here and now), `8 Use kit · n left`, `9 Call Hank · N ◆`
+  (half the garage's; `tow` for a dead engine or a wreck; `Garage N m · GPS` instead when one is within 500 m and the car
+  can still drive); PETROL: `8 Use can · n left`, `9 Call Hank · fill N ◆`. Each is GREYED when you lack its money / kit /
+  can. The later "watch an ad" choice goes in `dcRepair` / `dcPetrol` (a comment marks the place).
+- A car that can't move (dead engine, wrecked, dry) gets Hank however near a garage is (`stranded()` in `callHank`).
+- The spanner button over your own car hides while the panel offers REPAIR (it was the same kit, twice).
+- THE PHONE (≤ 480 px tall, landscape): the panel beside the door button, not under it; the door's word below the door
+  while it shows; hidden under an event's card (`index.html`). It acts on `click`, not `pointerdown` — a tap on CALL HANK
+  had put Hank's card under the finger and the same tap's click called him off.
+- Checked: `dmgcall.mjs` — every choice taken and refused, the user's own case (dead engine, 2 kits, 0 ◆ → only USE KIT
+  lit → the car whole, 1 kit left), on screen, over no other button, text ≥ 12 px — ALL PASS on a desk and `PHONE=1` (taps,
+  844×390). Cost: DOM only, redrawn when its words change (a 200 ms timer, as before).
+- NOT changed, the user's call: the WHEEL's "Call Hank" still calls him with no money and he still mends for what you
+  have (`hankRepair`: `min(price, coins)`) — only the panel's choice is greyed.
+
+**2 · Hank's cap and shirt** ("give him a hat and change his shirt colour"): a charcoal peaked cap with an amber peak
+(`Hat.ts` — an 8-sided crown and a peak in the HEAD bone's space, wound outward, one small draw while he shows) and a
+workshop-green shirt (`Hank.ts HANK_JACKET`; burnt orange read as the player's own jacket). His ghost in co-op wears
+them too (the same base). Photographed at the bonnet in first person.
+
+**3 · The hired pilot** — docs/PLAN_pilot.md, its §6 and §7: SOLO AND CO-OP built behind `?pilot=1` (`Pilot.ts`,
+`PilotFlight.ts`, `stripDefs.ts`, `main.ts` «THE HIRED PILOT», `tests/pilot.test.ts`, `pilottest.mjs`; co-op: `taxi` /
+`taxi_ask` on the wire and its seats `seat`s to `TAXI` — docs/MULTIPLAYER.md §20 —, the server's `the_hired_pilot`
+test, `cooppilot.mjs`: four players, 36 checks, ALL PASS on a local server). A WIRE CHANGE: THE SERVER DEPLOYED FIRST.
+The cost A/B is owed before it is on by default.
+
+LEFT: the user's word to commit / deploy (the server first); the rest of PLAN_pilot.md §6's list; the whole co-op suite against the new server; `fuelphone.mjs`,
+`seatrepair.mjs`, `coophank.mjs`, `coopfuel.mjs` and the production build not run again since these changes;
+`frontend/benchshots/` (old shots, untracked) to clear.
 
 ## 00000000000000000000000000 · THE DAMPERS FIRMER — EVERY CAR (2026-12-15, on the Mac — committed c84c97a, pushed, on the box; the client only, nothing of the server's)
 

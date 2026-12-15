@@ -76,6 +76,8 @@ import type { Intro, IntroHost } from './Intro'
 import { COMP_SID, type TowCar, Winch } from './Winch'
 import { Wrecker, WRECKER } from './Wrecker'
 import { Hank, HankGhost } from './Hank'
+import { Pilot, PILOT_BOARD, PILOT_FEE, PILOT_GONE, PILOT_SID } from './Pilot'
+import { stripYard as pilotYard } from './Airstrips'
 import { ActionWheel, ICONS, iconSvg } from './Wheel'
 import { Say } from './Say'
 import { Chat } from './Chat'
@@ -687,7 +689,7 @@ async function boot() {
     get yaw(): number | undefined { if (flying) return plane.drawnHeading; if (onFoot && !seatedNow()) return hero.drawnHeading; return seatedNow() || riding || !car.sim ? undefined : car.smoothHeading },
     get speedKmh(): number { if (seatedNow()) return passengerSim.speed * 3.6; if (flying) return plane.speedKmh; return onFoot ? hero.speed * 3.6 : riding ? two.speedKmh : car.speedKmh },
     /** (the speedometer — speed.ts: a car's shows SPEEDO × its speed; the plane, the bike, on foot as they are) */
-    get speedShown(): number { const v = this.speedKmh; if (seatedNow()) return coop && passenger && coop.remotes.kindOf(passenger.to) === Kind.Plane ? v : v * SPEEDO; return flying || onFoot || riding ? v : v * SPEEDO },
+    get speedShown(): number { const v = this.speedKmh; if (seatedNow()) return passenger && (passenger.to === PILOT_SID || (coop && coop.remotes.kindOf(passenger.to) === Kind.Plane)) ? v : v * SPEEDO; return flying || onFoot || riding ? v : v * SPEEDO },
     get gear(): string { return onFoot || flying ? '' : riding ? two.gear : car.gear },
     // (a passenger: the car they sit in — the camera's rays leave it out, as the driver's leave out his own)
     get body() { if (passenger && coop) return (coop.remotes.solidOf(passenger.to) ?? undefined) as typeof car.sim.body | undefined; if (flying) return (plane.body ?? undefined) as typeof car.sim.body | undefined; return onFoot ? (hero.rigid as typeof car.sim.body | undefined) : riding ? two.sim?.body : car.sim?.body },
@@ -1424,8 +1426,8 @@ async function boot() {
   const jumpFromSeat = (host: SeatHost): boolean => {
     if ((journal.chutes ?? 0) <= 0) { noChute(); return false }
     const p = passenger
-    if (!p || !coop) return false
-    coop.session.seat(0, 0).catch(() => {})
+    if (!p || (!coop && p.to !== PILOT_SID)) return false
+    coop?.session.seat(0, 0).catch(() => {})
     p.move?.cancel()
     passenger = null
     exitWanted = false
@@ -1749,7 +1751,8 @@ async function boot() {
   /** What F would do now (null: nothing) — the touch screen's DOOR button and, on foot, the prompt. */
   // ---- A PASSENGER IN ANOTHER PLAYER'S CAR (co-op — Seats.ts; 2026-11-28, the user: "sit in other players' cars: open
   // the door; if there's a seat in the back the back door, the back left taken then the back right — like GTA")
-  const passengerHost = () => (passenger && coop ? coop.remotes.seatHost(passenger.to) : null)
+  // (the hired pilot's plane — Pilot.ts — is a host as another player's is: no player's number, no server's seat)
+  const passengerHost = (): SeatHost | null => (!passenger ? null : passenger.to === PILOT_SID ? pilot?.host ?? null : coop ? coop.remotes.seatHost(passenger.to) : null)
   const surf = (x: number, z: number, above: number) => physics.surface(x, z, map.height(x, z), above)
   /** The nearest other player's car you could get in (its door within reach) — and its player. */
   const otherCarNear = (): { sid: number; name: string; d: number } | null => {
@@ -1871,7 +1874,7 @@ async function boot() {
     // THE PILOT DROPPED IN THE AIR (PLANE.md §9.3 — 2026-12-02): the plane coasts on (Remotes.gone) and the first seat
     // aboard still here takes the controls — the co-pilot's (seat 1), else the back left, the back right: their own
     // plane put where it was, flying as it flew, its damage as it was; the rest moved into it, in the seats they had
-    if (p.hostId === 'kestrel' && coop && (!coop.session.remotes.has(p.to) || coop.remotes.gone(p.to))) {
+    if (p.hostId === 'kestrel' && p.to !== PILOT_SID && coop && (!coop.session.remotes.has(p.to) || coop.remotes.gone(p.to))) {
       const g = coop.remotes.gone(p.to), S = coop.session
       if (g) {
         // (THE SERVER'S PICK — docs/PLAN_fuel_chute.md §6.2: two aboard, the other; three or four, one at random — the
@@ -1896,6 +1899,8 @@ async function boot() {
     // (their vehicle changed under us — the pilot got out of the plane, and their parked car is what they'd offer now:
     //  out where we sat, never moved into it)
     if (p.hostId && host.id !== p.hostId) { coop?.session.seat(0, 0).catch(() => {}); leaveSeat(true); return }
+    // (the hired pilot's plane stopped after its landing: said once)
+    if (p.to === PILOT_SID) pilotRide()
     if (exitWanted && p.phase === 'seated' && host.speed <= 3) { leaveSeat(); return }
     const sp = host.seats.find((s) => s.seat === p.spot.seat) ?? p.spot
     p.spot = sp
@@ -1909,7 +1914,7 @@ async function boot() {
   /** F sat in their car: out by our door (stopped); `forced` — put out (their car went, the server said): out now. */
   const leaveSeat = (forced = false) => {
     const p = passenger
-    if (!p || !coop) return
+    if (!p || (!coop && p.to !== PILOT_SID)) return
     if (p.phase === 'out') return
     if ((p.phase === 'walk' || p.phase === 'in') && !forced) return
     const host = passengerHost()
@@ -1923,7 +1928,7 @@ async function boot() {
     // (moving: out as soon as it slows — GTA's: the press is kept, not refused)
     if (!forced && host && host.speed > 3) { if (!exitWanted) toast(host.id === 'kestrel' ? 'Getting out once the plane has landed and stopped' : 'Getting out when the car slows'); exitWanted = true; return }
     exitWanted = false
-    if (!forced) coop.session.seat(0, 0).catch(() => {})
+    if (!forced) coop?.session.seat(0, 0).catch(() => {})
     p.move?.cancel()
     p.phase = 'out'
     const done = (x: number, z: number, h: number, y?: number) => {
@@ -1948,6 +1953,8 @@ async function boot() {
     if (onFoot) {
       const t = towerNear()
       if (t) { startClimb(t); return }
+      if (pilotNear()) { pilotTalk = !pilotTalk; pilotTxt = ''; return }
+      if (pilotRideNear()) { if (!pilotBusy) { pilotBusy = true; void pilotBoard().finally(() => { pilotBusy = false }) } return }
       const o = otherCarNear()
       // (a friend's car first — unless a wrecker's door (a garage's, or our own car's while we drive one) is nearer)
       const wk = wrecker.action() ? wrecker.doorD() : Infinity
@@ -1970,6 +1977,8 @@ async function boot() {
     if (onFoot) {
       if (hero.state !== 'move') return null
       { const t = towerNear(); if (t) return `Climb ${t.name}` }
+      if (pilotNear()) return 'Talk to the pilot'
+      if (pilotRideNear()) return 'Ride with the pilot'
       { const o = otherCarNear(), wk = wrecker.action() ? wrecker.doorD() : Infinity; if (o && friendFirst(o.d) && !(wk < o.d)) return `Ride with ${o.name}` }
       if (fallenNear()) return 'Get on'
       if (plane.canBoard(hero.pos)) return 'Fly the Kestrel'
@@ -2253,6 +2262,8 @@ async function boot() {
     //  card — he mends it)
     if (best && best.sid < 0 && !can && (journal.kits ?? 0) === 0) best = null
     if (best && hankCard.classList.contains('on')) best = null
+    // (… nor over our own car while the panel's REPAIR offers the kit — dmgCall, from 60 %: one way, not two side by side)
+    if (best && best.sid < 0 && !can && dmgCall.classList.contains('on') && dcRepairOn()) best = null
     if (best) {
       fixAt.set(best.pos.x, best.pos.y + 2.4, best.pos.z).project(camera)
       if (fixAt.z < 1 && Math.abs(fixAt.x) < 0.95 && Math.abs(fixAt.y) < 0.95) {
@@ -3623,12 +3634,15 @@ async function boot() {
   const hankNeeded = () => (!!car.damage && !car.damage.whole) || car.fuel < 0.35
   /** We may call him now: in our own car (not a wrecker, not a friend's), free to act, in the valley's world. */
   const hankMay = () => driving && !riding && !flying && !passenger && !cut && !garage && !film && !!car.sim && !wrecker.driving && car.id !== WRECKER && (!onFoot || hero.pos.distanceTo(car.pos) < 30)
+  /** The car can't be driven to a garage: its engine dead, a burnt-out shell, the tank dry — Hank comes however near
+   *  one is (2026-12-15: before, a dead car 400 m from a garage was offered the GPS to it). */
+  const stranded = () => !!car.damage?.dead || !!car.damage?.wrecked || (car.fuelOn && car.dry)
   const callHank = () => {
     if (hank.active) return
     if (!hankMay()) { toast('Hank comes to your own car — be in it, or by it', 2800); return }
     const p = car.pos, g = nearestGarage(p.x, p.z)
     if (!g) { toast('No garage on this map — no Hank here', 2600); return }
-    if (g.d < HANK_FAR && !tutHank) {
+    if (g.d < HANK_FAR && !tutHank && !stranded()) {
       guide.set({ world: world.id, x: g.at.x, z: g.at.z, name: g.s.l.name }, ride.pos)
       toast(`${g.s.l.name} is ${Math.round(g.d / 10) * 10} m away — GPS set: drive into its yellow circle`, 3600)
       return
@@ -3640,17 +3654,26 @@ async function boot() {
   }
   // THE DAMAGE CALL (2026-12-13 — the user: "if damage is like 60 % show an icon to call Hank or repair; for Hank it's
   // half the amount, for you double"): from 60 % (Damage.percent — ?dmgcall= the share) a panel under the coins in our
-  // own car: CALL HANK (5 — half the garage's price; a garage within HANK_FAR: the GPS to it, as the wheel) and REPAIR
-  // HERE (6 — at once, stopped, double the garage's). Gone while Hank is out, a menu, the map, the wheel, a cut.
+  // own car. ONE BUTTON AND ITS CHOICES since 2026-12-15 — the user, the car dead with two kits in the boot and only
+  // "314 ◆" offered, greyed: "it must show a repair button, clicking on it will give 3 options: pay, use kit and Hank.
+  // If no money then disable it, if no kit disable it, and if no money to call Hank disable it … the same on mobile …
+  // same with petrol: if it's empty show a button — [a can] if we have one, else call Hank if we have money":
+  //   REPAIR (5)  →  PAY · double the garage's (7) · USE KIT · n left (8) · CALL HANK · half the garage's (9)
+  //   PETROL (6)  →  USE CAN · n left (8) · CALL HANK · what the fill costs (9)        — the tank EMPTY, no pump's card up
+  // each choice greyed when it can't be had (the price shown all the same); the choices open to the panel's LEFT, so on
+  // a phone it stays three rows tall, clear of the pedals. A car that can't move (the engine dead, a shell, the tank
+  // dry) gets Hank however near a garage is (callHank). Gone while Hank is out, a menu, the map, the wheel, a cut.
+  // (LATER — the user: "show ad to repair / to fill the tank": one more choice in dcRepair / dcPetrol.)
   const DMG_CALL_AT = num('dmgcall', 0.6)
   const SPANNER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg>'
   const dmgCall = document.createElement('div')
   dmgCall.className = 'oth-dmgcall'
   const dcKeys = !isMobileDevice()
-  dmgCall.innerHTML = `<div class="h">${SPANNER}<b>Damage</b><em></em></div><button data-a="hank">${dcKeys ? '<kbd>5</kbd>' : ''}<span></span></button><button data-a="now">${dcKeys ? '<kbd>6</kbd>' : ''}<span></span></button>`
+  dmgCall.innerHTML = `<div class="h">${SPANNER}<b></b><em></em></div><div class="rows"></div><div class="opts"></div>`
   document.body.appendChild(dmgCall)
-  const dcPct = dmgCall.querySelector('em') as HTMLElement
-  const [dcHank, dcNow] = [...dmgCall.querySelectorAll('button')] as HTMLButtonElement[]
+  const dcHead = dmgCall.querySelector('b') as HTMLElement, dcPct = dmgCall.querySelector('em') as HTMLElement
+  const dcIcon = dmgCall.querySelector('.h path') as SVGPathElement, DC_SPANNER = dcIcon.getAttribute('d') ?? ''
+  const dcRows = dmgCall.querySelector('.rows') as HTMLElement, dcOpts = dmgCall.querySelector('.opts') as HTMLElement
   const repairHere = () => {
     const dm = car.damage
     if (!dm || dm.whole || dm.wrecked || dm.burning || kitBusy) return
@@ -3664,31 +3687,78 @@ async function boot() {
     toast('Repairing…', 1600)
     setTimeout(() => { kitBusy = false; if (car.damage !== dm) return; dm.repair(); hurtSaid = false; audio.chime(); toast(`Repaired here   −${price} ◆`, 3000) }, 1600)
   }
-  const dcShown = () => { const dm = car.damage; return !!dm && dm.percent >= DMG_CALL_AT && hankMay() && !hank.active && !kitBusy && !pause && !mapView.isOpen }
-  dcHank.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); callHank() })
-  dcNow.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); repairHere() })
-  window.addEventListener('keydown', (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !dcShown() || (e.target as HTMLElement | null)?.tagName === 'INPUT') return
-    if (e.code === 'Digit5') { e.preventDefault(); callHank() } else if (e.code === 'Digit6') { e.preventDefault(); repairHere() }
-  })
+  /** (the least petrol Hank is called out for: a tenth of a tank) */
+  const HANK_FUEL_LEAST = 0.1
+  type DcOpt = { key: string; label: string; off: boolean; go: () => void }
+  /** which button's choices are open */
+  let dcOpen: '' | 'repair' | 'petrol' = ''
+  const dcRepairOn = () => { const dm = car.damage; return !!dm && dm.percent >= DMG_CALL_AT }
+  const dcPetrolOn = () => car.fuelOn && car.dry && !pumpAt
+  const dcShown = () => (dcRepairOn() || dcPetrolOn()) && hankMay() && !hank.active && !kitBusy && !canBusy && !pause && !mapView.isOpen
+  /** REPAIR's choices: pay here, a kit from the boot, Hank */
+  const dcRepair = (): DcOpt[] => {
+    const dm = car.damage!, kits = journal.kits ?? 0, moving = Math.abs(car.speedKmh) > 5, past = dm.wrecked || dm.burning
+    const pay = Math.ceil(dm.cost * NOW_SHARE), half = hankPrice(dm.cost)
+    const g = nearestGarage(car.pos.x, car.pos.z), drive = !!g && g.d < HANK_FAR && !tutHank && !stranded()
+    return [
+      { key: '7', label: dm.burning ? 'Pay — on fire, get out' : dm.wrecked ? 'Pay — wrecked: Hank only' : `${moving ? 'Stop · pay' : 'Pay'} · ${pay} ◆`, off: past || moving || journal.coins < pay, go: repairHere },
+      { key: '8', label: kits > 0 ? `${moving && !past ? 'Stop · use kit' : 'Use kit'} · ${kits} left` : 'Use kit · none left', off: past || moving || kits <= 0, go: useKit },
+      !g ? { key: '9', label: 'Call Hank — no garage here', off: true, go: callHank }
+        : drive ? { key: '9', label: `Garage ${Math.round(g.d / 10) * 10} m · GPS`, off: false, go: callHank }
+        : { key: '9', label: `Call Hank · ${dm.wrecked || dm.dead ? 'tow ' : ''}${half} ◆`, off: journal.coins < half, go: callHank },
+    ]
+  }
+  /** PETROL's choices: a can from the boot, Hank */
+  const dcPetrol = (): DcOpt[] => {
+    const cans = journal.cans ?? 0, moving = Math.abs(car.speedKmh) > 5, g = nearestGarage(car.pos.x, car.pos.z)
+    const least = Math.ceil(FUEL.pricePerTank * HANK_FUEL_LEAST), can = journal.coins >= least, cost = can ? pumpFill().cost : fillPrice(car.fuel)
+    return [
+      { key: '8', label: cans > 0 ? `${moving ? 'Stop · use can' : 'Use can'} · ${cans} left` : 'Use can · none left', off: moving || cans <= 0, go: useCan },
+      !g ? { key: '9', label: 'Call Hank — no garage here', off: true, go: callHank } : { key: '9', label: `Call Hank · fill ${cost} ◆`, off: !can, go: callHank },
+    ]
+  }
+  const dcNow = (): DcOpt[] => (dcOpen === 'repair' ? dcRepair() : dcOpen === 'petrol' ? dcPetrol() : [])
+  const dcKbd = (k: string) => (dcKeys ? `<kbd>${k}</kbd>` : '')
   let dcTxt = ''
-  setInterval(() => {
+  const dcDraw = () => {
     const on = dcShown()
     dmgCall.classList.toggle('on', on)
-    if (!on) { dcTxt = ''; return }
-    const dm = car.damage!, g = nearestGarage(car.pos.x, car.pos.z), far = !g || g.d >= HANK_FAR
-    const half = hankPrice(dm.cost), dbl = Math.ceil(dm.cost * NOW_SHARE), moving = Math.abs(car.speedKmh) > 5
-    const hankLabel = !g ? 'No garage here' : far ? (dm.wrecked || dm.dead ? `Call Hank · tow ${half} ◆` : `Call Hank · ${half} ◆`) : `Garage ${Math.round(g.d / 10) * 10} m · GPS`
-    const nowLabel = dm.wrecked ? 'Wrecked — call Hank' : dm.burning ? 'On fire — get out' : moving ? `Stop · repair ${dbl} ◆` : `Repair here · ${dbl} ◆`
-    const key = `${Math.round(dm.percent * 100)}|${hankLabel}|${nowLabel}|${journal.coins >= dbl}`
+    if (!on) { dcTxt = ''; dcOpen = ''; return }
+    const rep = dcRepairOn(), pet = dcPetrolOn()
+    if ((dcOpen === 'repair' && !rep) || (dcOpen === 'petrol' && !pet)) dcOpen = ''
+    const opts = dcNow(), pct = rep ? `${Math.round(car.damage!.percent * 100)} %` : ''
+    const key = `${rep}|${pet}|${pct}|${dcOpen}|${opts.map((o) => `${o.label}${o.off ? '-' : '+'}`).join('|')}`
     if (key === dcTxt) return
     dcTxt = key
-    dcPct.textContent = `${Math.round(dm.percent * 100)} %`
-    ;(dcHank.querySelector('span') as HTMLElement).textContent = hankLabel
-    ;(dcNow.querySelector('span') as HTMLElement).textContent = nowLabel
-    dcHank.disabled = !g
-    dcNow.disabled = dm.wrecked || dm.burning || moving || journal.coins < dbl
-  }, 200)
+    dcHead.textContent = rep ? 'Damage' : 'Out of petrol'
+    dcPct.textContent = pct
+    dcIcon.setAttribute('d', rep ? DC_SPANNER : ICONS.can)
+    dmgCall.classList.toggle('open', !!dcOpen)
+    dcRows.innerHTML = (rep ? `<button data-a="repair"${dcOpen === 'repair' ? ' class="sel"' : ''}>${dcKbd('5')}<span>Repair</span><i></i></button>` : '')
+      + (pet ? `<button data-a="petrol"${dcOpen === 'petrol' ? ' class="sel"' : ''}>${dcKbd('6')}<span>Petrol</span><i></i></button>` : '')
+    dcOpts.innerHTML = opts.map((o, n) => `<button data-o="${n}"${o.off ? ' disabled' : ''}>${dcKbd(o.key)}<span>${o.label}</span></button>`).join('')
+    // (the choices beside the button they belong to)
+    dcOpts.style.top = `${dcRows.offsetTop + ((dcRows.querySelector('.sel') as HTMLElement | null)?.offsetTop ?? 0)}px`
+  }
+  const dcToggle = (m: 'repair' | 'petrol') => { dcOpen = dcOpen === m ? '' : m; dcDraw() }
+  const dcPick = (o: DcOpt | undefined) => { if (!o || o.off) return; dcOpen = ''; o.go(); dcDraw() }
+  // (on the CLICK, as Hank's card: taken on the press, a phone's tap went on to "click" what came up under the finger —
+  //  CALL HANK put his card there and the same tap called him off)
+  dmgCall.addEventListener('pointerdown', (e) => e.stopPropagation())
+  dmgCall.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null
+    if (!b || b.disabled) return
+    if (b.dataset.a === 'repair' || b.dataset.a === 'petrol') dcToggle(b.dataset.a)
+    else if (b.dataset.o) dcPick(dcNow()[+b.dataset.o])
+  })
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !dcShown() || (e.target as HTMLElement | null)?.tagName === 'INPUT') return
+    if (e.code === 'Digit5' && dcRepairOn()) { e.preventDefault(); dcToggle('repair') }
+    else if (e.code === 'Digit6' && dcPetrolOn()) { e.preventDefault(); dcToggle('petrol') }
+    else if (dcOpen && (e.code === 'Digit7' || e.code === 'Digit8' || e.code === 'Digit9')) { e.preventDefault(); dcPick(dcNow().find((o) => o.key === e.code.slice(5))) }
+  })
+  setInterval(dcDraw, 200)
   /** HANK'S CARD (the pump's look): on his way — the time and CALL OFF; at your bonnet — REPAIR (or THE TOW for a
    *  burnt-out shell), FILL UP, a KIT, a CAN, DONE — a garage's and a pump's prices, nothing more. Y the first, N done,
    *  7 / 8 / 9 fill / kit / can. */
@@ -3785,6 +3855,184 @@ async function boot() {
     hankSent = w.state && w.v > 0.1 ? 0.125 : 0.5
     hankWas = w.state
     S.hank(w)
+  }
+  // ---------------------------------------------------------------------------------------------- THE HIRED PILOT
+  // (docs/PLAN_pilot.md — Pilot.ts, PilotFlight.ts; `?pilot=1` till every part is checked.)
+  // By his chair on the home strip — or by his plane where it landed — on foot: TALK (F / the door button) → his card:
+  // HIRE · 300 ◆ (greyed without the money). Hired: the screen dark a moment, him at the controls, you in a seat, off
+  // for the next strip round. Aboard: ASK HIM TO LAND (Y) → the nearest strip that can be flown into; F in the air
+  // with a parachute → the jump (jumpFromSeat), he flies on. Stopped: F → out by your door; he stands by his.
+  // Everyone PILOT_GONE m from the plane, nobody aboard: plane and pilot are back at his place (Pilot.goHome).
+  // CO-OP (the wire's `taxi`, `taxi_ask`; its seats `seat`s with `to` = PILOT_SID): the room has one pilot. Whoever
+  // hires him pays and KEEPS the plane (their game flies it and tells it — `pilotTell`); he waits PILOT_BOARD s for the
+  // others, who climb in by F beside it — three players at most, he has the fourth seat —, or leaves at GO NOW;
+  // anyone aboard may ask him to land; the plane goes home only when EVERY player is PILOT_GONE m away (its keeper's
+  // game looks); its keeper gone, the server names another and that game flies it on (`Pilot.takeOver`).
+  const PILOT_ON = q.get('pilot') === '1'
+  const pilot = PILOT_ON && map.meta.id === 'valley' ? new Pilot({
+    map: () => world.map, physics, atmos, shadow, farGrid: env.farGrid, urls: { char: charUrl, rest: restClipsUrl, plane: planeClipsUrl },
+    copy: () => plane.copy(), seats: () => plane.seats(), pilotSpot: () => plane.pilotSpot(), half: remotePlane.half, roof: remotePlane.roof,
+    // (our own Kestrel stood in its bay: how high its root rides, how far its nose is up)
+    rest: () => { if (flying || !plane.grounded || plane.sim.speed > 0.3) return null; const f = TMPV.set(0, 0, -1).applyQuaternion(plane.root.quaternion); return { gear: plane.pos.y - world.map.height(plane.pos.x, plane.pos.z), pitch: Math.asin(Math.max(-1, Math.min(1, f.y))) } },
+    yard: (s) => { const y = pilotYard(world.map, s); return { along: y.z, side: y.side } },
+  }) : null
+  if (pilot) scene.add(pilot.group)
+  let pilotTalk = false, pilotTxt = '', pilotSaid = false, pilotBusy = false, pilotToldAt = 0, pilotToldState = '', pilotFarAt = 0
+  const pilotCard = document.createElement('div'), pcWhat = document.createElement('em'), pcWhere = document.createElement('small'), pcLine = document.createElement('span'), pcActs = document.createElement('div')
+  pilotCard.className = 'oth-event offer oth-pump oth-solo'
+  { const t = document.createElement('b'); t.textContent = 'Pilot'; pcActs.className = 'oth-event-acts'; pilotCard.append(t, pcWhat, pcWhere, pcLine, pcActs) }
+  document.body.append(pilotCard)
+  let pilotBtns: [string, string, () => void, boolean][] = []
+  const pilotAboard = () => passenger?.to === PILOT_SID
+  /** (co-op) the other players sat in his plane */
+  const pilotOthers = (): number => { let n = 0; if (coop) for (const [sid, st] of coop.session.seats) if (st.to === PILOT_SID && sid !== coop.session.me.sid) n++; return n }
+  /** on foot within 3 m of him (in his chair, or stood by his plane) */
+  const pilotNear = (): boolean => { const t = pilot?.talkAt; return !!t && onFoot && !passenger && !cut && !climb && hero.state === 'move' && Math.hypot(t.x - hero.pos.x, t.z - hero.pos.z) < 3 }
+  /** (co-op) on foot by his plane while he waits for his passengers: a seat to take */
+  const pilotRideNear = (): boolean => !!pilot && pilot.state === 'boarding' && pilot.loaded && pilotOthers() < 3 && onFoot && !passenger && !cut && !climb && hero.state === 'move' && Math.hypot(pilot.planeAt.x - hero.pos.x, pilot.planeAt.z - hero.pos.z) < 7
+  /** Into a seat of his plane (the server's word first in a room), the screen dark a moment. */
+  const pilotBoard = async (): Promise<boolean> => {
+    const host = pilot?.host
+    if (!pilot || !host || passenger || !onFoot) return false
+    const taken = new Set<number>()
+    if (coop) for (const [sid, st] of coop.session.seats) if (st.to === PILOT_SID && sid !== coop.session.me.sid) taken.add(st.seat)
+    const spot = firstFree(host.seats, taken)
+    if (!spot) { toast('His plane is full'); return false }
+    if (coop) { try { await coop.session.seat(PILOT_SID, spot.seat) } catch (e) { toast(String((e as Error).message || 'No seat'), 2600); return false } }
+    await fadeAround(() => {
+      const h = pilot.host
+      if (passenger || !onFoot || !h) { if (coop) coop.session.seat(0, 0).catch(() => {}); return }
+      clearFallen()
+      sitAt(hero, h.car, spot)
+      passenger = { to: PILOT_SID, spot, phase: 'seated', move: null, hostId: 'kestrel' }
+      cut = seatedCut
+      chase.frame(17, 1.0); chase.snap()
+      pilotSaid = false
+    }, 'Climbing aboard…')
+    return pilotAboard()
+  }
+  const pilotHire = () => {
+    if (!pilot || !pilotNear() || pilotBusy) return
+    if (journal.coins < PILOT_FEE) { toast(`The pilot's fee is ${PILOT_FEE} ◆ — you have ${journal.coins}`, 3000); return }
+    if (!pilot.flight.canDepart) { toast('He has no way out from here', 3000); return }
+    pilotTalk = false; pilotTxt = ''; pilotBusy = true
+    const paid = () => { journal.coins -= PILOT_FEE; keepJournal(); readouts.coins(journal.coins, -PILOT_FEE); audio.chime() }
+    void (async () => {
+      try {
+        if (coop) {
+          // (the server's word: ours to keep — nobody has hired him meanwhile)
+          const S = coop.session
+          try { await S.taxiHire({ ...pilot.wire(), state: 1, left: PILOT_BOARD }) } catch (e) { toast(/hired/.test(String((e as Error).message)) ? 'Someone has hired him already' : String((e as Error).message), 3000); return }
+          pilot.keeper = true
+          if (!pilot.hire(PILOT_BOARD)) { S.taxiTell({ ...pilot.wire(), state: 0 }); pilot.goHome(); return }
+          paid()
+          pilotTell(true)
+          if (await pilotBoard()) toast(`Hired — he waits ${PILOT_BOARD} s for the others${isMobileDevice() ? '' : ' (Y: go now)'}`, 5200)
+        } else {
+          if (!pilot.hire(0)) return
+          if (!(await pilotBoard()) || !pilot.go()) { if (pilotAboard()) leaveSeat(true); pilot.goHome(); return }
+          paid()
+          toast(`Off for ${pilot.dest?.name ?? 'the next strip'} — ask him to land any time${(journal.chutes ?? 0) > 0 ? '; F in the air: jump' : ''}`, 5200)
+        }
+      } finally { pilotBusy = false }
+    })()
+  }
+  /** Asked to land / to leave now — by us (told to its keeper's game in a room), or by another aboard (`name`). */
+  const pilotAsk = (what: 1 | 2, name = '') => {
+    if (!pilot) return
+    if (!name && coop && !pilot.keeper) { coop.session.taxiAsk(what); if (what === 1) { audio.radio(); toast('You ask him to land…', 2600) } return }
+    if (!pilot.keeper) return
+    if (what === 2) { if (pilot.state === 'boarding') pilot.wait = 0.01; return }
+    if (pilot.asked || !pilot.flight.flying) return
+    pilot.land(); pilotTxt = ''
+    pilotTell(true)
+    if (pilotAboard()) { audio.radio(); toast(`Pilot: "Taking her down at ${pilot.dest?.name ?? 'the nearest strip'}."`, 4200) }
+  }
+  const pilotLand = () => { if (pilotAboard()) pilotAsk(1) }
+  /** (co-op) ours, told: at once on a change (`now`), 8 a second while it moves */
+  const pilotTell = (now = false) => {
+    if (!pilot || !coop || !pilot.keeper || coop.session.taxi?.sid !== coop.session.me.sid) return
+    const t = performance.now(), key = `${pilot.state}|${pilot.flight.phase}|${pilot.asked}|${Math.ceil(pilot.wait)}`
+    const moving = pilot.state === 'flying' || pilot.flight.v > 0.05
+    if (!now && key === pilotToldState && !(moving && t - pilotToldAt >= 125)) return
+    pilotToldState = key; pilotToldAt = t
+    coop.session.taxiTell(pilot.wire())
+  }
+  /** (seatedCut, aboard his plane) stopped after the landing: said once */
+  const pilotRide = () => { if (pilot?.landed && !pilotSaid) { pilotSaid = true; audio.chime(); toast(`Landed at ${pilot.dest?.name ?? 'the strip'} — ${isMobileDevice() ? 'the door button' : 'F'}: get out`, 5200) } }
+  /** CO-OP: a room joined — its pilot as the room has him (ours of the solo game sent home first) */
+  const pilotJoined = (session: Session) => {
+    if (!pilot) return
+    if (pilotAboard()) leaveSeat(true)
+    pilot.goHome(); pilot.keeper = false
+    if (session.taxi) pilot.net(session.taxi)
+    session.on((e) => {
+      if (e.t === 'taxi') {
+        if (e.sid === session.me.sid) { if (!pilot.keeper) { pilot.net(e); pilot.takeOver(); pilotToldState = '' } }
+        else { const was = pilot.state; pilot.net(e); pilotTxt = ''; if (was === 'chair' && e.state === 1 && Math.hypot(pilot.planeAt.x - hero.pos.x, pilot.planeAt.z - hero.pos.z) < 200) toast(`${session.remotes.get(e.sid)?.name ?? 'Someone'} hired the pilot — F by his plane to ride along`, 5200) }
+      } else if (e.t === 'taxi_ask') pilotAsk(e.what === 2 ? 2 : 1, session.remotes.get(e.sid)?.name ?? 'Someone')
+      else if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && pilotAboard() && passenger?.phase === 'seated') leaveSeat(true)
+    })
+  }
+  pcActs.addEventListener('pointerdown', (e) => e.stopPropagation())
+  pcActs.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const b = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null, i = b ? [...pcActs.children].indexOf(b) : -1
+    if (i >= 0 && !b!.disabled) pilotBtns[i]?.[2]()
+  })
+  window.addEventListener('keydown', (e) => {
+    if (!pilotCard.classList.contains('on') || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+    const b = e.code === 'KeyY' ? pilotBtns.find((x) => x[0] === 'Y') : e.code === 'KeyN' ? pilotBtns.find((x) => x[0] === 'N') : null
+    if (!b) return
+    e.stopImmediatePropagation(); e.preventDefault()
+    if (!b[3]) b[2]()
+  }, true)
+  const pilotWatch = (dt: number) => {
+    if (!pilot) return
+    const aboard = pilotAboard(), others = pilotOthers()
+    // (a room left: his plane ours again, flown on from where it is)
+    if (!coop && !pilot.keeper) pilot.takeOver()
+    pilot.update(dt, camera.position, aboard, aboard || others > 0)
+    pilotTell()
+    // GONE HOME: nobody aboard, EVERYONE PILOT_GONE m from his plane (its keeper's game looks, once a second)
+    const at = pilot.planeAt
+    if (pilot.keeper && pilot.state !== 'chair' && !aboard && !others && !pilotBusy && performance.now() - pilotFarAt > 1000) {
+      pilotFarAt = performance.now()
+      const me = onFoot ? hero.pos : ride.pos
+      let far = Math.hypot(me.x - at.x, me.z - at.z) >= PILOT_GONE
+      if (far && coop) for (const o of coop.remotes.players()) if (Math.hypot(o.x - at.x, o.z - at.z) < PILOT_GONE) { far = false; break }
+      if (far) { pilot.goHome(); if (coop && coop.session.taxi?.sid === coop.session.me.sid) coop.session.taxiTell({ ...pilot.wire(), state: 0 }) }
+    }
+    // his card: talked to (by him, on foot), or aboard
+    if (pilotTalk && !pilotNear()) pilotTalk = false
+    const inRide = aboard && (pilot.flight.flying || pilot.state === 'boarding' || (pilot.state === 'flying' && pilot.flight.v > 1))
+    const on = !pause && !mapView.isOpen && !behindTitle && (pilotTalk || inRide)
+    pilotCard.classList.toggle('on', on)
+    if (!on) { pilotTxt = ''; return }
+    const F = pilot.flight, d = F.dest, km = d ? Math.hypot(d.x - F.x, d.z - F.z) / 1000 : 0
+    const hired = coop?.session.taxi && coop.session.taxi.state !== 3 ? coop.session.taxi.sid : 0
+    const key = inRide ? `f|${pilot.state}|${d?.name}|${km.toFixed(1)}|${pilot.asked}|${F.phase}|${Math.ceil(pilot.wait)}|${others}` : `t|${journal.coins >= PILOT_FEE}|${pilot.state}|${hired}`
+    if (key === pilotTxt) return
+    pilotTxt = key
+    const kb = !document.body.classList.contains('touch')
+    if (inRide && pilot.state === 'boarding') {
+      pcWhat.textContent = `${Math.ceil(pilot.wait)} s`
+      pcWhere.textContent = `Boarding · ${1 + others} of 3 aboard`
+      pcLine.textContent = 'He waits for the others — F by his plane gets them a seat.'
+      pilotBtns = [['Y', 'Go now', () => pilotAsk(2), false]]
+    } else if (inRide) {
+      const landing = pilot.asked || F.phase === 'final'
+      pcWhat.textContent = `${km.toFixed(1)} km`
+      pcWhere.textContent = landing ? `Landing at ${d?.name ?? ''}` : `Bound for ${d?.name ?? ''}`
+      pcLine.textContent = landing ? 'He is taking her down. Sit tight.' : 'Ask him to land and he takes the nearest strip.'
+      pilotBtns = landing || !F.flying ? [] : [['Y', 'Ask him to land', pilotLand, false]]
+    } else {
+      pcWhat.textContent = `${PILOT_FEE} ◆`
+      pcWhere.textContent = pilot.state === 'chair' ? `${pilot.home.name}` : 'By his plane'
+      pcLine.textContent = `He flies you${coop ? ' and two more' : ''} over the country to the next strip — or lands at the nearest when you ask. Jump any time with a parachute.`
+      pilotBtns = [['Y', `Hire · ${PILOT_FEE} ◆`, pilotHire, journal.coins < PILOT_FEE || pilotBusy], ['N', 'Not now', () => { pilotTalk = false }, false]]
+    }
+    pcActs.replaceChildren(...pilotBtns.map(([k, label, , off], i) => { const b = document.createElement('button'); if (i === 0) b.className = 'yes'; b.innerHTML = (kb ? `<kbd>${k}</kbd>` : '') + label; b.disabled = off; return b }))
   }
   const hankWatch = () => {
     // (gone with what he came to: a garage opened, a wrecker taken, the film)
@@ -4635,10 +4883,10 @@ async function boot() {
         if (!fuelWarned && car.fuel <= FUEL.lowAt && car.fuel > 0) { fuelWarned = true; audio.chime(); toast(`Low fuel${nearestPumpTxt()}${(journal.cans ?? 0) > 0 ? ` · or a can (${journal.cans})` : ''}`, 5200) }
         if (car.fuel > FUEL.lowAt + 0.02) fuelWarned = false
         if ((dryHint -= dt) <= 0 && car.dry && car.pedalHeld) {
-          { dryHint = 8; toast(`Out of petrol${(journal.cans ?? 0) > 0 ? ` — wheel › Use can (${journal.cans})` : ` — a friend's can, the tow, or a pump${nearestPumpTxt()}`}`, 4800) }
+          { dryHint = 8; toast(`Out of petrol — PETROL${dcKeys ? ' (6)' : ''}, top right: ${(journal.cans ?? 0) > 0 ? `use a can (${journal.cans})` : 'call Hank'}`, 4800) }
         }
       }
-      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && !flying && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — call Hank (the wheel): he tows it to a garage' : 'The engine is dead — the wheel › Use a repair kit, or call Hank', 4200) }
+      if ((deadHint -= dt) <= 0 && car.damage?.dead && car.sim && !onFoot && !riding && !flying && car.sim.controls.throttle > 0.5) { deadHint = 8; toast(car.damage.wrecked ? 'The car is wrecked — call Hank (the wheel): he tows it to a garage' : `The engine is dead — REPAIR${dcKeys ? ' (5)' : ''}, top right: pay, a kit, or Hank`, 4200) }
       // (badly hurt — the engine smoking, a wheel jammed, gone or two flat: told once what mends it)
       {
         const dm = car.damage
@@ -4758,6 +5006,7 @@ async function boot() {
     hank.update(dt)
     for (const g of hankGhosts.values()) g.update(dt)
     hankWatch()
+    pilotWatch(dt)
     hankSend(dt)
     // (the clock run to an hour: the shadows fade out, the bake asked for the hour it ends on — TerrainShadow.update)
     if (!garage?.light) shadow.update(atmos.uniforms.uSunDir.value, dt, atmos.sweeping ? atmos.lightAt(atmos.hourAsked, runSun) : null)
@@ -4871,9 +5120,11 @@ async function boot() {
       // (flying: OUR PLANE is what the others sit in — Plane.seatHost; else our car)
       coop.remotes.ourCar = () => (flying || handing) && plane.ready ? plane.seatHost() : (car.sim && car.model ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
       coop.remotes.ground = surf
+      coop.remotes.taxiHost = () => pilot?.host ?? null
+      pilotJoined(session)
       // (put out of their car by the server — they left, they changed cars; or a reconnect lost the seat)
       // (… but not a plane whose pilot has just left: it flies on, one of its passengers takes the controls — seatedCut)
-      session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && passenger && passenger.phase === 'seated' && !(passenger.hostId === 'kestrel' && (!session.remotes.has(passenger.to) || coop?.remotes.pickOf(passenger.to) === session.me.sid))) leaveSeat(true) })
+      session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && passenger && passenger.phase === 'seated' && passenger.to !== PILOT_SID && !(passenger.hostId === 'kestrel' && (!session.remotes.has(passenger.to) || coop?.remotes.pickOf(passenger.to) === session.me.sid))) leaveSeat(true) })
       // (the tow ropes: the others' cars and walkers, ours told)
       { const R = coop.remotes; coopWinch = { carOf: (sid) => R.towCar(sid) } }
       winch.joined(session)
@@ -5735,6 +5986,15 @@ async function boot() {
     get carsOwned() { return [...(journal.cars ?? [])] },
     towToShop,
     /** (the harness — hanktest.mjs, coophank.mjs) Hank: ours, his card, the call; the others' as drawn here */
+    /** (pilottest.mjs) the hired pilot */
+    pilot: {
+      get on() { return !!pilot }, get info() { return pilot?.info ?? null }, get near() { return pilotNear() }, get aboard() { return pilotAboard() },
+      get card() { return pilotCard.classList.contains('on') ? pilotCard.innerText.replace(/\s+/g, ' ') : null },
+      get btns() { return pilotBtns.map((b) => ({ k: b[0], t: b[1], off: b[3] })) },
+      talk: () => { if (pilotNear()) { pilotTalk = true; pilotTxt = '' } return pilotTalk }, hire: () => pilotHire(), land: () => pilotLand(), get rideNear() { return pilotRideNear() }, get others() { return pilotOthers() },
+      /** the flight run on `secs` at once (its own steps — nothing drawn between): a long cruise in a harness */
+      skip: (secs: number) => { if (pilot) for (let i = 0; i < secs * 30 && pilot.flight.phase !== 'stopped'; i++) pilot.flight.step(1 / 30) },
+    },
     hank: {
       get info() { return hank.info },
       call: () => callHank(),

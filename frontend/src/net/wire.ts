@@ -18,6 +18,12 @@ export interface Claim { id: string; owner: string; owner_name: string; x: numbe
 export interface Piece { id: string; kind: string; owner: string; claim: string; x: number; y: number; z: number; rot: number; variant: number }
 export type Mat = 'wood' | 'stone' | 'metal'
 /** HANK as told (docs/PLAN_hank.md — Hank.ts wire()) */
+/** THE HIRED PILOT'S PLANE as told (docs/PLAN_pilot.md — PilotFlight.wire()): `state` 0 home, 1 boarding (`left` s),
+ *  2 on its way, 3 landed and stood; the flight's `phase` (its number), pose, strips (`dest` / `from`: 0 none, else
+ *  the strip's number + 1) and `bits` (1 the landing's way, 2 the take-off's, 4 the circuit's side, 8 asked to land) */
+export interface TaxiWire { state: number; phase: number; x: number; y: number; z: number; course: number; v: number; vy: number; pitch: number; bank: number; dest: number; from: number; bits: number; left: number }
+/** `seat`'s `to` for the hired pilot's plane — no player's number (the server's `proto::TAXI`) */
+export const TAXI = 1_000_000_000
 export interface HankWire { state: number; x: number; z: number; h: number; v: number; wx: number; wz: number; wh: number }
 export interface Loose { id: string; mat: Mat; qty: number; x: number; y: number; z: number; claim: string | null }
 export type PaveMat = 'stone' | 'gravel' | 'planks' | 'dirt' | 'erase'
@@ -74,6 +80,10 @@ export type Ev =
   /** (2026-12-12 — docs/PLAN_hank.md) player sid's HANK: `state` 0 gone, 1 in the cab, 2 on foot, 3 at work; his
    *  truck at (x z), heading h, speed v; Hank on foot at (wx wz) facing wh */
   | HankWire & { t: 'hank'; sid: number }
+  /** (2026-12-15 — docs/PLAN_pilot.md) the room's HIRED PILOT'S PLANE, kept (flown) by player sid's game */
+  | TaxiWire & { t: 'taxi'; sid: number }
+  /** player sid, aboard it, asks the pilot: 1 to land, 2 to leave now */
+  | { t: 'taxi_ask'; sid: number; what: number }
   | { t: 'armed'; sid: number; weapon: WireWeapon }
   | { t: 'shot'; sid: number; weapon: WireWeapon; x: number; y: number; z: number; dx: number; dy: number; dz: number }
   | { t: 'health'; sid: number; hp: number; by: number; weapon: WireWeapon; zone: WireZone }
@@ -136,6 +146,8 @@ export type Intent =
   | { t: 'pilot'; to: number }
   | { t: 'lift'; state: number; to: number; end: number; ext: number; wing: number; car: string; paint: string }
   | HankWire & { t: 'hank' }
+  | TaxiWire & { t: 'taxi' }
+  | { t: 'taxi_ask'; what: number }
   | { t: 'cut_tree'; tree: number; x: number; z: number; h: number }
   | { t: 'mine'; node: string; x: number; z: number; size: number }
   | { t: 'pick'; drop: string; to: Store }

@@ -2,6 +2,8 @@ import * as GFX from './gfx'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import { carSolid, RemoteCar } from './Vehicle'
 import { Character } from './Character'
+import { Cap } from './Hat'
+import { weaponMaterial } from './Weapons'
 import { vehicleDef } from '../gameplay/vehicle/catalogue'
 import { LiftAnim, WRECKER } from './Wrecker'
 import { driverSpot, SeatMove, type SeatCar, type SeatSpot } from './Seats'
@@ -38,8 +40,11 @@ const START = [300, 380, 470, 560, 700]
 const WALK = 1.5, BONNET = 1.25
 /** He leaves: you're this far from him (m); out of view and this far off, gone (m); never more than this long (s). */
 const LEFT_R = 30, GONE_R = 140, LEAVE_MAX = 45
-/** His overalls (the jacket's colour) — the garage's grey-blue, apart from every player's. */
-export const HANK_JACKET = '#46586b'
+/** His shirt (the jacket's colour) — a workshop GREEN since 2026-12-15 (the user: "change Hank's outfit, give
+ *  him a hat and change his shirt colour"; the garage's grey-blue before it, near the companion's blue), apart from
+ *  every player's, the companion's and the enemy's — and his CAP: charcoal, an amber peak (Hat.ts). */
+export const HANK_JACKET = '#2f7d55'
+const HANK_CAP = [0.03, 0.032, 0.04], HANK_PEAK = [0.7, 0.42, 0.08]
 
 export type HankState = 'off' | 'coming' | 'out' | 'walking' | 'ready' | 'working' | 'back' | 'leaving'
 
@@ -83,6 +88,8 @@ class HankDraw {
   private readonly e = new GFX.Euler()
   private readonly qq = new GFX.Quaternion()
   protected seatedIn = false
+  /** his cap (Hat.ts), on his head bone each frame */
+  protected cap: Cap | null = null
   private loading = false
   constructor(protected readonly H: Omit<HankHost, 'graph' | 'target' | 'seen' | 'eye'>) {}
 
@@ -99,6 +106,8 @@ class HankDraw {
       this.group.add(rc.root, rc.shadow, w.root, w.shadowMesh)
       w.tint(HANK_JACKET)
       w.hide()
+      this.cap = new Cap(weaponMaterial(H.atmos, H.shadow, H.farGrid), HANK_CAP, HANK_PEAK)
+      this.group.add(this.cap.mesh)
       rc.lit = true
       const l = rc.model!.rig.find((r) => r.name === 'wr_lift')
       this.anim = new LiftAnim(typeof l?.ex.deploy === 'number' ? l.ex.deploy : 1.7022)
@@ -112,6 +121,7 @@ class HankDraw {
     this.unsolid()
     if (this.rc) { this.rc.dispose(); this.rc = null }
     if (this.walker) { this.walker.hide(); this.walker.root.removeFromParent(); this.walker.shadowMesh.removeFromParent(); this.walker = null }
+    if (this.cap) { (this.cap.mesh.material as GFX.Material).dispose(); this.cap.dispose(); this.cap = null }
     this.anim = null; this.spot = null; this.afoot = false; this.working = false; this.seatedIn = false; this.loading = false
   }
 
@@ -177,11 +187,11 @@ class HankDraw {
   protected poseWalker(dt: number): void {
     const w = this.walker
     if (!w?.loaded) return
-    if (this.move) { if (this.move.age > 6) this.move.end(); this.move?.step(); w.update(dt); return }
+    if (this.move) { if (this.move.age > 6) this.move.end(); this.move?.step(); w.update(dt); this.cap?.follow(w); return }
     // (at the wheel: posed only while he can be seen — cull() shows him within 60 m of the eye with the truck drawn;
     //  the truck's whole tree and his skeleton a frame otherwise, for nothing)
-    if (this.seatedIn) { if (w.seated && this.rc && w.root.visible) { this.rc.root.updateMatrixWorld(true); w.update(dt) } return }
-    if (!this.afoot) return
+    if (this.seatedIn) { if (w.seated && this.rc && w.root.visible) { this.rc.root.updateMatrixWorld(true); w.update(dt) } this.cap?.follow(w); return }
+    if (!this.afoot) { this.cap?.follow(w); return }
     const map = this.H.map(), y = this.H.physics.surface(this.wx, this.wz, map.height(this.wx, this.wz))
     if (this.working) {
       // (at the bonnet: bent to the engine, again and again)
@@ -189,6 +199,7 @@ class HankDraw {
       else if (w.progress >= 0.98) w.play('pickup', { fade: 0.1, rate: 0.8, restart: true })
     } else w.puppet(this.wx, y, this.wz, this.wh, this.ws, dt)
     w.update(dt)
+    this.cap?.follow(w)
   }
   protected solid(): void {
     const rc = this.rc, shape = rc?.shape

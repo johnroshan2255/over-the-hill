@@ -86,6 +86,8 @@ const AGAIN: u8 = 2;
 const AGAIN_TICKS: u32 = 2;
 /// Getting into another's car: this near it (m) — the door's walk is the game's.
 const SEAT_REACH: f32 = 20.0;
+/// How near the hired pilot's plane one must stand to hire him (m — his chair is by it; stood by his door after a landing).
+const TAXI_REACH: f32 = 60.0;
 /// FOUR A ROOM (2026-12-04 — the user: "in multiplayer limit it to 4 users in a room"; ten from 2026-11-30, docs/
 /// MULTIPLAYER.md §11; 16 before): every kind of session holds at most this many; more players are more rooms. Each
 /// is given one of the start's four BAYS (`Member::bay`, `Ev::Bay`): four arriving at once each park in their own.
@@ -345,6 +347,10 @@ pub enum Ev<'a> {
     Lift { sid: u32, state: u8, to: u32, end: u8, ext: u8, wing: u8, car: &'a str, paint: &'a str },
     /// Player `sid`'s Hank (proto `Hank`) — the others.
     Hank { sid: u32, state: u8, x: f32, z: f32, h: f32, v: f32, wx: f32, wz: f32, wh: f32 },
+    /// The room's hired pilot's plane (proto `Taxi`), kept by player `sid` — the others; everyone when its keeper changes.
+    Taxi { sid: u32, state: u8, phase: u8, x: f32, y: f32, z: f32, course: f32, v: f32, vy: f32, pitch: f32, bank: f32, dest: u8, from: u8, bits: u8, left: u8 },
+    /// Player `sid` asks the hired pilot (proto `TaxiAsk`) — the others.
+    TaxiAsk { sid: u32, what: u8 },
     /// THE SESSION'S HOST now (GTA Online's): the world's owner while they're in it, else whoever has been in longest —
     /// only they set the hour and the weather (`sky`). Told on joining and whenever it changes.
     Host { sid: u32 },
@@ -593,6 +599,27 @@ struct HankAt {
     wz: f32,
     wh: f32,
 }
+/// The room's hired pilot's plane as last told (proto `Taxi`).
+#[derive(Clone, Copy)]
+struct TaxiAt {
+    state: u8,
+    phase: u8,
+    x: f32,
+    y: f32,
+    z: f32,
+    course: f32,
+    v: f32,
+    vy: f32,
+    pitch: f32,
+    bank: f32,
+    dest: u8,
+    from: u8,
+    bits: u8,
+    left: u8,
+}
+fn taxi_ev(sid: u32, k: &TaxiAt) -> Ev<'static> {
+    Ev::Taxi { sid, state: k.state, phase: k.phase, x: k.x, y: k.y, z: k.z, course: k.course, v: k.v, vy: k.vy, pitch: k.pitch, bank: k.bank, dest: k.dest, from: k.from, bits: k.bits, left: k.left }
+}
 fn hank_ev(sid: u32, k: &HankAt) -> Ev<'static> {
     Ev::Hank { sid, state: k.state, x: k.x, z: k.z, h: k.h, v: k.v, wx: k.wx, wz: k.wz, wh: k.wh }
 }
@@ -653,6 +680,9 @@ pub struct World {
     /// WHO IS IN A GARAGE (docs/GARAGE.md): a player → the repair shop they're in. Any number a garage (2026-12-04 — the
     /// user: "all can use it"): each player's garage is their own room; their car, in its bay, is drawn by nobody else.
     garages: HashMap<u32, u32>,
+    /// THE HIRED PILOT'S PLANE (docs/PLAN_pilot.md — proto `Taxi`): who keeps it (flies it in their game) and how it
+    /// was last told; none: he sits at his place. Its seats: the members' `seat`s with `proto::TAXI`.
+    taxi: Option<(u32, TaxiAt)>,
     /// THE DAILY CRATE (docs/CRATE.md): who took it in this room, and on what day (days since 1970, UTC) — a new day,
     /// it's there again …
     crate_took: Option<(u32, u32, String)>,
@@ -697,6 +727,7 @@ impl World {
             crew,
             events,
             garages: HashMap::new(),
+            taxi: None,
             crate_took: None,
             crates: Crates::default(),
             info,
@@ -915,6 +946,9 @@ impl World {
                         self.to(sid, &Ev::Health { sid: *o, hp: f.hp, by: 0, weapon: Weapon::Fists, zone: Zone::Body });
                     }
                 }
+                if let Some((keeper, at)) = &self.taxi {
+                    self.to(sid, &taxi_ev(*keeper, at));
+                }
                 let m = &self.members[&sid];
                 let ev = Ev::Joined { sid, id: &m.pid, name: &m.name };
                 self.others(sid, &ev);
@@ -1000,6 +1034,19 @@ impl World {
             self.unlift(sid);
             // (their passengers: out of a car that's gone)
             self.unseat(sid);
+            // (the hired pilot's plane they kept: another keeps it — one aboard first, else whoever is left)
+            if let Some((keeper, at)) = self.taxi
+                && keeper == sid
+            {
+                let aboard = self.members.iter().filter(|(_, m)| m.seat.is_some_and(|(to, _)| to == proto::TAXI)).map(|(o, _)| *o).min();
+                match aboard.or_else(|| self.members.keys().copied().min()) {
+                    Some(next) => {
+                        self.taxi = Some((next, at));
+                        self.all(&taxi_ev(next, &at));
+                    }
+                    None => self.taxi = None,
+                }
+            }
             // (the garage they were in: free)
             self.leave_garage(sid, None);
             // (out of an event they were in: its entrants told)
@@ -1210,6 +1257,9 @@ impl World {
             }
             return Ok(());
         }
+        if to == proto::TAXI {
+            return self.taxi_seat(sid, seat);
+        }
         if to == sid || !self.members.contains_key(&to) {
             return Err("no such car".into());
         }
@@ -1231,6 +1281,27 @@ impl World {
         }
         self.members.get_mut(&sid).ok_or("who?")?.seat = Some((to, seat));
         self.all(&Ev::Seat { sid, to, seat });
+        Ok(())
+    }
+
+    /// A seat in THE HIRED PILOT'S PLANE (docs/PLAN_pilot.md): three of them — he has the fourth —, taken while he
+    /// waits for his passengers (`Taxi` state 1), from beside the plane; again after a reconnect, wherever it is.
+    fn taxi_seat(&mut self, sid: u32, seat: u8) -> R {
+        let Some((_, t)) = self.taxi else { return Err("no pilot is hired".into()) };
+        if !(1..=proto::SEATS).contains(&seat) {
+            return Err("no such seat".into());
+        }
+        if self.members.iter().any(|(o, m)| *o != sid && m.seat == Some((proto::TAXI, seat))) {
+            return Err("that seat is taken".into());
+        }
+        if self.ent(sid, 0).is_some() {
+            if t.state != 1 {
+                return Err("he isn't boarding".into());
+            }
+            self.near(sid, t.x, t.z, SEAT_REACH)?;
+        }
+        self.members.get_mut(&sid).ok_or("who?")?.seat = Some((proto::TAXI, seat));
+        self.all(&Ev::Seat { sid, to: proto::TAXI, seat });
         Ok(())
     }
 
@@ -1825,6 +1896,58 @@ impl World {
                 if let Some(m) = self.members.get_mut(&sid) {
                     m.hank = if state == 0 { None } else { Some(k) };
                 }
+                Ok(())
+            }
+            ClientMsg::Taxi { state, phase, x, y, z, course, v, vy, pitch, bank, dest, from, bits, left } => {
+                if state > 3 || phase > 8 || dest > 8 || from > 8 || ![x, y, z, course, v, vy, pitch, bank].iter().all(|f| f.is_finite() && f.abs() < 1.0e5) || v.abs() > 90.0 {
+                    return Err("bad taxi".into());
+                }
+                match self.taxi {
+                    // (nobody keeps it: hired — by one stood by him)
+                    None => {
+                        if state == 0 {
+                            return Ok(());
+                        }
+                        // (… or its keeper back after a reconnect, nobody else left to keep it: told on from where it
+                        //  is — before their first pose)
+                        if self.ent(sid, 0).is_some() {
+                            if state != 1 {
+                                return Err("no pilot is hired".into());
+                            }
+                            self.near(sid, x, z, TAXI_REACH)?;
+                        }
+                    }
+                    // (kept by another: theirs to tell — but hired again by anyone where it stands after a landing)
+                    Some((keeper, was)) if keeper != sid => {
+                        if !(state == 1 && was.state == 3) {
+                            return Err("the pilot is hired".into());
+                        }
+                        if self.ent(sid, 0).is_some() {
+                            self.near(sid, was.x, was.z, TAXI_REACH)?;
+                        }
+                    }
+                    Some(_) => {}
+                }
+                let at = TaxiAt { state, phase, x, y, z, course, v, vy, pitch, bank, dest, from, bits, left };
+                if state == 0 {
+                    self.taxi = None;
+                    self.unseat(proto::TAXI);
+                } else {
+                    self.taxi = Some((sid, at));
+                }
+                self.others(sid, &taxi_ev(sid, &at));
+                Ok(())
+            }
+            ClientMsg::TaxiAsk { what } => {
+                let Some((keeper, _)) = self.taxi else { return Err("no pilot is hired".into()) };
+                if !(1..=2).contains(&what) {
+                    return Err("ask what?".into());
+                }
+                let aboard = self.members.get(&sid).is_some_and(|m| m.seat.is_some_and(|(to, _)| to == proto::TAXI));
+                if !aboard && keeper != sid {
+                    return Err("not aboard".into());
+                }
+                self.others(sid, &Ev::TaxiAsk { sid, what });
                 Ok(())
             }
             ClientMsg::Fuel { to } => {
@@ -2792,6 +2915,75 @@ mod tests {
         let (e2, _re) = join(&mut w, "e");
         on_foot(&mut w, e2, 80.0, 80.0);
         assert!(act(&mut w, a, hook(e2, 2)).is_err());
+    }
+
+    #[test]
+    fn the_hired_pilot() {
+        // (docs/PLAN_pilot.md) a hires him by his plane: a keeps it, the others told; seats while he boards, by the
+        // plane; three of them; another can't tell it; asked to land by one aboard; the keeper gone: one aboard keeps
+        // it; a newcomer told; home: the seats emptied; hired again where it stands by anyone
+        let mut w = world();
+        w.info.rules.max_players = 8;
+        let (a, mut ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let (c, mut rc) = join(&mut w, "c");
+        let (d, _rd) = join(&mut w, "d");
+        let (e, _re) = join(&mut w, "e");
+        for (i, p) in [a, b, c, d].into_iter().enumerate() { on_foot(&mut w, p, 5004.0, -1600.0 + i as f32); }
+        on_foot(&mut w, e, 0.0, 0.0);
+        let taxi = |state, x: f32, y: f32| ClientMsg::Taxi { state, phase: 1, x, y, z: -1600.0, course: 1.25, v: 30.0, vy: 2.0, pitch: 0.1, bank: -0.2, dest: 2, from: 1, bits: 5, left: 9 };
+        assert!(act(&mut w, b, ClientMsg::Seat { to: proto::TAXI, seat: 1 }).unwrap_err().contains("no pilot"));
+        assert!(act(&mut w, a, taxi(2, 5000.0, 140.0)).is_err());
+        assert!(act(&mut w, e, taxi(1, 5000.0, 140.0)).unwrap_err().contains("far"));
+        act(&mut w, a, taxi(1, 5000.0, 140.0)).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "taxi" && e["sid"] == a && e["state"] == 1 && e["dest"] == 2 && e["bits"] == 5 && e["left"] == 9));
+        assert!(!events(&mut ra).iter().any(|e| e["t"] == "taxi"));
+        assert!(act(&mut w, b, taxi(2, 5000.0, 140.0)).unwrap_err().contains("hired"));
+        for (p, seat) in [(a, 1), (b, 2), (c, 3)] { act(&mut w, p, ClientMsg::Seat { to: proto::TAXI, seat }).unwrap(); }
+        assert!(events(&mut rc).iter().any(|e| e["t"] == "seat" && e["sid"] == b && e["to"] == proto::TAXI && e["seat"] == 2));
+        assert!(act(&mut w, d, ClientMsg::Seat { to: proto::TAXI, seat: 3 }).unwrap_err().contains("taken"));
+        assert!(act(&mut w, d, ClientMsg::Seat { to: proto::TAXI, seat: 4 }).is_err());
+        assert!(act(&mut w, e, ClientMsg::Seat { to: proto::TAXI, seat: 3 }).is_err());
+        // off: nobody else boards; one aboard asks him to land — the keeper is told; one not aboard can't
+        act(&mut w, a, taxi(2, 5200.0, 300.0)).unwrap();
+        act(&mut w, c, ClientMsg::Seat { to: 0, seat: 0 }).unwrap();
+        assert!(act(&mut w, d, ClientMsg::Seat { to: proto::TAXI, seat: 3 }).unwrap_err().contains("boarding"));
+        events(&mut ra);
+        act(&mut w, b, ClientMsg::TaxiAsk { what: 1 }).unwrap();
+        assert!(events(&mut ra).iter().any(|e| e["t"] == "taxi_ask" && e["sid"] == b && e["what"] == 1));
+        assert!(act(&mut w, d, ClientMsg::TaxiAsk { what: 1 }).is_err());
+        assert!(act(&mut w, a, taxi(2, f32::NAN, 300.0)).is_err());
+        assert!(act(&mut w, a, taxi(4, 0.0, 300.0)).is_err());
+        // a newcomer is told it and who sits in it
+        let (f, mut rf) = join(&mut w, "f");
+        let got = events(&mut rf);
+        assert!(got.iter().any(|e| e["t"] == "taxi" && e["sid"] == a && e["state"] == 2 && e["x"] == 5200.0));
+        assert!(got.iter().any(|e| e["t"] == "seat" && e["sid"] == b && e["to"] == proto::TAXI));
+        // its keeper gone: the one aboard keeps it — everyone told
+        events(&mut rb);
+        w.leave(a);
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "taxi" && e["sid"] == b && e["state"] == 2 && e["x"] == 5200.0));
+        assert!(act(&mut w, f, taxi(2, 5300.0, 300.0)).is_err());
+        // landed; hired again where it stands by another, stood by it
+        act(&mut w, b, taxi(3, 100.0, 50.0)).unwrap();
+        on_foot(&mut w, d, 104.0, -1600.0);
+        act(&mut w, d, taxi(1, 100.0, 50.0)).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "taxi" && e["sid"] == d && e["state"] == 1));
+        assert!(act(&mut w, b, taxi(2, 100.0, 50.0)).is_err());
+        // its keeper alone in the room, back after a reconnect (no pose yet): theirs again, in the air as it was
+        {
+            let mut w2 = world();
+            let (g, _rg) = join(&mut w2, "g");
+            act(&mut w2, g, taxi(2, 5200.0, 300.0)).unwrap();
+            act(&mut w2, g, ClientMsg::Seat { to: proto::TAXI, seat: 1 }).unwrap();
+        }
+        // home: the seats emptied, everyone told
+        events(&mut rc);
+        act(&mut w, d, taxi(0, 0.0, 0.0)).unwrap();
+        let got = events(&mut rc);
+        assert!(got.iter().any(|e| e["t"] == "taxi" && e["state"] == 0));
+        assert!(got.iter().any(|e| e["t"] == "seat" && e["sid"] == b && e["to"] == 0));
+        assert!(act(&mut w, b, ClientMsg::TaxiAsk { what: 1 }).is_err());
     }
 
     #[test]

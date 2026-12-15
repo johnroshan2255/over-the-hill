@@ -61,6 +61,13 @@
       .oth-dmgcall button { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0; border-radius: 0; background: rgba(8, 8, 10, .78); border-left: 4px solid #f2a93b; color: #f4efe6; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
       .oth-dmgcall button:hover:not(:disabled) { background: rgba(242, 169, 59, .92); color: #0b0b0d; }
       .oth-dmgcall button:disabled { opacity: .5; cursor: default; }
+      .oth-dmgcall .rows, .oth-dmgcall .opts { display: flex; flex-direction: column; gap: 4px; }
+      .oth-dmgcall .rows { position: relative; }
+      .oth-dmgcall .rows button i { margin-left: auto; width: 0; height: 0; border: 5px solid transparent; border-right-color: currentColor; border-left-width: 0; }
+      .oth-dmgcall .rows button.sel { background: rgba(242, 169, 59, .92); color: #0b0b0d; }
+      .oth-dmgcall .opts { position: absolute; right: calc(100% + 4px); top: 0; display: none; }
+      .oth-dmgcall.open .opts { display: flex; }
+      .oth-dmgcall .opts button { border-left-color: #f4efe6; }
       .oth-dmgcall kbd { padding: 0 5px; background: #f4efe6; color: #0b0b0d; font: 700 12px/16px 'Barlow Condensed', system-ui; }
       body.oth-cine-on .oth-dmgcall, body.oth-map-open .oth-dmgcall, body.oth-wheel-open .oth-dmgcall, body.oth-note-open .oth-dmgcall { visibility: hidden; }
       body.touch .oth-dmgcall { top: 96px; right: 10px; min-width: 190px; font-size: 13px; }
@@ -753,6 +760,11 @@
         body.touch .oth-event { top: calc(92px + env(safe-area-inset-top)); right: calc(68px + env(safe-area-inset-right)); }
         body.touch .oth-event-stand { top: calc(160px + env(safe-area-inset-top)); right: calc(68px + env(safe-area-inset-right)); }
         body.touch:has(.oth-event.on) .oth-door span { top: 100%; left: 50%; right: auto; transform: translateX(-50%); margin: 3px 0 0; }
+        /* (THE DAMAGE CALL — REPAIR / PETROL, main.ts: beside the door as a card is, not under it — at right 10 px its
+           header's % lay behind the door; the door's word under the door while it shows; an offer's card has the place first) */
+        body.touch .oth-dmgcall { top: calc(92px + env(safe-area-inset-top)); right: calc(68px + env(safe-area-inset-right)); }
+        body.touch:has(.oth-dmgcall.on) .oth-door span { top: 100%; left: 50%; right: auto; transform: translateX(-50%); margin: 3px 0 0; }
+        body.touch:has(.oth-event.on) .oth-dmgcall { visibility: hidden; }
         /* (the pump's and the parachute's cards — Pumps.ts, Chute.ts: under the toasts' line (64–99 px: a place found
            as you drive in covered their titles), over an event's card while you stand in the circle — 2026-12-12) */
         body.touch .oth-event.oth-pump { top: calc(100px + env(safe-area-inset-top)); z-index: 5; }

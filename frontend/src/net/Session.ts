@@ -1,7 +1,7 @@
 import { type Account, ApiError, enterWorld, socketUrl } from './api'
 import { type Ent, FLAG_TELEPORT, Kind, poseFrame, readPoses } from './pose'
 import { Udp } from './Udp'
-import { type Claim, decodeEv, encodeIntent, type Ev, type Intent, type Inv, type Loose, type Piece, type PlayerView, type Pond, type Stroke, type WireWeapon, type WireZone, type WorldInfo, type DentKind, type SkySet, type RopeState, type Why, type HankWire } from './wire'
+import { TAXI, type Claim, decodeEv, encodeIntent, type Ev, type Intent, type Inv, type Loose, type Piece, type PlayerView, type Pond, type Stroke, type WireWeapon, type WireZone, type WorldInfo, type DentKind, type SkySet, type RopeState, type Why, type HankWire } from './wire'
 import { urlParams } from '../devtools'
 
 /**
@@ -418,6 +418,24 @@ export class Session {
     if (!this.closed) this.send(encodeIntent({ t: 'hank', ...s }))
   }
   /** A petrol can poured into player `to`'s car (docs/PLAN_fuel_chute.md §5.4): its game fills the tank. */
+  /** THE HIRED PILOT'S PLANE (docs/PLAN_pilot.md — Pilot.ts): as last told — by its keeper, or by us when we keep it
+   *  (`sid` ours); null: he sits at his place. */
+  taxi: (import('./wire').TaxiWire & { sid: number }) | null = null
+  /** HIRE him (state 1): ours to keep if the server says so — nobody keeps it, or it stands after a landing. */
+  taxiHire(s: import('./wire').TaxiWire): Promise<void> {
+    return this.ask({ t: 'taxi', ...s }).then(() => { this.taxi = { ...s, sid: this.me.sid } })
+  }
+  /** Ours, kept: told a few times a second while it moves; state 0: home, nobody's. */
+  taxiTell(s: import('./wire').TaxiWire): void {
+    if (this.closed) return
+    this.taxi = s.state ? { ...s, sid: this.me.sid } : null
+    if (!s.state) for (const [k, v] of this.seats) if (v.to === TAXI) this.seats.delete(k)
+    this.send(encodeIntent({ t: 'taxi', ...s }))
+  }
+  /** Aboard it: ask the pilot (1 to land, 2 to leave now) — its keeper's game does it. */
+  taxiAsk(what: number): void {
+    if (!this.closed) this.send(encodeIntent({ t: 'taxi_ask', what }))
+  }
   fuel(to: number): void {
     if (!this.closed) this.send(encodeIntent({ t: 'fuel', to }))
   }
@@ -570,6 +588,9 @@ export class Session {
   private rejoin(w: Extract<Ev, { t: 'welcome' }>): void {
     const evs: Ev[] = []
     const oldMe = this.me.sid, mySeat = this.seats.get(oldMe) ?? null
+    // (the hired pilot's plane: ours if we kept it — told again below; else as the room tells it now)
+    const myTaxi = this.taxi && this.taxi.sid === oldMe ? this.taxi : null
+    this.taxi = null
     this.me = w.you
     this.inv = w.inv
     evs.push({ t: 'inv', inv: w.inv })
@@ -629,6 +650,7 @@ export class Session {
     if (this.planeDmg) this.send(encodeIntent({ t: 'pdmg', parts: this.planeDmg }))
     // (in a garage when the line dropped: told again)
     if (this.myGarage) this.garageIn(this.myGarage)
+    if (myTaxi && !this.taxi) { const { sid: _s, ...t } = myTaxi; void _s; this.taxiTell(t) }
     if (mySeat) {
       this.seat(mySeat.to, mySeat.seat).catch(() => {
         // (the seat's gone — their car left, or another sat in it: out, as the server would have said)
@@ -711,6 +733,7 @@ export class Session {
       case 'down': { if (e.sid === this.me.sid) { this.hp = 0; this.down = true } const r = this.remotes.get(e.sid); if (r) { r.hp = 0; r.down = true } break }
       case 'up': { if (e.sid === this.me.sid) { this.hp = 100; this.down = false } const r = this.remotes.get(e.sid); if (r) { r.hp = 100; r.down = false } break }
       case 'left': this.remotes.delete(e.sid); this.seats.delete(e.sid); this.garages.delete(e.sid); break
+      case 'taxi': this.taxi = e.state ? { ...e } : null; break
       case 'seat': { if (e.to) this.seats.set(e.sid, { to: e.to, seat: e.seat }); else this.seats.delete(e.sid); break }
       case 'sky': this.sky = e; break
       case 'bay': this.bay = e.bay; break

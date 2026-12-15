@@ -13,7 +13,7 @@
     "preview": "vite preview --port 5200",
     "preview:box": "vite preview --port 5200 --mode box",
     "preview:lan": "LAN=1 vite preview --host --port 5300",
-    "test": "npm run test:drivetrain && npm run test:upgrades && npm run test:coplanar && npm run test:mtb && npm run test:moto && npm run test:flight && npm run test:gpu && npm run test:spot && npm run test:wire",
+    "test": "npm run test:drivetrain && npm run test:upgrades && npm run test:coplanar && npm run test:mtb && npm run test:moto && npm run test:flight && npm run test:gpu && npm run test:spot && npm run test:pilot && npm run test:wire",
     "test:flight": "rolldown tests/flight.test.ts --format esm --platform node -o node_modules/.cache/tests/flight.test.mjs --log-level warn && node node_modules/.cache/tests/flight.test.mjs",
     "test:drivetrain": "rolldown tests/drivetrain.test.ts --format esm --platform node --external @dimforge/rapier3d-compat -o node_modules/.cache/tests/drivetrain.test.mjs --log-level warn && node node_modules/.cache/tests/drivetrain.test.mjs",
     "test:upfeel": "rolldown tests/upfeel.test.ts --format esm --platform node --external @dimforge/rapier3d-compat -o node_modules/.cache/tests/upfeel.test.mjs --log-level warn && node node_modules/.cache/tests/upfeel.test.mjs",
@@ -22,6 +22,7 @@
     "test:mtb": "rolldown tests/mtb.test.ts --format esm --platform node --external @dimforge/rapier3d-compat -o node_modules/.cache/tests/mtb.test.mjs --log-level warn && node node_modules/.cache/tests/mtb.test.mjs",
     "shot": "node scripts/shot.mjs",
     "test:moto": "rolldown tests/moto.test.ts --format esm --platform node --external @dimforge/rapier3d-compat -o node_modules/.cache/tests/moto.test.mjs --log-level warn && node node_modules/.cache/tests/moto.test.mjs",
+    "test:pilot": "rolldown tests/pilot.test.ts --format esm --platform node -o node_modules/.cache/tests/pilot.test.mjs --log-level warn && node node_modules/.cache/tests/pilot.test.mjs",
     "test:spot": "rolldown tests/freespot.test.ts --format esm --platform node -o node_modules/.cache/tests/freespot.test.mjs --log-level warn && node node_modules/.cache/tests/freespot.test.mjs",
     "test:gpu": "rolldown tests/gpuclass.test.ts --format esm --platform node -o node_modules/.cache/tests/gpuclass.test.mjs --log-level warn && node node_modules/.cache/tests/gpuclass.test.mjs",
     "test:wire": "rolldown tests/wire.test.ts --format esm --platform node -o node_modules/.cache/tests/wire.test.mjs --log-level warn && node node_modules/.cache/tests/wire.test.mjs"

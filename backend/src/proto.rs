@@ -142,6 +142,18 @@ pub enum ClientMsg {
     /// work; the truck at (x z) heading `h` at `v` m/s, Hank on foot at (wx wz) facing `wh`. Relayed to the others as
     /// `hank` (they draw him); the last kept for whoever joins.
     Hank { state: u8, x: f32, z: f32, h: f32, v: f32, wx: f32, wz: f32, wh: f32 },
+    /// THE HIRED PILOT'S PLANE (2026-12-15 — docs/PLAN_pilot.md; the game's Pilot.ts): a room has ONE pilot for hire and
+    /// one plane of his. Whoever hires him (`state` 1 with nobody keeping it, or where it stands after a landing — 3)
+    /// KEEPS it: their game flies it (on rails — PilotFlight.ts) and tells it a few times a second. `state` 0 back at
+    /// his place (the seats emptied), 1 hired and boarding (`left` s to go), 2 on its way, 3 landed and stood; `phase`
+    /// the flight's (0–8), (x y z) / `course` / `v` / `vy` / `pitch` / `bank` its pose, `dest` and `from` the strips
+    /// (0 none, else its number + 1), `bits` the ways round (1 the landing's, 2 the take-off's, 4 the circuit's side,
+    /// 8 asked to land). Relayed to the others as `taxi` with its keeper; the last kept for whoever joins. Its seats
+    /// are `Seat`s with `to` = `TAXI`. The keeper gone: another player keeps it (one aboard first) — told as `taxi`.
+    Taxi { state: u8, phase: u8, x: f32, y: f32, z: f32, course: f32, v: f32, vy: f32, pitch: f32, bank: f32, dest: u8, from: u8, bits: u8, left: u8 },
+    /// One aboard the hired pilot's plane (or its keeper) ASKS him: `what` 1 to land at the nearest strip, 2 to leave
+    /// now. Relayed to the others as `taxi_ask` — the keeper's game does it.
+    TaxiAsk { what: u8 },
     /// KICK (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): player `sid` out of the session. In a session of
     /// your own (invite-only, friends) THE HOST's word does it; in a PUBLIC one it is a VOTE — each player's `kick`
     /// counts once, and more than half of the others (two at least) put them out. Out: let go, not let back in.
@@ -212,6 +224,8 @@ impl Why {
 
 /// The passenger seats a car may have (1–3; the driver's, 0, is its owner's).
 pub const SEATS: u8 = 3;
+/// `Seat.to` for THE HIRED PILOT'S PLANE (`Taxi`) — no player's number.
+pub const TAXI: u32 = 1_000_000_000;
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

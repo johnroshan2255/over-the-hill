@@ -17,7 +17,7 @@ import { FIXED_DT, group, Groups } from '../physics/PhysicsWorld'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import type { Remote, Session } from '../net/Session'
 import { holdOther, isGun, type Model, standOther, type Target, type WeaponId, type Zone, weaponMaterial, weaponModel } from './Weapons'
-import type { DentKind, WireWeapon } from '../net/wire'
+import { TAXI, type DentKind, type WireWeapon } from '../net/wire'
 import { driverSpot, type SeatCar, SeatMove, type SeatSpot, seatsOf, seatWorld, sitAt } from './Seats'
 import { vehicleDef } from '../gameplay/vehicle/catalogue'
 import { CYCLE } from './Climb'
@@ -820,12 +820,15 @@ export class Remotes {
 
   /** OUR CAR as a passenger's (main.ts): where it is, its doors, its seats — the others who sit in it are drawn in it. */
   ourCar: (() => SeatHost | null) | null = null
+  /** THE HIRED PILOT'S PLANE as drawn here (main.ts — Pilot.host): the seats' `to` = TAXI are in it */
+  taxiHost: (() => SeatHost | null) | null = null
   /** The ground under (x, z) near height `above` (main.ts: the physics' surface) — where one steps out of a car. */
   ground: ((x: number, z: number, above: number) => number) | null = null
 
   /** PLAYER sid'S CAR as drawn here (driven or parked) — the seats a passenger may take. */
   seatHost(sid: number): SeatHost | null {
     if (sid === this.session.me.sid) return this.ourCar?.() ?? null
+    if (sid === TAXI) return this.taxiHost?.() ?? null
     const a0 = this.avatars.get(sid)
     // (a plane whose pilot just left — dropped, or jumped —, coasting on: its passengers still sit in it — PlaneGone)
     if ((!a0 || a0.kind !== Kind.Plane) && remotePlane.seats) {
