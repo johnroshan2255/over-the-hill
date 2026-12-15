@@ -74,6 +74,8 @@ export class OthPhysics {
   /** the grids (made when first wanted — again when the things move or come): rocks, props, trees */
   private rockGrid: Map<number, number[]> | null = null
   private rockPad = 0
+  /** (the same for the props: the longest box's half diagonal) */
+  private propPad = 0
   private propGrid: Map<number, number[]> | null = null
   private treeGrid: Map<number, number[]> | null = null
   private treeGridOf: Trees | null = null
@@ -300,8 +302,9 @@ export class OthPhysics {
     }
     if (!this.propGrid) {
       const G = new Map<number, number[]>()
-      for (let i = 0; i < this.props.length; i++) add(G, this.props[i].x, this.props[i].z, i)
-      this.propGrid = G
+      let pad = 0
+      for (let i = 0; i < this.props.length; i++) { add(G, this.props[i].x, this.props[i].z, i); pad = Math.max(pad, Math.hypot(this.props[i].hx, this.props[i].hz)) }
+      this.propGrid = G; this.propPad = pad
     }
     if (this.trees !== this.treeGridOf) {
       this.treeGridOf = this.trees
@@ -335,6 +338,8 @@ export class OthPhysics {
     if (this.rockGrid) { const all = this.rockSet.all; this.around(this.rockGrid, x, z, r, (i) => { const k = all[i]; if (Math.abs(k.x - x) < r && Math.abs(k.z - z) < r) rocks.push(k.x, k.z) }) }
   }
   private rockReach(i: number): number { return ROCK_REACH + this.rockSet.all[i].s * 0.5 }
+  /** a prop's box in plan: its half diagonal (m) */
+  private propExt(i: number): number { const b = this.props[i]; return Math.hypot(b.hx, b.hz) }
 
   /** What's near (x, z) now: the new queued (nearest first), what's past its reach × KEEP gone. */
   private restream(x: number, z: number): void {
@@ -344,7 +349,9 @@ export class OthPhysics {
       const key = k * 1e7 + i
       if (this.queued.has(key)) return
       this.queued.add(key)
-      const u = URGENT + (k === 0 ? this.rockSet.all[i].s * 0.5 : 0)
+      // (… of its EDGE, not its middle: a boulder's half size; a prop's half diagonal — 2026-12-15: a vault's wall,
+      //  its middle 30 m off and its end where the car was being set down, was not solid yet when the spot was asked)
+      const u = URGENT + (k === 0 ? this.rockSet.all[i].s * 0.5 : k === 1 ? this.propExt(i) : 0)
       add.push({ k, i, x: ix, z: iz, d, u: u * u })
     }
     const all = this.rockSet.all
@@ -357,15 +364,14 @@ export class OthPhysics {
       const r = all[i], R = this.rockReach(i) * KEEP
       if ((r.x - x) ** 2 + (r.z - z) ** 2 > R * R) { for (const c of cs) this.pw.world.removeCollider(c, false); this.rocks.delete(i) }
     }
-    this.around(this.propGrid!, x, z, PROP_REACH, (i) => {
+    this.around(this.propGrid!, x, z, PROP_REACH + this.propPad, (i) => {
       const b = this.props[i]
       if (b.off || this.propCols.has(i)) return
-      const d = (b.x - x) ** 2 + (b.z - z) ** 2
-      if (d <= PROP_REACH * PROP_REACH) q(1, i, b.x, b.z, d)
+      const d = (b.x - x) ** 2 + (b.z - z) ** 2, R = PROP_REACH + this.propExt(i)
+      if (d <= R * R) q(1, i, b.x, b.z, d)
     })
-    const PK = PROP_REACH * KEEP
     for (const [i, c] of this.propCols) {
-      const b = this.props[i]
+      const b = this.props[i], PK = b ? (PROP_REACH + this.propExt(i)) * KEEP : 0
       // (switched off — a vault's door opened: gone now, not 25 % later)
       if (!b || b.off || (b.x - x) ** 2 + (b.z - z) ** 2 > PK * PK) { this.pw.world.removeCollider(c, false); this.propCols.delete(i) }
     }
@@ -422,7 +428,7 @@ export class OthPhysics {
       if (this.rocks.has(it.i) || d > R * R) return
       this.rocks.set(it.i, this.rockColliders(it.i))
     } else if (it.k === 1) {
-      const b = this.props[it.i], PK = PROP_REACH * KEEP
+      const b = this.props[it.i], PK = (PROP_REACH + (b ? this.propExt(it.i) : 0)) * KEEP
       if (!b || b.off || this.propCols.has(it.i) || d > PK * PK) return
       const h = b.rot / 2
       this.propCols.set(it.i, this.pw.world.createCollider(
@@ -509,7 +515,53 @@ export class OthPhysics {
   boxFree(x: number, z: number, heading: number, hx: number, hz: number, hy: number): boolean {
     const R = this.R, shape = new R.Cuboid(hx * 0.9, hy * 0.5, hz * 0.9), q = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }
     const p = { x, y: this.surface(x, z, this.map.height(x, z)) + 0.35 + hy * 0.5, z }
-    return !this.pw.world.intersectionWithShape(p, q, shape, R.QueryFilterFlags.EXCLUDE_DYNAMIC, group(Groups.VehicleMesh, Groups.Static))
+    return !this.pw.world.intersectionWithShape(p, q, shape, R.QueryFilterFlags.EXCLUDE_DYNAMIC, group(Groups.VehicleMesh, Groups.Static)) && !this.streamedHit(shape, p, q, Math.hypot(hx, hz), false)
+  }
+  /** WHAT `follow` HAS MADE SOLID — the rocks, the props, the trunks — ASKED ONE BY ONE whether shape (at p, turned q;
+   *  r its radius in plan) meets it. 2026-12-15: the engine's world queries (a shape's intersection, a ray) go through
+   *  its broad phase, which takes a new collider in only when the world STEPS — so a car's box asked in the middle of a
+   *  5 m boulder made solid that instant was FREE (twelve of twelve; a ray down through it met nothing), and a car
+   *  "set down clear of everything" a moment after `follow` — a join, a teleport, the car called, a garage's way out —
+   *  could stand in a rock or a wall. (A step of no time takes them in — and after a few in a row the answers flicker
+   *  back to free, 3 of 8: not that.) A collider's own test needs no step; what was made long ago — the places'
+   *  solids, the others' cars — is the world query's. `ground`: the crags and the floor props too (ground to a car's
+   *  body shell, which is why boxFree leaves them out — a column over the land doesn't). */
+  private streamedHit(shape: RAPIER.Shape, p: { x: number; y: number; z: number }, q: { x: number; y: number; z: number; w: number }, r: number, ground: boolean): boolean {
+    const all = this.rockSet.all
+    for (const [i, cs] of this.rocks) {
+      const k = all[i]
+      if ((k.crag && !ground) || (k.x - p.x) ** 2 + (k.z - p.z) ** 2 > (r + k.s) ** 2) continue
+      for (const c of cs) if (c.intersectsShape(shape, p, q)) return true
+    }
+    for (const [i, c] of this.propCols) {
+      const b = this.props[i]
+      if (!b || (b.ground && !ground) || (b.x - p.x) ** 2 + (b.z - p.z) ** 2 > (r + this.propExt(i) + 0.5) ** 2) continue
+      if (c.intersectsShape(shape, p, q)) return true
+    }
+    const t = this.trees
+    if (t) for (const [i, c] of this.trunks) {
+      const o = i * TREE_STRIDE
+      if ((t.data[o] - p.x) ** 2 + (t.data[o + 2] - p.z) ** 2 > (r + 2) ** 2) continue
+      if (c.intersectsShape(shape, p, q)) return true
+    }
+    return false
+  }
+  /** NOTHING SOLID IN THE COLUMN over a car's box at (x, z) — its half width hx and half length hz as given, from 0.3 m
+   *  over the land there up to `top` m: no rock (a crag too), wall, prop, trunk, deck, roof or another's car. Where a
+   *  car may be set down on open ground (freeSpot.ts — main.ts): call `follow(x, z)` first, so what stands there is
+   *  made. */
+  columnFree(x: number, z: number, heading: number, hx: number, hz: number, top = 12): boolean {
+    const R = this.R, hy = (top - 0.3) / 2, shape = new R.Cuboid(hx, hy, hz), q = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }
+    const p = { x, y: this.map.height(x, z) + 0.3 + hy, z }
+    // (asked as a car's hulls are — Vehicle: the static meshes, a bridge's deck and a formation, answer it; the land doesn't)
+    return !this.pw.world.intersectionWithShape(p, q, shape, R.QueryFilterFlags.EXCLUDE_DYNAMIC, group(Groups.Vehicle, Groups.Static)) && !this.streamedHit(shape, p, q, Math.hypot(hx, hz), true)
+  }
+
+  /** (the harness — spotmap.mjs) that column asked of the engine's world alone: the truth of it once the world has stepped
+   *  with what stands there — the car set down, a second gone by. */
+  columnWorld(x: number, z: number, heading: number, hx: number, hz: number, top = 12): boolean {
+    const R = this.R, hy = (top - 0.3) / 2, shape = new R.Cuboid(hx, hy, hz), q = { x: 0, y: Math.sin(heading / 2), z: 0, w: Math.cos(heading / 2) }
+    return !this.pw.world.intersectionWithShape({ x, y: this.map.height(x, z) + 0.3 + hy, z }, q, shape, R.QueryFilterFlags.EXCLUDE_DYNAMIC, group(Groups.Vehicle, Groups.Static))
   }
 
   /** A SPOT TO SET A CAR DOWN at or nearest (x, z), facing heading (its half width hx, length hz, height hy): where its

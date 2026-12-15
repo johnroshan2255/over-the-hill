@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §000000000000000000000000 below (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §0000000000000000000000000 below (2026-12-15: CO-OP — EVERYONE SET DOWN ON FREE GROUND, anywhere on the map: `freeSpot.ts`, `spotmap.mjs`, `coophost.mjs`; NOT committed). Before it §000000000000000000000000 (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,50 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 0000000000000000000000000 · CO-OP: EVERYONE SET DOWN ON FREE GROUND, ANYWHERE ON THE MAP (2026-12-15, on the Mac — NOT committed)
+
+The user: *"now starting position has been changed in coop too so make sure when 4 users come no collision or crash or
+override happens"*, then *"wherever they spawn in coop make sure all spawn at a free space, not inside tree or rock …
+with proper distance with other players. wherever they spawn in the whole map. do a proper algorithm for that"*.
+
+- **What was wrong.** A game now starts on the hillside road under Fork Lookout. The old `byHost` tried a short list of
+  slots round the host, each player from its own bay's first; on that hillside few were valid, and three arriving
+  blind (none sees another before choosing) took the SAME one — cars thrown 10–80 m, the host's too (`coophost.mjs`
+  1b with `TRACE=1`).
+- **The algorithm** (`src/oth/freeSpot.ts`, used by `main.ts byHost` / `spreadOut` / `freeSpotFor`): STANDING PLACES
+  fixed in the world, any two ≥ 8 m apart — 20 416 along every road (172 km; laid by straight-line distance, each
+  facing along its road) and an 8 m lattice over the rest —, each belonging to ONE of four sets. A player searches
+  only the set of its `bay` (the server's, unique in a room): two players can never be given the same place, whatever
+  each has seen or loaded. Of its own places the nearest that is: inside the edge; dry under its whole box; ≥ 24 m
+  from a garage's shed and 8 m from a pump; gentle (8 ways over 3 m ≤ 30 %, else ≤ 42 % as a last resort); no tree in
+  its circle; reached from the middle without water or a wall of land between; ≥ 2 m box to box from every car, plane
+  and walker seen; and NOTHING SOLID in the column over its box + 0.6 m (`Physics.columnFree`: rocks, crags, walls,
+  props, trunks, decks). 90 m first, then 250 m. While the host's place isn't known yet a newcomer steps ASIDE onto its
+  own place by the start at once (nobody waits inside another), then goes to the host.
+- **A bug under it, game-wide** (`Physics.streamedHit`): the engine's world queries see a new collider only after the
+  world steps, so a box asked right after `follow()` made the rocks / props / trunks there solid was "free" in the
+  middle of a boulder — 12 of 12. Every "set down clear" a moment after a jump was open to it (a join, the towers'
+  teleport, CALL VEHICLE, a garage's way out). `boxFree` and `columnFree` now ask what `follow` has made collider by
+  collider as well (needs no step). (A step of no time was tried first: after a few in a row the answers flicker.)
+  With it: a long prop is made solid by its EDGE's distance, not its middle's (`propExt` — a vault's wall).
+- **Cost**: nothing a frame. Once in a game ~20 ms to lay the roads' places (at the first search, in co-op); a search
+  ~1 ms (the worst 18 ms), only at a set-down.
+- **Checked** (headless Chrome, the dev server, a fresh local server):
+  - `npm run test:spot` (new, in `npm test`) — the finder on made-up ground: all pass.
+  - `scripts/harness/spotmap.mjs` (new) — THE WHOLE MAP: 4 061 hosts (every 250 m of every road, 1 500 random points,
+    three by every place), the four bays asked blind = 16 244 asks: 0 in or within 0.4 m of a solid, under one, in a
+    tree, in water, on a slope; the least gap anywhere 2.07 m; on a road every bay placed, median 13–14 m from the
+    host, 90 % within 29 m, the farthest 60 m; 12 888 of 12 892 found where a car can stand at all (a host on a
+    mountainside: none within 250 m for 327 of 3 352 — they stay where they are, spread by `spreadOut`); 87 REAL
+    set-downs: all standing level, the most tilt 6.6°.
+  - `coophost.mjs` with four real players, 59/59 (`WHERE=garage,tower,wood,isle`): the host driven off, at the start,
+    ALL FOUR AT THE SAME MOMENT (1c, new), the host by a garage / a tower / in a wood / on the island (1d, new) —
+    8–30 m from the host, nobody moves in 10 s left alone, the host never moved.
+  - `coopmap.mjs` 23/23 — the map shown in a session is the host's (unchanged).
+- **Not done**: not committed, not on the box (client only — no wire change, the server needn't go first); a real
+  phone; the whole co-op suite. Run on the final code besides the above, all passing: `npm test`, `coopgarage` 17/17,
+  `coopsession` 32/32, `maptower.mjs` 15/15, `callcar.mjs` (it launches Chrome on the Mac too now).
 
 ## 000000000000000000000000 · THE FIRST GAME'S TUTORIAL; CO-OP'S SURVEY THE HOST'S (2026-12-15, night, on the Windows laptop)
 

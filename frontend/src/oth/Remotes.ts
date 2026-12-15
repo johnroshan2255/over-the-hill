@@ -459,6 +459,8 @@ export class Remotes {
         out.push({ x: cp.x + bx * c + bz * sn, z: cp.z - bx * sn + bz * c, r: b ? Math.hypot(b.h.x, b.h.z) : 2.6, h, hx: b?.h.x ?? 1, hz: b?.h.z ?? 2.3 })
       }
       if (a.shown && a.kind === Kind.Foot) out.push({ x: a.pos.x, z: a.pos.z, r: 0.6 })
+      // (their plane parked — nobody flying it: a circle round its wings)
+      if (a.plane?.root.visible && a.kind !== Kind.Plane) out.push({ x: a.plane.root.position.x, z: a.plane.root.position.z, r: 6.5 })
     }
     return out
   }

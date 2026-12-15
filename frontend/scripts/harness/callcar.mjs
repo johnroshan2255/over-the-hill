@@ -4,9 +4,11 @@
 //   node scripts/harness/callcar.mjs   (the dev server on :5200)   OUT= a folder for the shots
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
-const OUT = process.env.OUT || 'C:/Users/johnr/AppData/Local/Temp/claude/s/444566117958/scratchpad/callcar'
+import os from 'node:os'
+const WIN = process.platform === 'win32'
+const OUT = process.env.OUT || `${os.tmpdir()}/callcar`
 fs.mkdirSync(OUT, { recursive: true })
-const b = await puppeteer.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 600000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
+const b = await puppeteer.launch({ executablePath: WIN ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', protocolTimeout: 600000, args: [WIN ? '--use-angle=d3d11' : '--use-angle=metal', '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } })
 const p = await b.newPage()
 p.on('pageerror', (e) => console.log('pageerror', e.message))
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))

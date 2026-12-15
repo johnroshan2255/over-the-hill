@@ -41,6 +41,7 @@ import { burnAt, Regions, type RegionDef } from './Regions'
 import { Shops, type Shop } from './Shops'
 import { type Pump, Pumps } from './Pumps'
 import { Climb, ladderFoot } from './Climb'
+import { type Foot, StandingPlaces, type Spot, footGap, freeSpot } from './freeSpot'
 import { SHOP } from './Locations'
 import type { Landmark } from './MapData'
 import { OthAudio } from './Audio'
@@ -737,21 +738,56 @@ async function boot() {
    *  in the others' cars) — once their poses are in. */
   let coopSpread = 0
   /** CO-OP: A NEWCOMER SET DOWN BY THE HOST (2026-12-09 — the user: "in multiplayer he will spawn near the host, in
-   *  public or in private"; it was the start's four bays by the lake): our car beside the host's — or by them on foot —
-   *  facing their way, on clear, dry, gentle ground; each newcomer tries the places round the host from its own (the
-   *  server's `bay`, 1–3), so four arriving at once never pick one. True once there's nothing more to do (we host, or
-   *  we're set down — or nowhere was clear: left where we are); false while the host's place isn't known yet. */
-  /** TOO STEEP TO LEAVE A CAR ON (2026-12-11 — a co-op newcomer set down on the knoll's rock slid 5–38 m before it
-   *  stopped: `docs/REST.md` §0): the ground 3 m round (x, z) — under the whole car, not its middle alone — rises or
-   *  falls more than `k` anywhere (0.3, 17°, first; measured there: a car left alone held on 0.36, slid on 0.39 and
-   *  steeper). Pass 2 the old, kinder 0.4 through the middle — better a car that slides a little than one left inside
-   *  another's (nothing clear in pass 1 round the knoll's crown: `coophost.mjs`). */
-  const tooSteep = (x: number, z: number, pass: number): boolean => {
-    if (pass > 1) return Math.max(Math.abs(map.height(x + 2, z) - map.height(x - 2, z)), Math.abs(map.height(x, z + 2) - map.height(x, z - 2))) > 4 * 0.4
-    const h0 = map.height(x, z), r = 3
-    for (let a = 0; a < 8; a++) if (Math.abs(map.height(x + Math.cos(a * Math.PI / 4) * r, z + Math.sin(a * Math.PI / 4) * r) - h0) > r * 0.3) return true
-    return false
+   *  public or in private"; it was the start's four bays by the lake): our car near the host's — or by them on foot —
+   *  ON A FREE PLACE OF OUR OWN (2026-12-15 — the user: "wherever they spawn in co-op make sure all spawn at a free
+   *  space, not inside a tree or rock … with proper distance with other players — wherever in the whole map; do a
+   *  proper algorithm for that": `freeSpot.ts` — the map's standing places, each player's own by the server's `bay`,
+   *  so four arriving at once are never given one; dry, gentle, clear of trees, rocks, walls and everyone seen).
+   *  Before it (2026-12-11): a short list of places round the host, each newcomer from its own first — on the road
+   *  under Fork Lookout, a hillside, three arriving at once all went on to the one that would do, and the cars were
+   *  thrown 10–80 m (`coophost.mjs` 1b).
+   *  byHost: true once there's nothing more to do (we host, or we're set down — or nowhere was free: left where we
+   *  are); false while the host's place isn't known yet. */
+  /** THE MAP'S STANDING PLACES (freeSpot.ts) — made when first asked: along every road, a lattice over the rest. */
+  let standing: StandingPlaces | null = null
+  const standingPlaces = () => (standing ??= new StandingPlaces([...map.meta.trails.lines, ...(map.meta.outland?.trails?.lines ?? [])]))
+  /** A FREE PLACE FOR OUR CAR at or near (x, z), facing about `heading` — one of OUR OWN places (`set`: our bay), clear
+   *  of everyone seen (`min`: no nearer the middle than that — the host's car there may not be seen yet). Null: none. */
+  const freeSpotFor = (x: number, z: number, heading: number, min: number, set = coop?.session.bay ?? 0, others?: Foot[], reach?: number): Spot | null => {
+    const half = car.half
+    const seen: Foot[] = others ?? [...(coop && !coop.session.closed ? coop.remotes.occupied() : [])]
+    if (!others) {
+      const cc = companion?.car
+      if (cc?.root.visible && cc.model) seen.push({ x: cc.root.position.x, z: cc.root.position.z, r: Math.hypot(cc.half.x, cc.half.z) })
+      if (plane.root.visible) seen.push({ x: plane.root.position.x, z: plane.root.position.z, r: 7 })
+    }
+    return freeSpot({
+      places: standingPlaces(), play: map.play,
+      height: (px, pz) => map.height(px, pz),
+      wet: (px, pz) => map.waterAt(px, pz) !== null || map.drowned(px, pz),
+      tree: (px, pz, r) => world.trees.nearestIndex(px, pz, r, 0) >= 0,
+      // (what's near made solid first — the rocks, the trunks, the props within the physics' urgent reach; then the
+      //  COLUMN over its box and SPOT_ROOM round it asked of them, of the walls, the places' own solids and the decks,
+      //  of the others' cars as they stand: nothing in it from 0.3 m over the land up — Physics.columnFree)
+      solid: (px, pz, h, hx, hz) => { physics.follow(px, pz); return !physics.columnFree(px, pz, h, hx + SPOT_ROOM, hz + SPOT_ROOM) },
+      // (a garage — its shed, its apron's circle, its pump, the wrecker parked by it — and a filling station's circle)
+      keepOff: (px, pz) => shops.list.some((sh) => (sh.l.x - px) ** 2 + (sh.l.z - pz) ** 2 < 24 * 24) || pumps.list.some((pm) => (pm.x - px) ** 2 + (pm.z - pz) ** 2 < 8 * 8),
+    }, { x, z, heading, hx: half.x, hz: half.z, set, others: seen, min, reach })
   }
+  /** how far a place's car stands clear of every rock, wall, trunk and prop (m) */
+  const SPOT_ROOM = 0.6
+  /** (co-op) our car put on the free place found, the camera with it; the spread's look a moment later */
+  const setDown = (s: Spot) => {
+    car.placeAt(s.x, s.z, s.heading)
+    lastPos.copy(car.pos)
+    chase.snap()
+    // (and once more when the others' poses are in — one already standing there whom we hadn't seen yet: a second
+    //  apart by bay, so two never move at once)
+    coopSpread = 1.5 + Math.max(0, coop?.session.bay ?? 0)
+  }
+  /** (byHost) where we were last set down — "driven off since" is measured from there —, and whether we've been stood
+   *  aside from where a game starts while the host's place isn't known */
+  let hostFrom: { x: number; z: number } | null = null, hostAside = false, hostSetAt = 0
   const byHost = (): boolean => {
     if (!coop) return true
     const S = coop.session
@@ -759,40 +795,30 @@ async function boot() {
     if (S.host === S.me.sid) return true
     if (!car.sim || onFoot || riding || flying || cut || passenger) return true
     const h = coop.remotes.whereIs(S.host)
-    if (!h) return false
-    const occ = coop.remotes.occupied(), half = car.half, me = Math.hypot(half.x, half.z)
-    const clash = (x: number, z: number) => occ.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + me + 1)
-    // (right, behind — m, the host's frame: beside them first, then behind, then further out)
-    const SLOTS: [number, number][] = [[7, 0], [-7, 0], [0, 12], [7, 12], [-7, 12], [14, 0], [-14, 0], [0, -12], [14, 12], [-14, 12], [21, 0], [-21, 0], [0, 24], [7, -12], [-7, -12]]
-    const k0 = Math.max(0, S.bay - 1), c = Math.cos(h.heading), sn = Math.sin(h.heading)
-    for (let pass = 1; pass <= 2; pass++) for (let i = 0; i < SLOTS.length; i++) {
-      const [sx, sz] = SLOTS[(k0 + i) % SLOTS.length]
-      const x = h.x + c * sx + sn * sz, z = h.z - sn * sx + c * sz
-      if (clash(x, z) || !clearAt(x, z, half.x + 0.4) || map.waterAt(x, z) !== null || tooSteep(x, z, pass)) continue
-      car.placeAt(x, z, h.heading)
-      lastPos.copy(car.pos)
-      chase.snap()
-      // (and out of another newcomer's way once the poses are in — 2026-12-11, `coophost.mjs` 1b: two arriving at once
-      //  each chose before seeing the other's place, both took one slot, and the spread had run at 2.5 s, before either
-      //  was set down; a second apart by bay, so the two never move at once to the same next place)
-      coopSpread = 1.5 + Math.max(0, S.bay)
-      return true
+    if (!h) {
+      // THE HOST'S PLACE NOT KNOWN YET (their first pose not in; or they fly, or are in a garage): everyone who comes
+      // starts on one spot — where a game starts — and the host may be standing on it: at once onto a place of our own
+      // by it, so no two cars are ever drawn in one another while we wait (then by the host, when they're found).
+      if (!hostAside) {
+        hostAside = true
+        const s = freeSpotFor(car.pos.x, car.pos.z, car.sim.heading, 8)
+        // (from the place itself — car.pos is still the old one till the next frame, and "5 m from there" read as driven off)
+        if (s) { setDown(s); hostFrom = { x: s.x, z: s.z }; hostSetAt = performance.now() }
+      }
+      return false
     }
+    const s = freeSpotFor(h.x, h.z, h.heading, 8)
+    if (s) setDown(s)
     return true
   }
+  /** OUT OF ANOTHER'S WAY (a moment after we were set down, and after joining: the others' poses are in now) — our box
+   *  within a metre of someone's: onto the nearest free place of our own. */
   const spreadOut = () => {
     if (!coop || !car.sim || onFoot || riding || flying || cut || car.speedKmh > 3) return
-    const occ = coop.remotes.occupied(), half = car.half, me = Math.hypot(half.x, half.z)
-    const clash = (x: number, z: number) => occ.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + me + 1)
-    if (!clash(car.pos.x, car.pos.z)) return
-    const h = car.sim.heading, P = car.pos
-    for (let pass = 1; pass <= 3; pass++) for (const [sx, sz] of [[7, 0], [-7, 0], [14, 0], [-14, 0], [0, 12], [0, -12], [7, 12], [-7, 12], [21, 0], [-21, 0], [7, -12], [-7, -12], [28, 0], [-28, 0]] as [number, number][]) {
-      const x = P.x + Math.cos(h) * sx + Math.sin(h) * sz, z = P.z - Math.sin(h) * sx + Math.cos(h) * sz
-      // (pass 3 as before 2026-12-11: no slope test — out of the other car whatever the ground)
-      if (clash(x, z) || !clearAt(x, z, half.x + 0.4) || map.waterAt(x, z) !== null || (pass < 3 && tooSteep(x, z, pass))) continue
-      car.placeAt(x, z, h)
-      return
-    }
+    const half = car.half, me: Foot = { x: car.pos.x, z: car.pos.z, r: Math.hypot(half.x, half.z), h: car.sim.heading, hx: half.x, hz: half.z }
+    if (coop.remotes.occupied().every((o) => footGap(me, o) >= 1)) return
+    const s = freeSpotFor(me.x, me.z, me.h!, 0)
+    if (s) { car.placeAt(s.x, s.z, s.heading); lastPos.copy(car.pos); chase.snap() }
   }
   /** THE COMPANION (Companion.ts — SETTINGS › PLAY, off by default; `?companion=friend|enemy`): an NPC, solo play
    *  only — a FRIEND who walks with you, rides with you or follows in his own car, or an ENEMY who fights you on foot
@@ -3134,20 +3160,7 @@ async function boot() {
    *  else the next free one along the apron and further out — free of the other players' cars and walkers (driven or
    *  parked: Remotes.occupied), the companion's car, the plane, the bike — each one's size and ours, 1.2 m between. */
   /** what stands on the ground: a circle (r), or a box (h heading, hx hz its half sizes) */
-  type Foot = { x: number; z: number; r: number; h?: number; hx?: number; hz?: number }
-  /** How far apart two footprints are — box to box along the axes that part them (each box's own two), else circle to
-   *  circle; below 0: they overlap. */
-  const footGap = (a: Foot, b: Foot): number => {
-    if (a.h === undefined || b.h === undefined) return Math.hypot(a.x - b.x, a.z - b.z) - a.r - b.r
-    const dx = b.x - a.x, dz = b.z - a.z
-    let best = -Infinity
-    // (a box's half size along axis u: its across axis (cos h, −sin h) and its along axis (−sin h, −cos h) — forward
-    //  is −z at heading 0)
-    const proj = (f: Foot, ux: number, uz: number) => Math.abs(ux * Math.cos(f.h!) - uz * Math.sin(f.h!)) * f.hx! + Math.abs(ux * Math.sin(f.h!) + uz * Math.cos(f.h!)) * f.hz!
-    for (const h of [a.h, b.h])
-      for (const [ux, uz] of [[Math.cos(h), -Math.sin(h)], [-Math.sin(h), -Math.cos(h)]]) best = Math.max(best, Math.abs(dx * ux + dz * uz) - proj(a, ux, uz) - proj(b, ux, uz))
-    return best
-  }
+  // (Foot, footGap — how far apart two footprints are, box to box: freeSpot.ts)
   // ---------------------------------------------------------------------------------------------- CALL VEHICLE
   // 2026-12-07 — the user: "if I am 500 m away from my car I need a button that shows CALL VEHICLE; it spawns next to
   // me, where there's free space, colliding with or overlapping nothing". On foot, CALL_AT m or more from your car: the
@@ -4846,9 +4859,11 @@ async function boot() {
       // BY THE HOST (byHost): tried as the host's first pose comes in — for 20 s, and only while our car hasn't been
       // driven off from where it came (a player already on their way is left where they are)
       {
-        const from = car.sim ? { x: car.pos.x, z: car.pos.z } : null, t0 = performance.now()
+        const t0 = performance.now()
+        hostFrom = car.sim ? { x: car.pos.x, z: car.pos.z } : null; hostAside = false; hostSetAt = 0
         const tryHost = () => {
-          if (!from || !coop || coop.session !== session || performance.now() - t0 > 20000 || Math.hypot(car.pos.x - from.x, car.pos.z - from.z) > 5 || car.speedKmh > 3) return
+          // (driven off: 5 m from where we were put, or rolling — but not the drop onto its wheels of our own set-down)
+          if (!hostFrom || !coop || coop.session !== session || performance.now() - t0 > 20000 || Math.hypot(car.pos.x - hostFrom.x, car.pos.z - hostFrom.z) > 5 || (car.speedKmh > 3 && performance.now() - hostSetAt > 2500)) return
           if (!byHost()) setTimeout(tryHost, 250)
         }
         tryHost()
@@ -5680,6 +5695,15 @@ async function boot() {
     /** (the harness) the cars' models kept, held by how many; the room's numbers; the GPU's memory (PlayCanvas's count) */
     /** (the harness: coopgarage.mjs) how far apart two footprints are — main.ts footGap */
     footGap: (a: Foot, b: Foot) => footGap(a, b),
+    /** (the harness: spotmap.mjs) a free place for our car near (x, z) for bay `set`, the others given; the map's standing places */
+    freeSpot: (x: number, z: number, heading: number, set: number, others: Foot[] = [], min = 8, reach?: number) => freeSpotFor(x, z, heading, min, set, others, reach),
+    standing: () => standingPlaces(),
+    boxFree: (x: number, z: number, h: number, hx: number, hz: number) => { physics.follow(x, z); return physics.boxFree(x, z, h, hx, hz, (car.model?.half.y ?? 0.9) * 2) },
+    /** (spotmap.mjs) nothing solid in the column over a car's box there (hx, hz as given); the trunks and rocks standing within r (x, z pairs) */
+    columnFree: (x: number, z: number, h: number, hx: number, hz: number) => { physics.follow(x, z); return physics.columnFree(x, z, h, hx, hz) },
+    /** (spotmap.mjs) the engine's own world query for that column, no streaming first — the truth once the car has stood there a while */
+    columnWorld: (x: number, z: number, h: number, hx: number, hz: number) => physics.columnWorld(x, z, h, hx, hz),
+    standing_near: (x: number, z: number, r: number) => { const trees: number[] = [], rocks: number[] = []; physics.near(x, z, r, trees, rocks); return { trees, rocks } },
     get carsKept() { return vehiclesKept() },
     get garageRoom() { return garageRoom?.stats ?? null },
     get vram() { return renderer.vram },
