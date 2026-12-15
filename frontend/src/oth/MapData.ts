@@ -1027,6 +1027,17 @@ export class MapData {
   }
   private readonly _om: [number, number, number, number] = [0, 0, 0, 0]
 
+  /** THE ROCK THE GROUND SHOWS at x, z in the box (0..1 — 2026-12-15, the user: "no tree should be on rock"): its mask,
+   *  handed over to the outland's across its last ~300 m as Terrain.ts boxRim does — whichever of the two could show
+   *  there with the hand-over's noise (±70 m) either way, so nothing stands on rock however it falls. `rockMax`: the
+   *  box's own read already made (placeMask's [0]). Deep in the box: that alone. */
+  rockShown(x: number, z: number, rockMax: number): number {
+    const d = Math.max(Math.abs(x), Math.abs(z)), h = this.half
+    if (d < h - 370) return rockMax
+    const sm = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
+    return Math.max(rockMax * (1 - sm(h - 230, h - 10, d)), this.outlandMaskAt(x, z, this._om)[0] * sm(h - 370, h - 150, d))
+  }
+
   /** The box's mask at x, z (0..1 each: rock, dryness, wet, forest), nearest 4 m cell; zeros outside the box. */
   /** THE MASK AS THE PLACERS READ IT (Rocks, Trees, Bushes, Places, Sites, Groves, Clutter): maskAt's, but over the
    *  lake's island (isle.ts) the LAKE'S cells as they were — the placers draw from one stream and a branch taken on a

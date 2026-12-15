@@ -1243,6 +1243,7 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
       const r = rnd()
       if (r > p) continue
       if (mk[2] > 0.75 || mk[0] > ROCK_BARE || map.onIsle(x, z)) continue // water / its banks, rock (the lake's island — isle.ts: as the lake it was)
+      if (map.rockShown(x, z, mk[0]) > ROCK_BARE) continue // (… and the outland's rock showing in the box's last 300 m — 2026-12-15)
       if (map.trailDist(x, z) < hw + 3) continue
       if ((x - sp.x) ** 2 + (z - sp.z) ** 2 < 16 * 16) continue
       if (hiddenClear(x, z)) continue
@@ -1451,6 +1452,10 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
         const cx = gx + (0.1 + 0.8 * r1()) * PG, cz = gz + (0.1 + 0.8 * r1()) * PG
         const ok = (x: number, z: number) => {
           if (keptOff(x, z) || map.roadEdge(x, z) < 6.5 || map.pathEdge(x, z) < 1.4 || rocks.onCrag(x, z, 2)) return null
+          // (never on the rock the ground paints — 2026-12-15, the user's picture by Stag Ridge Lookout: "no tree should be
+          //  on rock" — the groves climb to ~37°, the outland's rock starts at ~14° and on the heights: the check the
+          //  woods above have was missing here)
+          if (OVEG && map.onOutlandRock(x, z, ROCK_BARE)) return null
           const y = map.height(x, z)
           if (y > 760 || map.lakeShore(x, z, y, 0.8)) return null
           // (up the hillsides too — half the outland is over 23°, and that was where it stood bare: to ~37°)
@@ -1507,7 +1512,8 @@ function* wetIsleTrees(map: MapData, out: number[], part: 'all' | 'box' | 'out',
     if (map.drowned(x, z) || map.drowned(x + 1.5, z) || map.drowned(x - 1.5, z) || map.drowned(x, z + 1.5) || map.drowned(x, z - 1.5)) continue
     if (map.trailDist(x, z) < hw + 3 || map.roadEdge(x, z) < 3 || map.pathEdge(x, z) < 2) continue
     if (Math.hypot(map.height(x + 3, z) - map.height(x - 3, z), map.height(x, z + 3) - map.height(x, z - 3)) / 6 > 0.5) continue
-    if (inBox) { map.placeMask(x, z, mk); if (mk[0] > ROCK_BARE || mk[2] > 0.75) continue }
+    if (inBox) { map.placeMask(x, z, mk); if (map.rockShown(x, z, mk[0]) > ROCK_BARE || mk[2] > 0.75) continue }
+    else if (map.onOutlandRock(x, z, ROCK_BARE)) continue   // (the outland's rock too — 2026-12-15: it had no check)
     // (the marsh's own trees: birch and aspen — gold, orange — and alder-green oak; a spruce now and then)
     const k = h01(x, z, 4), sp = k < 0.35 ? 3 : k < 0.6 ? 4 : k < 0.85 ? 6 : 0
     const H = (sp === 0 ? 9 : 7.5) + 6 * h01(x, z, 5)
