@@ -112,7 +112,24 @@ export class MapView {
   private readonly uctx: CanvasRenderingContext2D
   private readonly stack: HTMLDivElement
   private fog: MapFog | null | undefined = undefined
-  private css = 0
+  /** THE MAP'S SIZE on the page (css px): a square on a desk; ON A PHONE THE SCREEN'S WIDTH (2026-12-15 — the user: "make
+   *  the map fill the width on phone": it was a 309 px square in the middle of an 851 px screen), inside the notch's safe
+   *  area. The view keeps ONE scale: `v` is its half WIDTH (m), its half height v × ch / cw (`vz`). */
+  private cw = 0
+  private ch = 0
+  private size(): void {
+    const touch = document.body.classList.contains('touch')
+    const h = Math.max(220, Math.round(Math.min(innerWidth * 0.94, innerHeight - (touch ? 84 : 132))))
+    let w = h
+    // (`?mapwide=0`: the square it was — the A/B of its cost)
+    if (touch && urlParams().get('mapwide') !== '0') {
+      const cs = getComputedStyle(document.documentElement), side = Math.max(parseFloat(cs.getPropertyValue('--oth-sal')) || 0, parseFloat(cs.getPropertyValue('--oth-sar')) || 0)
+      w = Math.max(h, Math.round(innerWidth - 2 * Math.max(innerWidth * 0.03, side + 6)))
+    }
+    this.cw = w; this.ch = h
+  }
+  /** the view's half height (m) */
+  private vz(v: number): number { if (!this.cw) this.size(); return (v * this.ch) / this.cw }
   private readonly info: HTMLDivElement
   private readonly foot: HTMLDivElement
   private readonly clearBtn: HTMLButtonElement
@@ -235,7 +252,9 @@ export class MapView {
    *  (Regions.reveal — drawn every frame while it plays) under a banner with its name and what it paid. */
   revealRegion(name: string, x: number, z: number, v: number, pay: string): void {
     const V = this.view(this.tab)
-    V.cx = x; V.cz = z; V.v = v
+    // (all of it in view: `v` its half extent — on a phone's wide map the HEIGHT is what must hold it)
+    this.size()
+    V.cx = x; V.cz = z; V.v = (v * this.cw) / this.ch
     this.clampView(this.tab)
     if (!this.open) this.toggle(true)
     this.banner?.remove()
@@ -252,6 +271,7 @@ export class MapView {
   toggle(held = false): void {
     this.open = !this.open
     this.pick?.remove(); this.pick = null
+    if (this.open) this.size()
     if (this.open && !held) {
       const V = this.view(this.tab), p = this.o.carPos()
       V.cx = p.x; V.cz = p.z
@@ -274,9 +294,9 @@ export class MapView {
     // (a burn: 30 times a second — every frame cost a slow phone a third of its rate, and 30 reads as smooth)
     if (this.open && (this.drawT -= dt) <= 0) { this.drawT = burning ? 1 / 30 : 0.2; this.draw() }
     // (the fog's volume: every frame — it drifts)
-    if (this.open && this.fog && this.o.regions && this.css) {
+    if (this.open && this.fog && this.o.regions && this.cw) {
       const V = this.view(this.tab)
-      this.fog.render(this.o.regions, V.cx, V.cz, V.v, this.o.regions.half, this.css, performance.now() / 1000)
+      this.fog.render(this.o.regions, V.cx, V.cz, V.v, this.o.regions.half, this.cw, this.ch, performance.now() / 1000)
     }
     if ((this.compassT -= dt) > 0) return
     this.compassT = 0.1
@@ -336,9 +356,12 @@ export class MapView {
 
   private clampView(id: WorldId): void {
     const V = this.view(id), H = this.reach(id)
+    // (zoomed right out the country fills the WIDTH — on a phone's wide map a band of it, moved up and down: never
+    //  bars of nothing at its sides, which the whole of it in the height left over 60 % of the screen)
     V.v = Math.max(ZOOM_IN, Math.min(H, V.v))
+    const vz = this.vz(V.v)
     V.cx = Math.max(-H + V.v, Math.min(H - V.v, V.cx))
-    V.cz = Math.max(-H + V.v, Math.min(H - V.v, V.cz))
+    V.cz = Math.max(-H + vz, Math.min(H - vz, V.cz))
   }
 
   /** Zoom by k (< 1 in) about the canvas point (px, py) — its centre by default. */
@@ -353,14 +376,14 @@ export class MapView {
     this.draw()
   }
 
-  /** Z: the whole map ⇄ 500 m round you. */
+  /** Z: the whole map (its width — a phone's wide map: the band round you) ⇄ 500 m round you. */
   private zoomToggle(): void {
     const V = this.view(this.tab), H = this.reach(this.tab)
     if (V.v >= H * 0.98) {
       const p = this.o.carPos()
       V.v = 500
       V.cx = p.x; V.cz = p.z
-    } else { V.v = H; V.cx = V.cz = 0 }
+    } else { V.v = H; V.cx = 0; V.cz = this.cw > this.ch ? this.o.carPos().z : 0 }
     this.clampView(this.tab)
     this.draw()
   }
@@ -368,12 +391,13 @@ export class MapView {
   /** (the harnesses — `__oth.mapAt`) where a spot of the world is on the screen (client px), and the view's half width */
   clientOf(x: number, z: number): { x: number; y: number; v: number } {
     const V = this.view(this.tab), r = this.canvas.getBoundingClientRect()
-    return { x: r.left + ((x - V.cx + V.v) / (2 * V.v)) * r.width, y: r.top + ((z - V.cz + V.v) / (2 * V.v)) * r.height, v: V.v }
+    const m = r.width / (2 * V.v)
+    return { x: r.left + r.width / 2 + (x - V.cx) * m, y: r.top + r.height / 2 + (z - V.cz) * m, v: V.v }
   }
 
   private unproject(px: number, py: number): [number, number] {
-    const V = this.view(this.tab), S = this.canvas.width
-    return [V.cx - V.v + (px / S) * 2 * V.v, V.cz - V.v + (py / S) * 2 * V.v]
+    const V = this.view(this.tab), c = this.canvas, m = (2 * V.v) / c.width
+    return [V.cx + (px - c.width / 2) * m, V.cz + (py - c.height / 2) * m]
   }
 
   private pointer(sig: { signal: AbortSignal }): void {
@@ -452,12 +476,12 @@ export class MapView {
    *  small map (600 places on it), × 1 at 0.15 px a metre, × 1.9 from 0.9 px a metre. `names`: the labels' — they grow
    *  less (× 1.3 at most: a name twice the size ran off a phone's map). */
   private markK(names = false): number {
-    const d = this.css ? this.canvas.width / this.css : 1
+    const d = this.cw ? this.canvas.width / this.cw : 1
     const u = Math.log(this.ppm() / 0.15), z = u >= 0 ? 1 + 0.9 * Math.min(1, u / Math.log(6)) : 1 - 0.25 * Math.min(1, -u / Math.log(5))
     return d * (document.body.classList.contains('touch') ? 1.3 : 1.15) * (names ? Math.min(1.3, z) : z)
   }
   /** the screen's pixels a metre of ground gets */
-  private ppm(): number { return (this.css || 600) / (2 * this.view(this.tab).v) }
+  private ppm(): number { return (this.cw || 600) / (2 * this.view(this.tab).v) }
   /** the tower of a region that shows unlocked: one to teleport to */
   private teleports(l: Landmark): boolean {
     const R = this.o.regions, r = this.o.teleport && R ? R.ofTower(l.id) : null
@@ -472,8 +496,8 @@ export class MapView {
   private clickAt(px: number, py: number): void {
     if (this.pick) { this.pick.remove(); this.pick = null; return }   // (a click away from the choice: it goes)
     const s = this.shown()
-    const V = this.view(this.tab), S = this.canvas.width, k = this.markK(), d = S / this.css
-    const P = (x: number, z: number): [number, number] => [((x - V.cx + V.v) / (2 * V.v)) * S, ((z - V.cz + V.v) / (2 * V.v)) * S]
+    const V = this.view(this.tab), W = this.canvas.width, Hc = this.canvas.height, k = this.markK(), d = W / this.cw, m = W / (2 * V.v)
+    const P = (x: number, z: number): [number, number] => [W / 2 + (x - V.cx) * m, Hc / 2 + (z - V.cz) * m]
     const w = this.o.guide.waypoint
     if (w && w.world === this.tab) { const [a, b] = P(w.x, w.z); if (Math.hypot(a - px, b - 15 * k - py) < 16 * k) { this.setWaypoint(null); return } }
     const R = this.o.regions, reach = (document.body.classList.contains('touch') ? 24 : 16) * d
@@ -498,13 +522,13 @@ export class MapView {
   private pick: HTMLDivElement | null = null
   private ask(wp: Waypoint, tower: Landmark): void {
     this.pick?.remove()
-    const d = this.canvas.width / this.css, touch = document.body.classList.contains('touch'), box = document.createElement('div')
+    const d = this.canvas.width / this.cw, touch = document.body.classList.contains('touch'), box = document.createElement('div')
     box.className = 'oth-map-pick'
     // (BESIDE the tower's icon, never on it: to its right, else its left, else over it, else under — a phone's map is 300 px)
-    const V = this.view(this.tab), tx = ((tower.x - V.cx + V.v) / (2 * V.v)) * this.css, ty = ((tower.z - V.cz + V.v) / (2 * V.v)) * this.css
-    const rad = (15 * this.markK() * this.sizeOf(tower)) / d + 6, bw = touch ? 178 : 168, bh = touch ? 122 : 100, C = this.css
-    const fit = (v: number, size: number) => Math.max(2, Math.min(C - size - 2, v))
-    const [bx, by] = tx + rad + bw <= C ? [tx + rad, fit(ty - bh / 2, bh)] : tx - rad - bw >= 0 ? [tx - rad - bw, fit(ty - bh / 2, bh)] : ty - rad - bh >= -12 || ty + rad + bh > C ? [fit(tx - bw / 2, bw), fit(ty - rad - bh, bh)] : [fit(tx - bw / 2, bw), ty + rad]
+    const V = this.view(this.tab), CW = this.cw, CH = this.ch, m = CW / (2 * V.v), tx = CW / 2 + (tower.x - V.cx) * m, ty = CH / 2 + (tower.z - V.cz) * m
+    const rad = (15 * this.markK() * this.sizeOf(tower)) / d + 6, bw = touch ? 178 : 168, bh = touch ? 122 : 100
+    const fit = (v: number, size: number, C: number) => Math.max(2, Math.min(C - size - 2, v))
+    const [bx, by] = tx + rad + bw <= CW ? [tx + rad, fit(ty - bh / 2, bh, CH)] : tx - rad - bw >= 0 ? [tx - rad - bw, fit(ty - bh / 2, bh, CH)] : ty - rad - bh >= -12 || ty + rad + bh > CH ? [fit(tx - bw / 2, bw, CW), fit(ty - rad - bh, bh, CH)] : [fit(tx - bw / 2, bw, CW), ty + rad]
     box.style.cssText = `position:absolute;z-index:5;left:${Math.round(bx)}px;top:${Math.round(by)}px;width:${bw - 8}px;display:flex;flex-direction:column;gap:2px;background:rgba(14,14,14,0.94);border-left:3px solid #f5a623;padding:4px;font:600 ${touch ? 16 : 14}px/1 'Oswald','Bebas Neue',sans-serif;text-transform:uppercase;letter-spacing:0.06em`
     const head = document.createElement('div')
     head.textContent = tower.name
@@ -546,39 +570,42 @@ export class MapView {
   private draw(): void {
     if (!this.open) return
     // (the bar, the foot and the hint round it — no hint on a phone)
-    const css = Math.max(220, Math.round(Math.min(innerWidth * 0.94, innerHeight - (document.body.classList.contains('touch') ? 84 : 132))))
-    const dpr = Math.min(devicePixelRatio, 2), S = Math.round(css * dpr)
-    if (this.canvas.width !== S) {
-      this.canvas.width = this.canvas.height = this.under.width = this.under.height = S
-      this.stack.style.width = this.stack.style.height = `${css}px`
+    this.size()
+    const dpr = Math.min(devicePixelRatio, 2), S = Math.round(this.cw * dpr), SH = Math.round(this.ch * dpr)
+    if (this.canvas.width !== S || this.canvas.height !== SH) {
+      this.canvas.width = this.under.width = S
+      this.canvas.height = this.under.height = SH
+      this.stack.style.width = `${this.cw}px`; this.stack.style.height = `${this.ch}px`
     }
-    this.css = css
     // (the fog's volume, made the first time there's fog to draw — MapFog; null: no WebGL2, the flat fog)
     if (this.fog === undefined && this.o.regions) {
       this.fog = urlParams().get('mapfog') === '0' ? null : MapFog.make(document.body.classList.contains('touch'))
       if (this.fog) { this.fog.canvas.className = 'oth-map-fog'; this.stack.insertBefore(this.fog.canvas, this.canvas) }
     }
-    const k = S / 640, mk = this.markK(), nk = this.markK(true)
+    // (k: the strokes' unit, by the map's short side — a square's side, as it was)
+    const k = SH / 640, mk = this.markK(), nk = this.markK(true)
     // (the chart and its ways: the layer under the fog)
     let g = this.uctx
     const V = this.view(this.tab), half = this.half(this.tab)
     this.clampView(this.tab)
-    const P = (x: number, z: number): [number, number] => [((x - V.cx + V.v) / (2 * V.v)) * S, ((z - V.cz + V.v) / (2 * V.v)) * S]
+    // (one scale both ways: px a metre; the view's half height in metres)
+    const m = S / (2 * V.v), vz = (V.v * SH) / S
+    const P = (x: number, z: number): [number, number] => [S / 2 + (x - V.cx) * m, SH / 2 + (z - V.cz) * m]
+    // (an image laid over ±h metres of the world, the view's part of it drawn)
+    const lay = (img: CanvasImageSource, size: number, h: number) => g.drawImage(img, ((V.cx - V.v + h) / (2 * h)) * size, ((V.cz - vz + h) / (2 * h)) * size, (V.v / h) * size, (vz / h) * size, 0, 0, S, SH)
     // the ground: the world's chart
     g.fillStyle = '#e6d6b8'
-    g.fillRect(0, 0, S, S)
+    g.fillRect(0, 0, S, SH)
     const src: HTMLCanvasElement = this.o.chart.canvas
     // (the outland's chart under the box's: its relief and snow)
     const far = this.o.chart.far
     if (far && this.o.chart.farReady) {
-      const fh = this.o.chart.farHalf, fs = far.width
       g.imageSmoothingEnabled = true
-      g.drawImage(far, ((V.cx - V.v + fh) / (2 * fh)) * fs, ((V.cz - V.v + fh) / (2 * fh)) * fs, (V.v / fh) * fs, (V.v / fh) * fs, 0, 0, S, S)
+      lay(far, far.width, this.o.chart.farHalf)
     }
     if (src) {
-      const cs = src.width
       g.imageSmoothingEnabled = true
-      g.drawImage(src, ((V.cx - V.v + half) / (2 * half)) * cs, ((V.cz - V.v + half) / (2 * half)) * cs, (V.v / half) * cs, (V.v / half) * cs, 0, 0, S, S)
+      lay(src, src.width, half)
     }
     const s = this.shown()
     const gd = this.o.guide, w = gd.waypoint
@@ -600,14 +627,14 @@ export class MapView {
       // THE FOG over the regions still locked (Regions.ts — the whole country's, R.half), burnt back from a tower as
       // its region opens
       if (R && !this.fog?.ready) {
-        const fog = R.fogCanvas(), fs = fog.width, fh = R.half
+        const fog = R.fogCanvas()
         g.imageSmoothingEnabled = true
-        g.drawImage(fog, ((V.cx - V.v + fh) / (2 * fh)) * fs, ((V.cz - V.v + fh) / (2 * fh)) * fs, (V.v / fh) * fs, (V.v / fh) * fs, 0, 0, S, S)
+        lay(fog, fog.width, R.half)
       }
       // (the marks: the layer over the fog)
       g = this.ctx
-      g.clearRect(0, 0, S, S)
-      if (R && this.fog) { const V2 = this.view(this.tab); this.fog.render(R, V2.cx, V2.cz, V2.v, R.half, css, performance.now() / 1000) }
+      g.clearRect(0, 0, S, SH)
+      if (R && this.fog) { const V2 = this.view(this.tab); this.fog.render(R, V2.cx, V2.cz, V2.v, R.half, this.cw, this.ch, performance.now() / 1000) }
       // the route: from the car on — flying, the plane's own track and its way through the air instead
       const fl = this.o.flight?.()
       if (fl) drawFlight(g, fl.track, fl.path, P, k * zoomK)

@@ -104,8 +104,9 @@ export class MapFog {
     gl.uniform1i(this.u.uSeen, 2)
   }
 
-  /** Drawn for the map's view (centre x, z and half-span v, m) at `css` px a side; `t` s. */
-  render(R: Regions, cx: number, cz: number, v: number, half: number, css: number, t: number): void {
+  /** Drawn for the map's view (centre x, z and half WIDTH v, m) at `cw` × `ch` css px (a square on a desk; a phone's map
+   *  the screen's width — 2026-12-15: THE SAME PIXELS as the square it was, laid out wide; the fog is soft); `t` s. */
+  render(R: Regions, cx: number, cz: number, v: number, half: number, cw: number, ch: number, t: number): void {
     const gl = this.gl
     if (!this.ready) return
     const k = R.revealK(), rv = k === null ? null : R.reveal
@@ -115,8 +116,9 @@ export class MapFog {
       return
     }
     this.cleared = false
-    const px = Math.max(64, Math.round(css * Math.min(devicePixelRatio, 2) * (this.phone ? 0.34 : 0.5)))
-    if (this.canvas.width !== px) { this.canvas.width = this.canvas.height = px }
+    const side = Math.max(64, Math.min(cw, ch) * Math.min(devicePixelRatio, 2) * (this.phone ? 0.34 : 0.5))
+    const px = Math.round(side * Math.sqrt(cw / ch)), py = Math.round(side * Math.sqrt(ch / cw))
+    if (this.canvas.width !== px || this.canvas.height !== py) { this.canvas.width = px; this.canvas.height = py }
     // the mask, made again when what's locked changes
     const key = `${[...R.unlocked].sort().join(',')}:${rv?.id ?? -1}`
     if (key !== this.maskKey) {
@@ -134,7 +136,7 @@ export class MapFog {
       gl.bindTexture(gl.TEXTURE_2D, this.maskTex)
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.S, this.S, gl.RG, gl.UNSIGNED_BYTE, m)
     }
-    gl.viewport(0, 0, px, px)
+    gl.viewport(0, 0, px, py)
     gl.useProgram(this.prog)
     gl.uniform4f(this.u.uView, cx, cz, v, half)
     gl.uniform1f(this.u.uTime, t)
@@ -152,7 +154,7 @@ export class MapFog {
     // (the sky's fog colour now — Regions.tone)
     gl.uniform3f(this.u.uFog, R.tone.c[0], R.tone.c[1], R.tone.c[2])
     gl.uniform3f(this.u.uLit, R.tone.lit[0], R.tone.lit[1], R.tone.lit[2])
-    gl.uniform2f(this.u.uRes, px, px)
+    gl.uniform2f(this.u.uRes, px, py)
     if (rv && k !== null) {
       const at = R.towerAt(R.list[rv.id])
       gl.uniform4f(this.u.uBurn, at.x, at.z, R.ring() ?? 0, 1)
@@ -264,7 +266,8 @@ float density(vec3 p, float c, float rim) {
 
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
-  vec2 xz = vec2(uView.x - uView.z + uv.x * 2.0 * uView.z, uView.y - uView.z + (1.0 - uv.y) * 2.0 * uView.z);
+  float vz = uView.z * uRes.y / uRes.x;   // (the view's half height: one scale both ways)
+  vec2 xz = vec2(uView.x - uView.z + uv.x * 2.0 * uView.z, uView.y - vz + (1.0 - uv.y) * 2.0 * vz);
   if (abs(xz.x) > uView.w || abs(xz.y) > uView.w) { o = vec4(0.0); return; }
   // (the opening ring pushes the fog out: what's sampled here comes from nearer the tower)
   vec2 sxz = xz;

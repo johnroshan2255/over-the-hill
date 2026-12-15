@@ -78,6 +78,21 @@ tower and it gets unlocked … do it like Genshin Impact, how they teach … mak
     real phone. On the box: `prodcheck.mjs` (`GAME=` the box) — the title in 12 s, PLAY, a short drive, loaded clean;
     the map itself not opened there (a plain build has no `__oth`). Left: the CrazyGames zip.
 
+- **A PHONE'S MAP THE SCREEN'S WIDTH (2026-12-15, after — NOT committed, NOT on the box)** — the user: *"make the map
+  fill the width on phone"*. It was a 309 px square in the middle of an 851 px screen; now 800 × 309 there
+  (`MapView.size`: the width less 3 % a side, or the notch's safe area — `--oth-sal` / `--oth-sar` in index.html; a desk's
+  map the square it was; a phone held upright a square too). ONE SCALE both ways: `v` is the view's half WIDTH, its half
+  height `v × ch / cw` (`vz`) — the chart, the roads, the marks, the clicks, the pinch, `clientOf`, the choice box, and
+  the fog (`MapFog.render(…, cw, ch, …)`, the shader's `vz`). Zoomed right out the country fills the width and the band
+  moves up and down (the whole of it in the height left 60 % of the screen empty — tried, dropped); a region's reveal
+  fits its height. The corner's wheel / fullscreen / chat buttons step aside while a phone's map is open (they lay on
+  its ✕). **Cost**: the fog's canvas keeps THE SAME PIXEL COUNT, laid out wide (544 × 210 would have been 2.6 ×); the two
+  2D layers are 2.6 × the area, drawn 5 times a second. Frame time with the map open, the emulated phone at CPU 4 ×,
+  wide / square (`?mapwide=0`), two runs each: 17.0 / 16.9 and 17.0 / 17.2 ms at 2 km, 16.7 / 16.6 whole — vsync-held on
+  the Mac's GPU, so no measure of a phone's. **Checked**: `maptower.mjs` PC 15/15, phone 15/15, 740 × 360 15/15, a
+  1024 × 768 tablet 15/15; `tutorial.mjs` PC 32/32, phone 32/32; a reveal shot on the phone (the fog on the chart, the
+  ring round). NOT checked: a real phone (its notch, its GPU).
+
 ## 00000000000000000000000 · §0000000000000000000000's LEFT LIST: ON THE BOX, THE CARD CLEAR OF GET OUT (2026-12-14, evening, on the Windows laptop)
 
 - **THE PICTURE HELD 2 s ("camera got stuck") — FIXED, 13b02c7, on the box (`index-DSaWXh2p.js`)**: the user's session logged 10 415 × PlayCanvas `reading 'impl'` (gfx:443). A geometry disposed while its WebGL2 warm draw waited for the link (`warmBegin` keeps it ≤ 300 frames) drew a destroyed mesh; the throw ended each frame's drawing — 2.04 / 2.17 s stills in the video at 143 fps. `warmBegin` drops one whose mesh is gone; the device skips an indexed draw with no index buffer (`core.ts`). `warmdispose.mjs` reproduces it (before: the error; after: 0, WebGL2 and WebGPU). The report now sends the error's column.

@@ -498,6 +498,10 @@
       .oth-fade { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: #050506; color: #f4efe6; font: 400 28px 'Anton', 'Barlow Condensed', system-ui; letter-spacing: .1em; text-transform: uppercase; opacity: 0; transition: opacity .6s; pointer-events: none; }
       .oth-fade.on { opacity: 1; }
       /* the map: the worlds' tabs over the chart, the route and its buttons under it */
+      /* (the notch's safe area, for the script: a phone's map is the screen's width — MapView.size) */
+      :root { --oth-sal: env(safe-area-inset-left, 0px); --oth-sar: env(safe-area-inset-right, 0px); }
+      /* (a phone's map is as wide as the screen: the corner's buttons — the wheel's, fullscreen, chat — lay on its ✕) */
+      body.touch.oth-map-open .oth-menubtn, body.touch.oth-map-open .oth-fs, body.touch.oth-map-open .oth-chatbtn { visibility: hidden; }
       .oth-map { position: fixed; inset: 0; display: none; place-content: center; gap: 4px; background: rgba(6, 6, 8, .62); z-index: 8; }
       .oth-map.on { display: grid; }
       .oth-map-stack { position: relative; justify-self: center; border: 3px solid #f4efe6; box-shadow: 0 0 0 4px rgba(8, 8, 10, .6); }
