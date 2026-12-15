@@ -78,7 +78,8 @@ tower and it gets unlocked … do it like Genshin Impact, how they teach … mak
     real phone. On the box: `prodcheck.mjs` (`GAME=` the box) — the title in 12 s, PLAY, a short drive, loaded clean;
     the map itself not opened there (a plain build has no `__oth`). Left: the CrazyGames zip.
 
-- **A PHONE'S MAP THE SCREEN'S WIDTH (2026-12-15, after — NOT committed, NOT on the box)** — the user: *"make the map
+- **A PHONE'S MAP THE SCREEN'S WIDTH (2026-12-15, after — committed 83fcde8, pushed to `outland-handbaked` and `main`,
+  THE CLIENT ON THE BOX: `index-DxpRjD7_.js`, 306 files, the one before `web.old`; `prodcheck.mjs` there loaded clean)** — the user: *"make the map
   fill the width on phone"*. It was a 309 px square in the middle of an 851 px screen; now 800 × 309 there
   (`MapView.size`: the width less 3 % a side, or the notch's safe area — `--oth-sal` / `--oth-sar` in index.html; a desk's
   map the square it was; a phone held upright a square too). ONE SCALE both ways: `v` is the view's half WIDTH, its half
