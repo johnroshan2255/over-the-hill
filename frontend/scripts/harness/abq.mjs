@@ -17,6 +17,8 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   boxedge: ['valley', false, 672, -2015, 2.5, 0, -0.08], gorge: ['valley', false, -4520, -1600, 35, 2.35, -0.45], tarn: ['valley', false, 5430, -4020, 30, 2.356, -0.35], giant: ['valley', false, 2200, 250, 3, 2.3, 0.0], ring: ['valley', false, -330, -4190, 3, 0.4, -0.02],   // (the box's rim on a road; a gorge's walls — 2026-11-11)
   forest: ['valley', false, 260, 640, 2.2, 0.6, -0.05], fortGate: ['valley', false, 4160.0, -1155.3, 3, 0.0915, -0.12],   // (a Warden fort's gate from inside: the masonry, its camp, a watchtower — the look, 2026-11-13)
   lake: ['valley', false, -160, -1320, 3, -1.2, -0.04],
+  // (THE HIRED PILOT — Pilot.ts, 2026-12-15: his chair and his plane on Stillwater Field from 14 m, and the same place looking away — '?pilot=1' the A/B)
+  pilot: ['valley', false, 5263.9, -1604.9, 2.5, -0.349, -0.05], pilotb: ['valley', false, 5263.9, -1604.9, 2.5, 2.793, -0.05],
   // (THE WETLANDS — 2026-12-12, docs/PLAN_wetland.md: one in the valley from a car's height, one in the outland from 26 m up, the
   //  valley's from a hill 90 m up — '?wet=0' the A/B)
   wet: ['valley', false, 186.0, -1125.8, 1.7, 0.8, -0.12], wetair: ['valley', false, 3500, 2300, 30, 0.8, -0.6], wetfar: ['valley', false, -231.6, -1252.6, 90, 0.8, -0.45],

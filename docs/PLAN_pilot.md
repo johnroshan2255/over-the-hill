@@ -97,9 +97,13 @@ LEFT, in order:
    server and client (`cooppassenger`, `coopplane`, `coopplanedrop`, `coopchute` touch the same seat code); his plane
    has no solid in anyone's game (walked through); a passenger who reconnects in flight is not put back in his seat
    by a test yet.
-2. **On by default** — `PILOT_ON` is `?pilot=1` only (new gameplay off till checked). To turn on: the cost A/B first
-   (`abq.mjs` at Stillwater Field with / without — expected: one plane's draws, one walker, a chair and a cap, only within
-   1.5 km / 150 m; nothing elsewhere), `zfight` / `sheets.mjs` over the chair and the cap, a long soak (hire ten times).
+2. **On by default** — `PILOT_ON` is `?pilot=1` only, and a production build ignores URL parameters: he is DORMANT
+   on the box till the default is turned on (the user's word). THE COST, measured (`abq.mjs "|pilot=1" pilot,pilotb`,
+   1080p uncapped, interleaved): looking at him and his plane from 14 m — ULTRA 4.181 → 4.300 ms (+0.12), LOW with the
+   CPU 4× slower (a phone's stand-in) 1.892 → 2.746 ms (+0.85: one plane's draws and one skinned walker, what another
+   player's plane and walker cost); the same place looking away +0.00 / +0.07 ms; nowhere else on the map anything
+   (not made till 2.1 km, hidden past 1.5 km / 150 m). Still owed: `zfight` / `sheets.mjs` over the chair and the
+   cap, a long soak (hire ten times).
 3. He takes you to THE NEXT STRIP ROUND, not one you choose — a choice of strip on his card is a small addition
    (`Pilot.go(dest)` takes one).
 4. No engine sound of his plane from the right seat (the copy is silent as another player's is from inside — check
