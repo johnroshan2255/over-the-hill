@@ -51,8 +51,9 @@ tower and it gets unlocked … do it like Genshin Impact, how they teach … mak
   "AT THE LADDER: F — CLIMB" left up while climbing (a CLIMBING step — back to the ladder's if he steps off,
   `Task.back`); the minimap's "Click" tag over the quest line (beside it now). `tutorial.mjs` PC 29/29, phone 29/29.
 
-- **TELEPORT TO THE TOWERS ONLY; THE MAP ZOOMED IN, ITS ICONS BIG (2026-12-15, later, on the Mac — NOT committed, NOT
-  on the box)** — the user, after playing the lesson: *"the map needs to be zoomed more, and the icons in it must be
+- **TELEPORT TO THE TOWERS ONLY; THE MAP ZOOMED IN, ITS ICONS BIG (2026-12-15, later, on the Mac — committed e9b958d,
+  pushed to `outland-handbaked` and `main`, THE CLIENT ON THE BOX: `index-RYQkygL8.js`, 306 files, the one before
+  `web.old`)** — the user, after playing the lesson: *"the map needs to be zoomed more, and the icons in it must be
   easily clickable, now it's so small … the teleportation is wrong now, it must be only to the tower, not anywhere: once
   a tower is unlocked you can teleport to that tower only … so to click a tower it must be big, that means it can be
   zoomed a lot"*.
@@ -74,7 +75,8 @@ tower and it gets unlocked … do it like Genshin Impact, how they teach … mak
   - **Checked** (headless Chrome, the dev server): `scripts/harness/maptower.mjs` (new; `teleport.mjs` gone) PC 15/15,
     phone (`TOUCH=1`, a real pinch through CDP) 15/15; `tutorial.mjs` (its last step now the tower; it launches Chrome
     on the Mac too) PC 32/32, phone 32/32. NOT checked: two real players (the co-op suite not run — no wire change), a
-    real phone. Left: commit, the client on the box (nothing of the server's), the CrazyGames zip.
+    real phone. On the box: `prodcheck.mjs` (`GAME=` the box) — the title in 12 s, PLAY, a short drive, loaded clean;
+    the map itself not opened there (a plain build has no `__oth`). Left: the CrazyGames zip.
 
 ## 00000000000000000000000 · §0000000000000000000000's LEFT LIST: ON THE BOX, THE CARD CLEAR OF GET OUT (2026-12-14, evening, on the Windows laptop)
 
