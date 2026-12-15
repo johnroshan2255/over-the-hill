@@ -4,6 +4,8 @@ import { Crates } from './Crates'
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { gameplayStart, gameplayStop, happytime, initPlatform, inviteLink, loadingStop, platform } from '../platform'
 import { CAN, CHUTE_BUY, KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
+import { CHEAT_MONEY, cheatOf, PURSE_MAX, type Cheat } from './cheats'
+import { VEHICLES } from '../gameplay/vehicle/catalogue'
 import { FUEL, fillPrice } from '../gameplay/vehicle/fuel'
 import { SECRET } from './Wardens'
 import { type Camp, continueRequested, loadDamage, loadFuel, loadProgress, requestContinue, saveDamage, saveFuel, saveProgress } from '../save'
@@ -4315,10 +4317,31 @@ async function boot() {
   // SAY (Say.ts — docs/NEXT_coop.md §3): co-op's quick phrases — T, or the wheel's SAY. Ours shown as a toast too.
   const canSay = () => !!coop && !coop.session.closed && coop.session.world.visibility !== 'solo' && !platform.disableChat
   // CHAT (Chat.ts — 2026-12-03): Enter, a line typed — in every session with others in, read by the server's filter
+  //  CHEAT CODES (cheats.ts — 2026-12-15): a line that is a code is never sent — it's applied here, to this player's
+  //  own journal, and nobody else hears of it; alone (solo, a solo session) the line takes codes only
   const chat = new Chat((text) => {
+    const code = cheatOf(text)
+    if (code) { cheat(code); return Promise.resolve() }
     const S = coop?.session
-    return !S || S.closed ? Promise.reject(new Error('not now')) : S.chat(text)
+    if (!S || S.closed || S.world.visibility === 'solo') return Promise.reject(new Error('nobody'))
+    if (platform.disableChat) return Promise.reject(new Error('chat off'))
+    return S.chat(text)
   })
+  const cheat = (c: Cheat) => {
+    if (c === 'cars') {
+      const add = VEHICLES.map((v) => v.id).filter((id) => !owns(journal, id))
+      journal.cars = [...(journal.cars ?? []), ...add]
+      keepJournal()
+      chat.note(add.length ? `Cheat on — every car unlocked (${add.length} new)` : 'Cheat on — every car is yours already')
+    } else {
+      const add = Math.max(0, Math.min(CHEAT_MONEY, PURSE_MAX - journal.coins))
+      journal.coins += add
+      keepJournal()
+      readouts.coins(journal.coins, add)
+      chat.note(`Cheat on — ◆ ${add.toLocaleString('en-US')} added`)
+    }
+    audio.chime()
+  }
   chatKeys = (e) => chat.key(e)
   const say = new Say((i) => {
     const S = coop?.session
@@ -4327,10 +4350,9 @@ async function boot() {
     S.say(i).then(() => chat.push({ name: S.me.name, colour: colourOf(S.me.id), text: PHRASES[i], phrase: true }), (e) => chat.note(e instanceof Error && /slow/.test(e.message) ? 'Not so fast — wait a moment' : 'Not sent'))
   })
   const openChat = () => {
-    if (!coop || coop.session.closed) return
-    if (platform.disableChat) { toast('Chat is turned off', 2500); return }
-    if (coop.session.world.visibility === 'solo') return
     if (pause || mapView.isOpen || behindTitle) return
+    // (with others in: chat — or, the platform's chat turned off, the line for the codes only; alone — solo, a solo
+    //  session — the line too, for the codes only: nothing typed there is sent)
     say.close()
     chat.open()
   }
@@ -4338,7 +4360,8 @@ async function boot() {
   //  flying (C is the rudder), in a garage (C turns the view), typing, nor when something else took the key)
   window.addEventListener('keydown', (e) => {
     const enter = e.code === 'Enter' || e.code === 'NumpadEnter', c = e.code === 'KeyC' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !flying && !garage
-    if ((!enter && !c) || e.repeat || e.defaultPrevented || chat.isOpen || !canSay() || coop?.build.on || (e.target as HTMLElement | null)?.tagName === 'INPUT') return
+    // (alone — no one to chat with — C only, for the codes: Enter there hurries Hank on the radio)
+    if ((!enter && !c) || e.repeat || e.defaultPrevented || chat.isOpen || (!canSay() && !c) || coop?.build.on || (e.target as HTMLElement | null)?.tagName === 'INPUT') return
     e.preventDefault()
     openChat()
   })

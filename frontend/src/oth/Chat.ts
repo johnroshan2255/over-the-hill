@@ -6,7 +6,9 @@
  * links starred out — backend filter.rs), refuses a flood and the same line again; the game shows the server's copy
  * of ours, starred as the others see it. A player MUTED (the pause menu's ONLINE › their row › M) is never shown here
  * — by their account's id, kept in this browser. Nothing at all when the platform has chat disabled (CrazyGames'
- * setting — platform.ts): the caller doesn't open it, and the feed takes nothing.
+ * setting — platform.ts): the line takes codes only then, and the feed takes nothing.
+ * CHEAT CODES (2026-12-15 — cheats.ts): a line that is a code is never sent; main.ts applies it to this player's own
+ * journal and notes it here. Alone (solo, a solo session) C still opens the line — for the codes only.
  *
  * THE KEYS while the line is open are its own: `key` is called from main.ts's FIRST capture listener on the window,
  * which stops every keydown there (W types a w, it doesn't drive) — the character still reaches the line, a key's
@@ -125,5 +127,7 @@ function why(err: unknown): string {
   if (/slow/.test(m)) return 'Not so fast — wait a moment'
   if (/just said/.test(m)) return 'You just said that'
   if (/too long/.test(m)) return 'Too long'
+  if (/nobody/.test(m)) return 'Nobody here to hear it'
+  if (/chat off/.test(m)) return 'Chat is turned off'
   return 'Not sent'
 }
