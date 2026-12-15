@@ -8,7 +8,7 @@ import { CHEAT_MONEY, cheatOf, PURSE_MAX, type Cheat } from './cheats'
 import { VEHICLES } from '../gameplay/vehicle/catalogue'
 import { FUEL, fillPrice } from '../gameplay/vehicle/fuel'
 import { SECRET } from './Wardens'
-import { type Camp, continueRequested, loadDamage, loadFuel, loadProgress, requestContinue, saveDamage, saveFuel, saveProgress } from '../save'
+import { type Camp, continueRequested, loadCoopPlace, loadDamage, loadFuel, loadProgress, requestContinue, saveCoopPlace, saveDamage, saveFuel, saveProgress } from '../save'
 import { gameParams, loadSettings, saveSettings, type Settings } from '../settings'
 import { MapFog } from './MapFog'
 import { Survey } from './Survey'
@@ -4287,6 +4287,8 @@ async function boot() {
       const p = loadProgress()
       if (p) { p.travelled += travelled - coopKept.m; p.playSeconds += playSeconds - coopKept.s; saveProgress(p) }
       coopKept.m = travelled; coopKept.s = playSeconds
+      // (… and WHERE WE ARE IN THIS WORLD, its own — 2026-12-15: back in it, set down here: save.ts saveCoopPlace)
+      if (coopWorld && !coop.session.closed && !Number.isNaN(safe.x)) saveCoopPlace(coopWorld, { x: safe.x, z: safe.z, heading: safe.heading, savedAt: Date.now() })
       return
     }
     if (Number.isNaN(safe.x)) return
@@ -5134,6 +5136,13 @@ async function boot() {
       {
         const t0 = performance.now()
         hostFrom = car.sim ? { x: car.pos.x, z: car.pos.z } : null; hostAside = false; hostSetAt = 0
+        // BACK WHERE WE WERE IN THIS WORLD (save.ts loadCoopPlace — 2026-12-15, the user: "even in coop u should keep my
+        // position saved"): on a free place of our own there, not by the host — the host's wait skipped (hostFrom null)
+        const back = coopWorld ? loadCoopPlace(coopWorld) : null
+        if (back && car.sim && !onFoot && !riding && !flying && !passenger) {
+          const s = freeSpotFor(back.x, back.z, back.heading, 0)
+          if (s) { setDown(s); hostFrom = null; safe.x = s.x; safe.z = s.z; safe.heading = s.heading }
+        }
         const tryHost = () => {
           // (driven off: 5 m from where we were put, or rolling — but not the drop onto its wheels of our own set-down)
           if (!hostFrom || !coop || coop.session !== session || performance.now() - t0 > 20000 || Math.hypot(car.pos.x - hostFrom.x, car.pos.z - hostFrom.z) > 5 || (car.speedKmh > 3 && performance.now() - hostSetAt > 2500)) return

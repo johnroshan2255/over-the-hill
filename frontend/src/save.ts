@@ -52,6 +52,39 @@ export function saveProgress(p: Progress): void {
 }
 
 /**
+ * WHERE YOU WERE IN EACH CO-OP WORLD (2026-12-15 — the user, back in a session after a reload, set down at the start:
+ * "i should be at the plane … even in coop u should keep my position saved"): the journey's place stays solo's
+ * (CONTINUE), and each co-op world keeps its own — where your ride last stood on the ground in it. Coming back to that
+ * world you're set down there (main.ts), not by its host; a world you've never been in, by its host as before.
+ * The last 20 worlds; a NEW GAME erases them with the rest (`overhill.*`).
+ */
+export interface CoopPlace { x: number; z: number; heading: number; savedAt: number }
+const COOP_PLACE_KEY = 'overhill.coopplace.v1'
+function coopPlaces(): Record<string, CoopPlace> {
+  try {
+    const d = JSON.parse(localStorage.getItem(COOP_PLACE_KEY) ?? 'null') as Record<string, CoopPlace> | null
+    return d && typeof d === 'object' ? d : {}
+  } catch {
+    return {}
+  }
+}
+export function loadCoopPlace(world: string): CoopPlace | null {
+  const p = coopPlaces()[world]
+  return p && Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.heading) ? p : null
+}
+export function saveCoopPlace(world: string, p: CoopPlace): void {
+  const all = coopPlaces()
+  delete all[world]
+  all[world] = p
+  const keep = Object.entries(all).sort((a, b) => b[1].savedAt - a[1].savedAt).slice(0, 20)
+  try {
+    localStorage.setItem(COOP_PLACE_KEY, JSON.stringify(Object.fromEntries(keep)))
+  } catch {
+    /* (not kept) */
+  }
+}
+
+/**
  * THE CARS' DAMAGE, THE PLAYER'S — kept by itself (2026-12-10 — the user: "if the car has broken, then when we continue
  * the next day the issues still need to persist for that user"). The journey's save keeps it (`Progress.damage`) but only
  * a SOLO journey is saved: a car wrecked in co-op came back whole the next time its player joined — leaving and coming
