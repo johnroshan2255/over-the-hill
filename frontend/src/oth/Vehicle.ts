@@ -3,7 +3,7 @@ import * as GFX from './gfx'
 const { mergeGeometries } = GFX
 import { carDetailFor, driverDoor, holdVehicle, loadVehicle, type CarDoor, type CockpitPart, type TruckModel } from '../assets/loadModels'
 import { VEHICLES, vehicleDef } from '../gameplay/vehicle/catalogue'
-import { resolveSpec } from '../gameplay/vehicle/drivetrain/spec'
+import { DAMPERS, resolveSpec } from '../gameplay/vehicle/drivetrain/spec'
 import { ARMOUR, fitted, speedLimitKmh, upgradedSpec, type Upgrades } from '../gameplay/vehicle/upgrades'
 import { burn } from '../gameplay/vehicle/fuel'
 import type { VehicleSpec } from '../gameplay/vehicle/drivetrain/spec'
@@ -25,6 +25,9 @@ import { Rig } from './Rig'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import { group, Groups, STATIC_MESH_FILTER } from '../physics/PhysicsWorld'
 import { START_SPOTS } from './start'
+
+// (`?dampers=old`: every car's dampers as before 2026-12-15 — spec.ts DAMPERS; the A/B of the firmer ones)
+if (typeof location !== 'undefined' && urlParams().get('dampers') === 'old') DAMPERS.old = true
 
 /** A CRASH your car has just had (Vehicle.onCrash): the change of its velocity where it was hit (m/s), that point and
  *  the way the blow pushed (the world's), the other body (null: the ground, a rock, a tree). */

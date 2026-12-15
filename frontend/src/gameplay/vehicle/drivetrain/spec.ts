@@ -103,21 +103,36 @@ interface ClassDefaults {
   wheelMass: number
 }
 
+/** THE DAMPERS AS THEY WERE before 2026-12-15 (`?dampers=old`, set by Vehicle.ts — the A/B of the firmer ones below:
+ *  scripts/harness/bounceroads.mjs `OLD=1`): each class's ζ [bump, rebound] then; taken by an axle with none of its own. */
+export const DAMPERS = { old: false }
+const ZETA_BEFORE: Record<VehicleClass, [number, number]> = {
+  city: [0.3, 0.5], sedan: [0.3, 0.5], sports: [0.35, 0.6], supercar: [0.4, 0.65], muscle: [0.3, 0.55], suv: [0.3, 0.5],
+  pickup: [0.3, 0.5], offroader: [0.3, 0.5], van: [0.3, 0.5], ev: [0.3, 0.55], rally: [0.35, 0.6],
+}
 const deg = Math.PI / 180
 export const CLASS_DEFAULTS: Record<VehicleClass, ClassDefaults> = {
-  city: { layout: 'FF', com: 0.52, cdA: 0.62, rideHz: 1.2, zeta: [0.3, 0.5], steerRatio: 15, g1: 3.6, gTop: 0.75, tyre: 'road', susp: ['macpherson', 'torsion-beam'], aids: 'std', roll: 2.5 * deg, wheelMass: 15 },
-  sedan: { layout: 'FF', com: 0.55, cdA: 0.65, rideHz: 1.2, zeta: [0.3, 0.5], steerRatio: 15, g1: 4.0, gTop: 0.7, tyre: 'road', susp: ['macpherson', 'multi-link'], aids: 'std', roll: 2.5 * deg, wheelMass: 18 },
-  sports: { layout: 'FR', com: 0.46, cdA: 0.58, rideHz: 1.6, zeta: [0.35, 0.6], steerRatio: 13, g1: 3.3, gTop: 0.8, tyre: 'performance', susp: ['double-wishbone', 'multi-link'], aids: 'std', roll: 2 * deg, wheelMass: 20 },
-  supercar: { layout: 'MR', com: 0.44, cdA: 0.6, rideHz: 2.0, zeta: [0.4, 0.65], steerRatio: 12, g1: 3.1, gTop: 0.75, tyre: 'performance', susp: ['double-wishbone', 'double-wishbone'], aids: 'std', roll: 1.5 * deg, wheelMass: 22 },
-  muscle: { layout: 'FR', com: 0.52, cdA: 0.7, rideHz: 1.4, zeta: [0.3, 0.55], steerRatio: 16, g1: 3.0, gTop: 0.7, tyre: 'performance', susp: ['double-wishbone', 'solid-coil'], aids: 'std', roll: 3 * deg, wheelMass: 22 },
-  suv: { layout: 'AWD-on-demand', com: 0.65, cdA: 0.95, rideHz: 1.4, zeta: [0.3, 0.5], steerRatio: 16, g1: 4.2, gTop: 0.7, tyre: 'road', susp: ['macpherson', 'multi-link'], aids: 'full', roll: 3.5 * deg, wheelMass: 24 },
-  // (pickup / offroader / van: ζ 0.3 / 0.5 like the SUV — at 0.25 / 0.42 a kick overshot 45 % and a bump left the body
+  city: { layout: 'FF', com: 0.52, cdA: 0.62, rideHz: 1.2, zeta: [0.42, 0.75], steerRatio: 15, g1: 3.6, gTop: 0.75, tyre: 'road', susp: ['macpherson', 'torsion-beam'], aids: 'std', roll: 2.5 * deg, wheelMass: 15 },
+  sedan: { layout: 'FF', com: 0.55, cdA: 0.65, rideHz: 1.2, zeta: [0.42, 0.75], steerRatio: 15, g1: 4.0, gTop: 0.7, tyre: 'road', susp: ['macpherson', 'multi-link'], aids: 'std', roll: 2.5 * deg, wheelMass: 18 },
+  sports: { layout: 'FR', com: 0.46, cdA: 0.58, rideHz: 1.6, zeta: [0.45, 0.8], steerRatio: 13, g1: 3.3, gTop: 0.8, tyre: 'performance', susp: ['double-wishbone', 'multi-link'], aids: 'std', roll: 2 * deg, wheelMass: 20 },
+  supercar: { layout: 'MR', com: 0.44, cdA: 0.6, rideHz: 2.0, zeta: [0.5, 0.85], steerRatio: 12, g1: 3.1, gTop: 0.75, tyre: 'performance', susp: ['double-wishbone', 'double-wishbone'], aids: 'std', roll: 1.5 * deg, wheelMass: 22 },
+  muscle: { layout: 'FR', com: 0.52, cdA: 0.7, rideHz: 1.4, zeta: [0.42, 0.8], steerRatio: 16, g1: 3.0, gTop: 0.7, tyre: 'performance', susp: ['double-wishbone', 'solid-coil'], aids: 'std', roll: 3 * deg, wheelMass: 22 },
+  suv: { layout: 'AWD-on-demand', com: 0.65, cdA: 0.95, rideHz: 1.4, zeta: [0.42, 0.75], steerRatio: 16, g1: 4.2, gTop: 0.7, tyre: 'road', susp: ['macpherson', 'multi-link'], aids: 'full', roll: 3.5 * deg, wheelMass: 24 },
+  // (pickup / offroader / van: ζ like the SUV's — at 0.25 / 0.42 a kick overshot 45 % and a bump left the body
   // pitching for 4–5 swings: springy)
-  pickup: { layout: 'part-time-4WD', com: 0.68, cdA: 1.2, rideHz: 1.3, zeta: [0.3, 0.5], steerRatio: 18, g1: 4.0, gTop: 0.8, tyre: 'at', susp: ['double-wishbone', 'solid-leaf'], aids: 'full', roll: 5.5 * deg, wheelMass: 28 },
-  offroader: { layout: 'AWD-permanent', com: 0.75, cdA: 1.5, rideHz: 1.3, zeta: [0.3, 0.5], steerRatio: 18, g1: 4.4, gTop: 0.75, tyre: 'mt', susp: ['solid-coil', 'solid-coil'], aids: 'full', roll: 6 * deg, wheelMass: 40 },
-  van: { layout: 'FR', com: 0.75, cdA: 1.3, rideHz: 1.35, zeta: [0.3, 0.5], steerRatio: 20, g1: 4.0, gTop: 0.8, tyre: 'road', susp: ['macpherson', 'solid-leaf'], aids: 'full', roll: 6 * deg, wheelMass: 22 },
-  ev: { layout: 'FR', com: 0.48, cdA: 0.58, rideHz: 1.4, zeta: [0.3, 0.55], steerRatio: 14, g1: 9, gTop: 9, tyre: 'road', susp: ['double-wishbone', 'multi-link'], aids: 'std', roll: 2.5 * deg, wheelMass: 22 },
-  rally: { layout: 'AWD-permanent', com: 0.48, cdA: 0.7, rideHz: 1.8, zeta: [0.35, 0.6], steerRatio: 11, g1: 3.2, gTop: 0.95, tyre: 'at', susp: ['macpherson', 'macpherson'], aids: 'off', roll: 2.5 * deg, wheelMass: 18 },
+  // (2026-12-15 — the user, on a phone: "repeated bounce … like the shock absorber is too much": EVERY CLASS FIRMER,
+  //  bump × 1.4 and rebound × 1.5 — the soft ones 0.3 / 0.5 → 0.42 / 0.75. With the cars at 55–90 km/h (speed.ts) the
+  //  roads' own waves — ±3–16 cm over 12–32 m — come at the body's own 1.1–1.4 Hz: every car bobbed ±5–13 cm over its
+  //  ground about once a second along an outland road, ±2–3 cm held to 35 km/h. On these: dropped 0.5 m the body
+  //  comes back 0.5 cm over its rest, not 6.5, and is still in 0.5 s, not 1.1; along the same roads it bobs a tenth
+  //  to a fifth less — the rest is the road's own rise and fall (twice this firm: a third less, no more).
+  //  scripts/harness/bounceroads.mjs (`?dampers=old` the A/B), tests/drivetrain.test.ts "the roads' waves". 0.45 / 0.8
+  //  tipped the 88's burnout and the E30's drift tests for nothing more on the road.)
+  pickup: { layout: 'part-time-4WD', com: 0.68, cdA: 1.2, rideHz: 1.3, zeta: [0.42, 0.75], steerRatio: 18, g1: 4.0, gTop: 0.8, tyre: 'at', susp: ['double-wishbone', 'solid-leaf'], aids: 'full', roll: 5.5 * deg, wheelMass: 28 },
+  offroader: { layout: 'AWD-permanent', com: 0.75, cdA: 1.5, rideHz: 1.3, zeta: [0.42, 0.75], steerRatio: 18, g1: 4.4, gTop: 0.75, tyre: 'mt', susp: ['solid-coil', 'solid-coil'], aids: 'full', roll: 6 * deg, wheelMass: 40 },
+  van: { layout: 'FR', com: 0.75, cdA: 1.3, rideHz: 1.35, zeta: [0.42, 0.75], steerRatio: 20, g1: 4.0, gTop: 0.8, tyre: 'road', susp: ['macpherson', 'solid-leaf'], aids: 'full', roll: 6 * deg, wheelMass: 22 },
+  ev: { layout: 'FR', com: 0.48, cdA: 0.58, rideHz: 1.4, zeta: [0.42, 0.8], steerRatio: 14, g1: 9, gTop: 9, tyre: 'road', susp: ['double-wishbone', 'multi-link'], aids: 'std', roll: 2.5 * deg, wheelMass: 22 },
+  rally: { layout: 'AWD-permanent', com: 0.48, cdA: 0.7, rideHz: 1.8, zeta: [0.45, 0.8], steerRatio: 11, g1: 3.2, gTop: 0.95, tyre: 'at', susp: ['macpherson', 'macpherson'], aids: 'off', roll: 2.5 * deg, wheelMass: 18 },
 }
 
 /** Front weight share by layout (§8.4). */
@@ -262,7 +277,7 @@ export function resolveSpec(spec: VehicleSpec, geo: ChassisGeometry): Resolved {
       tyreKind: a.tyreKind ?? C.tyre,
       share: share[i],
       freq,
-      zeta: a.zeta ?? C.zeta,
+      zeta: a.zeta ?? (DAMPERS.old ? ZETA_BEFORE[spec.class] : C.zeta),
       travel: a.travel ?? travelDefault(a.suspension),
       brake: a.brake ?? 'disc',
       grip: a.grip ?? [1, 1],

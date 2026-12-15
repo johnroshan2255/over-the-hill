@@ -42,7 +42,10 @@ const eachAxle = (f: (a: Axle, s: VehicleSpec) => void) => (s: VehicleSpec) => {
 const zetaOf = (a: Axle, s: VehicleSpec): [number, number] => a.zeta ?? CLASS_DEFAULTS[s.class].zeta
 const hzOf = (a: Axle, s: VehicleSpec): number => a.springHz ?? CLASS_DEFAULTS[s.class].rideHz
 const travelOf = (a: Axle): number => a.travel ?? (a.suspension === 'solid-coil' || a.suspension === 'solid-leaf' ? 0.28 : a.suspension === 'portal' ? 0.3 : 0.18)
-/** The suspension: `cm` more wheel travel, springs × `hz`, dampers × `zeta` (bump and rebound). */
+/** The suspension: `cm` more wheel travel, springs × `hz`, dampers × `zeta` (bump and rebound).
+ *  (2026-12-15: the stock dampers went up by half — spec.ts CLASS_DEFAULTS —, so firmer still buys little: each level
+ *  now a little softer in the spring too, with its longer travel — 1.15 / 1.3 / 1.4 on the dampers alone no longer
+ *  rode rough ground better level by level: tests/upfeel.test.ts.) */
 const suspension = (cm: number, hz: number, zeta: number) => eachAxle((a, s) => {
   const z = zetaOf(a, s)
   a.travel = travelOf(a) + cm / 100
@@ -109,9 +112,9 @@ export const PARTS: PartDef[] = [
     id: 'suspension', name: 'Suspension', blurb: 'More wheel travel and better dampers: the tyres stay on rough ground, the body calm after a jump.',
     levels: [
       { name: 'Stock suspension', line: 'As it left the factory.', price: 0 },
-      { name: 'Off-road shocks', line: '+4 cm of wheel travel, dampers 15 % firmer: less bounce over bumps, steadier landings.', price: 300, apply: suspension(4, 1, 1.15) },
-      { name: 'Long-travel kit', line: '+7 cm of wheel travel, dampers 30 % firmer: the wheels follow the ground, the body rides over it.', price: 750, apply: suspension(7, 1, 1.3) },
-      { name: 'Trophy-truck suspension', line: '+14 cm of travel, springs 10 % softer, bypass dampers 40 % firmer: flat out over anything, a jump soaked up.', price: 1500, apply: suspension(14, 0.9, 1.4) },
+      { name: 'Off-road shocks', line: '+4 cm of wheel travel, springs 5 % softer, dampers 10 % firmer: less bounce over bumps, steadier landings.', price: 300, apply: suspension(4, 0.95, 1.1) },
+      { name: 'Long-travel kit', line: '+7 cm of wheel travel, springs 10 % softer, dampers 15 % firmer: the wheels follow the ground, the body rides over it.', price: 750, apply: suspension(7, 0.9, 1.15) },
+      { name: 'Trophy-truck suspension', line: '+14 cm of travel, springs 15 % softer, bypass dampers 20 % firmer: flat out over anything, a jump soaked up.', price: 1500, apply: suspension(14, 0.85, 1.2) },
     ],
   },
   {

@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §0000000000000000000000000 below (2026-12-15: CO-OP — EVERYONE SET DOWN ON FREE GROUND, anywhere on the map: `freeSpot.ts`, `spotmap.mjs`, `coophost.mjs`; committed 98d1601, on the box). Before it §000000000000000000000000 (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §00000000000000000000000000 below (2026-12-15: THE DAMPERS FIRMER — every car's, for the bob along the roads at 55–90 km/h: `spec.ts CLASS_DEFAULTS`, `bounceroads.mjs`; NOT committed). Before it §0000000000000000000000000 (2026-12-15: CO-OP — EVERYONE SET DOWN ON FREE GROUND, anywhere on the map: `freeSpot.ts`, `spotmap.mjs`, `coophost.mjs`; committed 98d1601, on the box). Before it §000000000000000000000000 (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,61 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 00000000000000000000000000 · THE DAMPERS FIRMER — EVERY CAR (2026-12-15, on the Mac — NOT committed; the client only, nothing of the server's)
+
+The user, on a phone: "repeated bounce … like the shock absorber is too much"; then "make the damper change and check
+all cars".
+
+**What it was.** Not the phone (the physics steps at 60 Hz whatever the frame rate) and not a single bump: since the cars
+run at 55–65 km/h (76–90 upgraded — §00000000000000000000) the roads' own waves — ±3–16 cm over 12–32 m, measured along
+all 168 km — come at the body's own 1.1–1.4 Hz, and the dampers were light (ζ 0.3 in bump, 0.5 in rebound). Every car
+bobbed ±5–13 cm over its ground about once a second along an outland road; held to 35 km/h, ±2–3 cm.
+
+**What changed.**
+- `drivetrain/spec.ts CLASS_DEFAULTS` — every class's ζ: the soft ones (city, sedan, suv, pickup, offroader, van)
+  0.3 / 0.5 → **0.42 / 0.75**; sports and rally 0.35 / 0.6 → 0.45 / 0.8; supercar 0.4 / 0.65 → 0.5 / 0.85; muscle and
+  ev 0.3 / 0.55 → 0.42 / 0.8. The ones before kept: `DAMPERS.old` / `ZETA_BEFORE`, `?dampers=old` (`Vehicle.ts` — a
+  developer's A/B: `urlParams`, so not on a plain production build).
+- `upgrades.ts` — the SUSPENSION part re-balanced on the firmer base (× 1.4 on top of it over-damped the rough ground
+  and broke `test:upfeel`'s ladder): `(4 cm, springs × 0.95, dampers × 1.1)`, `(7, 0.9, 1.15)`, `(14, 0.85, 1.2)`; the
+  garage's lines say so.
+- `tests/drivetrain.test.ts` — the heave-frequency check reads the BUMP ζ (the stroke it times is a bump stroke); a new
+  check, "the roads' waves": a road of such waves at the car's limiter on the game's dirt, the body's swing ≤ 1.25 × the
+  road's (`WAVES=old`: thirteen cars over it, × 1.26–1.32; now every car × 1.03–1.23).
+- `scripts/harness/bounceroads.mjs` (new) — each car driven in the game by a bot, throttle held, along a valley road and
+  outland roads (`ROADS=valley,outland,outland:2`, `CARS=`, `SECS=`, `CAP=`, `OLD=1` the A/B): the body on its springs
+  and over its ground ± cm, swings a second, wheels off, jolts.
+
+**What it bought — all 22 cars, in the game, the same roads before and after.**
+
+| | before | after |
+|---|---|---|
+| dropped 0.5 m: back up over its rest | 5–6.5 cm | **0.3–2 cm** |
+| … still after | 0.45–1.1 s | 0.23–0.48 s |
+| … the hit | 3.4–12 g | 2.3–10 g |
+| the longest outland road at the limiter: the body over its ground | ±5.4–9.7 cm (mean 8.3) | ±5.3–7.6 (mean **6.8**, −18 %; the soft cars −17…−23 %) |
+| … jolts | 0.26–0.51 g | 0.25–0.47 g |
+| the valley road by the start | ±2.1–2.8 cm | ±2.0–2.6 |
+| … jolts | 0.14–0.29 g | 0.17–0.33 g (**up a quarter** — firmer dampers pass more of the small stuff) |
+| fully upgraded on the wave road (the sim): the body over the road | ±9.4–12.1 cm | ±6.8–9.1 |
+
+The least moved: the wrecker (−2 % — stiff springs already), the Sierra / Offroader / G500 (−11…−14 %). The top
+suspension upgrade on the new numbers bobs a tenth less than it did and jolts less than a car without it.
+
+**What it did NOT do — say it straight.** The cars still rise and fall along a wavy road at these speeds: most of what
+is left is the road's own shape, which no damper removes. Twice this firm (0.6 / 1.1, tried on the G-wagen) gave
+±7.1 → ±5.9 cm on the same road — a third less than the old ones, no more — and 0.45 / 0.8 on the soft classes already
+tipped two marginal tests (the 88's burnout fire, the E30's drift) for nothing more on the road. What would take the
+rest: stiffer springs (× 1.25 in frequency: about a quarter less again, the rough ground a third harsher — `test:upfeel`'s
+measure), the roads' waves graded in the bakes, or lower speeds. None done — the user's call.
+
+**Checked.** `npm test` whole; `npm run test:upfeel` (every level felt, 22 cars); `tsc`; `speedcheck.mjs` ALL PASS (the
+limiter 62.6, 86.6 upgraded); `garagetest.mjs`; `bounceroads.mjs` every car, no page errors. No frame cost: constants
+only.
+
+**Left.** The user's own drive on the phone (the feel is theirs to judge); commit, push, the client to the box (no
+server change). `frontend/benchshots/` (the bench harness's shots, untracked) is still lying there.
 
 ## 0000000000000000000000000 · CO-OP: EVERYONE SET DOWN ON FREE GROUND, ANYWHERE ON THE MAP (2026-12-15, on the Mac — committed 98d1601, pushed, on the box)
 

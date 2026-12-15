@@ -8,7 +8,8 @@ import { TruckSim, type Controls, type TruckTune } from '../src/gameplay/vehicle
 import { SPECS } from '../src/gameplay/vehicle/specs'
 import CARS from '../src/gameplay/vehicle/cars.json'
 import WRECKER from '../src/gameplay/vehicle/wrecker.json'
-import { resolveSpec, type VehicleSpec } from '../src/gameplay/vehicle/drivetrain/spec'
+import { DAMPERS, resolveSpec, type VehicleSpec } from '../src/gameplay/vehicle/drivetrain/spec'
+import { speedLimitKmh } from '../src/gameplay/vehicle/upgrades'
 import { Surf, type SurfaceMix } from '../src/gameplay/vehicle/drivetrain/tyre'
 
 let failures = 0
@@ -95,12 +96,14 @@ for (const id of (process.env.CARS ? process.env.CARS.split(',') : Object.keys(S
     // Heave: push the body down 5 cm, release, time the bounce (between the axles' ride frequencies ± 10 %).
     const b = t.body.translation()
     t.body.setTranslation({ x: b.x, y: b.y - 0.05, z: b.z }, true)
-    // Height extremes are half a damped period apart (ω_d = ω·√(1 − ζ²), ζ the mean of bump and rebound).
+    // Height extremes are half a damped period apart (ω_d = ω·√(1 − ζ²)) — the two timed are the body's first top and
+    // the bottom after it: a BUMP stroke, so ζ the bump side's (the mean of bump and rebound while the two were near
+    // each other — 0.3 / 0.5; at 0.45 / 0.8, 2026-12-15, the mean read a stroke 15 % slower than it is).
     let lastY = t.body.translation().y, lastD = 0
     const cross: number[] = []
     run(p, t, 2, {}, (s) => { const y = t.body.translation().y, d = Math.sign(y - lastY); if (d && lastD && d !== lastD) cross.push(s); if (d) lastD = d; lastY = y })
     const f = cross.length >= 2 ? 1 / (2 * (cross[1] - cross[0])) : NaN
-    const z = (RS.axles[0].zeta[0] + RS.axles[0].zeta[1]) / 2, k = Math.sqrt(1 - z * z)
+    const z = RS.axles[0].zeta[0], k = Math.sqrt(1 - z * z)
     const f0 = RS.axles[0].freq * k, f1 = RS.axles[1].freq * k
     check(`${id}: heave frequency within the axles' damped ride frequencies (± 12 %)`, f > f0 * 0.88 && f < f1 * 1.12, `${f.toFixed(2)} Hz (axles ${f0.toFixed(2)} / ${f1.toFixed(2)} Hz damped)`)
     p.dispose()
@@ -511,6 +514,39 @@ for (const id of (process.env.CARS ? process.env.CARS.split(',') : Object.keys(S
       if (down) { vDown = Math.min(vDown, vy); if (vy > 0 && vDown < -1) down = false } else vUp = Math.max(vUp, vy)
     })
     check(`${id}: a ${H} m drop lands, not springs back (up ≤ 0.52 × the landing speed)`, vUp <= 0.52 * -vDown, `${(vUp / -vDown).toFixed(2)}`)
+    p.dispose()
+  }
+  {
+    // THE ROADS' WAVES AT THE LIMITER (2026-12-15 — the user, on a phone: "repeated bounce … like the shock absorber is
+    // too much"): the game's roads rise and fall ±1–2 cm over 8–12 m, ±3–7 over 12–20, ±10–16 over 20–32 (all 168 km of
+    // them, a metre at a time); at a car's limiter (55–65 km/h — speed.ts) those come at the body's own 1.1–1.4 Hz. A
+    // road of such waves driven at the limiter on the game's dirt: the body's own swing up and down stays within 1.25 ×
+    // the road's. On the dampers before (ζ 0.3 / 0.5 — `WAVES=old`) the soft cars swung 1.26–1.32 × as far, thirteen
+    // of them over this mark; on these every car × 1.03–1.23. (The same cars along the game's own roads:
+    // scripts/harness/bounceroads.mjs.)
+    const lam = [[9.7, 0.015, 1], [13.1, 0.02, 2.2], [17.3, 0.03, 0.4], [23.9, 0.05, 4], [31, 0.07, 5.1]]
+    const road = (d: number) => { let h = 0; for (const [l, a, ph] of lam) h += a * Math.sin((2 * Math.PI * d) / l + ph); return h }
+    const p = new PhysicsWorld(R), NZ = 1600, NX = 8, hf = new Float32Array((NX + 1) * (NZ + 1))
+    // (the car runs toward −Z from 0: flat for 250 m, the waves eased in over 40 m — a heightfield 1 m a cell)
+    for (let ix = 0; ix <= NX; ix++) for (let iz = 0; iz <= NZ; iz++) { const d = -250 - (-1500 + iz); hf[ix * (NZ + 1) + iz] = d > 0 ? Math.min(1, d / 40) * road(d) : 0 }
+    p.world.createCollider(R.ColliderDesc.heightfield(NZ, NX, hf, { x: 1600, y: 1, z: 1600 }).setCollisionGroups(group(Groups.Terrain, 0xffff)), p.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(0, 0, -700)))
+    if (process.env.WAVES === 'old') DAMPERS.old = true
+    const t = car(p, id, { aids: 'full' })
+    DAMPERS.old = false
+    // (on the game's dirt — its fine roughness and stones under each tyre, tyre.ts —, the off-road assist on, as played)
+    t.surface = (_x: number, _z: number, out: SurfaceMix) => { out.w.fill(0); out.w[Surf.Dirt] = 1; out.wet = 0; out.rough = 0.035; out.stones = 0.7 }
+    t.offroadAssist = true
+    const kmh = speedLimitKmh(spec, undefined)
+    // (held at the limiter, the heading kept — wherever it drifts to across the waves, they are the same)
+    const hold = () => { t.controls.throttle = Math.max(0, Math.min(1, (kmh - t.speed * 3.6) * 0.5)); t.controls.steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(t.heading), Math.cos(t.heading)) * 3)) }
+    run(p, t, 2, {})
+    const go = (): void => { hold(); t.step(1 / 60); p.world.step() }
+    for (let k = 0; k < 60 * 120 && t.body.translation().z > -300; k++) go()
+    const ys: number[] = [], rs: number[] = []
+    for (let k = 0; k < 60 * 25; k++) { go(); const T = t.body.translation(); ys.push(T.y); rs.push(road(-250 - T.z)) }
+    const p95 = (a: number[]) => { const m = a.reduce((x, y) => x + y, 0) / a.length, q = a.map((v) => Math.abs(v - m)).sort((x, y) => x - y); return q[Math.floor(q.length * 0.95)] }
+    const body = p95(ys), under = p95(rs)
+    check(`${id}: over the roads' waves at its limiter the body swings no further than 1.25 × the road does`, t.speed * 3.6 > kmh - 4 && body <= 1.25 * under, `${(t.speed * 3.6).toFixed(0)} km/h: the body ±${(body * 100).toFixed(1)} cm, the road ±${(under * 100).toFixed(1)} cm — × ${(body / under).toFixed(2)}`)
     p.dispose()
   }
   {
