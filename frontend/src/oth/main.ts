@@ -3859,7 +3859,7 @@ async function boot() {
     S.hank(w)
   }
   // ---------------------------------------------------------------------------------------------- THE HIRED PILOT
-  // (docs/PLAN_pilot.md — Pilot.ts, PilotFlight.ts; `?pilot=1` till every part is checked.)
+  // (docs/PLAN_pilot.md — Pilot.ts, PilotFlight.ts; on by default since 2026-12-15, `?pilot=0` off.)
   // By his chair on the home strip — or by his plane where it landed — on foot: TALK (F / the door button) → his card:
   // HIRE · 300 ◆ (greyed without the money). Hired: the screen dark a moment, him at the controls, you in a seat, off
   // for the next strip round. Aboard: ASK HIM TO LAND (Y) → the nearest strip that can be flown into; F in the air
@@ -3870,7 +3870,8 @@ async function boot() {
   // others, who climb in by F beside it — three players at most, he has the fourth seat —, or leaves at GO NOW;
   // anyone aboard may ask him to land; the plane goes home only when EVERY player is PILOT_GONE m away (its keeper's
   // game looks); its keeper gone, the server names another and that game flies it on (`Pilot.takeOver`).
-  const PILOT_ON = q.get('pilot') === '1'
+  // (ON FOR EVERYONE since 2026-12-15 — the user, at the planes: "i dont see the pilot"; `?pilot=0` the A/B)
+  const PILOT_ON = q.get('pilot') !== '0'
   const pilot = PILOT_ON && map.meta.id === 'valley' ? new Pilot({
     map: () => world.map, physics, atmos, shadow, farGrid: env.farGrid, urls: { char: charUrl, rest: restClipsUrl, plane: planeClipsUrl },
     copy: () => plane.copy(), seats: () => plane.seats(), pilotSpot: () => plane.pilotSpot(), half: remotePlane.half, roof: remotePlane.roof,
