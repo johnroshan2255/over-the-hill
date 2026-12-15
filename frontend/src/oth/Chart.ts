@@ -44,7 +44,9 @@ export class Chart {
 
   /** Everything painted now (the full map opened: what it shows) — the outland's part too once `farGo` (the map opened
    *  behind the loading, to warm it, paints the box's alone: 2 s of a phone's load was the outland's, there). */
-  finish(): void { while (!this.farReady && !(this.ready && (!this.far || !this.farGo))) this.step(1e9) }
+  finish(): void { while (!this.done) this.step(1e9) }
+  /** Painted as far as `finish` would paint it. */
+  get done(): boolean { return this.farReady || (this.ready && (!this.far || !this.farGo)) }
 
   private *paint(map: MapData): Generator<void, void, void> {
     const S = this.S, g = this.canvas.getContext('2d')!, img = g.createImageData(S, S), half = map.half, mk: [number, number, number, number] = [0, 0, 0, 0]

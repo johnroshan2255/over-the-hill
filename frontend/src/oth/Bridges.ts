@@ -13,6 +13,40 @@ import { separateCoplanar } from './coplanar'
 const COPLANAR = typeof location === 'undefined' || urlParams().get('coplanar') !== '0'
 
 /**
+ * THE OVERLAP PASS IN WORKERS (coplanar.worker.ts — 2026-12-15: 2.7 s of the load's main thread at a 4× slower CPU; a
+ * 4 GB HD 620 laptop showed "Page Unresponsive"). `geometry(…, true)` lays the geometry as built and hands the pass to
+ * one of up to two workers; `splitMeshes` adds each mesh to its group only once its moved positions are in (before
+ * it's ever drawn), and World.build waits for them all (`coplanarSettled`) before the world is shown. A worker that
+ * fails or says nothing for 8 s: the pass here, as before. `?cpworker=0`: here, as before (the A/B).
+ */
+let cpPool: Worker[] | null | undefined
+let cpAsk = 0, cpTurn = 0
+type CpSaid = { id: number; loc: Float64Array; pairs: number; faces: number }
+const cpWaits = new Map<number, (d: CpSaid | null) => void>()
+const cpPending: Promise<unknown>[] = []
+function cpWorker(): Worker | null {
+  if (typeof Worker === 'undefined' || (typeof location !== 'undefined' && urlParams().get('cpworker') === '0')) return null
+  if (cpPool === undefined) {
+    try {
+      const n = Math.max(1, Math.min(2, (navigator.hardwareConcurrency || 2) - 1))
+      cpPool = []
+      for (let i = 0; i < n; i++) {
+        const w = new Worker(new URL('./coplanar.worker.ts', import.meta.url), { type: 'module' })
+        w.onmessage = (e: MessageEvent<CpSaid & { error?: string }>) => { const f = cpWaits.get(e.data.id); cpWaits.delete(e.data.id); f?.(e.data.error ? null : e.data) }
+        // (one fails — its script not served, a host's rule against workers: none asked again, every wait answered)
+        w.onerror = () => { for (const x of cpPool ?? []) x.terminate(); cpPool = null; for (const f of cpWaits.values()) f(null); cpWaits.clear() }
+        cpPool.push(w)
+      }
+    } catch { cpPool = null }
+  }
+  return cpPool?.length ? cpPool[cpTurn++ % cpPool.length] : null
+}
+/** Every overlap pass handed to the workers so far, done (World.build: before the world is shown). */
+export function coplanarSettled(): Promise<void> { return Promise.all(cpPending.splice(0)).then(() => {}) }
+/** a geometry's pass still in a worker → when its positions are in */
+const cpDone = new WeakMap<GFX.BufferGeometry, Promise<void>>()
+
+/**
  * BRIDGES — Over-the-Hill plank bridges where the tracks cross the river (scripts/oth/terrain.py places them, the
  * track ramps up to each deck): weathered PLANKS laid across three long STRINGERS, each plank its own length, tone and
  * a slight skew; log POSTS standing in the water every ~6 m with a cap beam across, a low CURB log along each edge and
@@ -382,7 +416,9 @@ export class Builder {
    *  place's, ~0.5 M vertices as plain number arrays, ~30 MB — keeps nothing (2026-11-18, the memory). */
   free(): void { this.pos.length = this.nor.length = this.col.length = this.glw.length = this.idx.length = this.starts.length = 0 }
 
-  geometry(from = 0, to = this.count): GFX.BufferGeometry {
+  /** `offThread`: the overlap pass in a worker where there is one (see `cpWorker`) — the geometry as laid now, its
+   *  positions moved when the worker answers (`splitMeshes` waits for that before it adds the mesh). */
+  geometry(from = 0, to = this.count, offThread = false): GFX.BufferGeometry {
     this.setSurf(0)
     this.setGlow(0)
     const idx: number[] = []
@@ -400,11 +436,37 @@ export class Builder {
       // (in doubles, about its first vertex: a place kilometres out has float32 steps of ~0.5 mm — the planes' tests need better)
       const t0 = performance.now(), loc = new Float64Array(this.pos.slice(from * 3, to * 3)), ox = loc[0], oy = loc[1], oz = loc[2]
       for (let i = 0; i < loc.length; i += 3) { loc[i] -= ox; loc[i + 1] -= oy; loc[i + 2] -= oz }
+      const w = offThread && idx.length >= 6 ? cpWorker() : null
+      if (w) {
+        // (handed over — a copy of the triangles; the doubles themselves sent, not copied)
+        const id = ++cpAsk, tri = Uint32Array.from(idx)
+        const said = new Promise<CpSaid | null>((res) => {
+          const t = setTimeout(() => { cpWaits.delete(id); res(null) }, 8000)
+          cpWaits.set(id, (d) => { clearTimeout(t); res(d) })
+          w.postMessage({ id, loc, idx: tri, piece }, [loc.buffer])
+        })
+        cpDone.set(g, said.then((d) => {
+          // (no answer: the pass here after all — from the geometry's own positions: the builder may be freed by now)
+          let moved = d?.loc ?? null, pairs = d?.pairs ?? 0
+          if (!d) {
+            const p32 = (g.getAttribute('position') as GFX.BufferAttribute).array as Float32Array
+            moved = new Float64Array(p32)
+            for (let i = 0; i < moved.length; i += 3) { moved[i] -= ox; moved[i + 1] -= oy; moved[i + 2] -= oz }
+            pairs = separateCoplanar(moved, idx, piece).pairs
+          }
+          Builder.coplanar.pairs += pairs
+          if (!pairs || !moved) return
+          const a = g.getAttribute('position') as GFX.BufferAttribute, arr = a.array as Float32Array
+          for (let i = 0; i < moved.length; i += 3) { arr[i] = moved[i] + ox; arr[i + 1] = moved[i + 1] + oy; arr[i + 2] = moved[i + 2] + oz }
+          a.needsUpdate = true
+        }))
+      } else {
       const r = separateCoplanar(loc, idx, piece)
       if (r.pairs) { for (let i = 0; i < loc.length; i += 3) { loc[i] += ox; loc[i + 1] += oy; loc[i + 2] += oz } pos = new Float32Array(loc) }
       const ms = performance.now() - t0
       Builder.coplanar.ms += ms; Builder.coplanar.pairs += r.pairs; Builder.coplanar.faces += r.faces
       if (ms > 15) Builder.coplanar.slow.push(`${ms.toFixed(0)} ms: ${idx.length / 3} tris, ${r.pairs} pairs at ${ox.toFixed(0)},${oz.toFixed(0)}`)
+      }
     }
     g.setAttribute('glow', new GFX.Float32BufferAttribute(this.glw.slice(from, to), 1))
     g.setAttribute('position', new GFX.Float32BufferAttribute(pos, 3))
@@ -425,11 +487,18 @@ export interface CullPart { obj: GFX.Object3D; box: GFX.Box3; hid?: boolean; hid
  *  from everywhere, ~0.1–0.2 ms a frame with none of them on screen), added to group. */
 export function splitMeshes(b: Builder, ranges: [number, number][], mat: GFX.Material, group: GFX.Group): CullPart[] {
   return ranges.map(([from, to]) => {
-    const g = b.geometry(from, to)
+    // (its overlap pass in a worker — cpWorker: the mesh into its group once its positions are in; its box from the
+    //  positions as laid — a face moves 5 mm at most)
+    const g = b.geometry(from, to, true)
     // (built once, its box taken here, never read again: its arrays go once it's on the GPU — gfx/scene.ts)
     g.releasable = true
     const mesh = new GFX.Mesh(g, mat)
-    group.add(mesh)
+    const done = cpDone.get(g)
+    if (done) {
+      // (kept till it's in — then out of the list: one built in play isn't held for ever)
+      const p: Promise<unknown> = done.then(() => { group.add(mesh); const i = cpPending.indexOf(p); if (i >= 0) cpPending.splice(i, 1) })
+      cpPending.push(p)
+    } else group.add(mesh)
     return { obj: mesh, box: g.boundingBox! }
   })
 }

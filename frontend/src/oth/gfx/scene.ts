@@ -619,7 +619,13 @@ let warmLayer: pc.Layer | null = null
 let warmMis: pc.MeshInstance[] = []
 /** How many material layouts a frame warms; and how many wait (the harness / compileAsync). */
 /** hidden: the hidden meshes not yet made (the sync's HIDDEN_MS a frame — compileAsync waits for them too). */
-export const warm = { perFrame: 2, pending: 0, hidden: 0, total: 0, /** (WebGPU) pipelines being compiled off the thread now */ inflight: 0, /** (the loading) warm only what will be seen */ onlyVisible: false, /** (asyncDraws) the pipelines the loading must wait for, compiling */ needed: 0, /** (the loading: the hidden meshes made as fast as can be — nothing shows) ms a frame; null: HIDDEN_MS */ hiddenMs: null as number | null, get layer(): pc.Layer { return warmLayerOf() }, get count(): number { return warmMis.length } }
+export const warm = { perFrame: 2, pending: 0, hidden: 0, total: 0, /** (WebGPU) pipelines being compiled off the thread now */ inflight: 0, /** (the loading) warm only what will be seen */ onlyVisible: false, /** (asyncDraws) the pipelines the loading must wait for, compiling */ needed: 0, /** (the loading: the hidden meshes made as fast as can be — nothing shows) ms a frame; null: HIDDEN_MS */ hiddenMs: null as number | null, /** (WebGL2, parallel link) the most programs linking at once — linkCap (?linkcap=N; none by default) */ maxLinking: linkCap(), /** (the loading, main.ts) the GPU process let catch up — gpuBehind; off in play, where the GPU running a frame behind is ordinary */ catchUp: false, get layer(): pc.Layer { return warmLayerOf() }, get count(): number { return warmMis.length } }
+/**
+ * THE PROGRAMS LINKING AT ONCE (2026-12-15): ?linkcap=N — no more than N handed to the driver while earlier ones still
+ * link. Tried as the default (6) against the warm-up's waits; the link fence (fenceLinks) is what ended them, and the
+ * cap only made the warm-up slow (0.5 → 7.8 s — _warmlog): no cap by default.
+ */
+function linkCap(): number { const v = Number(urlParams().get('linkcap') ?? 0); return v > 0 ? v : Infinity }
 function warmLayerOf(): pc.Layer {
   if (!warmLayer) {
     warmLayer = new pc.Layer({ name: 'oth-warm', opaqueSortMode: pc.SORTMODE_NONE, transparentSortMode: pc.SORTMODE_NONE })
@@ -651,7 +657,39 @@ const noAsyncDraws = urlParams().get('asyncdraws') === '0'
  */
 export function asyncDraws(fn: () => void): number {
   installAsyncWarm()
-  if (!asyncOk || noAsyncDraws) { fn(); return 0 }
+  if (noAsyncDraws) { fn(); return 0 }
+  if (!asyncOk) {
+    // WebGL2 (2026-12-15 — the monitor: a 4 GB HD 620 laptop "Page Unresponsive" at "your car"; loadprofile.mjs: one
+    // 5.7 s frame at a 4× slower CPU, 5.15 s of it PlayCanvas's finalize — the grass field's and the ground cache's
+    // programs LINKED THE BLOCKING WAY in their first bake, ~20 KB fragment shaders each). With
+    // KHR_parallel_shader_compile their shaders set async here, as the warm layer's (installParallelWarm): a draw whose
+    // program is still linking is skipped and counted — the caller bakes again at its next update, as on WebGPU.
+    installParallelWarm()
+    if (!parallelOk) { fn(); return 0 }
+    // (the GPU process still busy with what was handed over: the pass waits a frame or two — gpuBehind)
+    if (gpuBehind()) return 1
+    const dev = gfx().device as unknown as { shader: { ready: boolean; failed: boolean; impl: { isLinked(d: unknown): boolean } } | null; shaderValid?: boolean; draw: (...a: unknown[]) => void; setShader: (s: unknown, a?: boolean) => void }
+    const draw = dev.draw
+    let n = 0, first = false
+    glAsync = true
+    dev.draw = function (this: unknown, ...a: unknown[]) {
+      const was = !!dev.shader && !dev.shader.ready
+      draw.apply(dev, a)
+      if (dev.shader && !dev.shader.ready && !dev.shader.failed && dev.shaderValid === false) { n++; glLinking.add(dev.shader) }
+      else if (was && dev.shader?.ready) first = true
+    }
+    try { fn() } finally {
+      dev.draw = draw
+      glAsync = false
+      // (the shader left set by a skipped draw unset: a later draw with the same one must not find it marked invalid)
+      dev.setShader(null)
+    }
+    // (a program's FIRST real draw — on ANGLE / D3D11 its real compile: a fence now, so the rest of this frame (the
+    //  scene's hidden meshes, their uploads) waits for it as the next frame's would — gpuBehind)
+    if (first) gpuFenceNow()
+    glPrune()
+    return n
+  }
   asyncMode = true
   skipped = 0
   try { fn() } finally { asyncMode = false }
@@ -743,6 +781,7 @@ export function installAsyncWarm(): void {
 /** (each main-scene sync) last frame's throwaways gone */
 function warmBegin(): void {
   warmFresh = []
+  glPrune()
   if (!warmMis.length) return
   // (WebGL2's parallel link: a warm draw whose program is still linking is kept — drawn again next frame, skipped till
   //  it's ready; 300 frames at most, then the real draw finishes it)
@@ -772,6 +811,78 @@ function linking(mi: pc.MeshInstance): boolean {
  * instance kept — warmBegin), and the real draw then finds it ready. ?parlink=0: the blocking way (the A/B).
  */
 let parallelOk = false, parallelTried = false
+/** (asyncDraws, WebGL2) on while its passes draw: their shaders set async */
+let glAsync = false
+/** (asyncDraws, WebGL2) the programs its skipped draws wait for */
+const glLinking = new Set<{ ready: boolean; failed: boolean; impl: { isLinked(d: unknown): boolean } }>()
+/** (each main sync, and after asyncDraws) the loading waits for them, as for WebGPU's (warm.needed / inflight —
+ *  WebGL2: neither touched by anything else): out of the list once the driver has linked it (its next draw finishes it
+ *  at once) — not only when a draw has finished it: nothing may draw it again while the loading waits */
+function glPrune(): void {
+  if (!glLinking.size) return
+  const dev = gfx().device
+  for (const sh of glLinking) if (sh.ready || sh.failed || sh.impl.isLinked(dev)) glLinking.delete(sh)
+  warm.needed = warm.inflight = glLinking.size
+}
+/**
+ * LINKED — AND THE DRIVER CAUGHT UP (2026-12-15, _shaderwait on ANGLE / D3D11): COMPLETION_STATUS_KHR says yes before
+ * the GPU process is done with a program — the first query of what's in it (PlayCanvas's finalize: its attributes, its
+ * uniforms) then held the main thread 2.3–3.2 s, on the async paths too. Given 1.5 s more those waits were gone. So, a
+ * FENCE: put in the first time the program reads linked, and the program ready only once the fence has passed — the GPU
+ * process has worked through everything before it (getSyncParameter never waits). ?linkfence=0: as PlayCanvas has it.
+ */
+/**
+ * THE GPU PROCESS LET CATCH UP (2026-12-15, _shaderwait at a 4× slower CPU: one 2.6 MB vertex buffer's upload held the
+ * main thread 5.9 s in the warm-up, right after the ground cache's and the grass field's 45–49 KB programs were first
+ * DRAWN). On ANGLE / D3D11 a big program's real compile comes at its first draw, in the GPU process, after it reads
+ * linked; the draw never waits, but the next upload or query does — behind all of it. So a bake pass that draws a
+ * program for the first time (asyncDraws) puts in a fence, and till it has passed no hidden mesh is made (no upload)
+ * and no bake pass draws. What's in view is made at once as ever; the warm-up's own draws are not held (held, it took
+ * 8 s, not 0.5 — _warmlog). WHILE LOADING ONLY (warm.catchUp — main.ts): in play the passes must keep up with the car.
+ * WebGL2 with parallel linking only; ?gpucatch=0: as before.
+ */
+let gpuFence: WebGLSync | null = null, gpuFenceOn = false
+function gpuBehind(): boolean {
+  if (!warm.catchUp) { gpuDrop(); return false }
+  if (!parallelOk || !gpuFenceOn || !gpuFence) return false
+  const gl = (gfx().device as unknown as { gl: WebGL2RenderingContext }).gl
+  if (gl.getSyncParameter(gpuFence, gl.SYNC_STATUS) !== gl.SIGNALED) return true
+  gl.deleteSync(gpuFence)
+  gpuFence = null
+  return false
+}
+/** (catch-up off: the fence left over gone) */
+function gpuDrop(): void {
+  if (!gpuFence) return
+  ;(gfx().device as unknown as { gl: WebGL2RenderingContext }).gl.deleteSync(gpuFence)
+  gpuFence = null
+}
+function gpuFenceNow(): void {
+  if (!gpuFenceOn || !warm.catchUp || gpuFence) return
+  const gl = (gfx().device as unknown as { gl: WebGL2RenderingContext }).gl
+  gpuFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+  gl.flush()
+}
+let fenced = false
+function fenceLinks(shader: unknown): void {
+  fenced = true
+  if (urlParams().get('linkfence') === '0') return
+  const impl = (shader as { impl?: object }).impl
+  if (!impl) { fenced = false; return }
+  type Impl = { isLinked(d: unknown): boolean; __fence?: WebGLSync | null }
+  const proto = Object.getPrototypeOf(impl) as Impl
+  const linked = proto.isLinked
+  proto.isLinked = function (this: Impl, d: unknown): boolean {
+    if (!linked.call(this, d)) return false
+    if (this.__fence === null) return true
+    const gl = (d as { gl: WebGL2RenderingContext }).gl
+    if (this.__fence === undefined) { this.__fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); if (!this.__fence) { this.__fence = null; return true } return false }
+    if (gl.getSyncParameter(this.__fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false
+    gl.deleteSync(this.__fence)
+    this.__fence = null
+    return true
+  }
+}
 function installParallelWarm(): void {
   if (parallelTried) return
   parallelTried = true
@@ -779,15 +890,21 @@ function installParallelWarm(): void {
   type Dev = { wgpu?: unknown; extParallelShaderCompile?: unknown; setShader: (s: unknown, a?: boolean) => void }
   const dev = G.device as unknown as Dev
   if (dev.wgpu || !dev.extParallelShaderCompile || urlParams().get('parlink') === '0') return
+  // (THE WORLD'S OWN DRAWS TOO — 2026-12-15, _shaderwait: a 76 KB program's first draw in the world layer held the main
+  //  thread 3.0 s at its link, behind the title, on this laptop's RTX. As on WebGPU: a world draw whose program is still
+  //  linking is skipped that frame, never waited on — drawn the frame it's ready. The bakes draw their own scenes, each
+  //  its own layer: those still wait — a bake skipped would be a bake missing. ?worldasync=0: only the warm layer's.)
+  const worldToo = urlParams().get('worldasync') !== '0'
   let warming = false
-  G.app.scene.on('prerender:layer', (_c: unknown, layer: pc.Layer) => { warming = layer === warmLayer })
-  G.app.scene.on('postrender:layer', (_c: unknown, layer: pc.Layer) => {
-    // (the shader left set by a skipped warm draw unset: a real draw with the same one must not find it marked invalid)
-    if (layer === warmLayer) dev.setShader(null)
+  G.app.scene.on('prerender:layer', (_c: unknown, layer: pc.Layer) => { warming = layer === warmLayer || (worldToo && layer === G.world) })
+  G.app.scene.on('postrender:layer', () => {
+    // (the shader left set by a skipped draw unset: a later draw with the same one must not find it marked invalid)
+    if (warming) dev.setShader(null)
     warming = false
   })
   const set = dev.setShader.bind(dev)
-  dev.setShader = (s: unknown, a = false) => set(s, a || warming)
+  dev.setShader = (s: unknown, a = false) => { if (s && !fenced) fenceLinks(s); set(s, a || warming || glAsync) }
+  gpuFenceOn = urlParams().get('gpucatch') !== '0'
   parallelOk = true
 }
 
@@ -833,7 +950,14 @@ export class Scene extends Object3D {
     // (the warm-up: the main scene only — the bakes' scenes draw at load)
     const main = this.layer === gfx().world
     let left = main ? warm.perFrame : 0, pending = 0, hidSpent = 0, hidWait = 0
-    if (main) warmBegin()
+    if (main) {
+      warmBegin()
+      // (WebGL2's parallel link: no more handed to the driver while maxLinking are still linking — warmBegin kept
+      //  only those in warmMis)
+      if (parallelOk) left = Math.min(left, Math.max(0, warm.maxLinking - warmMis.length))
+      // (… and no hidden mesh's buffers while the GPU process is behind a bake's new program — gpuBehind)
+      if (gpuBehind()) hidSpent = Infinity
+    }
     const tryWarm = (o: Mesh, v: boolean, wv: boolean) => {
       // (the loading: only what would be seen once the scene is shown — the rest warmed after, in the background)
       if (warm.onlyVisible && !wv) return
@@ -954,7 +1078,10 @@ export class Scene extends Object3D {
       return settled
     }
     walk(this, true)
-    if (main) { warm.pending = pending; warm.hidden = hidWait; if (warmFresh.length) warmLayerOf().addMeshInstances(warmFresh) }
+    if (main) {
+      warm.pending = pending; warm.hidden = hidWait
+      if (warmFresh.length) warmLayerOf().addMeshInstances(warmFresh)
+    }
     if (add.length) this.layer.addMeshInstances(add)
     // (what left the scene: only after a change — skipped subtrees' meshes carry an older mark, and stay)
     if (!skipOk) {

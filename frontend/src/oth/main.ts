@@ -92,7 +92,7 @@ import { startReports } from '../net/report'
 import { PUSH_ON, TITLE_NAMES, remotePlane, type PlaneGone, type SeatHost } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
-import { liveMap, World, type WorldEnv, type WorldId, WORLDS } from './World'
+import { liveMap, nextTask, World, type WorldEnv, type WorldId, WORLDS } from './World'
 import { Fsr } from './Fsr'
 import { initMouseLook, lockMouse, lookBlocked, lookBy, mouseLocked, onMouseLook, releaseMouse } from './mouseLook'
 import { PerfMarks, type PerfSnap } from './PerfMarks'
@@ -164,6 +164,8 @@ let keyGate: ((e: KeyboardEvent) => boolean) | null = null
 for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { if (keyGate && !keyGate(e as KeyboardEvent)) { e.stopImmediatePropagation(); e.preventDefault() } }, true)
 
 async function boot() {
+  // (THE GPU PROCESS LET CATCH UP while the game loads — gfx/scene.ts gpuBehind: off at the warm-up's end)
+  GFX.warm.catchUp = true
   // (the platform's word — CrazyGames' device type, its mute — in before anything is built on it: at once when not
   //  framed, else the SDK begun at the page's start, ~a second ago)
   await initPlatform()
@@ -5369,6 +5371,8 @@ async function boot() {
     loading(0.85, 'the shaders')
     performance.mark('oth:warm-start')
     // (all of them at once: nothing is shown while it loads, and the compiles run off the thread, in parallel)
+    // (WebGL2 too — 2026-12-15, _warmlog: 24 a frame took 7.1 s with two 3 s frames, all at once 0.5 s: a program
+    //  finished in a later frame waits behind the next batch's translation in the GPU process)
     GFX.warm.perFrame = 100000
     // THE OVERLAYS WARMED too (2026-11-28, the smoothness pass): the first time the map, the coins' pop, a toast, the
     // sweep's bars or the unlock's banner was drawn over the 3D view the browser made its own drawing programs and
@@ -5379,7 +5383,12 @@ async function boot() {
     const cover = (warmCover = Object.assign(document.createElement('div'), { className: 'oth-warm-cover' }))
     document.body.appendChild(cover)
     status.classList.add('over-cover')
-    if (warmUi && !mapView.isOpen) mapView.toggle()
+    if (warmUi && !mapView.isOpen) {
+      // (THE CHART PAINTED IN SLICES first — 2026-12-15, loadprofile.mjs: opened here it painted all at once, one
+      //  1.4 s task at a 4× slower CPU; 16 ms a task, the browser between them)
+      while (!chart.done) { chart.step(16); await nextTask() }
+      mapView.toggle()
+    }
     if (warmUi) readouts.coins(journal.coins, 0)
     // (the symbols the toasts and the map use — ♜ ⚒ ◆ − · — none in the UI's font: the first one shown sent the
     //  browser looking through the system's fonts, ~100 ms)
@@ -5428,6 +5437,7 @@ async function boot() {
     loadingStop()
     GFX.warm.onlyVisible = false
     GFX.warm.hiddenMs = null
+    GFX.warm.catchUp = false
     scene.visible = true
     GFX.warm.perFrame = 1
     // (a few frames more for the overlays, then down)

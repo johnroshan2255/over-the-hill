@@ -4,7 +4,7 @@ import { isleOf } from './isle'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK } from './Atmosphere'
 import { Birds } from './Birds'
-import { Bridges } from './Bridges'
+import { Bridges, coplanarSettled } from './Bridges'
 import { Bushes, placeBushes } from './Bushes'
 import { Falls } from './Falls'
 import { Glow } from './Glow'
@@ -70,6 +70,15 @@ export interface WorldEnv {
 /** About how many steps a world's build reports (World.build's progress: distinct step labels). */
 const BUILD_STEPS = 29
 
+/** A YIELD TO THE BROWSER — the next task, not a microtask: input, a frame, the title's own animation get their turn
+ *  (`scheduler.yield` where there is one; else a message round a channel — no 4 ms clamp, and it runs in a hidden tab,
+ *  where a frame's callback doesn't). */
+export function nextTask(): Promise<void> {
+  const s = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler
+  if (s?.yield) return s.yield()
+  return new Promise<void>((res) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); res() }; c.port2.postMessage(0) })
+}
+
 /** World.outlandJob's: where the player is and looks (each tile chosen by it), how far to go this run, each tile's news. */
 export interface OutlandOpts {
   focus(): { x: number; z: number; dx: number; dz: number }
@@ -117,8 +126,10 @@ export class World {
     readonly places: Landmark[],
   ) {}
 
-  /** Build world `id` (its files fetched first); `pace` runs between the steps. */
-  static async build(id: WorldId, env: WorldEnv, pace: () => Promise<void> = async () => {}, onProgress?: (f: number) => void, loaded?: MapData): Promise<World> {
+  /** Build world `id` (its files fetched first); `pace` runs between the steps — by default a real yield to the
+   *  browser (`nextTask`: 2026-12-15 — it was `async () => {}`, a microtask: the whole build after the map's files was
+   *  ONE task, 9.6 s at a 4× slower CPU, "Page Unresponsive" on a 4 GB HD 620 laptop — the monitor; `loadfreeze.mjs`). */
+  static async build(id: WorldId, env: WorldEnv, pace: () => Promise<void> = nextTask, onProgress?: (f: number) => void, loaded?: MapData): Promise<World> {
     const timings: Record<string, number> = {}
     const t0 = performance.now()
     // (the progress: the map's files and preparing, then each step as it ends — one bar that only goes forward; a map
@@ -134,6 +145,7 @@ export class World {
       const r = await f()   // (timed to its end: an async step — a model fetched — was timed only to its first await)
       timings[label] = performance.now() - t
       timings['@' + label] = performance.now() - t0
+      performance.measure('world ' + label, { start: t })   // (each step in a profile, and in loadfreeze.mjs)
       stepDone(label)
       await pace()
       return r
@@ -433,6 +445,9 @@ export class World {
     // (THE KESTREL: main.ts makes it now — Plane.ts, flown; ParkedPlane.ts, only to look at, is gone)
     if (glow) w.group.add(glow.group)
     if (birds) w.group.add(birds.mesh)
+    // (THE BUILDERS' OVERLAP PASSES done in their workers — Bridges.ts cpWorker: every place, wonder and bridge in its
+    //  group before the world is warmed and shown)
+    await coplanarSettled()
     // WARM: its textures on the GPU (one a frame — ~35 MB went up in the first frame after a swap) and its shaders
     // compiled (in parallel where the browser can) before it's ever drawn
     const textures = new Set<GFX.Texture>()

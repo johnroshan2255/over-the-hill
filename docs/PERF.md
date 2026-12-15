@@ -1128,3 +1128,39 @@ stand-in's 3× is a guess either way.
   26.8 → 25.1 s.
 - **The lean buffers on WebGL2** (`?lean=0`): off since WebGL 2 for everyone — heap 663 → 485 MB, Chrome after a lap
   1 565 → 1 397 MB at `?mem=4` (`ramtotal.mjs`). The same picture.
+
+## 2026-12-15 — "PAGE UNRESPONSIVE" ON A LOW-END PC WHILE LOADING (the user: a friend's laptop stuck on "Getting the garage ready · your car", Chrome's "Page Unresponsive"; another: "a big issue in loading and a stutter at the beginning … maybe move that big thing to a worker")
+
+The monitor (`/monitor`): the friend's session — Intel HD 620, 4 cores, 4 GB, Chrome 152 — at the title 216 s and never
+played. Chrome offers to kill a page when it hasn't answered input for some seconds; the load had tasks that long.
+Measured with a CPU 4× slower than this laptop's (`loadfreeze.mjs` — every long animation frame from the first byte,
+its scripts, its blocking time; `loadprofile.mjs` — a V8 profile, `PLAY=1` on into driving) and the GL calls the main
+thread waited on (`glwaits.mjs`):
+
+| what held the main thread | before | now | how |
+|---|---|---|---|
+| THE WORLD BUILT IN ONE TASK — `World.build(…, pace)` was given `undefined`, its default `async () => {}` a microtask: the browser never got the thread between the steps | 9.6 s | steps of ≤ 1.4 s | the default a real yield (`World.ts nextTask`: `scheduler.yield`, else a MessageChannel), each step a `performance.measure('world …')` |
+| the builders' faces in one plane held apart (`coplanar.ts`) — landmarks, wonders, bridges, the isle, the shops | 2.7 s in all (landmarks 3.1 s a step) | in a worker | `coplanar.worker.ts`, ≤ 2 workers; `splitMeshes` adds a mesh once its positions are in; `World.build` waits for all (`coplanarSettled`) before the warm-up; 8 s without an answer: done here. `zfightbuilt.mjs`: 0.50 m², the same 45 369 pairs as without. `?cpworker=0` |
+| the grass field's and the ground cache's passes LINKED THEIR PROGRAMS THE BLOCKING WAY on WebGL2 (`asyncDraws` did that only on WebGPU) | a 5.7 s frame | — | `asyncDraws` on WebGL2 (KHR_parallel_shader_compile): their shaders set async, a draw still linking skipped and counted, the caller bakes again (as on WebGPU); the loading waits for them (`warm.needed / inflight`, `glPrune`). `?asyncdraws=0` |
+| the WORLD LAYER's own first draws of a program — a 76 KB one 3.0 s at its link, on this laptop's RTX | 3.0 s | — | the world layer's draws async too: one still linking is skipped that frame (WebGPU's way already); the bakes draw their own scenes and still wait. `?worldasync=0` |
+| "LINKED" BEFORE THE DRIVER WAS DONE — ANGLE / D3D11 answers COMPLETION_STATUS yes, and PlayCanvas's `finalize` (ACTIVE_ATTRIBUTES …) then waited 2.3–3.2 s | 3.2 s | — | a FENCE put in when a program first reads linked; ready only once it has passed (`fenceLinks` — getSyncParameter never waits). `?linkfence=0` |
+| a 2.6 MB vertex buffer's upload behind the ground cache's / grass field's 45–49 KB programs' FIRST DRAW (on D3D11 the real compile) | 5.9 s (6.4 s) | — | while loading (`warm.catchUp`, off at the warm-up's end): a bake pass's first draw of a program puts in a fence; till it passes no hidden mesh is made and no bake pass draws (`gpuBehind`). `?gpucatch=0` |
+| the map's chart painted all at once when the warm-up opened the map | 1.4 s | slices of 16 ms | `Chart.done`, stepped before the toggle |
+
+The whole load at CPU 4× (`CPU=4 PLAY=1 loadfreeze.mjs`): the longest BLOCKING task 9.6 s → **2.5 s** (the warm-up's
+first frame — every program converted and handed to the driver at once), the rest ≤ 1.75 s: the Wardens' plan (1.3 s),
+the car's glTF (1.7 s), PlayCanvas's mesh decode callback (1.1 s), `assetMat` (1.3 s), the world's steps (wonders,
+landmarks, sites ≈ 1.0–1.3 s each). Two frames of 2.4–3.0 s are left that BLOCK 70–240 ms (the GPU process busy, the
+page answering). The driver's waits (`glwaits.mjs`): 11.4 s in all → 0.58 s, the longest 0.2 s. Nothing ≥ 200 ms in the
+first 20 s of driving. The title's garage ready at CPU 4×: ~36 s → 30–33 s.
+
+TRIED AND DROPPED: at most N programs linking at once (`?linkcap=N`; 6 the default for an hour) — the fence is what
+ended the waits, and the cap made the warm-up 0.5 → 7.8 s (`warmlog.mjs`); the warm-up spread at 24 a frame on WebGL2 —
+7.1 s with two 3 s frames against 0.5 s all at once (a program finished in a later frame waits behind the next batch's
+translation in the GPU process); the GPU-catch-up gate on the warm-up's own draws — 8 s.
+
+THE COST IN PLAY: WebGL2 (the path of a weak GPU and the phones), ULTRA 1080p, uncapped, `abq.mjs` interleaved, all of
+the above off against on — spawn / lake / hill within the A/B's tab-to-tab spread (±0.15 ms on a 2.6 ms frame; the
+variants each way in turn). The pictures the same (`shot.mjs`, spawn and a lake view). WebGPU untouched (the WebGL2
+paths only; `asyncDraws` there as before). Seen on the way, older: WebGL2 logs "INVALID_OPERATION: drawElementsInstanced:
+no buffer is bound to enabled attribute" (+ vertexAttribPointer) a few times at load, with all of this off too.
