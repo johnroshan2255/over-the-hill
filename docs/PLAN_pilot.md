@@ -1,4 +1,4 @@
-# THE HIRED PILOT — the plan and what is built (2026-12-15: SOLO AND CO-OP BUILT behind `?pilot=1`, not committed — §6, §7)
+# THE HIRED PILOT — the plan and what is built (2026-12-15: SOLO AND CO-OP BUILT behind `?pilot=1`, committed 88d2124, on the box — DORMANT there: a production build ignores URL parameters; §6, §7)
 
 The user: "in the plane section we will have a pilot which we can give money; we can see him sitting on a proper chair
 at the plane's place, and when we reach near him it will show a talk option; we can talk with him and hire him with
