@@ -51,6 +51,8 @@ const NEAR_R = 400, OCC_R = 7
 const REACH_X = 0.5, REACH_IN = 0.35, REACH_OUT = 0.85
 /** The cradle's hold of another's car (their game): its stiffness (Hz) and damping ratio; let go past BREAK m. */
 const HOLD_HZ = 1.6, HOLD_Z = 0.85, BREAK = 3.2
+/** the most a wrecker tows at (km/h) — docs/BUGS_1215.md §5 */
+const TOW_KMH = 40
 
 export interface WreckerHost {
   car: Vehicle
@@ -641,6 +643,10 @@ export class Wrecker {
       const u = this.under
       if (!u) { A.state = 0; A.ext = 0; this.host.sound?.(2.9); this.tell(); return }
       if (Math.abs(car.speedKmh) > 3) { this.host.toast('Stop to lift it'); return }
+      // ONE CAR ON A LIFT (§5 — a wrecker lifting a wrecker lifting a car, three games' ends: not stable): not while
+      // we're on someone's lift, nor a wrecker that's carrying one
+      if (this.lifted) { this.host.toast('You are on a lift yourself — one car on a lift'); return }
+      { const r = u.to ? this.host.session()?.remotes.get(u.to) : null; if (r?.lift && r.lift.state === 2) { this.host.toast(`${r.name}'s wrecker is carrying a car — one car on a lift`); return } }
       // UP: the axle under the lift taken where it is — eased onto the cradle as it rises
       this.load = u
       axleOf(u.tr, u.end, this.from)
@@ -768,10 +774,16 @@ export class Wrecker {
 
   // ------------------------------------------------------------------------------------------------ the physics
   /** Physics step: our truck's load at its cradle; our car pulled onto another's cradle. */
+  /** (the limit put on while carrying, and the car's own to give back) */
+  private capWas = NaN
   fixed(dt: number): void {
     const car = this.host.car, sim = car.sim
     this.felt = 0; this.held = 0
     if (!sim || !car.model) return
+    // A TOW AT 40 KM/H AT MOST (§5: "too much speed while carrying") — the limiter's, its hold down a hill with it
+    const carrying = this.driving && !!this.load && !!this.anim && this.anim.state === 2
+    if (carrying && Number.isNaN(this.capWas)) { this.capWas = sim.speedLimit; sim.speedLimit = Math.min(sim.speedLimit, TOW_KMH / 3.6) }
+    else if (!carrying && !Number.isNaN(this.capWas)) { if (sim.speedLimit === Math.min(this.capWas, TOW_KMH / 3.6)) sim.speedLimit = this.capWas; this.capWas = NaN }
     // OUR LOAD: the weight of the car's lifted end on our cradle, its other end's drag
     if (this.driving && this.load && this.anim && this.anim.state === 2 && car.rig) {
       const L = this.load, m = vehicleDef(this.loadId(L)).spec.mass.kerb, A = this.anim
@@ -789,14 +801,17 @@ export class Wrecker {
         const back = (1 - share) * m * g * (dy / hl) * 0.9 + (sp > 0.2 ? 0.018 * m * g : 0)
         fx -= (hx / hl) * back * k; fz -= (hz / hl) * back * k
       } else {
-        // (another player's car: the spring between our cradle and their axle as we draw it — their game has the rest)
+        // (another player's car: ITS GAME FOLLOWS OUR CRADLE, ours only feels its rolling drag — 2026-12-16, docs/
+        //  BUGS_1215.md §5, the user: "lift other car … other tow truck … a train … all crashes while driving": a
+        //  spring here toward their axle AS WE DRAW IT — a network trip behind — and theirs toward our cradle as they draw
+        //  it: two springs a round trip apart, each answering the other — on a flat road the tow shook itself apart, the
+        //  wrecker yanked about and thrown on. Now one way: still let go if they fall far behind)
         const rc = this.host.carOf(L.to)
         if (rc?.model) {
           const p = this.ahead(L.to, toWorld(rc.root, axleOf(rc.model, L.end, this.vb)))
-          const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz)
-          if (d > BREAK + 1) { this.letGo("The car slipped off the lift"); return }
-          const K = 9000 * k, F = Math.min(m * g * 0.6, K * Math.max(0, d - 0.15))
-          if (d > 1e-3) { fx += (dx / d) * F; fz += (dz / d) * F }
+          const d = Math.hypot(p.x - c.x, p.z - c.z)
+          if (d > BREAK + 2.5) { this.letGo("The car slipped off the lift"); return }
+          if (sp > 0.2) { const drag = (1 - share) * 0.03 * m * g; fx -= (v.x / sp) * drag * k; fz -= (v.z / sp) * drag * k }
         } else { this.letGo('Their car is gone — the lift lets down'); return }
       }
       sim.body.applyImpulseAtPoint({ x: fx * dt, y: fy * dt, z: fz * dt }, { x: c.x, y: c.y, z: c.z }, true)
