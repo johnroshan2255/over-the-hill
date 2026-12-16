@@ -112,6 +112,9 @@ export class Atmosphere {
      *  of the haze, the sky gone to it; its colour the horizon's brightness as a grey-white (dark at night). */
     uMist: { value: 0 },
     uMistColor: { value: new GFX.Color() },
+    /** THE HEIGHTS' MIST (PassMist.ts — 2026-12-16): 0 … 1 — a veil of the mist's colour over the land round you, up to
+     *  ~1.6 km off; nothing past it (the far hills as they are). In applyAtmos and the bushes' fog — no draw of its own. */
+    uHighMist: { value: 0 },
     /** THE CLOUD DECK UNDER THE PLANE (Cloud.ts): its density (1/m — 0: none, the shaders skip it on this uniform), its
      *  bottom and top (m), its drift's phase; uDeckColor: its sunlit tops */
     uDeck: { value: new GFX.Vector4(0, 0, 0, 0) },
@@ -479,6 +482,7 @@ uniform vec2 uWind;
 uniform float uGlow;
 uniform float uMist;
 uniform vec3 uMistColor;
+uniform float uHighMist;
 uniform vec4 uDeck;
 uniform vec3 uDeckColor;
 uniform vec4 uHaze;
@@ -490,6 +494,11 @@ uniform vec3 uHazeSun;
 #endif
 // how far the sky and the haze have gone to the mist (0 … 1)
 float mistK() { return smoothstep(0.05, 0.55, uMist); }
+// THE HEIGHTS' MIST (2026-12-16 — the user, up on a high top: "there was a 'koda manju' feel … it's gone now … on high
+// places we normally have mists … but don't make far hills white"): a veil of the mist's colour over what's round you
+// — thin at your feet, most of it a few hundred metres off — and none past ~1.6 km: the far hills keep the haze's
+// colour and amount as they are. Not the pass's cloud (uMist: the sky and the haze gone white with it). L: how far.
+float highVeil(float L) { return uHighMist * 0.5 * (1.0 - exp(-L / 120.0)) * (1.0 - smoothstep(600.0, 1600.0, L)); }
 
 // HEADLIGHTS, PAINTED (the user, 2026-10-27: "the light comes from the centre of the front, not the headlamps — use a
 // light like paint, not an actual light"): from EACH lamp a beam whose footprint is an ellipse in angle space (wide,
@@ -748,7 +757,9 @@ vec3 applyAtmos(vec3 col, vec3 wpos) {
     fc = mix(fc, dc, dk / max(dk + f * (1.0 - dk), 1e-4));
     f = 1.0 - (1.0 - f) * (1.0 - dk);
   }
-  return mix(col, fc, f);
+  vec3 r = mix(col, fc, f);
+  if (uHighMist > 0.001) r = mix(r, uMistColor, highVeil(L));
+  return r;
 }
 
 // Ambient: sky from above, warm bounce from below.

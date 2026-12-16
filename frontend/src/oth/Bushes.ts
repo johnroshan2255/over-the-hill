@@ -253,8 +253,9 @@ void main() {
   vec3 M = shade(vec3(1.0), vN, Vv, 0.9, 0.03, mix(0.5, 1.0, vAo), vSun, 0.45) + headlight(vec3(1.0), vN, vWorld)
          + uSunColor * pow(max(dot(-Vv, uSunDir), 0.0), 3.0) * 0.3 * vAo * vSun;
   float f = fogAmount(vWorld);
-  vMul = M * (1.0 - f);
-  vAdd = fogColor(-Vv) * f;
+  float hv = uHighMist > 0.001 ? highVeil(length(uCamPos - vWorld)) : 0.0;
+  vMul = M * (1.0 - f) * (1.0 - hv);
+  vAdd = fogColor(-Vv) * f * (1.0 - hv) + uMistColor * hv;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `

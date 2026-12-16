@@ -14,7 +14,7 @@ import { ROOM, TABLE } from './GarageRoom'
 /** THE WORKSHOP'S LIGHT: the atmosphere's lighting uniforms set as a lit garage's — the sun high over the car and a little
  *  to its front, a white key, the sky's colours a studio's greys (the paint's reflections), no haze, no night, dry —
  *  and put back as they were after. */
-const KEYS = ['uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uSunGlow', 'uSunDisc', 'uAmbSky', 'uAmbGround', 'uFogRange', 'uFogColor', 'uHaze', 'uHazeLow', 'uHazeSun', 'uNight', 'uLamps', 'uCloud', 'uRain', 'uWet', 'uMist', 'uMistColor', 'uGlow'] as const
+const KEYS = ['uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uSunGlow', 'uSunDisc', 'uAmbSky', 'uAmbGround', 'uFogRange', 'uFogColor', 'uHaze', 'uHazeLow', 'uHazeSun', 'uNight', 'uLamps', 'uCloud', 'uRain', 'uWet', 'uMist', 'uMistColor', 'uHighMist', 'uGlow'] as const
 type Snap = Record<string, unknown>
 export function studioLight(a: Atmosphere, heading: number): Snap {
   const U = a.uniforms as unknown as Record<string, { value: unknown }>, snap: Snap = {}
@@ -39,6 +39,7 @@ export function studioLight(a: Atmosphere, heading: number): Snap {
   set('uRain', 0)
   set('uWet', 0)
   set('uMist', 0)
+  set('uHighMist', 0)
   set('uGlow', 0)
   return snap
 }

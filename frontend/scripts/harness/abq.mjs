@@ -23,7 +23,7 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   //  valley's from a hill 90 m up — '?wet=0' the A/B)
   wet: ['valley', false, 186.0, -1125.8, 1.7, 0.8, -0.12], wetair: ['valley', false, 3500, 2300, 30, 0.8, -0.6], wetfar: ['valley', false, -231.6, -1252.6, 90, 0.8, -0.45],
   ocrop: ['valley', false, 4540, -1800, 3, 3.1, -0.1],   // (the outland's outcrops — ocrop.ts, 2026-12-08: the rock field by Stillwater Field from a car's height)
-  hill: ['valley', false, -385, -171, 40, 0, -0.22], air400: ['valley', false, -1180, -645, 400, 0.5, -0.6],
+  hill: ['valley', false, -385, -171, 40, 0, -0.22], guardians: ['valley', false, 1110, -2369, 2.5, 3.1416, -0.06], top1: ['valley', false, 3400, -5000, 2.5, 0, -0.06], air400: ['valley', false, -1180, -645, 400, 0.5, -0.6],
   edge: ['valley', false, 6074, -4700, 3, -1.5708, -0.04],   // (the map's edge 30 m off, looking at it: the tint and the barrier — Edge.ts, 2026-12-07)
   isle: ['valley', false, -392, -1390, 3, -0.8, -0.06], ibridge: ['valley', false, -398, -1300, 3, 0.0, -0.04], ihill: ['valley', false, -336, -1583, 3, 0.4, -0.06],   // (the lake's island, 2026-12-04, twice the size 2026-12-05, from the user's heightmap later that day — isle.ts: on it past the bridge, the woods and the hut ahead; on the broken bridge, the island ahead; on Lookout Peak's plate)
   istart: ['valley', false, -407, -1242, 3, 0.05, -0.04],

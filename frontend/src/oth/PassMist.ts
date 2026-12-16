@@ -16,15 +16,35 @@ import type { World } from './World'
  * in the world, the haze is enough (the user, 2026-11-29). ?passmist=1: as it was (the A/B).
  */
 const PASS_MIST = typeof location !== 'undefined' && urlParams().get('passmist') === '1'
+/**
+ * THE HEIGHTS' MIST (2026-12-16 — the user: "from the top of a hill there was a 'koda manju' (mist) feel, it's gone now
+ * … on high places we normally have mists … but don't make far hills white … a filter, nothing that costs more"):
+ * Atmosphere's uHighMist — a veil over the land round you on high ground (the ground under you from HIGH0 m, all of it
+ * from HIGH1: the valley's median is 126 m, the outland's top tenth ~400), none on the far hills (highVeil: nothing past
+ * ~1.6 km), none in the air (the cloud deck's). No draw, no texture: a mix in the fog every surface has already.
+ * ?highmist=0: none (the A/B).
+ */
+const HIGH_MIST = typeof location === 'undefined' || urlParams().get('highmist') !== '0'
+const HIGH0 = 260, HIGH1 = 420
 export class PassMist {
   /** The mist now (eased toward its target). */
   mist = 0
+  /** the heights' mist now, 0 … 1 (eased: climbing into it over a few seconds, not switched on) */
+  high = 0
 
   constructor(private readonly o: { world: () => World; atmos: Atmosphere }) {}
 
   update(dt: number, cam: GFX.Vector3): void {
     const G = PASS_MIST ? this.o.world().map.meta.gate : null
     const u = this.o.atmos.uniforms
+    {
+      const S = GFX.MathUtils.smoothstep
+      const g = HIGH_MIST ? this.o.world().map.height(cam.x, cam.z) : 0
+      const t = HIGH_MIST ? S(g, HIGH0, HIGH1) * (1 - S(cam.y - g, 40, 120)) : 0
+      this.high += (t - this.high) * Math.min(1, dt * 0.4)
+      if (Math.abs(t - this.high) < 0.002) this.high = t
+      u.uHighMist.value = this.high
+    }
     if (!G) {
       this.mist = Math.max(0, this.mist - dt)
       u.uMist.value = this.mist
