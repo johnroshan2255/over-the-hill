@@ -414,6 +414,10 @@ export class Session {
   lift(l: Lift): void {
     if (!this.closed) this.send(encodeIntent({ t: 'lift', ...l }))
   }
+  /** OUR MARK ON THE MAP (2026-12-16): the others draw it as ours — null: cleared */
+  mark(at: { x: number; z: number } | null): void {
+    if (!this.closed) this.send(encodeIntent({ t: 'mark', on: at ? 1 : 0, x: at?.x ?? 0, z: at?.z ?? 0 }))
+  }
   /** OUR HANK (Hank.ts — docs/PLAN_hank.md): his truck and him as our game drives them, a few times a second while
    *  he's out (state 0 once: gone) — the others draw him. */
   hank(s: HankWire): void {

@@ -44,6 +44,11 @@ export interface MapViewOptions {
   perfMarks?: () => readonly { world: string; cx: number; cz: number; fps: number; kind: string }[]
   /** (co-op) the other players in this world */
   others?: () => readonly Other[]
+  /** (co-op) THE OTHERS' MARKS (2026-12-16 — "all co-op users can mark it and see the marked place and direction"):
+   *  each player's own waypoint, in their colour — on the map, the compass; ours never replaced by them */
+  marks?: () => readonly { sid: number; x: number; z: number; colour: string; name: string }[]
+  /** OUR mark set or cleared on the map by the player (co-op: told to the others) */
+  onMark?: (w: Waypoint | null) => void
   /** (co-op) the land claimed in this world */
   claims?: () => readonly ClaimMark[]
   /** THE REGIONS (Regions.ts): the fog over those still locked, the burn as one opens */
@@ -142,6 +147,8 @@ export class MapView {
   private readonly marks = new Map<number, HTMLDivElement>()
   private readonly ticks: HTMLDivElement[] = []
   private readonly wpMark: HTMLDivElement
+  /** (co-op) the others' marks on the compass, by player */
+  private readonly otherMarks = new Map<number, HTMLDivElement>()
   private readonly near: HTMLDivElement
   private compassT = 0
   private drawT = 0
@@ -330,6 +337,16 @@ export class MapView {
       if (m.textContent !== txt) { m.textContent = txt; m.classList.toggle('found', found) }
       if (!best || d < best.d) best = { l, d }
     }
+    // (co-op) the others' marks on the strip: a ◆ in each one's colour, the way to it
+    const seen = new Set<number>()
+    for (const m of this.o.marks?.() ?? []) {
+      seen.add(m.sid)
+      let el = this.otherMarks.get(m.sid)
+      if (!el) { el = document.createElement('div'); el.className = 'oth-mark oth-mark-wp'; el.textContent = '◆'; this.strip.append(el); this.otherMarks.set(m.sid, el) }
+      if (el.style.color !== m.colour) { el.style.color = m.colour; el.title = `${m.name}'s mark` }
+      place(el, at(bearing(m.x, m.z)))
+    }
+    for (const [sid, el] of this.otherMarks) if (!seen.has(sid)) { el.remove(); this.otherMarks.delete(sid) }
     // the waypoint: its marker, and its distance in place of the nearest place's
     const gd = this.o.guide, w = gd.waypoint
     place(this.wpMark, w ? at(bearing(w.x, w.z)) : null)
@@ -564,6 +581,7 @@ export class MapView {
 
   private setWaypoint(w: Waypoint | null): void {
     this.o.guide.set(w, this.o.carPos())
+    this.o.onMark?.(w)
     this.draw()
   }
 
@@ -700,6 +718,12 @@ export class MapView {
     if (w?.world === this.tab) {
       const [wx, wy] = P(w.x, w.z)
       drawPin(g, wx, wy, mk)
+    }
+    // (co-op) the others' marks: a pin each in its player's colour, whose it is over it
+    for (const m of this.o.marks?.() ?? []) {
+      const [mx, my] = P(m.x, m.z)
+      drawPin(g, mx, my, mk * 0.9, m.colour)
+      label(g, `${m.name}'s mark`, mx, my - 26 * mk, m.colour, Math.round(10.5 * nk), false)
     }
     // (co-op) the land claimed: each circle in its owner's colour, its flag, whose it is
     for (const c of this.o.claims?.() ?? []) {

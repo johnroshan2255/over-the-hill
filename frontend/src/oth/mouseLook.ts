@@ -2,8 +2,9 @@
  * MOUSE LOOK on a desktop (2026-11-08, the user: "I need to click and drag the camera — I want it to work just while
  * moving the mouse, and when the pointer reaches the edge of the screen don't stop: the whole 360"). The first click on
  * the game (or the first key pressed in play) takes POINTER LOCK: the cursor hides and the mouse turns the camera
- * without end. Until then — and whenever the browser refuses the lock — plain movement over the game turns it too (the
- * screen's edge stops that). Esc gives the cursor back and pauses (main.ts); a menu, the map or the action wheel
+ * without end. Until then — and whenever the browser refuses the lock — a DRAG over the game (the button held) turns it.
+ * Plain movement of the free cursor no longer does (2026-12-16, the user's video: after a reload, the cursor taken up
+ * to the browser's tabs swung the camera round and up into the sky, and it stayed there). Esc gives the cursor back and pauses (main.ts); a menu, the map or the action wheel
  * releases the lock and the next click takes it again. Touch keeps its drag (ChaseCam / main.ts).
  *
  * ALT (2026-11-29, the user: "like Genshin Impact: holding Alt lets the mouse move, so you can click buttons"): held,
@@ -70,8 +71,9 @@ export function initMouseLook(el: HTMLElement, onEscape: () => void): void {
       for (const f of subs) f(e.movementX, e.movementY)
       return
     }
-    // not locked: movement over the game itself (not a button, the HUD, a menu) still turns the camera
-    if (e.target !== el || lookBlocked() || document.body.classList.contains('touch')) { lx = NaN; return }
+    // not locked: a DRAG over the game itself (not a button, the HUD, a menu) turns the camera — a free cursor moving
+    // to the browser's own bar never does
+    if (e.target !== el || lookBlocked() || document.body.classList.contains('touch') || !(e.buttons & 1)) { lx = NaN; return }
     if (!Number.isNaN(lx)) for (const f of subs) f(e.clientX - lx, e.clientY - ly)
     lx = e.clientX; ly = e.clientY
   })

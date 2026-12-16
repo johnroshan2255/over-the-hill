@@ -1,6 +1,7 @@
 import type { Landmark, MapData } from './MapData'
 import type { Prop } from './Places'
 import type { Rocks } from './Rocks'
+import { breather } from './breath'
 
 /**
  * THE VALLEY'S NEW PLACES (2026-11-06, the user: "a player drives along a mountain road, notices smoke rising behind
@@ -48,8 +49,10 @@ const NAME: Partial<Record<Landmark['kind'], string[]>> = {
 
 /** Where the new places go (the valley only), clear of `taken` (the landmarks and camps there), of the things placed
  *  (props) and of each other. ids from `idBase`. */
-export function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Landmark[], idBase = 1000): SitePlan {
+export async function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Landmark[], idBase = 1000): Promise<SitePlan> {
   const sites: Landmark[] = [], keep: [number, number, number][] = []
+  // (a scan's rows a breath apart — breath.ts: the same places, the page answering while they're found)
+  const breath = breather()
   const half = map.half - 140
   const H = (x: number, z: number) => map.height(x, z)
   const mk: [number, number, number, number] = [0, 0, 0, 0]
@@ -96,9 +99,10 @@ export function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Land
     keep.push([x, z, keepR])
   }
   /** The best of a scan (a jittered grid, `step` m): ok() filters, score() ranks; n picked, `sep` m apart. */
-  const pick = (step: number, n: number, sep: number, ok: (x: number, z: number) => boolean, score: (x: number, z: number) => number, place: (x: number, z: number) => void) => {
+  const pick = async (step: number, n: number, sep: number, ok: (x: number, z: number) => boolean, score: (x: number, z: number) => number, place: (x: number, z: number) => void) => {
     const cand: [number, number, number][] = []
     for (let gz = -half; gz < half; gz += step) for (let gx = -half; gx < half; gx += step) {
+      if (gx === -half) { const w = breath(); if (w) await w }
       const x = gx + rnd() * step, z = gz + rnd() * step
       if (!farFrom(x, z, sep) || !ok(x, z)) continue
       cand.push([x, z, score(x, z)])
@@ -117,27 +121,27 @@ export function planSites(map: MapData, rocks: Rocks, props: Prop[], taken: Land
   //  chose round it then, and stay where they were; an open patch of the valley there now, its own trees standing)
   taken.push({ id: -1, kind: 'view', name: '', rot: 0, y: 0, r: 24, x: 1324.64, z: -1660.96 }, { id: -1, kind: 'view', name: '', rot: 0, y: 0, r: 125, x: 1324.64, z: -1751.21 })
   // ---- THE HOLLOW HOUSE: deep in the forest, as far from the tracks as the map will say (≥ 40 m), flat enough
-  pick(28, 1, 380, (x, z) => map.trackDist(x, z) > 40 && relief(x, z, 11) < 2.2 && dry(x, z, 12) && mask(x, z)[0] < 0.3 && !bigRock(x, z, 12),
+  await pick(28, 1, 380, (x, z) => map.trackDist(x, z) > 40 && relief(x, z, 11) < 2.2 && dry(x, z, 12) && mask(x, z)[0] < 0.3 && !bigRock(x, z, 12),
     (x, z) => { let f = 0; for (let a = 0; a < 8; a++) f += mask(x + Math.cos(a * 0.785) * 28, z + Math.sin(a * 0.785) * 28)[3]; return f - relief(x, z, 11) * 0.5 },
     (x, z) => add('ghost', x, z, toTrack(x, z), 14, 18))
   // ---- THE HAMLET: a broad clearing at the forest's edge, off the road
-  pick(32, 1, 300, (x, z) => map.trackDist(x, z) > 34 && relief(x, z, 22) < 4.0 && dry(x, z, 22) && mask(x, z)[0] < 0.25 && !bigRock(x, z, 20),
+  await pick(32, 1, 300, (x, z) => map.trackDist(x, z) > 34 && relief(x, z, 22) < 4.0 && dry(x, z, 22) && mask(x, z)[0] < 0.25 && !bigRock(x, z, 20),
     (x, z) => { let f = 0; for (let a = 0; a < 8; a++) f += mask(x + Math.cos(a * 0.785) * 34, z + Math.sin(a * 0.785) * 34)[3]; return Math.min(f, 4) - relief(x, z, 22) * 0.6 },
     (x, z) => add('hamlet', x, z, toTrack(x, z), 24, 28))
   // ---- THE SURVEY CAMP: on the high ground near a track
-  pick(30, 1, 280, (x, z) => { const td = map.trackDist(x, z); return td > 16 && td < 46 && relief(x, z, 10) < 2.4 && dry(x, z, 10) && !bigRock(x, z, 9) },
+  await pick(30, 1, 280, (x, z) => { const td = map.trackDist(x, z); return td > 16 && td < 46 && relief(x, z, 10) < 2.4 && dry(x, z, 10) && !bigRock(x, z, 9) },
     (x, z) => H(x, z) - relief(x, z, 10) * 3, (x, z) => add('research', x, z, toTrack(x, z), 10, 12))
   // ---- THE RANGER STATION: beside a road (seen from it), on a rise
-  pick(22, 1, 220, (x, z) => { const td = map.trackDist(x, z); return td > 12 && td < 28 && relief(x, z, 10) < 2.4 && dry(x, z, 10) && !bigRock(x, z, 10) && propClear(x, z, 14) },
+  await pick(22, 1, 220, (x, z) => { const td = map.trackDist(x, z); return td > 12 && td < 28 && relief(x, z, 10) < 2.4 && dry(x, z, 10) && !bigRock(x, z, 10) && propClear(x, z, 14) },
     (x, z) => H(x, z) * 0.05 - relief(x, z, 10) * 2 - Math.abs(fromSpawn(x, z) - 900) / 600, (x, z) => add('ranger', x, z, toTrack(x, z), 10, 13))
   // ---- THE GARAGE: by a road, on the low ground
-  pick(22, 1, 220, (x, z) => { const td = map.trackDist(x, z); return td > 12 && td < 24 && relief(x, z, 11) < 2.0 && dry(x, z, 11) && !bigRock(x, z, 11) && propClear(x, z, 16) },
+  await pick(22, 1, 220, (x, z) => { const td = map.trackDist(x, z); return td > 12 && td < 24 && relief(x, z, 11) < 2.0 && dry(x, z, 11) && !bigRock(x, z, 11) && propClear(x, z, 16) },
     (x, z) => -H(x, z) * 0.03 - relief(x, z, 11) * 3, (x, z) => add('garage', x, z, toTrack(x, z), 11, 14))
   // ---- THE RUINS: open ground, the woods' edge, off the road
-  pick(30, 2, 360, (x, z) => map.trackDist(x, z) > 30 && relief(x, z, 8) < 1.8 && dry(x, z, 9) && !bigRock(x, z, 9),
+  await pick(30, 2, 360, (x, z) => map.trackDist(x, z) > 30 && relief(x, z, 8) < 1.8 && dry(x, z, 9) && !bigRock(x, z, 9),
     (x, z) => { const f = mask(x, z)[3]; return 1 - Math.abs(f - 0.35) * 2 - relief(x, z, 8) * 0.5 + rnd() * 0.3 }, (x, z) => add('ruin', x, z, rnd() * 6.283, 8, 10))
   // ---- THE RIVER SHELTERS: on the river's banks, flat, facing the water
-  pick(16, 2, 350, (x, z) => { const rd = map.riverDist(x, z); return rd > 9 && rd < 20 && map.trackDist(x, z) > 16 && relief(x, z, 5) < 1.0 && dry(x, z, 5) && !bigRock(x, z, 6) },
+  await pick(16, 2, 350, (x, z) => { const rd = map.riverDist(x, z); return rd > 9 && rd < 20 && map.trackDist(x, z) > 16 && relief(x, z, 5) < 1.0 && dry(x, z, 5) && !bigRock(x, z, 6) },
     (x, z) => -relief(x, z, 5) + rnd() * 0.5, (x, z) => {
       const e = 4, gx = map.riverDist(x + e, z) - map.riverDist(x - e, z), gz = map.riverDist(x, z + e) - map.riverDist(x, z - e)
       add('shelter', x, z, Math.atan2(-gx, -gz), 6, 7)

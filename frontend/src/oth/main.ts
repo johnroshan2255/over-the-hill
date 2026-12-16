@@ -1046,6 +1046,8 @@ async function boot() {
   // THE MAP, THE RADAR and THE GPS (Nav.ts: the waypoint and the fastest way there — it lasts across worlds; the
   // chart, the map and the radar are each world's)
   const guide = new Guide()
+  /** The last waypoint the GPS arrived at (and let go of itself) — not one the player cleared. */
+  let arrivedWp: object | null = null
   // (what an off-road leg must go round: this world's trunks and big boulders)
   // (the big boulders; and the PLACES — the cabins, the ruins, the towers, the camps: an off-road leg goes round a
   //  building, not through it — 2026-11-11, the autopilot drove the route into the Old Hut's wall)
@@ -1063,7 +1065,7 @@ async function boot() {
   guide.setWorld(world.id, world.map, obstacles(world))
   // (the objective's own waypoint arrives quietly — its line says what's next; an "Arrived" toast there buried "your
   //  notes are done")
-  guide.onArrive = (w) => { if (w === objWp || w === soloWp) return; toast(`Arrived · ${w.name}`, 3200); audio.chime() }
+  guide.onArrive = (w) => { arrivedWp = w; if (w === myMark) tellMark(null); if (w === objWp || w === soloWp || w === eventWp) return; toast(`Arrived · ${w.name}`, 3200); audio.chime() }
   // THE AUTOPILOT (Autopilot.ts — 2026-11-11, the user: "an option to turn on autopilot and off, so it will safely go
   // there"): it drives the 4×4 along the GPS's route; O, the action wheel, the button over the speed. The player's
   // hands on the controls take it back
@@ -1113,10 +1115,28 @@ async function boot() {
     planeAt.x = p.x; planeAt.z = p.z; planeAt.heading = plane.sim.heading
     return planeAt
   }
+  // THE MARKS SHARED IN CO-OP (2026-12-16 — the user: "all co-op users can mark it and can see the marked place and
+  // direction, not removed for other users"): each player's own mark set on the map told to the room (`mark` on the
+  // wire), drawn by everyone in that player's colour beside their own (the map, the minimap, the compass) — never
+  // replacing anyone's; gone when its player clears it, reaches it or leaves
+  const markBy = new Map<number, { x: number; z: number }>()
+  let myMark: object | null = null
+  const marksOut: { sid: number; x: number; z: number; colour: string; name: string }[] = []
+  const sharedMarks = () => {
+    marksOut.length = 0
+    if (!coop || !markBy.size) return marksOut
+    for (const p of coop.remotes.players()) { const m = markBy.get(p.sid); if (m) marksOut.push({ sid: p.sid, x: m.x, z: m.z, colour: p.colour, name: p.name }) }
+    return marksOut
+  }
+  const tellMark = (w: { world: string; x: number; z: number } | null) => {
+    myMark = w
+    coop?.session.mark(w && w.world === world.id ? { x: w.x, z: w.z } : null)
+  }
   const charts = (w: World) => {
     const chart = new Chart(w.map, chartSize)
     chart.farGo = playStarted
     const o = { regions, world: w.id, lm: w.landmarks, meta: w.map.meta, chart, guide, camera, carPos: () => ride.pos, carHeading: () => ride.heading, myCamp: () => myCamp, perfMarks: () => (perf.on ? perf.marks : []), others, claims: () => coop?.claims.list ?? [],
+      marks: sharedMarks, onMark: tellMark,
       plane: planeMark,
       teleport: (l: Landmark) => teleportTower(l),
       flight: () => (flying ? { track: plane.track, path: guide.waypoint && guide.waypoint.world === world.id ? plane.wayTo(guide.waypoint.x, guide.waypoint.z) : null } : null) }
@@ -2767,6 +2787,8 @@ async function boot() {
   let objWp: object | null = null
   /** (a drop race's waypoint — the next box: Events.ts sets it, gives it back) */
   let eventWp: object | null = null
+  /** The mark the event's took over (ours, set on the map) — put back when the event lets the GPS go. */
+  let eventPrev: NonNullable<typeof guide.waypoint> | null = null, eventHandsOff = false
   /** THE FIRST GAME'S TUTORIAL (Tutorial.ts — 2026-12-15, Genshin's way): solo, a new game's; made below */
   let tutorial: Tutorial | null = null
   const objectives = new Objectives({
@@ -5732,6 +5754,9 @@ async function boot() {
         audio.chime()
         toast(`${session.remotes.get(e.sid)?.name ?? 'A friend'} gave you petrol — the tank ${Math.round(car.fuel * 100)} %`, 3600)
       })
+      // THE OTHERS' MARKS (sharedMarks above): kept by whose; ours told once we're in (a mark set before joining)
+      session.on((e) => { if (e.t === 'left') { markBy.delete(e.sid); return } if (e.t !== 'mark' || e.sid === session.me.sid) return; if (e.on) markBy.set(e.sid, { x: e.x, z: e.z }); else markBy.delete(e.sid) })
+      if (myMark && guide.waypoint === myMark) tellMark(guide.waypoint)
       // FOUND TOGETHER (docs/PLAN_explore.md §4): a friend's tower climbed, a place they found — ours too, paid in full
       // THE ROOM'S EVENTS (docs/EVENTS.md): the server's, shown and joined here — off with SETTINGS › CO-OP › EVENTS
       coopEvents = new CoopEvents({
@@ -5746,9 +5771,19 @@ async function boot() {
         // (off the bike, off our feet), what was hitched left where it was; a passenger, or on a ladder, can't race
         // (the GPS to the next box: ours to set over the objective's waypoint — never over one the player set — and
         //  given back once the race is over; the objective's comes back by itself)
+        // (2026-12-16 — the user: "if an event starts make sure the map gets marked there; after it finishes it's
+        //  reverted to where it was before": the event's mark now goes OVER our own too, and our own comes back after —
+        //  `eventPrev`; one we set by hand while it ran is ours: kept, and nothing given back over it)
         gps: (t) => {
-          if (!t) { if (eventWp && guide.waypoint === eventWp) { guide.set(null); objectives.gpsAgain() } eventWp = null; return }
-          if (guide.waypoint && guide.waypoint !== objWp && guide.waypoint !== eventWp) return
+          if (!t) {
+            if (eventWp && (guide.waypoint === eventWp || (!guide.waypoint && arrivedWp === eventWp))) { if (eventPrev) guide.set(eventPrev, ride.pos); else { guide.set(null); objectives.gpsAgain() } }
+            eventWp = null; eventPrev = null; eventHandsOff = false; return
+          }
+          if (eventHandsOff) return
+          // (we set our own mark — or cleared it — while the event ran: ours, the event's GPS stands aside till it's over)
+          if (eventWp && guide.waypoint !== eventWp && !(!guide.waypoint && arrivedWp === eventWp)) { eventHandsOff = true; eventWp = null; eventPrev = null; return }
+          // (the event's first mark: the one before it — ours, not the objective's or a solo race's — kept to give back)
+          if (!eventWp) eventPrev = guide.waypoint && guide.waypoint !== objWp && guide.waypoint !== soloWp ? guide.waypoint : null
           if (guide.waypoint === objWp) objWp = null
           guide.set({ world: world.id, x: t.x, z: t.z, name: t.name }, ride.pos)
           eventWp = guide.waypoint
@@ -6719,6 +6754,9 @@ async function boot() {
     guide,
     autopilot,
     get mapView() { return mapView },
+    /** (harness) a click on the map: our mark at (x, z) — null clears it — and the others' marks as we draw them */
+    markAt: (x: number | null, z = 0) => { const w = x === null ? null : { world: world.id, x, z, name: 'Waypoint' }; guide.set(w, ride.pos); tellMark(w) },
+    sharedMarks: () => sharedMarks().map((m) => ({ ...m })),
     get radar() { return radar },
     /** This world's chart, painted to the end, as a WebP data URL (scripts/harness/chartbake.mjs → chart.webp). */
     chartWebp: () => { chart.farGo = true; chart.finish(); return chart.canvas.toDataURL('image/webp', 0.86) },

@@ -87,6 +87,8 @@ export type Ev =
   /** player sid, aboard it, asks the pilot: 1 to land, 2 to leave now */
   | { t: 'taxi_ask'; sid: number; what: number }
   | { t: 'drive'; sid: number; to: number; state: number; car: string; paint: string; data: string }
+  /** (2026-12-16) player sid's MARK on the map: `on` 1 at (x z), 0 cleared — drawn beside ours, never replacing it */
+  | { t: 'mark'; sid: number; on: number; x: number; z: number }
   | { t: 'armed'; sid: number; weapon: WireWeapon }
   | { t: 'shot'; sid: number; weapon: WireWeapon; x: number; y: number; z: number; dx: number; dy: number; dz: number }
   | { t: 'health'; sid: number; hp: number; by: number; weapon: WireWeapon; zone: WireZone }
@@ -152,6 +154,7 @@ export type Intent =
   | TaxiWire & { t: 'taxi' }
   | { t: 'taxi_ask'; what: number }
   | { t: 'drive'; to: number; state: number; car: string; paint: string; data: string }
+  | { t: 'mark'; on: number; x: number; z: number }
   | { t: 'cut_tree'; tree: number; x: number; z: number; h: number }
   | { t: 'mine'; node: string; x: number; z: number; size: number }
   | { t: 'pick'; drop: string; to: Store }

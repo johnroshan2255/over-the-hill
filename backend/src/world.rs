@@ -354,6 +354,8 @@ pub enum Ev<'a> {
     /// DRIVING ANOTHER PLAYER'S CAR (proto `Drive`): player `sid`'s word about player `to`'s car — or, `state`
     /// DRIVE_IS, `sid` drives `to`'s car (`to` 0: its owner has gone). Everyone, but ASK and NO: to `to` alone.
     Drive { sid: u32, to: u32, state: u8, car: &'a str, paint: &'a str, data: &'a str },
+    /// Player `sid`'s mark on the map (proto `Mark`) — the others.
+    Mark { sid: u32, on: u8, x: f32, z: f32 },
     /// THE SESSION'S HOST now (GTA Online's): the world's owner while they're in it, else whoever has been in longest —
     /// only they set the hour and the weather (`sky`). Told on joining and whenever it changes.
     Host { sid: u32 },
@@ -571,6 +573,8 @@ struct Member {
     lift: Option<proto::Lift>,
     /// (their Hank, out — docs/PLAN_hank.md) as last told: a newcomer is told it
     hank: Option<HankAt>,
+    /// (their mark on the map — proto `Mark`) as last told: a newcomer is told it
+    mark: Option<[f32; 2]>,
     /// A PASSENGER: in player .0's car at seat .1 (1–3) — told to whoever joins after.
     seat: Option<(u32, u8)>,
     /// Their plane's damage (proto `Pdmg` — 0 whole), told to whoever joins after.
@@ -883,7 +887,7 @@ impl World {
                     None => Fight::new(),
                 };
                 let bay = (0..MAX_ROOM).find(|b| !self.members.values().any(|m| m.bay == *b)).unwrap_or(0);
-                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), bay, since: self.joins, dents: vec![], rope: None, lift: None, hank: None, seat: None, pdmg: 0, say: 3.0, say_at: now, said: Default::default(), feats, udp: false, again: HashMap::new() });
+                self.members.insert(sid, Member { pid, name, tx, ents: vec![], last: None, budget: MSG_BURST, budget_at: now, ver: 0, seen: HashMap::new(), t: 0, fight, car: String::new(), paint: String::new(), bay, since: self.joins, dents: vec![], rope: None, lift: None, hank: None, mark: None, seat: None, pdmg: 0, say: 3.0, say_at: now, said: Default::default(), feats, udp: false, again: HashMap::new() });
                 self.joins += 1;
                 self.stats.joins.fetch_add(1, Ordering::Relaxed);
                 self.online.store(self.members.len() as u32, Ordering::Relaxed);
@@ -947,6 +951,9 @@ impl World {
                     }
                     if let Some(k) = &om.hank {
                         self.to(sid, &hank_ev(*o, k));
+                    }
+                    if let Some([x, z]) = om.mark {
+                        self.to(sid, &Ev::Mark { sid: *o, on: 1, x, z });
                     }
                     if let Some((to, seat)) = om.seat {
                         self.to(sid, &Ev::Seat { sid: *o, to, seat });
@@ -2126,6 +2133,18 @@ impl World {
                 self.others(sid, &hank_ev(sid, &k));
                 if let Some(m) = self.members.get_mut(&sid) {
                     m.hank = if state == 0 { None } else { Some(k) };
+                }
+                Ok(())
+            }
+            ClientMsg::Mark { on, x, z } => {
+                // (on the map: the play area's box with room to spare)
+                if on > 1 || !(x.is_finite() && z.is_finite() && x.abs() < 1.0e4 && z.abs() < 1.0e4) {
+                    return Err("bad mark".into());
+                }
+                let (x, z) = if on == 0 { (0.0, 0.0) } else { (x, z) };
+                self.others(sid, &Ev::Mark { sid, on, x, z });
+                if let Some(m) = self.members.get_mut(&sid) {
+                    m.mark = if on == 0 { None } else { Some([x, z]) };
                 }
                 Ok(())
             }
@@ -3330,6 +3349,26 @@ mod tests {
         assert!(got.iter().any(|e| e["t"] == "taxi" && e["state"] == 0));
         assert!(got.iter().any(|e| e["t"] == "seat" && e["sid"] == b && e["to"] == 0));
         assert!(act(&mut w, b, ClientMsg::TaxiAsk { what: 1 }).is_err());
+    }
+
+    #[test]
+    fn a_mark_is_shared() {
+        // (2026-12-16) a's mark on the map: the others told, not a; a newcomer told; cleared (0): forgotten; bad refused
+        let mut w = world();
+        let (a, mut ra) = join(&mut w, "a");
+        let (_b, mut rb) = join(&mut w, "b");
+        act(&mut w, a, ClientMsg::Mark { on: 1, x: 120.5, z: -340.0 }).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "mark" && e["sid"] == a && e["on"] == 1 && e["x"] == 120.5 && e["z"] == -340.0));
+        assert!(!events(&mut ra).iter().any(|e| e["t"] == "mark"));
+        let (_c, mut rc) = join(&mut w, "c");
+        assert!(events(&mut rc).iter().any(|e| e["t"] == "mark" && e["sid"] == a && e["x"] == 120.5));
+        assert!(act(&mut w, a, ClientMsg::Mark { on: 2, x: 0.0, z: 0.0 }).is_err());
+        assert!(act(&mut w, a, ClientMsg::Mark { on: 1, x: f32::NAN, z: 0.0 }).is_err());
+        assert!(act(&mut w, a, ClientMsg::Mark { on: 1, x: 2.0e4, z: 0.0 }).is_err());
+        act(&mut w, a, ClientMsg::Mark { on: 0, x: 0.0, z: 0.0 }).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "mark" && e["on"] == 0));
+        let (_d, mut rd) = join(&mut w, "d");
+        assert!(!events(&mut rd).iter().any(|e| e["t"] == "mark"));
     }
 
     #[test]

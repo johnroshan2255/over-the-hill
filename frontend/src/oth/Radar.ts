@@ -36,6 +36,8 @@ export interface RadarOptions {
   onRestore?: () => void
   /** (co-op) the other players in this world */
   others?: () => readonly { x: number; z: number; heading: number; colour: string }[]
+  /** (co-op) the others' marks — MapView's `marks` */
+  marks?: () => readonly { sid: number; x: number; z: number; colour: string; name: string }[]
   /** (co-op) the land claimed in this world */
   claims?: () => readonly ClaimMark[]
   /** THE REGIONS (Regions.ts): the fog over those still locked */
@@ -304,6 +306,18 @@ export class Radar {
     // your plane (turned as it stands; the disc upright with the rest)
     const pl = this.o.plane?.()
     if (pl && inView(pl.x, pl.z)) { const [x, y] = P(pl.x, pl.z); g.save(); g.translate(x, y); drawPlane(g, 0, 0, 0.78, -pl.heading); g.restore() }
+    // (co-op) the others' marks, each in its player's colour, held inside the box's edge as the waypoint is — so the
+    // way to it shows
+    for (const m of this.o.marks?.() ?? []) {
+      const c = Math.cos(head), s = Math.sin(head)
+      const vx = (m.x - cx) / mpp, vz = (m.z - cz) / mpp
+      let sx = vx * c + vz * s, sy = -vx * s + vz * c
+      const lx = AX * this.W - 12, rx = (1 - AX) * this.W - 12, ty = AY * this.H - 26, by = (1 - AY) * this.H - 6
+      const f = Math.max(sx < 0 ? -sx / lx : sx / rx, sy < 0 ? -sy / ty : sy / by, 1)
+      sx /= f; sy /= f
+      const [x, y] = [C + sx * c - sy * s, C + sx * s + sy * c]
+      up(x, y, () => drawPin(g, 0, 0, 0.62, m.colour))
+    }
     // the waypoint, held inside the box's edge when it's off the radar
     const w = gd.waypoint, tgt = w
     if (tgt) {

@@ -308,10 +308,10 @@ export function drawRoute(g: CanvasRenderingContext2D, pts: Float32Array, off: U
 }
 
 /** The WAYPOINT: a violet pin (its point at x, y). */
-export function drawPin(g: CanvasRenderingContext2D, x: number, y: number, k: number): void {
+export function drawPin(g: CanvasRenderingContext2D, x: number, y: number, k: number, colour = ROUTE): void {
   g.save()
   g.translate(x, y)
-  g.fillStyle = ROUTE; g.strokeStyle = '#fff'; g.lineWidth = 2 * k
+  g.fillStyle = colour; g.strokeStyle = '#fff'; g.lineWidth = 2 * k
   g.beginPath()
   g.moveTo(0, 0)
   g.bezierCurveTo(-3 * k, -6 * k, -8 * k, -9 * k, -8 * k, -15 * k)

@@ -286,7 +286,7 @@ export class World {
     // (the airstrips last: after the new places were planned round what was there — none of them moves)
     const places = (map.meta.landmarks = [...(map.meta.landmarks ?? []), ...placed.camps, ...plan.sites, ...(id === 'valley' ? airstripPlaces(map) : [])])
     for (const l of places) if (!l.note && NOTES[l.name]) l.note = NOTES[l.name]
-    const landmarks = await step('landmarks', () => new Landmarks(map, atmos, shadow, tier, env.farGrid, rocks.footprint))
+    const landmarks = await step('landmarks', async () => { const l = new Landmarks(map, atmos, shadow, tier, env.farGrid, rocks.footprint); await l.ready; return l })
     // (and the meadows' small RUINS — Places.ts / Props.ts: a chimney among low walls, local x 0.4 … 6, z ±2.5 — paved
     //  the same; before Props keeps its footprint's base)
     for (const p of placed.props) if (p.kind === 'ruin') {

@@ -480,12 +480,18 @@ export class CoopEvents {
       }
     } else {
       this.gates.hide()
-      // (accepted, not in yet: the GPS to the start ring — given back once we're in, or the call's over)
-      const key = c.kind !== 'drop' && c.phase === 'call' && !mine && this.accepted === c.id ? `ring:${c.id}` : ''
+      // THE MAP MARKED FOR THE EVENT (2026-12-16 — the user: "if an event starts make sure the map gets marked there,
+      // after the event it's reverted to where it was before"): called (not declined) — the GPS to its start ring, for
+      // everyone in the room; running and in it — where to go next: the race's checkpoint, the convoy's waypoint, the
+      // climb's top, King's hill (hide & seek: none — the seekers aren't shown the hider). Given back when it's over:
+      // main.ts puts our own mark from before back.
+      let to: { x: number; z: number; name: string } | null = null
+      if (c.kind !== 'drop' && c.phase === 'call' && !mine) { const s = this.start(c); to = { x: s[0], z: s[1], name: `${EVENT_NAMES[c.kind]} · the start` } }
+      else if (c.kind !== 'drop' && c.kind !== 'hide' && c.phase === 'run' && mine) { const g = this.target(); if (g) to = { x: g.x, z: g.z, name: `${EVENT_NAMES[c.kind]} · ${g.label}` } }
+      const key = to ? `${c.id}:${to.name}` : ''
       if (key !== this.gpsKey) {
         this.gpsKey = key
-        const s = this.start(c)
-        this.h.gps(key ? { x: s[0], z: s[1], name: `${EVENT_NAMES[c.kind]} · the start` } : null)
+        this.h.gps(to)
       }
     }
     // A CONVOY's waypoints, in order, as the server takes them

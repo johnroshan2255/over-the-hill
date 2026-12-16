@@ -866,3 +866,22 @@ its `Foreign` state), their own car left standing as a `RemoteCar` with a solid.
   then "Can't take Asha's car".
 - Checked: `cargo test` (`drive_another_players_car`, the golden frames), `npm run test:wire`, `coopborrow.mjs` (four
   players, 83 checks — docs/BUGS_1215.md §3).
+
+## 22 · THE MAP'S MARKS SHARED, AN EVENT ON THE GPS (2026-12-16) — `mark` on the wire
+
+The user: "in co-op, if an event starts make sure the map gets marked there; after the event it goes back to where it
+was. All co-op users can mark it and can see the marked place and direction, not removed for other users."
+
+- **An event on everyone's GPS:** called — its start ring ("Race to the tower · the start"); once you're in and it runs,
+  your next gate / the hill / the tower (`Events.ts`, the host's `gps`). Over (or you set a mark yourself meanwhile —
+  then it's yours, left alone): your own mark back as it was, or none (`main.ts eventPrev`, `eventHandsOff`; reaching the
+  start ring is not a clearing — `arrivedWp`).
+- **Each player's mark, everyone's to see:** a click on the map (`MapView.setWaypoint` → `onMark`) tells the room
+  `mark` (90 / 117: `on`, `x`, `z`); the server relays it, keeps the last for a newcomer, forgets it on a clear (`on` 0).
+  The others draw it IN ITS PLAYER'S COLOUR beside their own — a pin and "Ravi's mark" on the map, a pin held inside the
+  minimap's edge (its way), a ◆ on the compass — never replacing anyone's own GPS. Gone when its player clears it,
+  reaches it, or leaves.
+- **DEPLOY THE SERVER FIRST:** an old server refuses the unknown intent (the mark stays yours alone; nothing breaks).
+- Checked: `cargo test` (`a_mark_is_shared`, the golden frames), `npm run test:wire`, `coopmark.mjs` (17 checks: two
+  marks side by side, a race called — both GPSes to its start and back to each one's own after, a newcomer sees both,
+  a clear and a leave).

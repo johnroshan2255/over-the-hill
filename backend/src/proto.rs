@@ -161,6 +161,11 @@ pub enum ClientMsg {
     /// we ask to drive it (to them alone); DRIVE_NO — their answer, no (to the asker alone); DRIVE_SWAP — yes: the asker
     /// takes the wheel, we take their seat (`data` the keys). Driving it never makes it ours: the owner stays its owner.
     Drive { to: u32, state: u8, car: String, paint: String, data: String },
+    /// THE MAP'S MARK, SHARED (2026-12-16 — the user: "all co-op users can mark it and can see the marked place and
+    /// direction, not removed for other users"): this one's waypoint on the map — `on` 1 at (x z), 0 cleared. Relayed to
+    /// the others as `mark` (each player's own, drawn beside theirs — never replacing it); the last kept for whoever joins.
+    /// No name on the wire: the others call it by the player's.
+    Mark { on: u8, x: f32, z: f32 },
     /// KICK (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): player `sid` out of the session. In a session of
     /// your own (invite-only, friends) THE HOST's word does it; in a PUBLIC one it is a VOTE — each player's `kick`
     /// counts once, and more than half of the others (two at least) put them out. Out: let go, not let back in.

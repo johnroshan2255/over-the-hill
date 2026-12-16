@@ -13,6 +13,7 @@ import type { TerrainShadow } from './TerrainShadow'
 import { gameParams } from '../settings'
 import { smoothLine } from './paths'
 import type { WardenRec } from './wardenRec'
+import { breather } from './breath'
 
 /**
  * THE WARDENS' COUNTRY (2026-11-12, the user: "only the centre part of the valley has those explorable things — we need
@@ -971,7 +972,8 @@ export function recordedPlan(rec: WardenRec | null | undefined, map: MapData): W
 /** THE PLAN. `rec`: the recorded one (World.ts fetches public/oth/<world>/wardens.pk — wardenRec.ts, docs/HANDBAKE.md
  *  § The Wardens' country kept): laid as it is, with what the plan did to the map (the alleys, the outcrops let down)
  *  — no planning. */
-export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null): WardenPlan {
+export async function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null): Promise<WardenPlan> {
+  const breath = breather()
   const hit = PLANS.get(map)
   if (hit) return hit
   const plan: WardenPlan = { sites: [], pieces: [], cols: [], keep: [], texts: [], vaults: [], mapId: map.meta.id, floors: [], regions: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], fires: [] }
@@ -1163,6 +1165,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
   /** Local → world for a site at (x, z) turned a. */
   const at = (x: number, z: number, a: number) => (lx: number, lz: number): [number, number] => [x + lx * Math.cos(a) + lz * Math.sin(a), z - lx * Math.sin(a) + lz * Math.cos(a)]
 
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE HIDDEN VALES (secret — mapPrep.carveVales cut each: a hollow in a hill, a bent ravine into it): in its
   // middle a ring of tall stones round a flagged dais where five crystals burn; against the far wall a Kneeling Warden
   // on her plinth, facing the way in; two lanterns just inside the mouth. Nothing outside says it's there.
@@ -1200,6 +1203,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
     site(nm, 'vale', v.x, v.z, 26, ['In the hollow', 'A round meadow inside the hill, walled by its own rock. Nine stones, five lights, and one who kneels at the far end holding up a sun nobody outside can see.'], a)
     writing(...L(4.6, 4.6), nm, VALE_TEXTS[vi % VALE_TEXTS.length])
   })
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE SUNKEN COURTS (secret — mapPrep.sinkCourts cut the ground for each: a 16 m floor 5 m down): a ring of
   // stone round the pit (its top the rim: the one cell of slope round the floor is inside it), a stair down the side
   // that faces the road, columns at the corners; in it a dais with three crystals burning, four Wardens in the corners
@@ -1248,6 +1252,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
     site(nm, 'court', ct.x, ct.z, 21, ['In the court', 'A square pit, walled in dressed stone, hidden until you stand on its edge. Three crystals burn on the dais. Nobody has swept the stair in a very long time.'], a)
     writing(...L(0, -5), nm, COURT_TEXTS[ci % COURT_TEXTS.length])
   })
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE DROWNED PLACES (docs/NEXT_outland.md "sites near water"): each real lake of the outland has one ruin IN it —
   // THE HAND (a giant's, up out of the water, its palm to the shore), a DROWNED TEMPLE (two rows of columns standing
   // in the shallows, steps going down into the water, a Warden on her plinth at the far end), or an ISLAND SHRINE (a
@@ -1322,6 +1327,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
       writing(...L(2.4, D + 1), nm, ['Round the dome', 'We built it out here so that coming to pray took a little courage. It was a small test, and nearly everyone passed.'])
     }
   })
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- candidates: a jittered 70 m grid, each its own seed; what the ground there is like
   type Cand = { x: number; z: number; y: number; sl: number; prom: number; rnd: () => number }
   const cands: Cand[] = []
@@ -1339,6 +1345,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
   // (a site's own random stream: from its candidate's)
   const byScore = (f: (c: Cand) => number) => cands.map((c) => ({ c, s: f(c) })).filter((o) => o.s > 0).sort((a, b) => b.s - a.s).map((o) => o.c)
 
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE SEALED VAULTS (secret): a stone chamber built against the foot of a steep face — a carved frame, a great
   // door slab in it, a KEYSTONE with an iron ring proud of the door. The WINCH takes the ring (Winch.ts `extra`): hold
   // the car against the cable and the keystone comes out, the door falls flat (Wardens.openVault) — inside, a Warden,
@@ -1515,6 +1522,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
     for (const sd of [-1, 1]) PC('column', x + sd * 1.5, y - 0.2, z, 0, 0.3, 2.9, 0.3)
     P('block', x, y + 2.6, z, rnd() * 0.3, 3.6, 0.28, 0.4)
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE TOWNS: gentle ground 30–260 m from a road, ~750 m apart
   const townWords = ['Old', 'Lower', 'Upper', 'Lost', 'Grey', 'Far', 'High', 'Broken']
   let nTown = 0
@@ -1600,6 +1608,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
     // (the look: the town's fallen stone, its burned roofs — round the square, along the wall)
     strew(L, dressRnd(c.x, c.z, 2), big ? 16 : 10, 6, RW + 4, big ? 3 : 2)
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE FORTS: gentle hilltops, ~2.2 km apart, a dozen at most
   let nFort = 0
   for (const c of byScore((c) => (c.prom > 14 && c.sl < 0.2 && c.y < 620 ? c.prom + c.rnd() * 10 : 0))) {
@@ -1690,6 +1699,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
       { const [gx, gz] = L(0, S + 3), q = roadPt(gx, gz, 85), [ox, oz] = q ?? L(0, S + 26); trod(gx, gz, ox, oz, 2.1, !!q) }
     }
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE FARMSTEADS: every ~380 m of the gentle land that has nothing — a house or three in a walled yard
   for (let gz = -ho + 190; gz < ho; gz += 380) for (let gx = -ho + 190; gx < ho; gx += 380) {
     if (Math.abs(gx) < hb + 120 && Math.abs(gz) < hb + 120) continue
@@ -1714,6 +1724,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
       break
     }
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE FIELD WALLS along the roads: runs of 50–180 m on one verge or both, a gap of as much between
   {
     const OROADS = gameParams().get('oroads') !== '0'
@@ -1747,6 +1758,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
       } else gap -= seg
     }
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE HIDES along the roads (the look, round 6 — the user's forest-track frame: a timber hide standing back
   // from the track): a small watchtower every ~900 m of road, 9–14 m off its edge on one side or the other — its own
   // seed, clear of the sites, the lakes and the steep banks (D)
@@ -1764,6 +1776,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
       if (D('watch', px, pz, Math.atan2(dx, dz) + (side > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 0.5, 0.8, 0.25, 0.3)) acc = 0
     }
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE BEACON TOWERS: on the crests (the most prominent, gentle enough to stand on), ~1.4 km apart
   for (const c of byScore((c) => (c.prom > 22 && c.sl < 0.5 ? c.prom : 0))) {
     kindNow = 'tower'
@@ -1782,6 +1795,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
     site(nm, 'tower', c.x, c.z, R + 6, ['The beacon\'s plaque', 'One of the seven-times-seven beacons. Its crystal sleeps until someone stands under it — then it burns, and the next tower along the ridge can see it.'])
     writing(c.x + R + 4, c.z, nm)
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE GIANTS: on open ground seen from far (prominent or wide floors), ~2 km apart
   const giantKinds = ['sword', 'kneel', 'head', 'fallen', 'sword', 'twin']
   let gk = 0
@@ -1826,6 +1840,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
       site(word(c.rnd, (w) => `The Twin Guardians of ${w}`), 'giant', c.x, c.z, 30, ['Between them', 'Count the towers from the gate: one for each Warden who walked into the Grey and came back.'], a)
     }
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE TEMPLES: on benches (flat, a little raised), ~900 m apart
   for (const c of byScore((c) => (c.sl < 0.16 ? 20 + c.prom * 0.3 + c.rnd() * 25 : 0))) {
     kindNow = 'temple'
@@ -1855,6 +1870,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
     site(nm, 'temple', c.x, c.z, R)
     writing(...L(W * 0.3 + 3, D / 2 + 6), nm)
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE RINGS of standing stones: open gentle ground, ~700 m apart
   for (const c of byScore((c) => (c.sl < 0.22 ? 10 + c.rnd() * 30 : 0))) {
     kindNow = 'ring'
@@ -1894,6 +1910,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
     site(nm, 'ring', c.x, c.z, R + 2)
     writing(c.x + 1.8, c.z + 1.8, nm)
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE COLONNADES and the STATUE GARDENS and the OBELISKS: between the rest, ~650 m apart
   let mix = 0
   for (const c of byScore((c) => (c.sl < 0.2 ? 5 + c.rnd() * 30 : 0))) {
@@ -1949,6 +1966,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
       writing(c.x + 3, c.z + 3, nm)
     }
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- (THE GATES over the roads are GONE — 2026-12-01, the user's frames: "a lot of gates like this in the middle of the
   //  road … remove those things on the centre of the road": each arch stood a quarter turn out — ALONG its road, a pier
   //  in the middle of it, the colliders across it (the ways' filter took the one in the road) — and from the side its
@@ -1957,6 +1975,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
   const roads = map.meta.outland?.trails?.lines ?? []
   const hw = map.roadHW
   let along = 0
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE SHRINES and the WRITINGS by the roads: every ~450 m of road, a small thing at its verge
   along = 0
   for (const line of roads) {
@@ -1994,6 +2013,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
       take(px, pz, 4)
     }
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- COVERAGE: every 500 m of the land within ~650 m of a site — a small ruin where it isn't (a broken wall and a
   // stump or two, a standing stone, a lone Warden on her plinth)
   for (let gz = -ho + 250; gz < ho; gz += 500) for (let gx = -ho + 250; gx < ho; gx += 500) {
@@ -2024,6 +2044,7 @@ export function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | null):
       break
     }
   }
+  { const w = breath(); if (w) await w }   // (between the plan's parts — breath.ts)
   // ---- THE PATHS: from each named site within 260 m of a road, flagstones to the road's verge, a lantern now and then
   const roadPts: [number, number][] = []
   for (const line of roads) for (const p of line) if (inLand(p[0], p[1], 0)) roadPts.push(p)

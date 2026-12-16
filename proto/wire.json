@@ -105,7 +105,8 @@
     "hank": [86, [["sid", "var"], ["state", "u8"], ["x", "f32"], ["z", "f32"], ["h", "f32"], ["v", "f32"], ["wx", "f32"], ["wz", "f32"], ["wh", "f32"]]],
     "taxi": [87, [["sid", "var"], ["state", "u8"], ["phase", "u8"], ["x", "f32"], ["y", "f32"], ["z", "f32"], ["course", "f32"], ["v", "f32"], ["vy", "f32"], ["pitch", "f32"], ["bank", "f32"], ["dest", "u8"], ["from", "u8"], ["bits", "u8"], ["left", "u8"]]],
     "taxi_ask": [88, [["sid", "var"], ["what", "u8"]]],
-    "drive": [89, [["sid", "var"], ["to", "var"], ["state", "u8"], ["car", "str"], ["paint", "str"], ["data", "str"]]]
+    "drive": [89, [["sid", "var"], ["to", "var"], ["state", "u8"], ["car", "str"], ["paint", "str"], ["data", "str"]]],
+    "mark": [90, [["sid", "var"], ["on", "u8"], ["x", "f32"], ["z", "f32"]]]
   },
   "intents": {
     "chat": [10, [["text", "str"]]],
@@ -150,6 +151,7 @@
     "hank": [113, [["state", "u8"], ["x", "f32"], ["z", "f32"], ["h", "f32"], ["v", "f32"], ["wx", "f32"], ["wz", "f32"], ["wh", "f32"]]],
     "taxi": [114, [["state", "u8"], ["phase", "u8"], ["x", "f32"], ["y", "f32"], ["z", "f32"], ["course", "f32"], ["v", "f32"], ["vy", "f32"], ["pitch", "f32"], ["bank", "f32"], ["dest", "u8"], ["from", "u8"], ["bits", "u8"], ["left", "u8"]]],
     "taxi_ask": [115, [["what", "u8"]]],
-    "drive": [116, [["to", "var"], ["state", "u8"], ["car", "str"], ["paint", "str"], ["data", "str"]]]
+    "drive": [116, [["to", "var"], ["state", "u8"], ["car", "str"], ["paint", "str"], ["data", "str"]]],
+    "mark": [117, [["on", "u8"], ["x", "f32"], ["z", "f32"]]]
   }
 }

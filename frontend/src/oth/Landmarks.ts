@@ -15,6 +15,7 @@ import {
   houseRuin, mineSite, PAINTS, pondDock, rangerStation, researchCamp, riverShelter, shop, wreck, fuelStation,
 } from './Locations'
 import { C as KC } from './Kit'
+import { breather } from './breath'
 
 /**
  * LANDMARKS (2026-10-27, the user: "add those" — OTH's Canada: fire-watch towers above the forests, remote cabins,
@@ -112,6 +113,8 @@ export class Landmarks {
   horizon: Horizon | null = null
   private checkT = 0
   private parts: CullPart[] = []
+  /** Built (the constructor's work runs on in slices — World.build awaits it). */
+  ready: Promise<void> = Promise.resolve()
 
   constructor(private readonly map: MapData, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4, footprint?: GFX.DataTexture) {
     this.list = map.meta.landmarks ?? []
@@ -121,7 +124,12 @@ export class Landmarks {
     const fp = footprint?.image.data as Uint8Array | undefined, gi = map.inner
     const pv = PAVE_OFF ? null : (map.trailTex.image.data as Uint8Array) // (RGBA8: G the paving)
     this.reach = tier.rockReach + 100
-    for (const l of this.list) {
+    // (built a place at a time, a breath between — breath.ts: 3.0 s at once at a low-end PC's pace; World.build awaits
+    //  `ready` before anything reads what's built)
+    const breath = breather(), list = this.list
+    this.ready = (async () => {
+    for (const l of list) {
+      { const w = breath(); if (w) await w }
       // SETTLED ON THE GROUND AS IT IS NOW (2026-11-13 — the user: the Lookout Peak tower stood 9 m up in the air): a
       // place keeps the height it was baked with, and the ground under it has been graded and sculpted since. One whose
       // centre is over ~0.8 m off the ground now is set down on it (a TOWER on its centre: its legs reach 9 m down); the water's places keep theirs (their builds measure from the water). Logged: the audit.
@@ -171,7 +179,7 @@ export class Landmarks {
         if (o?.tiltZ) q.multiply(new GFX.Quaternion().setFromAxisAngle(new GFX.Vector3(0, 0, 1), o.tiltZ))
         if (o?.tiltX) q.multiply(new GFX.Quaternion().setFromAxisAngle(new GFX.Vector3(1, 0, 0), o.tiltX))
         const sc = o?.scale ? new GFX.Vector3(...o.scale) : new GFX.Vector3(1, 1, 1)
-        this.placed.push({ name, li: this.list.indexOf(l), tint: o?.tint, m: m.clone().multiply(new GFX.Matrix4().compose(new GFX.Vector3(x, y, z), q, sc)) })
+        this.placed.push({ name, li: list.indexOf(l), tint: o?.tint, m: m.clone().multiply(new GFX.Matrix4().compose(new GFX.Vector3(x, y, z), q, sc)) })
       }
       ranges.push([from, b.count])
     }
@@ -184,6 +192,7 @@ export class Landmarks {
     if (this.placed.length) void loadPlaces(atmos, shadow, farGrid).then((p) => { this.buildings = buildPlaces(p, this.placed, this.group); this.placed.length = 0 }).catch((e) => console.warn('the places\' models', e))
     if (footprint) footprint.needsUpdate = true
     if (pv) map.trailTex.needsUpdate = true
+    })()
   }
 
   /** Skip the landmarks the hills hide and (2026-11-06) the places past the tier's reach — the rocks' (900 m ULTRA …
