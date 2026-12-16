@@ -12,8 +12,8 @@ set -u
 OUT=${1:?usage: coopsuite.sh <out> [tests…]}; shift
 FE=$(cd "$(dirname "$0")/../.." && pwd); BE=$(cd "$FE/../backend" && pwd)
 SERVER=$BE/target/release/overhill-server; [ -x "$SERVER.exe" ] && SERVER=$SERVER.exe
-TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(coopsession coopmenu coophost coopmap coopcrate coopgarage coopgaragepass coophill coopkeepdamage coopplane coopplanedrop coopplane4 coopwalkcar coopwreck cooptouch coopstrangers coopsurvey coopevent coopdrop udpcheck skysync towtest winchtest compwinch coop posejump coopram coopram4 coopdoor coopvanish coopfuel coopchute coopwrecker coophank coopwet coopborrow coopall:3600)
-OWN=" coopall coopdrop coopevent coopstrangers coopsurvey udpcheck "
+TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(coopsession coopmenu coophost coopmap coopcrate coopgarage coopgaragepass coophill coopkeepdamage coopplane coopplanedrop coopplane4 coopwalkcar coopwreck cooptouch coopstrangers coopsurvey coopevent coopdrop udpcheck skysync towtest winchtest compwinch coop posejump coopram coopram4 coopdoor coopvanish coopfuel coopchute coopwrecker coophank coopwet coopborrow racegate coopall:3600)
+OWN=" coopall coopdrop coopevent racegate coopstrangers coopsurvey udpcheck "
 mkdir -p "$OUT"
 # (macOS has no coreutils `timeout`: perl's alarm does the same — the test killed after its seconds)
 TO=(timeout); command -v timeout >/dev/null 2>&1 || TO=(perl -e 'alarm shift; exec @ARGV')

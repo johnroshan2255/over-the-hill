@@ -1,5 +1,6 @@
 import EVENTS from '../../../proto/events.json'
 import * as GFX from './gfx'
+import { Checkpoint } from './Checkpoint'
 import { GroundRing } from './GroundRing'
 import { DropGates, type Gate } from './DropGates'
 import type { MapData } from './MapData'
@@ -85,7 +86,8 @@ export interface EventHost {
 }
 
 interface Cur { id: number; kind: EventKind; phase: 'call' | 'count' | 'run' | 'done'; course: number; endAt: number; headAt: number; entrants: number[]; hider: number }
-interface Target { x: number; z: number; r: number; label: string }
+/** `gate`: a race's checkpoint / a convoy's waypoint — drawn as GTA's (Checkpoint), the next one's way in it (null: the last) */
+interface Target { x: number; z: number; r: number; label: string; gate?: { next: { x: number; z: number } | null } }
 
 /** 1st, 2nd, 3rd, 4th … */
 const ord = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
@@ -111,6 +113,8 @@ export class CoopEvents {
   private readonly splash = el('div', 'oth-event-splash')
   private splashT = 0
   private readonly ring: GroundRing
+  /** a race's checkpoint, a convoy's waypoint: GTA's cylinder and chevrons (Checkpoint) */
+  private readonly gate: Checkpoint
   private readonly gates: DropGates
   /** (a drop race) the offer we declined (its id); the one we were put on the grid for; the next box as we judge it
    *  (and for which race), where we were last frame; a box missed */
@@ -150,6 +154,8 @@ export class CoopEvents {
     this.card.append(this.title, this.clock, this.where, this.line, this.acts)
     this.mark.append(el('i', ''), this.markDist)
     document.body.append(this.card, this.count, this.board, this.result, this.mark, this.splash)
+    this.gate = new Checkpoint(h.map)
+    h.scene.add(this.gate.group)
     this.ring = new GroundRing(h.map, { fill: true, lift: 0.16, renderOrder: 5 })
     this.ring.visible = false
     h.scene.add(this.ring.mesh)
@@ -227,6 +233,13 @@ export class CoopEvents {
     return c?.kind === 'drop' ? { box: this.box, missed: this.missed, gates: this.gates.shown, declined: this.declined === c.id, next: C.drop[c.course].boxes[this.box] ?? null } : null
   }
   /** (the harness) the event as this game has it */
+  /** (the harness — racegate.mjs) the checkpoint as drawn: where, the way on, the ground ring hidden */
+  get gateNow(): { on: boolean; ring: boolean; x: number; z: number; next: boolean } | null {
+    const t = this.target()
+    return t?.gate ? { on: this.gate.visible, ring: this.ring.visible, x: t.x, z: t.z, next: !!t.gate.next } : null
+  }
+  /** (the harness) the race's or convoy's points now */
+  coursePts(): number[][] { const c = this.cur; return !c ? [] : c.kind === 'race' ? C.race[c.course].points : c.kind === 'convoy' ? C.convoy[c.course].points : [] }
   get state(): (Cur & { left: number; target: Target | null; shown: boolean }) | null {
     return this.cur ? { ...this.cur, left: Math.max(0, this.cur.endAt - performance.now()), target: this.target(), shown: this.card.classList.contains('on') } : null
   }
@@ -381,12 +394,13 @@ export class CoopEvents {
       const pts = C.race[c.course].points, cp = Math.min(pts.length - 1, Math.floor(this.myScore()))
       if (this.stand.find((r) => r.sid === this.h.session.me.sid)?.state === 1) return null
       const last = cp === pts.length - 1
-      return { x: pts[cp][0], z: pts[cp][1], r: last ? K.race.footRadius : K.race.checkpointRadius, label: last ? 'The tower' : `Checkpoint ${cp + 1}` }
+      return { x: pts[cp][0], z: pts[cp][1], r: last ? K.race.footRadius : K.race.checkpointRadius, label: last ? 'The tower' : `Checkpoint ${cp + 1}`, gate: { next: last ? null : { x: pts[cp + 1][0], z: pts[cp + 1][1] } } }
     }
     if (c.kind === 'convoy') {
       const pts = C.convoy[c.course].points
       if (this.wp >= pts.length || this.stand.find((r) => r.sid === this.h.session.me.sid)?.state === 1) return null
-      return { x: pts[this.wp][0], z: pts[this.wp][1], r: K.convoy.waypointRadius, label: this.wp === pts.length - 1 ? C.convoy[c.course].to : `Waypoint ${this.wp + 1}` }
+      const lastW = this.wp === pts.length - 1
+      return { x: pts[this.wp][0], z: pts[this.wp][1], r: K.convoy.waypointRadius, label: lastW ? C.convoy[c.course].to : `Waypoint ${this.wp + 1}`, gate: { next: lastW ? null : { x: pts[this.wp + 1][0], z: pts[this.wp + 1][1] } } }
     }
     if (c.kind === 'climb') { const p = C.climb[c.course].peak; return { x: p[0], z: p[1], r: K.climb.summitRadius, label: 'The top' } }
     if (c.kind === 'king') { const t = C.king[c.course].top; return { x: t[0], z: t[1], r: K.king.ringRadius, label: 'The hill' } }
@@ -421,7 +435,7 @@ export class CoopEvents {
     const notOurs = !!c && !c.entrants.includes(this.h.session.me.sid) && (this.declined === c.id || (c.kind === 'drop' && c.phase !== 'call'))
     if (!on || notOurs) {
       if (this.gpsKey) { this.gpsKey = ''; this.h.gps(null) }
-      if (this.card.classList.contains('on')) { this.card.classList.remove('on', 'offer'); document.body.classList.remove('oth-event-on'); this.board.classList.remove('on'); this.mark.classList.remove('on'); this.ring.visible = false; this.release() }
+      if (this.card.classList.contains('on')) { this.card.classList.remove('on', 'offer'); document.body.classList.remove('oth-event-on'); this.board.classList.remove('on'); this.mark.classList.remove('on'); this.ring.visible = false; this.gate.visible = false; this.release() }
       this.gates.hide()
       return
     }
@@ -504,9 +518,11 @@ export class CoopEvents {
     }
     // the ring and the mark that points to it
     const t = this.target()
-    this.ring.visible = !!t && c.kind !== 'drop'
+    this.ring.visible = !!t && c.kind !== 'drop' && !t.gate
+    this.gate.visible = !!t?.gate
     if (t) {
-      this.ring.set(t.x, t.z, t.r, t.r > 100 ? 2.4 : 0.9)
+      if (t.gate) { this.gate.set(t.x, t.z, t.r, t.gate.next); this.gate.update(dt, this.h.camera.position) }
+      else this.ring.set(t.x, t.z, t.r, t.r > 100 ? 2.4 : 0.9)
       this.ring.uniforms.uTime.value += dt
       this.placeMark(t, p)
     } else this.mark.classList.remove('on')

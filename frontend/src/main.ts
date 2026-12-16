@@ -28,6 +28,25 @@ import { isMobileDevice } from './rendering/quality/DeviceProfile'
 window.addEventListener('wheel', (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault() }, { passive: false, capture: true })
 window.addEventListener('keydown', (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0'].includes(e.code)) e.preventDefault() }, { capture: true })
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) window.addEventListener(g, (e) => e.preventDefault(), { passive: false })
+// A DROPPED DOWNLOAD TRIED AGAIN (2026-12-16 — /monitor: "promise: Failed to fetch" ×2 in a player's co-op session, and
+// once in coopborrow.mjs): a model, a sound, a map file fetched in play over a connection that blinked threw, and some
+// of the game's loaders don't catch it. The game's own files only (GET, this site's): a network failure tried again
+// twice (0.6 s, then 1.8 s) before it's given up; anything the server answers (a 404 …), the API, an abort: as before.
+{
+  const raw = window.fetch.bind(window)
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    const ours = method === 'GET' && new URL(url, location.href).origin === location.origin
+    for (let i = 0; ; i++) {
+      try { return await raw(input, init) } catch (e) {
+        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+        if (!ours || i >= 2 || signal?.aborted || !(e instanceof TypeError)) throw e
+        await new Promise((r) => setTimeout(r, i ? 1800 : 600))
+      }
+    }
+  }
+}
 
 // THE BENCHMARK (oth/Bench.ts — ?benchmark=1 | gpu): a fresh game every run — nothing loaded or saved, the opening film,
 // no companion, tour, tips or race offers, no frame-rate limit; the player's graphics settings kept
