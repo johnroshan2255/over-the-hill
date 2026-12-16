@@ -832,3 +832,37 @@ drives it and tells it, the others draw what they are told.
   ("someone has hired him already" would not be said: the error's own words are shown) and nobody boards.
 - Checked: `cargo test` (`the_hired_pilot`, the golden frames), `npm run test:wire`, `cooppilot.mjs` (four players).
 
+
+## 21 · ANOTHER PLAYER'S CAR DRIVEN (2026-12-16) — `drive` on the wire, docs/BUGS_1215.md §3
+
+Anyone may drive another player's EMPTY car (F at its driver's door); a passenger may ask its driver for the wheel (Y —
+the driver's card, Y / N). DRIVING IT NEVER MAKES IT YOURS. The rule is the wrecker's (`Wrecker.take`): the game
+driving a car simulates it and tells it; the borrower's `Vehicle` becomes the owner's car for the while (`swap` with
+its `Foreign` state), their own car left standing as a `RemoteCar` with a solid.
+
+- **The message:** `drive {to, state, car, paint, data}` (intent 116; event 89 with the sender's `sid`). `state`
+  (`proto::DRIVE_*`, `wire.ts DRIVE`): TAKE 1 (to the owner) · KEYS 2 (the owner's answer: its id, paint and in `data`
+  the JSON of `Vehicle.handOver` — upgrades, petrol, damage log, pose) · BACK 3 (the borrower out: the same JSON, where
+  it's left) · ASK 4 · NO 5 (relayed to the one named alone) · SWAP 6 (the driver says yes: the asker to the wheel) ·
+  REFUSE 7 (the owner's game: why, in `data`) · IS 9 (to a newcomer, and on an owner's reconnect: who drives whose;
+  `to` 0 — its owner gone). Each is relayed to everyone except ASK and NO.
+- **The server** (`World.drives`: borrower → `Borrow { owner, owner_pid, car, paint }`) checks a TAKE: another player
+  in the room, the sender on foot and not already borrowing, the car not driven (nor by its owner), not a wrecker, its
+  owner not in a garage, within 9 m (`DRIVE_REACH`) of the owner's parked slot. A SWAP: the asker sat in the sender's
+  car, the sender driving. Seats move with the car (`move_seats`): to the borrower on TAKE, to the owner on BACK (if
+  they're on foot and present — else unseated), around the two on SWAP. A borrower leaving: BACK sent for them with
+  their last pose (`drive_left`); an owner leaving: the borrow kept with `owner 0` — the car goes with its borrower
+  until they're out, then it's gone. KEYS / REFUSE only from the owner; data up to 24 kB.
+- **What's drawn** (`Session.recar`): a borrower's `car` / `paint` the borrowed car, `own` their own (the ride, which
+  is ALWAYS one's own car — `rideCar`); their own in the parked slot, the borrowed one in the trailer slot while they
+  walk to it or get out (kind Jeep — the wrecker's pattern). The owner's car is hidden by the borrower and the owner
+  during the hand-over (`Remotes.hideCar`) and stowed in the owner's game (`Vehicle.stow`: no body, not drawn, no
+  parked slot) once the borrower's copy is drawn.
+- **Kept the owner's:** petrol not saved by the borrower (`car.foreign`), their garage / Hank / the wrecker refused;
+  the owner's X refused while it's driven ("Ravi is driving your car" on the greyed CALL VEHICLE button); the map's
+  "Your car · Ravi". A reconnect: the borrower's car handed back where it is; the owner's lent car, if the server
+  doesn't say it's still driven in 3 s, stood where it was last seen.
+- **DEPLOY THE SERVER FIRST:** an old server refuses the unknown intent — F at another's car says "Drive Asha's car" and
+  then "Can't take Asha's car".
+- Checked: `cargo test` (`drive_another_players_car`, the golden frames), `npm run test:wire`, `coopborrow.mjs` (four
+  players, 83 checks — docs/BUGS_1215.md §3).

@@ -154,6 +154,13 @@ pub enum ClientMsg {
     /// One aboard the hired pilot's plane (or its keeper) ASKS him: `what` 1 to land at the nearest strip, 2 to leave
     /// now. Relayed to the others as `taxi_ask` — the keeper's game does it.
     TaxiAsk { what: u8 },
+    /// DRIVING ANOTHER PLAYER'S CAR (2026-12-16 — docs/BUGS_1215.md §3, the user: "every one can drive other car in coop"):
+    /// `state` DRIVE_TAKE — F by player `to`'s EMPTY car: it's ours to drive (their game answers with the keys, DRIVE_KEYS:
+    /// `car`, `paint` and `data` — its state as JSON, the game's —, or DRIVE_REFUSE); DRIVE_BACK — out of a car that isn't
+    /// ours: left standing, its owner's again (`data`: where it stands, its tank, its damage); DRIVE_ASK — sat in `to`'s car,
+    /// we ask to drive it (to them alone); DRIVE_NO — their answer, no (to the asker alone); DRIVE_SWAP — yes: the asker
+    /// takes the wheel, we take their seat (`data` the keys). Driving it never makes it ours: the owner stays its owner.
+    Drive { to: u32, state: u8, car: String, paint: String, data: String },
     /// KICK (2026-11-30 — docs/NEXT_coop.md §3: ready for strangers): player `sid` out of the session. In a session of
     /// your own (invite-only, friends) THE HOST's word does it; in a PUBLIC one it is a VOTE — each player's `kick`
     /// counts once, and more than half of the others (two at least) put them out. Out: let go, not let back in.
@@ -226,6 +233,16 @@ impl Why {
 pub const SEATS: u8 = 3;
 /// `Seat.to` for THE HIRED PILOT'S PLANE (`Taxi`) — no player's number.
 pub const TAXI: u32 = 1_000_000_000;
+/// (proto `Drive`'s `state`s — the event's the same, and DRIVE_IS: player `sid` drives player `to`'s car (`to` 0: its owner
+/// has gone) — told to whoever joins, and when an owner comes back)
+pub const DRIVE_TAKE: u8 = 1;
+pub const DRIVE_KEYS: u8 = 2;
+pub const DRIVE_BACK: u8 = 3;
+pub const DRIVE_ASK: u8 = 4;
+pub const DRIVE_NO: u8 = 5;
+pub const DRIVE_SWAP: u8 = 6;
+pub const DRIVE_REFUSE: u8 = 7;
+pub const DRIVE_IS: u8 = 9;
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

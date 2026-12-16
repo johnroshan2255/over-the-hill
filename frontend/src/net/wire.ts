@@ -24,6 +24,8 @@ export type Mat = 'wood' | 'stone' | 'metal'
 export interface TaxiWire { state: number; phase: number; x: number; y: number; z: number; course: number; v: number; vy: number; pitch: number; bank: number; dest: number; from: number; bits: number; left: number }
 /** `seat`'s `to` for the hired pilot's plane — no player's number (the server's `proto::TAXI`) */
 export const TAXI = 1_000_000_000
+/** `drive`'s states (the server's `proto::DRIVE_*` — docs/BUGS_1215.md §3): DRIVING ANOTHER PLAYER'S CAR */
+export const DRIVE = { TAKE: 1, KEYS: 2, BACK: 3, ASK: 4, NO: 5, SWAP: 6, REFUSE: 7, IS: 9 } as const
 export interface HankWire { state: number; x: number; z: number; h: number; v: number; wx: number; wz: number; wh: number }
 export interface Loose { id: string; mat: Mat; qty: number; x: number; y: number; z: number; claim: string | null }
 export type PaveMat = 'stone' | 'gravel' | 'planks' | 'dirt' | 'erase'
@@ -84,6 +86,7 @@ export type Ev =
   | TaxiWire & { t: 'taxi'; sid: number }
   /** player sid, aboard it, asks the pilot: 1 to land, 2 to leave now */
   | { t: 'taxi_ask'; sid: number; what: number }
+  | { t: 'drive'; sid: number; to: number; state: number; car: string; paint: string; data: string }
   | { t: 'armed'; sid: number; weapon: WireWeapon }
   | { t: 'shot'; sid: number; weapon: WireWeapon; x: number; y: number; z: number; dx: number; dy: number; dz: number }
   | { t: 'health'; sid: number; hp: number; by: number; weapon: WireWeapon; zone: WireZone }
@@ -148,6 +151,7 @@ export type Intent =
   | HankWire & { t: 'hank' }
   | TaxiWire & { t: 'taxi' }
   | { t: 'taxi_ask'; what: number }
+  | { t: 'drive'; to: number; state: number; car: string; paint: string; data: string }
   | { t: 'cut_tree'; tree: number; x: number; z: number; h: number }
   | { t: 'mine'; node: string; x: number; z: number; size: number }
   | { t: 'pick'; drop: string; to: Store }

@@ -33,6 +33,9 @@ if (typeof location !== 'undefined' && urlParams().get('dampers') === 'old') DAM
  *  the way the blow pushed (the world's), the other body (null: the ground, a rock, a tree). */
 /** ANOTHER'S CAR, AS OURS PUSHES IT (Vehicle.pushOf — docs/PUSH.md): its weight (kg); `push`: the change of velocity a
  *  step gave it (m/s, the world's x and z) and where the two met (the world's x, z). */
+/** ANOTHER PLAYER'S CAR's state as their game told it (co-op — docs/BUGS_1215.md §3): their upgrades of it, its tank
+ *  (0 … 1), its damage as its blows (null: whole). */
+export interface Foreign { upgrades?: Upgrades; fuel: number; dmg: DamageLog | null }
 export interface PushTarget { sid: number; mass: number; push(dvx: number, dvz: number, x: number, z: number): void }
 /** (Vehicle.shoved) one other car's pushes on ours, since they began (reset after a quiet second): `lx, lz` what our
  *  own game's meetings gave ours (m/s), `rx, rz` what theirs says it gave, `ax, az` what's been added to make it up;
@@ -342,13 +345,67 @@ export class Vehicle {
    *  armour's toughness on its damage. Low range kept as it was. */
   retune(): void {
     if (!this.sim || !this.model || !this.id) return
-    const def = vehicleDef(this.id), u = this.upgradesOf(def.id), was = this.sim.drivetrain?.lowRange ?? false
+    const def = vehicleDef(this.id), u = this.ups(def.id), was = this.sim.drivetrain?.lowRange ?? false
     this.sheet = upgradedSpec(def.spec, u)
     this.sim.setDrivetrain(resolveSpec(this.sheet, { wheelPos: this.model.wheelPos, half: this.model.half }), { ...def.stock })
     this.sim.speedLimit = speedLimitKmh(def.spec, u) / 3.6
     this.setDriving(this.driving)
     if (was && this.sim.drivetrain) this.sim.drivetrain.toggleLow(0)
     if (this.damage) this.damage.toughness = ARMOUR[fitted(u, 'armour')]
+  }
+
+  /** DRIVING ANOTHER PLAYER'S CAR (co-op — docs/BUGS_1215.md §3): the car driven now is theirs — its upgrades, its tank
+   *  and its damage as their game told them, never ours to keep (not in `dented`, its tank not ours, not in the save);
+   *  null: a car of ours. */
+  foreign: Foreign | null = null
+  private incoming: Foreign | null = null
+  private ups(id: string): Upgrades | undefined { return this.foreign ? this.foreign.upgrades : this.upgradesOf(id) }
+  /** This car made car `id` in `paint` — `f`: another player's (its state theirs: Foreign), null: back to one of ours
+   *  (its damage and tank as we left it). The same model as the one driven too (setCar keeps that one). Where it
+   *  stands: as setCar — put it where it belongs after. */
+  async swap(id: string, paint: string | null, f: Foreign | null): Promise<void> {
+    if (this.loading) throw new Error('busy')
+    this.loading = true
+    const def = vehicleDef(id)
+    let truck: TruckModel
+    try { truck = await loadVehicle(def.id) } catch (e) { this.loading = false; throw e }
+    try { this.paint = paint; this.incoming = f; this.putCar(def, truck) } finally { this.loading = false; this.incoming = null }
+  }
+  /** Its state as another game needs it to drive it on (the keys — Foreign), and where it stands. */
+  handOver(): Foreign & { x: number; y: number; z: number; q: [number, number, number, number] } {
+    const p = this.root.position, q = this.root.quaternion
+    return { upgrades: this.ups(this.id), fuel: Math.round(this.fuel * 1000) / 1000, dmg: this.damage?.log() ?? null, x: p.x, y: p.y, z: p.z, q: [q.x, q.y, q.z, q.w] }
+  }
+  /** Stood exactly where another game had it (a car handed over — co-op): its place and its turn as told, at rest. */
+  setPose(x: number, y: number, z: number, q: [number, number, number, number]): void {
+    if (!this.sim) return
+    this.placed++
+    this.w0.on = false
+    this.physics.follow(x, z)
+    this.sim.place(x, y - 0.05, z, 0)
+    this.sim.body.setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }, true)
+    this.readPose(this.curP, this.curQ)
+    this.prevP.copy(this.curP); this.prevQ.copy(this.curQ)
+    // (drawn there at once: what's measured from the car this frame — its door, a walk to it — finds it there)
+    this.pos.copy(this.curP); this.root.position.copy(this.curP); this.root.quaternion.copy(this.curQ)
+    this.onPlaced?.()
+  }
+  /** LENT (co-op — docs/BUGS_1215.md §3): another player drives it — here it isn't: not drawn, nothing meets it, never
+   *  stepped; back (false) where it was, or where setPose puts it then. */
+  stowed = false
+  /** stowed but still DRAWN where it stood (a moment, till the car's new driver's copy of it is drawn here) */
+  ghost = false
+  stow(on: boolean, ghost = false): void {
+    this.ghost = on && ghost
+    if (!this.sim || on === this.stowed) return
+    this.stowed = on
+    this.keys.clear()
+    this.sim.body.setLinvel({ x: 0, y: 0, z: 0 }, true); this.sim.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
+    this.sim.body.setEnabled(!on)
+    this.w0.on = false
+    if (on && !ghost) { this.root.visible = false; this.shadow.visible = false }
+    // (back: standing where it is — live till it settles, as a car just left: park)
+    if (!on) { this.parked = false; this.sim.body.setBodyType(this.physics.pw.R.RigidBodyType.Dynamic, true); this.park() }
   }
 
   /** Load car `id` and put it where the old one was (or on the map's first track at the start). */
@@ -366,10 +423,12 @@ export class Vehicle {
   }
   private putCar(def: ReturnType<typeof vehicleDef>, truck: TruckModel): void {
     if (this.sim) this.onCarChange?.()
-    // (the car left: its damage kept for when it's driven again — not mended by changing cars)
-    if (this.id) { const snap = this.damage?.snapshot(); if (snap) this.dented.set(this.id, snap); else this.dented.delete(this.id) }
+    // (the car left: its damage kept for when it's driven again — not mended by changing cars; another's: theirs)
+    if (this.id && !this.foreign) { const snap = this.damage?.snapshot(); if (snap) this.dented.set(this.id, snap); else this.dented.delete(this.id) }
     // (… and its tank, as it is)
-    if (this.id) this.fuelLeft(this.id, this.fuel)
+    if (this.id && !this.foreign) this.fuelLeft(this.id, this.fuel)
+    this.foreign = this.incoming
+    this.stowed = this.ghost = false
     let at: { x: number; z: number; heading: number }
     if (this.sim) {
       const t = this.sim.body.translation()
@@ -385,21 +444,21 @@ export class Vehicle {
     this.model = truck
     this.sim = new TruckSim(this.physics.pw, truck, { ...def.stock })
     // (its sheet with the garage's upgrades fitted — docs/GARAGE.md)
-    this.sheet = upgradedSpec(def.spec, this.upgradesOf(def.id))
+    this.sheet = upgradedSpec(def.spec, this.ups(def.id))
     this.sim.setDrivetrain(resolveSpec(this.sheet, { wheelPos: truck.wheelPos, half: truck.half }), { ...def.stock })
     // (THE SPEED LIMITER — speed.ts: the car's own, raised by the engine's and the gearbox's upgrades)
-    this.sim.speedLimit = speedLimitKmh(def.spec, this.upgradesOf(def.id)) / 3.6
-    this.fuel = this.fuelOf(def.id)
+    this.sim.speedLimit = speedLimitKmh(def.spec, this.ups(def.id)) / 3.6
+    this.fuel = this.foreign ? Math.max(0, Math.min(1, this.foreign.fuel)) : this.fuelOf(def.id)
     this.sim.offroadAssist = this.driving.offroadAssist
     const D = this.sim.drivetrain
     if (D) { D.aids = this.driving.aids === 'standard' ? 'std' : this.driving.aids; D.manual = this.driving.manual }
     this.sim.surface = (x, z, out) => this.surfaceAt(x, z, out)
     this.buildMeshes(truck, this.paint ?? OTH_PAINT[def.id] ?? def.stock.paint)
     // (… and this one's, if it was left damaged)
-    const kept = this.dented.get(def.id)
-    if (kept && this.damage) { if ('meshes' in kept) this.damage.restore(kept); else this.damage.replay(kept); this.dented.delete(def.id) }
+    const kept: DamageSnap | DamageLog | null | undefined = this.foreign ? this.foreign.dmg : this.dented.get(def.id)
+    if (kept && this.damage) { if ('meshes' in kept) this.damage.restore(kept as DamageSnap); else this.damage.replay(kept); if (!this.foreign) this.dented.delete(def.id) }
     this.sim.damage = this.damage ? this.damage.sim : null
-    if (this.damage) this.damage.toughness = ARMOUR[fitted(this.upgradesOf(def.id), 'armour')]
+    if (this.damage) this.damage.toughness = ARMOUR[fitted(this.ups(def.id), 'armour')]
     this.w0.on = false
     this.physics.follow(at.x, at.z)
     const { x: ax, z: az } = this.physics.clearSpot(at.x, at.z, at.heading, truck.half.x, truck.half.z, truck.half.y * 2)
@@ -693,13 +752,13 @@ export class Vehicle {
   cull(view: GFX.Frustum, horizon: Horizon): void {
     const p = this.root.position
     this.viewSphere.center.copy(p)
-    this.root.visible = !this.hidden && view.intersectsSphere(this.viewSphere) && !horizon.hidden(p.x - 15, p.z - 15, p.x + 15, p.z + 15, p.y + 4)
+    this.root.visible = !this.hidden && (!this.stowed || this.ghost) && view.intersectsSphere(this.viewSphere) && !horizon.hidden(p.x - 15, p.z - 15, p.x + 15, p.z + 15, p.y + 4)
     this.shadow.visible &&= this.root.visible // (update() already hid it in the air)
   }
 
   /** Fixed step (60 Hz), before world.step(). */
   fixed(dt: number): void {
-    if (!this.sim || this.loading) return
+    if (!this.sim || this.loading || this.stowed) return
     if (!this.sane()) return
     if (this.parked) {
       // LEFT BEFORE IT STOOD (park): live till it stands on its wheels — nobody at the controls, the brakes locked —
@@ -857,7 +916,7 @@ export class Vehicle {
   damageLogs(): Record<string, DamageLog> {
     const out: Record<string, DamageLog> = {}
     for (const [id, d] of this.dented) out[id] = { told: d.told, engine: d.engine, burn: d.burn }
-    const l = this.id ? this.damage?.log() : null
+    const l = this.id && !this.foreign ? this.damage?.log() : null
     if (l) out[this.id] = l
     return out
   }
@@ -1207,7 +1266,7 @@ export class Vehicle {
   private static readonly UP = new GFX.Vector3(0, 1, 0)
   /** Render frame: the interpolated pose, the wheels, the contact shadow. */
   update(alpha: number): void {
-    if (!this.sim || this.loading) return
+    if (!this.sim || this.loading || this.stowed) return
     this.readPose(this.curP, this.curQ)
     this.pos.lerpVectors(this.prevP, this.curP, alpha)
     this.root.position.copy(this.pos)
@@ -1353,7 +1412,7 @@ export class Vehicle {
     // (the look, round 5 — the user's frames: in the golden hour the lamps are already on, their pool on the track
     //  and the tail lamps' red behind: on from the sun ~12° up, down through the dusk)
     const dusk = LOOK > 0 && atmos.sunY < 0.21
-    const on = this.lightMode === 'on' || (this.lightMode === 'auto' && (atmos.uniforms.uNight.value > 0.25 || dusk))
+    const on = !this.stowed && (this.lightMode === 'on' || (this.lightMode === 'auto' && (atmos.uniforms.uNight.value > 0.25 || dusk)))
     const u = atmos.uniforms, L = this.lamps, hz = this.model.half, q = this.root.quaternion, P = this.root.position
     // (the lenses moved with a dent, back with the repair)
     const rev = this.damage ? this.damage.sim.rev : 0

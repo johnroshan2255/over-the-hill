@@ -351,6 +351,9 @@ pub enum Ev<'a> {
     Taxi { sid: u32, state: u8, phase: u8, x: f32, y: f32, z: f32, course: f32, v: f32, vy: f32, pitch: f32, bank: f32, dest: u8, from: u8, bits: u8, left: u8 },
     /// Player `sid` asks the hired pilot (proto `TaxiAsk`) — the others.
     TaxiAsk { sid: u32, what: u8 },
+    /// DRIVING ANOTHER PLAYER'S CAR (proto `Drive`): player `sid`'s word about player `to`'s car — or, `state`
+    /// DRIVE_IS, `sid` drives `to`'s car (`to` 0: its owner has gone). Everyone, but ASK and NO: to `to` alone.
+    Drive { sid: u32, to: u32, state: u8, car: &'a str, paint: &'a str, data: &'a str },
     /// THE SESSION'S HOST now (GTA Online's): the world's owner while they're in it, else whoever has been in longest —
     /// only they set the hour and the weather (`sky`). Told on joining and whenever it changes.
     Host { sid: u32 },
@@ -599,6 +602,21 @@ struct HankAt {
     wz: f32,
     wh: f32,
 }
+/// A CAR DRIVEN BY ONE WHO ISN'T ITS OWNER (proto `Drive` — docs/BUGS_1215.md §3): whose it is (`owner` 0: they've gone —
+/// its driver keeps it till they get out; `owner_pid` brings it back to them if they come back first), its model and paint.
+#[derive(Debug, Clone)]
+struct Borrow {
+    owner: u32,
+    owner_pid: String,
+    car: String,
+    paint: String,
+}
+
+/// (proto `Drive`) the car's state as the games tell it, JSON — never read here; at most this long
+const DRIVE_DATA: usize = 24_000;
+/// (proto `Drive`) how near another's empty car one stands to take it (its middle, m)
+const DRIVE_REACH: f32 = 9.0;
+
 /// The room's hired pilot's plane as last told (proto `Taxi`).
 #[derive(Clone, Copy)]
 struct TaxiAt {
@@ -683,6 +701,8 @@ pub struct World {
     /// THE HIRED PILOT'S PLANE (docs/PLAN_pilot.md — proto `Taxi`): who keeps it (flies it in their game) and how it
     /// was last told; none: he sits at his place. Its seats: the members' `seat`s with `proto::TAXI`.
     taxi: Option<(u32, TaxiAt)>,
+    /// THE CARS DRIVEN BY ONE WHO ISN'T THEIR OWNER (proto `Drive`): the driver → whose car.
+    drives: HashMap<u32, Borrow>,
     /// THE DAILY CRATE (docs/CRATE.md): who took it in this room, and on what day (days since 1970, UTC) — a new day,
     /// it's there again …
     crate_took: Option<(u32, u32, String)>,
@@ -728,6 +748,7 @@ impl World {
             events,
             garages: HashMap::new(),
             taxi: None,
+            drives: HashMap::new(),
             crate_took: None,
             crates: Crates::default(),
             info,
@@ -949,6 +970,26 @@ impl World {
                 if let Some((keeper, at)) = &self.taxi {
                     self.to(sid, &taxi_ev(*keeper, at));
                 }
+                // (the cars driven by one who isn't their owner — an owner come back (a reconnect): theirs again)
+                {
+                    let pid = self.members[&sid].pid.clone();
+                    let mut back = vec![];
+                    for (d, b) in self.drives.iter_mut() {
+                        if b.owner == 0 && b.owner_pid == pid {
+                            b.owner = sid;
+                            back.push(*d);
+                        }
+                    }
+                    for (d, b) in &self.drives {
+                        if !back.contains(d) {
+                            self.to(sid, &Ev::Drive { sid: *d, to: b.owner, state: proto::DRIVE_IS, car: &b.car, paint: &b.paint, data: "" });
+                        }
+                    }
+                    for d in back {
+                        let b = &self.drives[&d];
+                        self.all(&Ev::Drive { sid: d, to: sid, state: proto::DRIVE_IS, car: &b.car, paint: &b.paint, data: "" });
+                    }
+                }
                 let m = &self.members[&sid];
                 let ev = Ev::Joined { sid, id: &m.pid, name: &m.name };
                 self.others(sid, &ev);
@@ -1014,6 +1055,13 @@ impl World {
     }
 
     fn leave(&mut self, sid: u32) {
+        // (driving another's car: where it stands — their game told it no more; the owner's sets it down there)
+        let gone_at = match self.ent(sid, 0) {
+            Some(e) if self.drives.contains_key(&sid) && (e.kind == 1 || e.kind == 2) => {
+                format!("{{\"x\":{},\"y\":{},\"z\":{},\"q\":[{},{},{},{}]}}", e.p[0], e.p[1], e.p[2], e.q[0], e.q[1], e.q[2], e.q[3])
+            }
+            _ => String::new(),
+        };
         // (flying when they went: the controls to one of those aboard — before their seats are emptied)
         if self.ent(sid, 0).is_some_and(|e| e.kind == proto::KIND_PLANE) {
             self.hand_over(sid, 0);
@@ -1032,6 +1080,9 @@ impl World {
             // (the ropes hooked to their car: off it — the hook back in the hand of whoever hooked it; a lift under it let down)
             self.unhook(sid);
             self.unlift(sid);
+            // (driving another's car: left standing where it is, its owner's again — told with where; their own car,
+            //  driven by another: theirs to keep driving till they get out — then it's gone with its owner)
+            self.drive_left(sid, gone_at);
             // (their passengers: out of a car that's gone)
             self.unseat(sid);
             // (the hired pilot's plane they kept: another keeps it — one aboard first, else whoever is left)
@@ -1245,6 +1296,182 @@ impl World {
         }
         for o in out {
             self.all(&Ev::Seat { sid: o, to: 0, seat: 0 });
+        }
+    }
+
+    /// The passengers in `from`'s car now in `to`'s, at the seats they had (the car changed hands — proto `Drive`).
+    fn move_seats(&mut self, from: u32, to: u32) {
+        let mut moved = vec![];
+        for (o, m) in self.members.iter_mut() {
+            if let Some((t, s)) = m.seat
+                && t == from
+            {
+                if *o == to {
+                    m.seat = None;
+                    moved.push((*o, 0, 0));
+                } else {
+                    m.seat = Some((to, s));
+                    moved.push((*o, to, s));
+                }
+            }
+        }
+        for (o, t, s) in moved {
+            self.all(&Ev::Seat { sid: o, to: t, seat: s });
+        }
+    }
+
+    /// `sid` gone: the car they drove that wasn't theirs back with its owner, where it stood (their pose) — and the cars of
+    /// theirs that others drive, ownerless till they come back.
+    fn drive_left(&mut self, sid: u32, at: String) {
+        if let Some(b) = self.drives.remove(&sid) {
+            self.all(&Ev::Drive { sid, to: b.owner, state: proto::DRIVE_BACK, car: &b.car, paint: &b.paint, data: &at });
+        }
+        let theirs: Vec<u32> = self.drives.iter().filter(|(_, b)| b.owner == sid).map(|(d, _)| *d).collect();
+        for d in theirs {
+            if let Some(b) = self.drives.get_mut(&d) {
+                b.owner = 0;
+            }
+            let b = &self.drives[&d];
+            self.all(&Ev::Drive { sid: d, to: 0, state: proto::DRIVE_IS, car: &b.car, paint: &b.paint, data: "" });
+        }
+    }
+
+    /// DRIVING ANOTHER PLAYER'S CAR (proto `Drive` — docs/BUGS_1215.md §3).
+    fn drive(&mut self, sid: u32, to: u32, state: u8, car: String, paint: String, data: String) -> R {
+        if data.len() > DRIVE_DATA {
+            return Err("too much".into());
+        }
+        if !(car.is_empty() || (car.len() <= 24 && car.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))) {
+            return Err("no such car".into());
+        }
+        if !(paint.is_empty() || (paint.len() == 7 && paint.starts_with('#') && paint.bytes().skip(1).all(|b| b.is_ascii_hexdigit()))) {
+            return Err("bad paint".into());
+        }
+        let kind0 = |w: &World, s: u32| w.ent(s, 0).map(|e| e.kind);
+        let in_car = |k: Option<u8>| k == Some(1) || k == Some(2);
+        match state {
+            proto::DRIVE_TAKE => {
+                if to == sid || !self.members.contains_key(&to) {
+                    return Err("no such car".into());
+                }
+                if self.drives.contains_key(&sid) {
+                    return Err("you're driving already".into());
+                }
+                if !matches!(kind0(self, sid), Some(0) | Some(4)) {
+                    return Err("get out first".into());
+                }
+                let name = self.members[&to].name.clone();
+                if self.drives.values().any(|b| b.owner == to) {
+                    return Err(format!("someone is driving {name}'s car"));
+                }
+                if in_car(kind0(self, to)) && !self.drives.contains_key(&to) {
+                    return Err(format!("{name} is driving it"));
+                }
+                if self.members[&to].car.starts_with("wrecker_") || self.garages.contains_key(&to) {
+                    return Err(format!("{name}'s car can't be taken now"));
+                }
+                let Some(p) = self.ent(to, 1).map(|e| e.p) else { return Err(format!("{name}'s car isn't here")) };
+                self.near(sid, p[0], p[2], DRIVE_REACH)?;
+                let m = &self.members[&to];
+                let b = Borrow { owner: to, owner_pid: m.pid.clone(), car: m.car.clone(), paint: m.paint.clone() };
+                self.drives.insert(sid, b.clone());
+                self.all(&Ev::Drive { sid, to, state, car: &b.car, paint: &b.paint, data: "" });
+                // (whoever sat waiting in it: in the car we drive now — unless its owner flies: their seats are the plane's)
+                if kind0(self, to) != Some(proto::KIND_PLANE) {
+                    self.move_seats(to, sid);
+                }
+                Ok(())
+            }
+            proto::DRIVE_KEYS | proto::DRIVE_REFUSE => {
+                if !self.drives.get(&to).is_some_and(|b| b.owner == sid) {
+                    return Err("not lent".into());
+                }
+                if state == proto::DRIVE_REFUSE {
+                    let b = self.drives.remove(&to).ok_or("not lent")?;
+                    self.all(&Ev::Drive { sid, to, state, car: &b.car, paint: &b.paint, data: &data });
+                    if kind0(self, sid) != Some(proto::KIND_PLANE) {
+                        self.move_seats(to, sid);
+                    }
+                    return Ok(());
+                }
+                let b = self.drives.get_mut(&to).ok_or("not lent")?;
+                if !car.is_empty() {
+                    b.car = car;
+                    b.paint = paint;
+                }
+                let b = b.clone();
+                self.all(&Ev::Drive { sid, to, state, car: &b.car, paint: &b.paint, data: &data });
+                Ok(())
+            }
+            proto::DRIVE_BACK => {
+                let Some(b) = self.drives.remove(&sid) else { return Err("not driving another's car".into()) };
+                let owner = b.owner;
+                self.all(&Ev::Drive { sid, to: owner, state, car: &b.car, paint: &b.paint, data: &data });
+                // (whoever sat in it: in it still, its owner's again — unless its owner is in another vehicle now)
+                let k = kind0(self, owner);
+                if owner != 0 && self.members.contains_key(&owner) && !in_car(k) && k != Some(proto::KIND_PLANE) && !self.drives.contains_key(&owner) {
+                    self.move_seats(sid, owner);
+                } else {
+                    self.unseat(sid);
+                }
+                Ok(())
+            }
+            proto::DRIVE_ASK => {
+                if !self.members.get(&sid).is_some_and(|m| m.seat.is_some_and(|(t, _)| t == to)) || !in_car(kind0(self, to)) {
+                    return Err("not in their car".into());
+                }
+                self.to(to, &Ev::Drive { sid, to, state, car: "", paint: "", data: "" });
+                Ok(())
+            }
+            proto::DRIVE_NO => {
+                if !self.members.get(&to).is_some_and(|m| m.seat.is_some_and(|(t, _)| t == sid)) {
+                    return Err("not in your car".into());
+                }
+                self.to(to, &Ev::Drive { sid, to, state, car: "", paint: "", data: &data });
+                Ok(())
+            }
+            proto::DRIVE_SWAP => {
+                let Some((_, seat)) = self.members.get(&to).and_then(|m| m.seat.filter(|(t, _)| *t == sid)) else { return Err("not in your car".into()) };
+                if !in_car(kind0(self, sid)) {
+                    return Err("not driving".into());
+                }
+                // (whose car it is: the one we drive for its owner, else our own — never the wrecker, a garage's)
+                let was = self.drives.remove(&sid);
+                if was.is_none() && self.members[&sid].car.starts_with("wrecker_") {
+                    return Err("the wrecker stays with its driver".into());
+                }
+                let (owner, owner_pid, car, paint) = match &was {
+                    Some(b) if car.is_empty() => (b.owner, b.owner_pid.clone(), b.car.clone(), b.paint.clone()),
+                    Some(b) => (b.owner, b.owner_pid.clone(), car, paint),
+                    None => {
+                        let m = &self.members[&sid];
+                        (sid, m.pid.clone(), if car.is_empty() { m.car.clone() } else { car }, paint)
+                    }
+                };
+                if owner != to {
+                    self.drives.insert(to, Borrow { owner, owner_pid, car: car.clone(), paint: paint.clone() });
+                }
+                self.all(&Ev::Drive { sid, to, state, car: &car, paint: &paint, data: &data });
+                // (the seats: the asker's ours, everyone else in it in the asker's car at the seat they had)
+                let mut moved = vec![(to, 0u32, 0u8), (sid, to, seat)];
+                for (o, m) in self.members.iter_mut() {
+                    if *o == to {
+                        m.seat = None;
+                    } else if *o == sid {
+                        m.seat = Some((to, seat));
+                    } else if let Some((t, s)) = m.seat
+                        && t == sid
+                    {
+                        m.seat = Some((to, s));
+                        moved.push((*o, to, s));
+                    }
+                }
+                for (o, t, s) in moved {
+                    self.all(&Ev::Seat { sid: o, to: t, seat: if t == 0 { 0 } else { s } });
+                }
+                Ok(())
+            }
+            _ => Err("drive what?".into()),
         }
     }
 
@@ -1942,6 +2169,7 @@ impl World {
                 self.others(sid, &taxi_ev(sid, &at));
                 Ok(())
             }
+            ClientMsg::Drive { to, state, car, paint, data } => self.drive(sid, to, state, car, paint, data),
             ClientMsg::TaxiAsk { what } => {
                 let Some((keeper, _)) = self.taxi else { return Err("no pilot is hired".into()) };
                 if !(1..=2).contains(&what) {
@@ -2906,6 +3134,93 @@ mod tests {
         // (a passenger's own word to leave, after: nothing more told)
         act(&mut w, b, ClientMsg::Seat { to: 0, seat: 0 }).unwrap();
         assert!(!events(&mut rc).iter().any(|e| e["t"] == "seat"));
+    }
+
+    #[test]
+    fn drive_another_players_car() {
+        // (BUGS_1215 §3) a's car stands empty (a on foot); b takes it (TAKE → a's KEYS → everyone told), c sat waiting in it
+        // goes with it; a second taker is refused; b gets out (BACK) — a's again, c in a's again; then a drives with d,
+        // d asks (to a alone), a says yes (SWAP) — d drives, a in d's seat; d gets out, it's a's
+        let mut w = world();
+        w.info.rules.max_players = 8;
+        let (a, mut ra) = join(&mut w, "a");
+        let (b, mut rb) = join(&mut w, "b");
+        let (c, _rc) = join(&mut w, "c");
+        let (d, mut rd) = join(&mut w, "d");
+        let foot = Entity::new(0, proto::KIND_FOOT, proto::FLAG_TELEPORT, [30.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        let parked = Entity::new(1, 1, 0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        w.handle(Cmd::Pose { sid: a, t: 0, ents: vec![foot, parked], at: Instant::now() });
+        act(&mut w, a, ClientMsg::Ride { car: "steppe".into(), paint: "#112233".into() }).unwrap();
+        on_foot(&mut w, b, 2.0, 0.0);
+        on_foot(&mut w, c, -2.0, 0.0);
+        on_foot(&mut w, d, 3.0, 1.0);
+        act(&mut w, c, ClientMsg::Seat { to: a, seat: 1 }).unwrap();
+        let _ = (events(&mut ra), events(&mut rb), events(&mut rd));
+        let take = |to| ClientMsg::Drive { to, state: proto::DRIVE_TAKE, car: String::new(), paint: String::new(), data: String::new() };
+        // (too far, or one's own: no)
+        on_foot(&mut w, d, 40.0, 1.0);
+        assert!(act(&mut w, d, take(a)).unwrap_err().contains("far"));
+        assert!(act(&mut w, a, take(a)).is_err());
+        act(&mut w, b, take(a)).unwrap();
+        let got = events(&mut ra);
+        assert!(got.iter().any(|e| e["t"] == "drive" && e["sid"] == b && e["to"] == a && e["state"] == 1 && e["car"] == "steppe" && e["paint"] == "#112233"), "{got:?}");
+        assert!(got.iter().any(|e| e["t"] == "seat" && e["sid"] == c && e["to"] == b && e["seat"] == 1), "c goes with the car: {got:?}");
+        on_foot(&mut w, d, 3.0, 1.0);
+        assert!(act(&mut w, d, take(a)).unwrap_err().contains("someone"));
+        // (the keys: from its owner alone, to all)
+        let keys = ClientMsg::Drive { to: b, state: proto::DRIVE_KEYS, car: "steppe".into(), paint: "#112233".into(), data: "{\"fuel\":0.4}".into() };
+        assert!(act(&mut w, d, ClientMsg::Drive { to: b, state: proto::DRIVE_KEYS, car: String::new(), paint: String::new(), data: String::new() }).is_err());
+        act(&mut w, a, keys).unwrap();
+        assert!(events(&mut rb).iter().any(|e| e["t"] == "drive" && e["state"] == 2 && e["data"] == "{\"fuel\":0.4}"));
+        // (a newcomer told who drives whose)
+        let (e, mut re) = join(&mut w, "e");
+        assert!(events(&mut re).iter().any(|x| x["t"] == "drive" && x["sid"] == b && x["to"] == a && x["state"] == 9));
+        w.leave(e);
+        // b drives it, then out: back to a, c with it
+        at(&mut w, b, 10.0, 0.0, false);
+        act(&mut w, b, ClientMsg::Drive { to: a, state: proto::DRIVE_BACK, car: "steppe".into(), paint: "#112233".into(), data: "{}".into() }).unwrap();
+        let got = events(&mut ra);
+        assert!(got.iter().any(|e| e["t"] == "drive" && e["sid"] == b && e["to"] == a && e["state"] == 3), "{got:?}");
+        assert!(got.iter().any(|e| e["t"] == "seat" && e["sid"] == c && e["to"] == a), "{got:?}");
+        assert!(w.drives.is_empty());
+        assert!(act(&mut w, b, ClientMsg::Drive { to: a, state: proto::DRIVE_BACK, car: String::new(), paint: String::new(), data: String::new() }).is_err());
+        // a drives, d sits in it and asks; a says yes: d at the wheel, a in d's seat, c in d's car
+        act(&mut w, c, ClientMsg::Seat { to: 0, seat: 0 }).unwrap();
+        at(&mut w, a, 0.0, 0.0, false);
+        act(&mut w, d, ClientMsg::Seat { to: a, seat: 2 }).unwrap();
+        act(&mut w, c, ClientMsg::Seat { to: a, seat: 1 }).unwrap();
+        let _ = (events(&mut ra), events(&mut rb), events(&mut rd));
+        act(&mut w, d, ClientMsg::Drive { to: a, state: proto::DRIVE_ASK, car: String::new(), paint: String::new(), data: String::new() }).unwrap();
+        assert!(events(&mut ra).iter().any(|e| e["t"] == "drive" && e["sid"] == d && e["state"] == 4));
+        assert!(!events(&mut rb).iter().any(|e| e["t"] == "drive"), "an ask is the driver's alone");
+        act(&mut w, a, ClientMsg::Drive { to: d, state: proto::DRIVE_SWAP, car: "steppe".into(), paint: "#112233".into(), data: "{}".into() }).unwrap();
+        assert_eq!(w.drives.get(&d).map(|b| b.owner), Some(a));
+        assert_eq!(w.members[&a].seat, Some((d, 2)));
+        assert_eq!(w.members[&c].seat, Some((d, 1)));
+        assert_eq!(w.members[&d].seat, None);
+        let got = events(&mut rb);
+        assert!(got.iter().any(|e| e["t"] == "drive" && e["sid"] == a && e["to"] == d && e["state"] == 6));
+        assert!(got.iter().any(|e| e["t"] == "seat" && e["sid"] == a && e["to"] == d && e["seat"] == 2));
+        // a asks for it back, d says yes: a's own again — nobody borrows
+        at(&mut w, d, 0.0, 0.0, false);
+        on_foot(&mut w, a, 1.0, 0.0);
+        act(&mut w, a, ClientMsg::Drive { to: d, state: proto::DRIVE_ASK, car: String::new(), paint: String::new(), data: String::new() }).unwrap();
+        act(&mut w, d, ClientMsg::Drive { to: a, state: proto::DRIVE_SWAP, car: String::new(), paint: String::new(), data: "{}".into() }).unwrap();
+        assert!(w.drives.is_empty());
+        assert_eq!(w.members[&d].seat, Some((a, 2)));
+        // (a borrower who leaves: the car back with its owner, where it stood)
+        at(&mut w, a, 0.0, 0.0, false);
+        act(&mut w, d, ClientMsg::Seat { to: 0, seat: 0 }).unwrap();
+        act(&mut w, c, ClientMsg::Seat { to: 0, seat: 0 }).unwrap();
+        w.handle(Cmd::Pose { sid: a, t: 0, ents: vec![foot, parked], at: Instant::now() });
+        on_foot(&mut w, b, 2.0, 0.0);
+        act(&mut w, b, take(a)).unwrap();
+        at(&mut w, b, 55.0, 7.0, false);
+        let _ = events(&mut ra);
+        w.leave(b);
+        let got = events(&mut ra);
+        assert!(got.iter().any(|e| e["t"] == "drive" && e["sid"] == b && e["to"] == a && e["state"] == 3 && e["data"].as_str().is_some_and(|s| s.contains("\"x\":55"))), "{got:?}");
+        assert!(w.drives.is_empty());
     }
 
     #[test]

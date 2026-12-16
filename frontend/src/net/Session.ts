@@ -159,6 +159,8 @@ export interface Remote {
   /** THE CAR THEY LEFT STANDING while they drive a wrecker ('' none) and its paint — told as the ride "wrecker_<id>"
    *  (2026-12-13: no new message, the server unchanged); drawn where their parked slot says (Remotes.ts) */
   own?: string; ownPaint?: string
+  /** (the ride as they said it — `car` / `paint` / `own` are what's DRAWN: driving another's car, that car — Session.recar) */
+  rideCar?: string; ridePaint?: string
   weapon: WireWeapon; hp: number; down: boolean
   /** What they WEAR of what the events have earned them (docs/events/REWARDS.md): a title's id ('' none), their gear. */
   title: string; gear: string[]
@@ -487,6 +489,41 @@ export class Session {
   /** The garage player `sid` is in — 0: none. */
   garageOf(sid: number): number { return this.garages.get(sid) ?? 0 }
 
+  /** DRIVING ANOTHER PLAYER'S CAR (docs/BUGS_1215.md §3 — the `drive` event): a driver → whose car they drive (`owner`
+   *  0: its owner has gone) and its model and paint. Ours too. */
+  readonly drives = new Map<number, { owner: number; car: string; paint: string }>()
+  /** The car player `sid` drives that isn't theirs — whose (null: their own, or none). */
+  driveOf(sid: number): { owner: number; car: string; paint: string } | null { return this.drives.get(sid) ?? null }
+  /** Who drives player `owner`'s car (0: nobody else). */
+  driverOf(owner: number): number { for (const [d, b] of this.drives) if (b.owner === owner) return d; return 0 }
+  /** Our word about player `to`'s car (wire.ts DRIVE): resolves when the server takes it, rejects with its reason. */
+  drive(to: number, state: number, car = '', paint = '', data = ''): Promise<void> {
+    paint = /^#[0-9a-f]{6}$/i.test(paint) ? paint.toLowerCase() : ''
+    return this.ask({ t: 'drive', to, state, car, paint, data })
+  }
+  /** What player `sid`'s car is DRAWN as: the one they drive for its owner (their own left standing — `own`), else their
+   *  ride as they said it ("wrecker_<id>": the wrecker, their car standing). */
+  private recar(sid: number): void {
+    const r = this.remotes.get(sid)
+    if (!r) return
+    const w = rideOf(r.rideCar ?? '', r.ridePaint ?? ''), b = this.drives.get(sid)
+    if (b && !w.own) { r.car = b.car; r.paint = b.paint; r.own = w.car || 'offroader'; r.ownPaint = w.paint }
+    else { r.car = w.car; r.paint = w.paint; r.own = w.own; r.ownPaint = w.ownPaint }
+  }
+  private driveEv(e: Extract<Ev, { t: 'drive' }>): void {
+    const D = this.drives
+    switch (e.state) {
+      case 1: D.set(e.sid, { owner: e.to, car: e.car, paint: e.paint }); break
+      case 2: { const d = D.get(e.to); if (d && e.car) { d.car = e.car; d.paint = e.paint } break }
+      case 3: D.delete(e.sid); break
+      case 7: D.delete(e.to); break
+      case 6: { const was = D.get(e.sid), owner = was?.owner ?? e.sid; D.delete(e.sid); if (owner !== e.to) D.set(e.to, { owner, car: e.car || was?.car || '', paint: e.car ? e.paint : was?.paint ?? '' }); break }
+      case 9: D.set(e.sid, { owner: e.to, car: e.car, paint: e.paint }); break
+      default: return
+    }
+    this.recar(e.sid); this.recar(e.to)
+  }
+
   /** Where player `sid` sits — null: not a passenger. */
   seatOf(sid: number): { to: number; seat: number } | null { return this.seats.get(sid) ?? null }
 
@@ -601,10 +638,12 @@ export class Session {
     for (const p of w.state.players) {
       if (p.sid === w.you.sid) continue
       const r = this.remotes.get(p.sid)
-      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', own: '', ownPaint: '', weapon: 'fists', hp: 100, down: false, rope: null, lift: null, title: '', gear: [], pdmg: 0 })
+      if (r && r.id === p.id) Object.assign(r, { car: '', paint: '', own: '', ownPaint: '', rideCar: '', ridePaint: '', weapon: 'fists', hp: 100, down: false, rope: null, lift: null, title: '', gear: [], pdmg: 0 })
       else { this.addPlayer(p.sid, p.id, p.name); evs.push({ t: 'joined', sid: p.sid, id: p.id, name: p.name }) }
     }
     this.seats.clear()
+    // (who drives whose car: told again by the server right after the welcome)
+    this.drives.clear()
     // (the garages: told again by the server right after the welcome — whose each one is now)
     for (const sid of [...this.garages.keys()]) { this.garages.delete(sid); evs.push({ t: 'garage', shop: 0, sid }) }
     // the things: what went, what came or changed
@@ -726,13 +765,14 @@ export class Session {
         this.addPlayer(e.sid, e.id, e.name)
         if (this.car) this.send(encodeIntent({ t: 'ride', car: this.car, paint: this.carPaint }))
         break
-      case 'ride': { const r = this.remotes.get(e.sid); if (r) { const w = rideOf(e.car, e.paint); r.car = w.car; r.paint = w.paint; r.own = w.own; r.ownPaint = w.ownPaint } break }
+      case 'ride': { const r = this.remotes.get(e.sid); if (r) { r.rideCar = e.car; r.ridePaint = e.paint; this.recar(e.sid) } break }
+      case 'drive': this.driveEv(e); break
       case 'host': this.host = e.sid; break
       case 'armed': { const r = this.remotes.get(e.sid); if (r) r.weapon = e.weapon; break }
       case 'health': { if (e.sid === this.me.sid) this.hp = e.hp; const r = this.remotes.get(e.sid); if (r) r.hp = e.hp; break }
       case 'down': { if (e.sid === this.me.sid) { this.hp = 0; this.down = true } const r = this.remotes.get(e.sid); if (r) { r.hp = 0; r.down = true } break }
       case 'up': { if (e.sid === this.me.sid) { this.hp = 100; this.down = false } const r = this.remotes.get(e.sid); if (r) { r.hp = 100; r.down = false } break }
-      case 'left': this.remotes.delete(e.sid); this.seats.delete(e.sid); this.garages.delete(e.sid); break
+      case 'left': this.remotes.delete(e.sid); this.seats.delete(e.sid); this.garages.delete(e.sid); this.drives.delete(e.sid); break
       case 'taxi': this.taxi = e.state ? { ...e } : null; break
       case 'seat': { if (e.to) this.seats.set(e.sid, { to: e.to, seat: e.seat }); else this.seats.delete(e.sid); break }
       case 'sky': this.sky = e; break

@@ -479,6 +479,9 @@
       .oth-callcar { display: none; position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); z-index: 5; align-items: stretch; padding: 0; border: 0; border-left: 4px solid #f2a93b; background: rgba(8, 8, 10, .78); color: #f4efe6; font: 700 16px 'Barlow Condensed', system-ui; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; touch-action: none; }
       .oth-callcar.on { display: flex; }
       .oth-callcar:hover { background: rgba(20, 18, 14, .9); }
+      /* (your car out with another player — DRIVE: X won't take it; the button greyed, who has it said) */
+      .oth-callcar.busy { border-left-color: #6d6a64; color: #a9a49a; cursor: default; }
+      .oth-callcar.busy kbd { background: #6d6a64; }
       .oth-callcar kbd { display: flex; align-items: center; margin: 6px 0 6px 10px; padding: 1px 7px 0; background: #f4efe6; color: #0b0b0d; font: 700 14px 'Barlow Condensed', system-ui; }
       .oth-callcar b { display: flex; align-items: center; padding: 7px 12px 6px 10px; font-weight: 700; }
       .oth-callcar span { display: flex; align-items: center; padding: 0 12px; background: rgba(242, 169, 59, .16); color: #f2a93b; font-size: 14px; }

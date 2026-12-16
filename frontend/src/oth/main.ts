@@ -49,7 +49,7 @@ import type { Landmark } from './MapData'
 import { OthAudio } from './Audio'
 import { Dust } from './Dust'
 import DAMAGE from '../../../proto/damage.json'
-import { DAMAGE_ON, DamageFx } from './Damage'
+import { cleanDamageLog, DAMAGE_ON, DamageFx, type DamageLog } from './Damage'
 import { ChaseCam } from './ChaseCam'
 import { Chart } from './Chart'
 import { PassMist } from './PassMist'
@@ -71,7 +71,7 @@ import { Sky } from './Sky'
 import { startShadowWorker, TerrainShadow } from './TerrainShadow'
 import { TREE_STRIDE } from './Trees'
 import { TyreTracks } from './TyreTracks'
-import { factoryPaint, RemoteCar, Vehicle } from './Vehicle'
+import { carSolid, factoryPaint, type Foreign, RemoteCar, Vehicle } from './Vehicle'
 import { isleOf, isleWayUp } from './isle'
 // (the film's code fetched only when it plays — features.ts FILM_ON: off for players)
 import type { Intro, IntroHost } from './Intro'
@@ -116,7 +116,7 @@ import { CHUTE, ChuteFlight, ChuteRig, ChuteShops, type ChuteShop } from './Chut
 import { Arsenal, FPP_ARMED_FOV, Pickups, type WeaponId, weaponMaterial } from './Weapons'
 import { FILM_ON, MOTO_ON, WEAPONS_ON } from './features'
 import { aimLodEye, lodEye } from './LodEye'
-import type { SkySet, WireWeapon } from '../net/wire'
+import { DRIVE, type Ev, type SkySet, type WireWeapon } from '../net/wire'
 import { Builder } from './Bridges'
 import { START_SPOTS } from './start'
 import { coplanarLog } from '../assets/loadModels'
@@ -667,13 +667,15 @@ async function boot() {
   }
   /** (co-op) A PASSENGER in player `to`'s car at `spot` (Seats.ts — below): walking to its door, getting in, sat,
    *  getting out; where the seat is and how the car goes while sat. */
-  let passenger: { to: number; spot: SeatSpot; phase: 'walk' | 'in' | 'seated' | 'out'; move: SeatMove | null; hostId?: string } | null = null
+  let passenger: { to: number; spot: SeatSpot; phase: 'walk' | 'in' | 'seated' | 'out'; move: SeatMove | null; hostId?: string; wait?: number; epoch?: number } | null = null
   const passengerAt = new GFX.Vector3()
   /** (sat) the car's own place — the chase camera frames it as its driver's does */
   const passengerCar = new GFX.Vector3()
   const passengerSim = { heading: 0, speed: 0 }
   const TMPV = new GFX.Vector3()
   const seatedNow = () => passenger?.phase === 'seated'
+  /** (a passenger) the drawn car we sit in — Character.sitIn's parent */
+  let sittingIn: GFX.Object3D | null = null
   /** (getting in or out of the Kestrel by its door's clip: the door camera at its door, not the car's) */
   let planeCut = false
   /** INTO (1) OR OUT OF (2) THE DRIVER'S SEAT — the car's or the plane's — its clip playing now (2026-12-12, the user:
@@ -871,7 +873,7 @@ async function boot() {
     // (which car is ours: the others draw that one — sent when it changes, and to each who joins: Session.ride)
     const left = car.id === WRECKER ? wreckerRef?.own ?? null : null
     if (left) coop?.session.ride(`wrecker_${left.id}`, left.paint ?? '')
-    else if (car.id) coop?.session.ride(car.id, car.paint ?? '')
+    else if (car.id) { const rc = rideCar(); coop?.session.ride(rc.id, rc.paint) }
     // (on foot with the gun up: the others raise it on our walker, at our aim's pitch — the rotation's)
     L.aim = onFoot && !cut && arsenal.aiming && arsenal.aimK > 0.5
     // (a passenger — getting in, sat, getting out: SEATED, at the seat, turned as the car is; which car, the `seat` event)
@@ -897,11 +899,19 @@ async function boot() {
     L.plane = !flying && !handing && plane.ready && plane.awayFromBay ? coopPlane : null
     if (left && !left.trail && left.rc.model) { coopParked.kind = carKind(left.id); coopParked.p.copy(left.rc.root.position); coopParked.q.copy(left.rc.root.quaternion); L.parked = coopParked }
     else if (left) L.parked = null
-    else if (out && car.sim) { coopParked.kind = carKind(car.id); coopParked.p.copy(car.root.position); coopParked.q.copy(car.root.quaternion); L.parked = coopParked }
+    else if (out && car.sim && (!car.stowed || car.ghost) && !borrow?.own) { coopParked.kind = carKind(car.id); coopParked.p.copy(car.root.position); coopParked.q.copy(car.root.quaternion); L.parked = coopParked }
     else L.parked = null
+    // (DRIVING ANOTHER'S CAR: our own where we left it, in the parked slot; theirs, stood while we walk to its door, in
+    //  the trailer's — kind Jeep, as a wrecker's: the ride says which car is ours, the `drive` whose this one is)
+    if (borrow?.own) {
+      const o = borrow.own
+      if (o.rc) { coopParked.kind = carKind(o.id); coopParked.p.copy(o.rc.root.position); coopParked.q.copy(o.rc.root.quaternion); L.parked = coopParked } else L.parked = null
+    }
     L.trailer = trailer?.pose() ?? null
     // (out of our wrecker: it, where it stands — a trailer of ours out somewhere goes first)
     if (left && out && car.sim && !L.trailer) { coopWreck.p.copy(car.root.position); coopWreck.q.copy(car.root.quaternion); L.trailer = coopWreck }
+    //  (… and while we get out of it, and till its owner's copy is drawn where we left it — a passenger in it sits on)
+    if (borrow?.own && (borrow.phase === 'walk' || borrow.phase === 'in' || borrow.phase === 'back') && out && car.sim && !L.trailer) { coopWreck.p.copy(car.root.position); coopWreck.q.copy(car.root.quaternion); L.trailer = coopWreck }
     L.placed = car.placed
     return L
   }
@@ -1090,6 +1100,8 @@ async function boot() {
     //  map": while you drive a wrecker, or walk away from it)
     { const left = car.id === WRECKER ? wreckerRef?.own ?? null : null
       if (left && !left.trail) { const p = left.rc.root.position; othersOut.push({ x: p.x, z: p.z, heading: yawOf(left.rc.root), colour: CAR_MARK, name: 'Your car' }) }
+      else if (borrow?.own?.rc) { const p = borrow.own.rc.root.position; othersOut.push({ x: p.x, z: p.z, heading: yawOf(borrow.own.rc.root), colour: CAR_MARK, name: 'Your car' }) }
+      else if (lent) { const l = lent.last; if (l) { const q = coopQ.set(l.q[0], l.q[1], l.q[2], l.q[3]), f = new GFX.Vector3(0, 0, -1).applyQuaternion(q); othersOut.push({ x: l.p[0], z: l.p[2], heading: Math.atan2(-f.x, -f.z), colour: CAR_MARK, name: `Your car · ${nameOf(lent.to)}` }) } }
       else if (onFoot && car.sim && car.model && !passenger) othersOut.push({ x: car.pos.x, z: car.pos.z, heading: car.sim.heading, colour: CAR_MARK, name: car.id === WRECKER ? 'Wrecker' : 'Your car' }) }
     return othersOut
   }
@@ -1601,12 +1613,17 @@ async function boot() {
     footCam()
   }
   /** F on foot: onto a parked bike close by, else INTO the car from its driver's door (walk up to it). */
-  const getIn = (far = false) => {
+  const getIn = (far = false, carOnly = false) => {
     if (cut || !onFoot || hero.state !== 'move' || !car.sim) return
-    const fb = fallenNear()
-    if (fb) { pickUp(fb); return }
-    if (plane.canBoard(hero.pos)) { boardPlane(); return }
-    for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) { clearFallen(); toggleRide(b); return }
+    // (our car out with another — DRIVE: not here to get into)
+    if (car.stowed && !carOnly) { if (lent) toast(`${nameOf(lent.to)} is driving your car`, 2400); return }
+    // (a friend's car just taken — DRIVE: its door, nothing else near)
+    if (!carOnly) {
+      const fb = fallenNear()
+      if (fb) { pickUp(fb); return }
+      if (plane.canBoard(hero.pos)) { boardPlane(); return }
+      for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) { clearFallen(); toggleRide(b); return }
+    }
     const d = car.driverDoor, h = car.sim.heading
     const doorAt = d ? toWorld(new GFX.Vector3(d.hinge.x - 0.4, d.hinge.y, d.hinge.z + d.length * 0.5)) : car.pos
     // (far: a wrecker just set down beside another player's — Wrecker.take — its door a few metres on)
@@ -1775,7 +1792,7 @@ async function boot() {
   const friendFirst = (d: number): boolean => d < 6 && (!car.sim || d < Math.hypot(car.pos.x - hero.pos.x, car.pos.z - hero.pos.z) - 0.5)
   /** Our own car's driver's door, how far. */
   const ownDoorD = (): number => {
-    if (!car.sim) return Infinity
+    if (!car.sim || car.stowed) return Infinity
     const d = car.driverDoor, at = d ? toWorld(new GFX.Vector3(d.hinge.x - 0.4, d.hinge.y, d.hinge.z + d.length * 0.5)) : car.pos
     return Math.hypot(at.x - hero.pos.x, at.z - hero.pos.z)
   }
@@ -1898,8 +1915,22 @@ async function boot() {
         }
       }
     }
+    // (THE CAR CHANGED HANDS under us — DRIVE: the server sat us in its new driver's — the same car, ours to follow; till
+    //  theirs is drawn here, we sit on where we are)
+    if (coop && p.to !== PILOT_SID && p.hostId !== 'kestrel') {
+      const st = coop.session.seats.get(coop.session.me.sid)
+      if (st && st.to !== p.to && st.to !== PILOT_SID) { p.to = st.to; p.wait = performance.now() + 12000 }
+    }
+    // (OUR CONNECTION CAME BACK — Session.rejoin: everyone drawn here made again, their cars a moment later; our seat
+    //  sent again by the session itself — we sit on till theirs is drawn, never told "out" in between: coopsession 6)
+    if (coop && p.epoch !== coop.session.epoch) { if (p.epoch !== undefined) p.wait = Math.max(p.wait ?? 0, performance.now() + 8000); p.epoch = coop.session.epoch }
     const host = passengerHost()
-    if (!host) { leaveSeat(true); return }
+    // (… its new driver walking to its door, their copy of it not drawn yet — or drawn as their own car still: we sit on)
+    const settling = !!p.wait && performance.now() < p.wait
+    // (put out by what we see — their car gone: the server told too, else it keeps us sat in it for everyone else)
+    if (!host) { if (settling) return; coop?.session.seat(0, 0).catch(() => {}); leaveSeat(true); return }
+    if (settling && p.hostId && host.id !== p.hostId) return
+    if (p.wait && !settling) p.wait = undefined
     // (their vehicle changed under us — the pilot got out of the plane, and their parked car is what they'd offer now:
     //  out where we sat, never moved into it)
     if (p.hostId && host.id !== p.hostId) { coop?.session.seat(0, 0).catch(() => {}); leaveSeat(true); return }
@@ -1908,6 +1939,8 @@ async function boot() {
     if (exitWanted && p.phase === 'seated' && host.speed <= 3) { leaveSeat(); return }
     const sp = host.seats.find((s) => s.seat === p.spot.seat) ?? p.spot
     p.spot = sp
+    // (the car as drawn is another object now — DRIVE: it changed hands, its new driver's copy of it: sat in that one)
+    if (p.phase === 'seated' && sittingIn !== host.car.root) { sitAt(hero, host.car, sp); sittingIn = host.car.root }
     seatWorld(host.car, sp, passengerAt)
     passengerCar.copy(host.car.root.position)
     passengerSim.heading = headingOf(host.car.root)
@@ -1950,6 +1983,434 @@ async function boot() {
       done(passengerAt.x - Math.sin(h) * 1.4, passengerAt.z - Math.cos(h) * 1.4, passengerSim.heading)
     }
   }
+  // ---- DRIVING ANOTHER PLAYER'S CAR (co-op — docs/BUGS_1215.md §3, 2026-12-16; the user: "every one can drive other car
+  // in coop, we don't have that now but we need that feature"): AN EMPTY CAR — anyone may drive it, F at its driver's
+  // door, no asking; A CAR WITH A DRIVER — a passenger may ASK TO SWITCH (Y): the driver's card, Y / N; yes — the two
+  // change places. DRIVING IT NEVER MAKES IT YOURS: its paint, upgrades, damage and petrol are its owner's (handed over
+  // with the car — Vehicle.handOver / swap, the `drive` message's keys); out of it, it's left standing where it is, its
+  // owner's again. Your own car while another drives it isn't here (Vehicle.stow): X won't bring it.
+  /** WE DRIVE ANOTHER'S CAR: whose (`owner` 0: they've gone — the car goes with them once we're out), how far it's got
+   *  (`keys` asked for, `walk` to its door, `in` it, `back` left standing — drawn till its owner's is), our own car —
+   *  left standing where we left it (drawn here, solid: `rc`), or out with another (`rc` null). */
+  let borrow: { owner: number; name: string; phase: 'keys' | 'walk' | 'in' | 'back' | 'gone'; at: number; own: { id: string; paint: string | null; rc: RemoteCar | null; solid: RAPIER_NS.RigidBody | null } | null } | null = null
+  /** ANOTHER DRIVES OUR CAR: who; `shown` once their copy of it is drawn here (ours hidden then — till then still drawn,
+   *  nothing meeting it); `last` where it was last seen (the map; where it stands if their game is lost). */
+  let lent: { to: number; shown: boolean; at: number; last: { p: [number, number, number]; q: [number, number, number, number] } | null } | null = null
+  /** a passenger asked to drive our car (the card: Y / N) */
+  let asked: { sid: number; name: string; at: number } | null = null
+  /** we gave a passenger the wheel: who, the seat we take (theirs), what our car was — waiting for theirs to be drawn */
+  let handing2: { to: number; seat: number; at: number } | null = null
+  let askedAt = 0, lentCheckAt = 0, driveEpoch = -1
+  /** (the passenger given the wheel) on our way from the seat to it — the seat's emptying is no "put out" */
+  let swapping = false
+  const nameOf = (sid: number) => coop?.session.remotes.get(sid)?.name ?? 'Your friend'
+  /** the car we tell the others is ours (the ride): our own, wherever it stands */
+  const rideCar = (): { id: string; paint: string } => borrow?.own ? { id: borrow.own.id, paint: borrow.own.paint ?? '' } : { id: car.id, paint: car.paint ?? '' }
+  type Keys = { upgrades?: import('../gameplay/vehicle/upgrades').Upgrades; fuel?: number; dmg?: unknown; x?: number; y?: number; z?: number; q?: [number, number, number, number] }
+  const readKeys = (s: string): Keys | null => {
+    if (!s) return null
+    try { const k = JSON.parse(s) as Keys; return k && typeof k === 'object' ? k : null } catch { return null }
+  }
+  const posed = (k: Keys | null): k is Keys & { x: number; y: number; z: number; q: [number, number, number, number] } =>
+    !!k && [k.x, k.y, k.z].every((v) => typeof v === 'number' && Number.isFinite(v)) && Array.isArray(k.q) && k.q.length === 4 && k.q.every((v) => typeof v === 'number' && Number.isFinite(v))
+  /** OUR OWN CAR LEFT STANDING (we drive another's): drawn where it is — its paint, its dents — and solid. */
+  const standOwn = async (id: string, paint: string | null, p: [number, number, number], q: [number, number, number, number], dmg: DamageLog | null) => {
+    const rc = new RemoteCar(map, atmos, shadow, env.farGrid)
+    rc.damageOn = !!car.damage
+    await rc.setCar(id, paint ?? loadSettings().paints[id] ?? factoryPaint(id))
+    if (dmg && rc.damage) rc.damage.replay(dmg)
+    scene.add(rc.root, rc.shadow)
+    rc.pose(p, q, 0, 0)
+    rc.root.userData.on = true
+    let solid: RAPIER_NS.RigidBody | null = null
+    if (rc.shape) {
+      const pw = physics.pw, R = pw.R
+      solid = pw.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(p[0], p[1], p[2]).setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }))
+      for (const d of carSolid(R, rc.shape)) pw.world.createCollider(d, solid)
+    }
+    return { rc, solid }
+  }
+  const dropOwn = (o: { rc: RemoteCar | null; solid: RAPIER_NS.RigidBody | null }) => {
+    if (o.solid) physics.pw.world.removeRigidBody(o.solid)
+    o.solid = null
+    if (o.rc) { scene.remove(o.rc.root, o.rc.shadow); o.rc.dispose() }
+    o.rc = null
+  }
+  /** our own car's damage, wherever it is (the one driven, or as it was left) */
+  const ownLog = (id: string): DamageLog | null => {
+    if (car.id === id && !car.foreign) return car.damage?.log() ?? null
+    const d = car.dented.get(id)
+    return d ? { told: d.told, engine: d.engine, burn: d.burn } : null
+  }
+  /** (a car just made — Vehicle.swap: its body new, live — or one just put somewhere) standing there: live till it settles */
+  const standCar = () => { if (car.parked) car.unpark(); car.park() }
+  /** (the others draw the car we drive now whole, then its blows as they're told again — tellDamage, the next frame) */
+  const dentsAfresh = () => coop?.session.dent(0, 0, 0, 0, 0, 0, 0, 'repair')
+  /** ANOTHER'S CAR MADE OURS TO DRIVE (their keys): our own left standing where it is (or out with another), the car we
+   *  drive made theirs — its model, paint, upgrades, petrol, damage — and stood where theirs was. */
+  const takeOver = async (owner: number, carId: string, paint: string, k: Keys & { x: number; y: number; z: number; q: [number, number, number, number] }): Promise<boolean> => {
+    const own: NonNullable<NonNullable<typeof borrow>['own']> = borrow?.own ?? { id: car.id, paint: car.paint, rc: null, solid: null }
+    if (!borrow?.own && !car.stowed && car.sim) {
+      const p = car.root.position, q = car.root.quaternion
+      const o = await standOwn(car.id, car.paint, [p.x, p.y, p.z], [q.x, q.y, q.z, q.w], car.damage?.log() ?? null)
+      own.rc = o.rc; own.solid = o.solid
+    }
+    try {
+      const f: Foreign = { upgrades: k.upgrades, fuel: typeof k.fuel === 'number' ? k.fuel : 1, dmg: cleanDamageLog(k.dmg) }
+      await car.swap(carId || 'offroader', paint || null, f)
+    } catch (e) {
+      console.warn('their car', e)
+      if (!borrow?.own) dropOwn(own)
+      return false
+    }
+    // (theirs as drawn from their poses: not here while ours is — Remotes.hideCar)
+    coop?.remotes.hideCar(owner, 'parked', 8000)
+    car.setPose(k.x, k.y, k.z, k.q)
+    standCar()
+    dentsAfresh()
+    if (borrow) borrow.own = own
+    return true
+  }
+  /** BACK IN OUR OWN CAR's model (out of another's): where we left it standing — or, out with another, not here. */
+  const ownAgain = async (own: NonNullable<NonNullable<typeof borrow>['own']>) => {
+    car.stow(true)
+    for (let i = 0; i < 3; i++) {
+      try { await car.swap(own.id, own.paint, null); break } catch (e) { console.warn('our car', e); await new Promise((r) => setTimeout(r, 600)) }
+    }
+    if (own.rc) {
+      const p = own.rc.root.position, q = own.rc.root.quaternion
+      car.setPose(p.x, p.y, p.z, [q.x, q.y, q.z, q.w])
+      standCar()
+    } else if (lent) car.stow(true)
+    dropOwn(own)
+    dentsAfresh()
+  }
+  /** On foot by another player's EMPTY car: its driver's door within reach — whose, how far. */
+  const emptyNear = (): { sid: number; name: string; d: number } | null => {
+    if (!coop || !onFoot || passenger || borrow || handing2 || cut || hero.state !== 'move') return null
+    const e = coop.remotes.emptyCars(hero.pos.x, hero.pos.z, 3.2)[0]
+    return e ? { sid: e.sid, name: nameOf(e.sid), d: e.door } : null
+  }
+  /** F at another's empty car's driver's door: theirs to drive — their game hands us the keys. */
+  const takeCar = async (sid: number) => {
+    const S = coop?.session
+    if (!S || borrow || handing2 || !car.sim) return
+    if (car.id === WRECKER) { toast('Take the wrecker back to its garage first — F by your own car'); return }
+    if (trailer?.hitched) { toast('Unhitch your trailer first'); return }
+    if (winch.attached) { toast('Unhook the winch first'); return }
+    const name = nameOf(sid)
+    borrow = { owner: sid, name, phase: 'keys', at: performance.now(), own: null }
+    try { await S.drive(sid, DRIVE.TAKE) } catch (e) {
+      if (borrow?.owner === sid && borrow.phase === 'keys') borrow = null
+      toast((e instanceof Error && e.message) || `Can't take ${name}'s car`, 3000); return
+    }
+  }
+  /** THEIR KEYS (the owner's game): the car ours to drive — made so, then walked to and got in. */
+  const keysIn = async (e: Extract<Ev, { t: 'drive' }>) => {
+    const b = borrow, k = readKeys(e.data)
+    if (!b || b.owner !== e.sid || b.phase !== 'keys') return
+    if (!posed(k) || !(await takeOver(e.sid, e.car, e.paint, k))) {
+      coop?.session.drive(e.sid, DRIVE.BACK).catch(() => {})
+      if (borrow === b) borrow = null
+      toast(`Couldn't take ${b.name}'s car — try again`, 3000); return
+    }
+    if (borrow !== b) return
+    b.phase = 'walk'; b.at = performance.now()
+    lastPos.copy(car.pos)
+    toast(`${b.name}'s car — drive it, it stays theirs. Out of it: left where it stands, theirs again`, 4200)
+    getIn(true, true)
+  }
+  /** OUT OF ANOTHER'S CAR: left standing where it is — told to its owner with its petrol and damage; ours again once
+   *  theirs is drawn here (till then it stands here, nothing meeting it). */
+  const giveBack = () => {
+    const S = coop?.session, b = borrow
+    if (!S || !b || (b.phase !== 'in' && b.phase !== 'walk')) return
+    car.park()
+    const k = car.handOver()
+    S.drive(b.owner, DRIVE.BACK, car.id, car.paint ?? '', JSON.stringify(k)).catch(() => {})
+    b.phase = 'back'; b.at = performance.now()
+    car.stow(true, true)
+    if (b.owner && S.remotes.has(b.owner)) toast(`${b.name}'s car is left here — theirs again`, 2600)
+  }
+  const finishBack = async () => {
+    const b = borrow
+    if (!b || b.phase !== 'back') return
+    b.phase = 'gone'
+    if (b.own) await ownAgain(b.own)
+    if (borrow === b) borrow = null
+    if (!b.owner || !coop?.session.remotes.has(b.owner)) toast(`${b.name} has left — their car went with them`, 3200)
+  }
+  /** (the owner) can our car be lent now — null: yes; else why not (told to the one who asked) */
+  const lendNot = (): string | null => {
+    if (borrow?.own) return borrow.own.rc ? null : 'it is out with someone'
+    if (!car.sim || !car.model || car.stowed) return 'not now'
+    if (!onFoot && !flying && !riding && !passenger) return 'they are in it'
+    if (garage) return 'it is in a garage'
+    if (car.id === WRECKER) return 'it is a wrecker'
+    if (trailer?.hitched) return 'a trailer is hitched to it'
+    if (winch.attached) return 'its winch is hooked'
+    if (doorClip && performance.now() - doorClipAt < 4000) return 'they are getting in'
+    return null
+  }
+  /** ANOTHER TAKES OUR EMPTY CAR (their F at its door): the keys handed — its state, where it stands —, ours hidden
+   *  once theirs is drawn. */
+  const lendTo = (to: number) => {
+    const S = coop?.session
+    if (!S) return
+    const why = lendNot()
+    if (why) { S.drive(to, DRIVE.REFUSE, '', '', why).catch(() => {}); return }
+    const o = borrow?.own
+    let k: Keys, id: string, paint: string
+    if (o?.rc) {
+      const p = o.rc.root.position, q = o.rc.root.quaternion
+      k = { upgrades: journal.upgrades?.[o.id], fuel: fuelLevels[o.id] ?? 1, dmg: ownLog(o.id), x: p.x, y: p.y, z: p.z, q: [q.x, q.y, q.z, q.w] }
+      id = o.id; paint = o.paint ?? ''
+    } else {
+      car.park()
+      k = car.handOver(); id = car.id; paint = car.paint ?? ''
+    }
+    S.drive(to, DRIVE.KEYS, id, paint, JSON.stringify(k)).catch(() => {})
+    lent = { to, shown: false, at: performance.now(), last: posed(k) ? { p: [k.x, k.y, k.z], q: k.q } : null }
+    if (o) { if (o.solid) { physics.pw.world.removeRigidBody(o.solid); o.solid = null } } else car.stow(true, true)
+    toast(`${nameOf(to)} is taking your car — it's still yours`, 3200)
+  }
+  /** OUR CAR BACK (its driver got out — or left the room, or never took it): where they left it, its petrol and damage. */
+  const backIn = (e: Extract<Ev, { t: 'drive' }>) => {
+    if (!lent) return
+    const k = readKeys(e.data), at = posed(k) ? { p: [k.x, k.y, k.z] as [number, number, number], q: k.q } : lent.last
+    const fuel = typeof k?.fuel === 'number' && Number.isFinite(k.fuel) ? Math.max(0, Math.min(1, k.fuel)) : null
+    const dmg = k && 'dmg' in k ? cleanDamageLog(k.dmg) : undefined
+    const who = nameOf(e.sid), was = lent.shown
+    lent = null
+    const o = borrow?.own
+    if (o) {
+      // (we drive another's: ours stood where they left it — drawn, solid)
+      if (fuel !== null) fuelLevels[o.id] = fuel
+      if (dmg !== undefined) { if (dmg) car.dented.set(o.id, dmg); else car.dented.delete(o.id) }
+      dropOwn(o)
+      if (at) void standOwn(o.id, o.paint, at.p, at.q, dmg ?? ownLog(o.id)).then((r) => { if (borrow?.own === o && !o.rc) { o.rc = r.rc; o.solid = r.solid } else dropOwn(r) })
+    } else {
+      car.stow(false)
+      if (at && was) car.setPose(at.p[0], at.p[1], at.p[2], at.q)
+      if (fuel !== null) car.fuel = fuel
+      const dm = car.damage
+      if (dm && dmg !== undefined) { dm.repair(); if (dmg) dm.replay(dmg); dm.retell() }
+      car.park()
+    }
+    coop?.remotes.hideCar(e.sid, 'driven', 1500)
+    if (was && at) { const d = Math.hypot(at.p[0] - hero.pos.x, at.p[2] - hero.pos.z); toast(`${who} left your car ${d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`} away`, 3200) }
+  }
+  /** A PASSENGER ASKS TO DRIVE (Y sat in a friend's car — the driver says Y / N) */
+  const askToDrive = () => {
+    const p = passenger, S = coop?.session
+    if (!p || !S || p.phase !== 'seated' || p.to === PILOT_SID || p.hostId === 'kestrel') return
+    const k = coop!.remotes.kindOf(p.to)
+    if (k !== Kind.Jeep && k !== Kind.E30) { toast('Nobody is at the wheel — get out and take it (F at its driver\'s door)', 3200); return }
+    if (performance.now() - askedAt < 6000) { toast(`Asked — wait for ${nameOf(p.to)}'s answer`); return }
+    askedAt = performance.now()
+    S.drive(p.to, DRIVE.ASK).then(() => toast(`Asked ${nameOf(p.to)} to let you drive`, 2600)).catch((e) => toast((e instanceof Error && e.message) || "Can't ask now", 2600))
+  }
+  /** (the driver) Y: the asker takes the wheel, we take their seat — the car stopped first */
+  const letDrive = () => {
+    const a = asked, S = coop?.session
+    if (!a || !S) return
+    if (Math.abs(car.speedKmh) > 4) { toast('Stop the car first'); return }
+    const st = S.seats.get(a.sid)
+    asked = null
+    if (!st || st.to !== S.me.sid || onFoot || flying || riding || !car.sim) { toast(`${a.name} isn't in your car any more`); return }
+    if (car.id === WRECKER) { toast('The wrecker stays with you'); S.drive(a.sid, DRIVE.NO, '', '', 'wrecker').catch(() => {}); return }
+    car.park()
+    const k = car.handOver()
+    handing2 = { to: a.sid, seat: st.seat, at: performance.now() }
+    car.stow(true, true)
+    S.drive(a.sid, DRIVE.SWAP, car.id, car.paint ?? '', JSON.stringify(k)).catch((e) => {
+      if (handing2?.to !== a.sid) return
+      handing2 = null
+      car.stow(false); car.unpark()
+      toast((e instanceof Error && e.message) || "Couldn't hand over the wheel", 2600)
+    })
+  }
+  const sayNo = () => { const a = asked; asked = null; if (a) coop?.session.drive(a.sid, DRIVE.NO).catch(() => {}) }
+  /** (the driver who said yes) their copy of the car is drawn here: we're in it, at the seat they had */
+  const finishHand = async () => {
+    const h = handing2, S = coop?.session
+    if (!h || !S) return
+    handing2 = null
+    const b = borrow
+    if (b) { borrow = null; if (b.own) await ownAgain(b.own) }
+    else { car.stow(true); lent = { to: h.to, shown: true, at: performance.now(), last: null } }
+    const host = coop?.remotes.seatHost(h.to)
+    onFoot = true; winch.keysOn = false; doorTo = car.doorOpen = 0
+    if (host) {
+      const spot = host.seats.find((s) => s.seat === h.seat) ?? host.seats[0]
+      sitAt(hero, host.car, spot)
+      passenger = { to: h.to, spot, phase: 'seated', move: null, hostId: host.id }
+      cut = seatedCut
+      chase.frame(9, 1.6); chase.snap()
+      toast(`${nameOf(h.to)} drives — you're in their seat. Y to ask for the wheel back`, 3400)
+    } else {
+      S.seat(0, 0).catch(() => {})
+      const p = car.pos
+      hero.appear(p.x + 2, p.z, hero.heading, undefined, p.y + 1.5)
+      footCam()
+    }
+  }
+  /** (the passenger who asked) yes: the car ours to drive — at once from our seat to the wheel */
+  const swapIn = async (e: Extract<Ev, { t: 'drive' }>) => {
+    swapping = true
+    try { await swapIn2(e) } finally { swapping = false }
+  }
+  const swapIn2 = async (e: Extract<Ev, { t: 'drive' }>) => {
+    const S = coop?.session, k = readKeys(e.data)
+    if (!S || !posed(k)) return
+    const mine = !S.drives.has(S.me.sid)
+    const p = passenger
+    if (mine) {
+      // (our own car, back to us)
+      lent = null
+      car.stow(false)
+      car.setPose(k.x, k.y, k.z, k.q)
+      if (typeof k.fuel === 'number') car.fuel = Math.max(0, Math.min(1, k.fuel))
+      const dm = car.damage, dmg = cleanDamageLog(k.dmg)
+      if (dm) { dm.repair(); if (dmg) dm.replay(dmg); dm.retell() }
+      coop?.remotes.hideCar(e.sid, 'driven', 8000)
+    } else {
+      const owner = S.drives.get(S.me.sid)!.owner
+      borrow = { owner, name: nameOf(owner), phase: 'keys', at: performance.now(), own: borrow?.own ?? null }
+      if (!(await takeOver(e.sid, e.car, e.paint, k))) { giveBackNow(); return }
+      coop?.remotes.hideCar(e.sid, 'driven', 8000)
+      borrow.phase = 'in'
+    }
+    // (out of our seat into the driver's, at once)
+    if (p) p.move?.cancel()
+    if (passenger === p) passenger = null
+    cut = null; exitWanted = false
+    hero.unseat()
+    onFoot = false
+    car.unpark(); winch.keysOn = true
+    seatDriver()
+    chase.frame(9, 1.6); chase.snap()
+    lastPos.copy(car.pos)
+    toast(mine ? 'Your car again — you drive' : `Driving ${nameOf(borrow?.owner ?? 0)}'s car — it stays theirs`, 3200)
+  }
+  /** (a car of another's we can't drive on — its model failed, a reconnect): handed back where it is, at once */
+  const giveBackNow = () => {
+    const b = borrow, S = coop?.session
+    if (!b) return
+    if (S && b.phase !== 'back' && b.phase !== 'gone') S.drive(b.owner, DRIVE.BACK, car.id, car.paint ?? '', JSON.stringify(car.handOver())).catch(() => {})
+    b.phase = 'back'
+    if (!onFoot) {
+      const p = car.pos, h = car.sim?.heading ?? 0
+      hero.appear(p.x - Math.cos(h) * 2, p.z + Math.sin(h) * 2, h, undefined, p.y + 1.5); onFoot = true; footCam()
+    }
+    void finishBack()
+  }
+  /** what the `drive` messages say to us */
+  const driveHeard = (e: Extract<Ev, { t: 'drive' }>) => {
+    const S = coop?.session
+    if (!S) return
+    const me = S.me.sid
+    if (e.state === DRIVE.KEYS && e.to === me) void keysIn(e)
+    else if (e.state === DRIVE.REFUSE && e.to === me && borrow && borrow.owner === e.sid && borrow.phase === 'keys') { borrow = null; toast(`${nameOf(e.sid)}'s car can't be taken now${e.data ? ` — ${e.data}` : ''}`, 3000) }
+    else if (e.state === DRIVE.TAKE && e.to === me && e.sid !== me) lendTo(e.sid)
+    else if (e.state === DRIVE.BACK && e.to === me && e.sid !== me) backIn(e)
+    else if (e.state === DRIVE.ASK && e.to === me) {
+      if (onFoot || !car.sim) { S.drive(e.sid, DRIVE.NO).catch(() => {}); return }
+      asked = { sid: e.sid, name: nameOf(e.sid), at: performance.now() }; driveTxt = ''
+      audio.chime()
+    } else if (e.state === DRIVE.NO && e.to === me) toast(`${nameOf(e.sid)} keeps the wheel`, 2600)
+    else if (e.state === DRIVE.SWAP && e.to === me) void swapIn(e)
+    else if (e.state === DRIVE.IS) {
+      if (e.sid === me && borrow) { borrow.owner = e.to; if (e.to) borrow.name = nameOf(e.to) }
+      if (e.to === me && e.sid !== me && !lent) { lent = { to: e.sid, shown: true, at: performance.now(), last: null }; car.stow(true) }
+    }
+  }
+  // (the card: a passenger asks to drive — Y lets them, N keeps the wheel)
+  const driveCard = document.createElement('div'), dcAskWho = document.createElement('em'), dcAskLine = document.createElement('span'), dcAskActs = document.createElement('div')
+  driveCard.className = 'oth-event offer oth-pump oth-solo'
+  { const t = document.createElement('b'); t.textContent = 'Co-op'; dcAskActs.className = 'oth-event-acts'; driveCard.append(t, dcAskWho, dcAskLine, dcAskActs) }
+  document.body.append(driveCard)
+  let driveTxt = ''
+  {
+    const yes = document.createElement('button'), no = document.createElement('button')
+    yes.className = 'yes'; yes.innerHTML = '<kbd>Y</kbd>Let them drive'; no.innerHTML = '<kbd>N</kbd>Keep the wheel'
+    yes.addEventListener('click', (e) => { e.stopPropagation(); letDrive() })
+    no.addEventListener('click', (e) => { e.stopPropagation(); sayNo() })
+    for (const b of [yes, no]) b.addEventListener('pointerdown', (e) => e.stopPropagation())
+    dcAskActs.append(yes, no)
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.tagName === 'INPUT') return
+    if (asked && !pause && !passenger && (e.code === 'KeyY' || e.code === 'KeyN')) { e.stopImmediatePropagation(); e.preventDefault(); if (e.code === 'KeyY') letDrive(); else sayNo(); return }
+    if (e.code === 'KeyY' && passenger?.phase === 'seated' && passenger.to !== PILOT_SID && passenger.hostId !== 'kestrel' && !pause) { e.stopImmediatePropagation(); askToDrive() }
+  }, true)
+  /** Every frame: the cars changing hands. */
+  const driveWatch = () => {
+    const S = coop && !coop.session.closed ? coop.session : null
+    const now = performance.now()
+    if (!S) {
+      // (out of the room: another's car we drove gone with it, ours back where it was)
+      if (borrow && borrow.phase !== 'gone') giveBackNow()
+      if (lent) { lent = null; car.stow(false); car.park() }
+      asked = null; handing2 = null
+      driveCard.classList.remove('on')
+      return
+    }
+    // (A RECONNECT: a new number — the car we drove went back to its owner as we dropped; ours, lent, told again by
+    //  the server — not told in 3 s, it was left while we were away: where it was last seen)
+    if (driveEpoch !== S.epoch) {
+      if (driveEpoch >= 0) {
+        if (borrow && borrow.phase !== 'gone') { borrow.phase = 'back'; giveBackNow() }
+        asked = null
+        if (handing2) { handing2 = null; car.stow(false); car.unpark() }
+        if (lent) lentCheckAt = now + 3000
+      }
+      driveEpoch = S.epoch
+    }
+    if (lent && lentCheckAt && now > lentCheckAt) {
+      lentCheckAt = 0
+      if (!S.driverOf(S.me.sid)) { const l = lent.last; lent = null; car.stow(false); if (l) car.setPose(l.p[0], l.p[1], l.p[2], l.q); car.park() }
+    }
+    if (borrow) {
+      const b = borrow
+      if (b.phase === 'keys' && now - b.at > 7000) { S.drive(b.owner, DRIVE.BACK).catch(() => {}); borrow = null; toast(`${b.name}'s car can't be taken now`, 2600) }
+      else if (b.phase === 'walk') { if (!onFoot) { b.phase = 'in'; b.at = now } else if (!cut && hero.state === 'move' && now - b.at > 1200) giveBack() }
+      else if (b.phase === 'in' && onFoot && !cut && !handing2 && hero.state === 'move') giveBack()
+      else if (b.phase === 'back') {
+        // (theirs drawn here now where ours stands — or not coming: they've gone, or 3 s)
+        const tp = b.owner ? coop!.remotes.carPose(b.owner) : null
+        if (!b.owner || !S.remotes.has(b.owner) || now - b.at > 3000 || (tp && Math.hypot(tp.p[0] - car.pos.x, tp.p[2] - car.pos.z) < 3)) void finishBack()
+      }
+      // (our own car where we left it: solid near us only — as the others' are)
+      const o = borrow?.own
+      if (o?.rc && o.solid && Math.hypot(o.rc.root.position.x - ride.pos.x, o.rc.root.position.z - ride.pos.z) > 400) { physics.pw.world.removeRigidBody(o.solid); o.solid = null }
+    }
+    if (lent) {
+      const d = S.driverOf(S.me.sid)
+      if (d && d !== lent.to) lent.to = d
+      if (!lent.shown && (coop!.remotes.carShown(lent.to) || now - lent.at > 8000)) {
+        lent.shown = true
+        const o = borrow?.own
+        if (o) dropOwn(o); else car.stow(true)
+      }
+      const cp = coop!.remotes.carPose(lent.to)
+      if (cp && lent.shown) lent.last = { p: cp.p, q: cp.q }
+    }
+    if (handing2) {
+      const k = coop!.remotes.kindOf(handing2.to)
+      if (((k === Kind.Jeep || k === Kind.E30) && coop!.remotes.carShown(handing2.to)) || now - handing2.at > 6000) void finishHand()
+    }
+    // (the card: asked to give up the wheel — gone after 20 s, or once they're out)
+    if (asked && (now - asked.at > 20000 || S.seats.get(asked.sid)?.to !== S.me.sid || onFoot)) { if (now - asked.at > 20000) sayNo(); else asked = null }
+    const on = !!asked && !pause && !mapView.isOpen && !behindTitle
+    driveCard.classList.toggle('on', on)
+    if (!on) { driveTxt = ''; return }
+    const moving = Math.abs(car.speedKmh) > 4, key = `${asked!.sid}|${moving}`
+    if (key === driveTxt) return
+    driveTxt = key
+    dcAskWho.textContent = `${asked!.name} asks to drive`
+    dcAskLine.textContent = moving ? 'Stop the car, then let them — you take their seat.' : 'Let them drive — you take their seat. It stays your car.'
+  }
   /** F: out of a passenger seat; else into another's car by it (nearer than ours) — else ours (getIn), or out of ours. */
   const pressF = () => {
     if (passenger) { leaveSeat(); return }
@@ -1959,6 +2420,8 @@ async function boot() {
       if (t) { startClimb(t); return }
       if (pilotNear()) { pilotTalk = !pilotTalk; pilotTxt = ''; return }
       if (pilotRideNear()) { if (!pilotBusy) { pilotBusy = true; void pilotBoard().finally(() => { pilotBusy = false }) } return }
+      // (ANOTHER'S EMPTY CAR, at its driver's door — nearer than ours: theirs to drive)
+      { const en = emptyNear(); if (en && en.d < ownDoorD() - 0.3) { void takeCar(en.sid); return } }
       const o = otherCarNear()
       // (a friend's car first — unless a wrecker's door (a garage's, or our own car's while we drive one) is nearer)
       const wk = wrecker.action() ? wrecker.doorD() : Infinity
@@ -1966,6 +2429,7 @@ async function boot() {
       // (THE WRECKER — Wrecker.ts: a garage's, by its door; or, driving one, our own car by its door — nearer than the car
       //  we have now: taken, then climbed into)
       if (wrecker.action() && wrecker.doorD() < ownDoorD()) {
+        if (lent || borrow) { toast(lent ? `Your car is out with ${nameOf(lent.to)} — the wrecker once it's back` : 'Not now', 3000); return }
         if (wrecker.nearOwn()) void wrecker.back(getIn)
         else { const b = wrecker.near(); if (b) void wrecker.take(b, getIn) }
         return
@@ -1983,11 +2447,13 @@ async function boot() {
       { const t = towerNear(); if (t) return `Climb ${t.name}` }
       if (pilotNear()) return 'Talk to the pilot'
       if (pilotRideNear()) return 'Ride with the pilot'
+      { const en = emptyNear(); if (en && en.d < ownDoorD() - 0.3) return `Drive ${en.name}'s car` }
       { const o = otherCarNear(), wk = wrecker.action() ? wrecker.doorD() : Infinity; if (o && friendFirst(o.d) && !(wk < o.d)) return `Ride with ${o.name}` }
       if (fallenNear()) return 'Get on'
       if (plane.canBoard(hero.pos)) return 'Fly the Kestrel'
       { const w = wrecker.action(); if (w && wrecker.doorD() < ownDoorD()) return w }
       for (const b of twos) if (b.parkedAt && Math.hypot(b.parkedAt.x - hero.pos.x, b.parkedAt.z - hero.pos.z) < 2.3) return 'Get on'
+      if (car.stowed) return null
       const d = car.driverDoor
       const at = d ? toWorld(new GFX.Vector3(d.hinge.x - 0.4, d.hinge.y, d.hinge.z + d.length * 0.5)) : car.pos
       return Math.hypot(at.x - hero.pos.x, at.z - hero.pos.z) < (d ? 3.2 : 4.5) ? 'Get in' : null
@@ -3115,6 +3581,12 @@ async function boot() {
     // THE WRECKER (Wrecker.ts): our car up on its lift — DELIVERED: we're in it, in the garage; another's car on it —
     // their game opens theirs (our truck on the circle, them in their seat), and our lift lets go when it does; the
     // wrecker alone — it's the garage's, not ours to tune
+    // (ANOTHER'S CAR — DRIVE: their garage, not ours to tune or paint)
+    if (borrow) {
+      if (garageSlowT <= 0) { toast(`It's ${borrow.name}'s car — the garage is theirs to use`, 3000); garageSlowT = 6 }
+      garageNear = s
+      return
+    }
     if (wrecker.driving) {
       if (wrecker.carryingOwn) { garageNear = s; void wrecker.deliver(s).then((ok) => { if (ok) void enterGarage(s) }); return }
       if (wrecker.carryingOther) { if (garageSlowT <= 0) { toast('Delivering — stop on the circle: the garage opens for its driver in their seat', 3200); garageSlowT = 6 } return }
@@ -3188,11 +3660,20 @@ async function boot() {
   callBtn.innerHTML = '<kbd>X</kbd><b>Call vehicle</b><span></span>'
   const callDist = callBtn.querySelector('span') as HTMLElement
   document.body.appendChild(callBtn)
-  const callable = (): boolean => onFoot && !cut && !garage && !pause && !passenger && !!car.sim && !!car.model && !mapView.isOpen
+  const callable = (): boolean => onFoot && !cut && !garage && !pause && !passenger && !!car.sim && !!car.model && !mapView.isOpen && !car.stowed && !borrow
     && Math.hypot(car.pos.x - hero.pos.x, car.pos.z - hero.pos.z) >= CALL_AT
   let callShown = false, callKm = ''
   /** (the HUD's slow tick) the button shown while it can be used, the car's distance on it */
   const callHud = () => {
+    // (OUR CAR OUT WITH ANOTHER — DRIVE: X won't take it from them — the button says who has it)
+    const busy = !!lent && onFoot && !passenger && !cut && !garage && !pause && !mapView.isOpen && !!lent.last && Math.hypot(lent.last.p[0] - hero.pos.x, lent.last.p[2] - hero.pos.z) >= CALL_AT
+    callBtn.classList.toggle('busy', busy)
+    if (busy) {
+      if (!callShown) { callShown = true; callBtn.classList.add('on') }
+      const t = `${nameOf(lent!.to)} is driving it`
+      if (t !== callKm) { callKm = t; callDist.textContent = t }
+      return
+    }
     const on = callable()
     if (on !== callShown) { callShown = on; callBtn.classList.toggle('on', on) }
     if (!on) return
@@ -3230,6 +3711,7 @@ async function boot() {
     return null
   }
   const callVehicle = () => {
+    if (lent) { toast(`${nameOf(lent.to)} is driving your car — it comes back when they get out`, 3000); return }
     if (!callable()) return
     if (car.damage?.wrecked) { toast('Your car is a burnt-out shell — call Hank (the wheel): he tows it to a garage', 3800); return }
     const at = callSpot()
@@ -3637,7 +4119,7 @@ async function boot() {
   /** What makes him worth calling: the car hurt, or under a third of a tank. */
   const hankNeeded = () => (!!car.damage && !car.damage.whole) || car.fuel < 0.35
   /** We may call him now: in our own car (not a wrecker, not a friend's), free to act, in the valley's world. */
-  const hankMay = () => driving && !riding && !flying && !passenger && !cut && !garage && !film && !!car.sim && !wrecker.driving && car.id !== WRECKER && (!onFoot || hero.pos.distanceTo(car.pos) < 30)
+  const hankMay = () => driving && !riding && !flying && !passenger && !cut && !garage && !film && !!car.sim && !car.stowed && !borrow && !wrecker.driving && car.id !== WRECKER && (!onFoot || hero.pos.distanceTo(car.pos) < 30)
   /** The car can't be driven to a garage: its engine dead, a burnt-out shell, the tank dry — Hank comes however near
    *  one is (2026-12-15: before, a dead car 400 m from a garage was offered the GPS to it). */
   const stranded = () => !!car.damage?.dead || !!car.damage?.wrecked || (car.fuelOn && car.dry)
@@ -4319,7 +4801,7 @@ async function boot() {
     if (behindTitle || !saving) return
     // (THE CARS' DAMAGE first, and in co-op too — the journey below is solo's alone: save.ts `saveDamage`)
     saveDamage(car.damageLogs())
-    if (car.id) { fuelLevels[car.id] = car.fuel; saveFuel(fuelLevels) }
+    if (car.id && !car.foreign && !car.stowed) { fuelLevels[car.id] = car.fuel; saveFuel(fuelLevels) }
     // (IN CO-OP the journey's place, hour and camp stay solo's — CONTINUE goes back where SOLO was left, a session sets
     //  you down by its host; what was driven and played there is added to the journey's totals: 2026-12-14, the user:
     //  "all earnings in co-op and solo must be one progress")
@@ -4604,6 +5086,8 @@ async function boot() {
       { id: 'unhook', label: 'Unhook', icon: ICONS.winch, key: 'hold E', run: () => winch.unhook(), show: () => winch.attached && driving && !riding && !onFoot && !cut },
       { id: 'lift', label: () => wrecker.label(), icon: ICONS.lift, key: 'I', run: () => wrecker.press(), show: () => wrecker.driving && driving && !riding && !onFoot && !flying && !cut && !!wrecker.prompt() },
       { id: 'callcar', label: 'Call vehicle', short: 'Call car', icon: ICONS.car, key: 'X', run: () => callVehicle(), show: () => callShown },
+      // (DRIVING ANOTHER'S CAR — sat in a friend's car: ask them for the wheel)
+      { id: 'askdrive', label: 'Ask to drive', short: 'Ask to drive', icon: ICONS.car, key: 'Y', run: () => askToDrive(), show: () => !!coop && passenger?.phase === 'seated' && passenger.to !== PILOT_SID && passenger.hostId !== 'kestrel' && (coop.remotes.kindOf(passenger.to) === Kind.Jeep || coop.remotes.kindOf(passenger.to) === Kind.E30) },
       { id: 'autopilot', label: () => (autopilot.on ? 'Autopilot off' : 'Autopilot'), icon: ICONS.pilot, key: 'O', run: toggleAutopilot, on: () => autopilot.on, show: () => DEV_TOOLS && driving && !riding && !onFoot },
       { id: 'reset', label: 'Reset', icon: ICONS.reset, key: 'R', run: () => { if (flying) plane.reset(); else if (riding) two.reset(); else car.reset() }, show: () => driving && !onFoot },
       // (car damage — Damage.ts: shown once there is something to mend)
@@ -5075,6 +5559,7 @@ async function boot() {
     for (const g of hankGhosts.values()) g.update(dt)
     hankWatch()
     pilotWatch(dt)
+    driveWatch()
     hankSend(dt)
     // (the clock run to an hour: the shadows fade out, the bake asked for the hour it ends on — TerrainShadow.update)
     if (!garage?.light) shadow.update(atmos.uniforms.uSunDir.value, dt, atmos.sweeping ? atmos.lightAt(atmos.hourAsked, runSun) : null)
@@ -5193,13 +5678,15 @@ async function boot() {
         tryHost()
       }
       // (flying: OUR PLANE is what the others sit in — Plane.seatHost; else our car)
-      coop.remotes.ourCar = () => (flying || handing) && plane.ready ? plane.seatHost() : (car.sim && car.model ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
+      coop.remotes.ourCar = () => (flying || handing) && plane.ready ? plane.seatHost() : (car.sim && car.model && !car.stowed ? { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(car.model, vehicleDef(car.id).seatHip), speed: Math.abs(car.speedKmh) / 3.6, id: car.id, half: { x: car.model.half.x, z: car.model.half.z }, roof: car.roofY } : null)
       coop.remotes.ground = surf
       coop.remotes.taxiHost = () => pilot?.host ?? null
       pilotJoined(session)
+      // (DRIVING ANOTHER'S CAR — the `drive` messages: docs/BUGS_1215.md §3)
+      session.on((e) => { if (e.t === 'drive' && !session.resyncing) driveHeard(e) })
       // (put out of their car by the server — they left, they changed cars; or a reconnect lost the seat)
       // (… but not a plane whose pilot has just left: it flies on, one of its passengers takes the controls — seatedCut)
-      session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && passenger && passenger.phase === 'seated' && passenger.to !== PILOT_SID && !(passenger.hostId === 'kestrel' && (!session.remotes.has(passenger.to) || coop?.remotes.pickOf(passenger.to) === session.me.sid))) leaveSeat(true) })
+      session.on((e) => { if (e.t === 'seat' && e.sid === session.me.sid && e.to === 0 && !swapping && passenger && passenger.phase === 'seated' && passenger.to !== PILOT_SID && !(passenger.hostId === 'kestrel' && (!session.remotes.has(passenger.to) || coop?.remotes.pickOf(passenger.to) === session.me.sid))) leaveSeat(true) })
       // (the tow ropes: the others' cars and walkers, ours told)
       { const R = coop.remotes; coopWinch = { carOf: (sid) => R.towCar(sid) } }
       winch.joined(session)
@@ -5336,7 +5823,7 @@ async function boot() {
         dm.onDoor = (k, dx, dy, dz) => session.dent(0, 0, 0, dx, dy, dz, k, 'door')
         // (a car come back with the damage it was left with — CarDamage.restore — or ours as we join: its blows told
         //  again, after the car itself — a new car is whole on the server and on every other screen)
-        if (car.id) session.ride(car.id, car.paint ?? '')
+        if (car.id) { const rc = rideCar(); session.ride(rc.id, rc.paint) }
         dm.retell()
       }
       tellDamage()
@@ -6003,6 +6490,12 @@ async function boot() {
     get passenger() { return passenger ? { to: passenger.to, seat: passenger.spot.seat, door: passenger.spot.door, phase: passenger.phase } : null },
     /** (co-op) the pause menu's ONLINE as it would show now */
     online: () => onlineInfo(),
+    /** (co-op — DRIVE, coopborrow.mjs) another's car we drive, ours out with another, a passenger's ask; Y / N to it */
+    get borrow() { return borrow ? { owner: borrow.owner, phase: borrow.phase, own: borrow.own ? { id: borrow.own.id, standing: !!borrow.own.rc } : null } : null },
+    get lent() { return lent ? { to: lent.to, shown: lent.shown, last: lent.last } : null },
+    get asked() { return asked ? { sid: asked.sid } : null },
+    get driveCard() { return driveCard.classList.contains('on') ? driveCard.textContent : null },
+    askToDrive: () => askToDrive(), letDrive: () => letDrive(), sayNo: () => sayNo(),
     /** (the helper bot — scripts/harness/bottest.mjs) */
     get bot() { return bot },
     /** (the companion — scripts/harness/companion.mjs) */

@@ -852,6 +852,55 @@ export class Remotes {
     const car = a.car
     return { car: { root: car.root, setDoor: (k, v) => car.setDoor(k, v) }, seats: seatsOf(m, vehicleDef(car.id).seatHip), speed: car.speedNow, id: car.id, half: { x: m.half.x, z: m.half.z }, roof: car.box ? car.box.c.y + car.box.h.y : undefined }
   }
+  /** A CAR CHANGING HANDS (docs/BUGS_1215.md §3): player sid's car, as drawn from their poses, not drawn here nor solid
+   *  while ours is the one there — their `parked` car till its pose stops coming (they lent it to us), their `driven` one
+   *  while they still drive it (they handed us the wheel); `ms` at the most. */
+  hideCar(sid: number, what: 'parked' | 'driven', ms = 6000): void { this.hidden.set(sid, { what, until: performance.now() + ms }) }
+  private readonly hidden = new Map<number, { what: 'parked' | 'driven'; until: number }>()
+  /** (update) sid's car not drawn now — the hide ended once what it was for has */
+  private carHidden(sid: number, a: Avatar, kind: number, parkedLive: boolean): boolean {
+    const h = this.hidden.get(sid)
+    if (!h) return false
+    const driven = kind === Kind.Jeep || kind === Kind.E30
+    if (performance.now() > h.until || (h.what === 'parked' && (!parkedLive || driven)) || (h.what === 'driven' && !driven)) { this.hidden.delete(sid); return false }
+    void a
+    return true
+  }
+  /** Player sid's car drawn here as theirs to drive — driven, or stood waiting for them (the trailer's slot: a car they
+   *  took and walk to, a wrecker) — a car handed to them has come (main.ts). */
+  carShown(sid: number): boolean {
+    const a = this.avatars.get(sid)
+    if (!a || !a.car.model || !a.car.root.userData.on) return false
+    return a.kind === Kind.Jeep || a.kind === Kind.E30 || !!a.r.own
+  }
+  /** Player sid's car where it is drawn (its pose; null: not drawn) — and how it's turned. */
+  carPose(sid: number): { p: [number, number, number]; q: [number, number, number, number]; id: string } | null {
+    const a = this.avatars.get(sid)
+    if (!a || !a.car.model || !a.car.root.userData.on) return null
+    const R = a.car.root
+    return { p: [R.position.x, R.position.y, R.position.z], q: [R.quaternion.x, R.quaternion.y, R.quaternion.z, R.quaternion.w], id: a.car.id }
+  }
+  /** THE EMPTY CARS within `r` m of (x, z) — another player's car nobody drives (parked while they're on foot, fly, ride
+   *  with someone; or their own left standing while they drive another's): whose, its root and doors, and how far its
+   *  driver's door is. The nearest door first. */
+  emptyCars(x: number, z: number, r: number): { sid: number; root: GFX.Object3D; model: NonNullable<RemoteCar['model']>; door: number; at: { x: number; z: number } }[] {
+    const out: { sid: number; root: GFX.Object3D; model: NonNullable<RemoteCar['model']>; door: number; at: { x: number; z: number } }[] = []
+    const S = this.session
+    for (const [sid, a] of this.avatars) {
+      if (S.driverOf(sid)) continue
+      const driven = a.kind === Kind.Jeep || a.kind === Kind.E30
+      // (their own car: drawn as `car` while it's parked and nothing else of theirs stands; as `own` while they drive another's)
+      const c = S.drives.has(sid) ? (a.own?.root.userData.on ? a.own : null) : !driven && !a.r.own && a.kind !== Kind.Plane ? a.car : a.kind === Kind.Plane && !a.r.own ? a.car : null
+      if (!c?.model || !c.root.userData.on) continue
+      const R = c.root, p = R.position
+      if (Math.hypot(p.x - x, p.z - z) > r + 4) continue
+      const ds = driverSpot(c.model)
+      const dp = ds ? this.v2.copy(ds.hips).setX(ds.hips.x - 0.8).applyQuaternion(R.quaternion).add(p) : p
+      const d = Math.hypot(dp.x - x, dp.z - z)
+      if (d < r) out.push({ sid, root: R, model: c.model, door: d, at: { x: dp.x, z: dp.z } })
+    }
+    return out.sort((p, q) => p.door - q.door)
+  }
   /** Player sid's car's solid in our physics (a passenger's camera looks out past the car they sit in). */
   solidOf(sid: number): RAPIER.RigidBody | null { return this.avatars.get(sid)?.solidCar?.body ?? null }
   /** The other players' cars within `r` m of (x, z) — the nearest first (getting in: F). */
@@ -1034,7 +1083,10 @@ export class Remotes {
       // the car: driven (the player entity), their WRECKER standing while they're out of it (the trailer slot, kind Jeep —
       // their own car then in the parked slot, drawn as `own`), or parked (their second entity)
       const wtr = r.tracks.get(Slot.Trailer), wrk = !!r.own && kind !== Kind.Jeep && kind !== Kind.E30 && !!wtr?.live(t) && wtr.last?.kind === Kind.Jeep
-      if (kind === Kind.Jeep || kind === Kind.E30) {
+      // (a car changing hands — ours now: theirs not drawn here — hideCar)
+      const hideC = this.hidden.size > 0 && this.carHidden(r.sid, a, kind, !!parked?.live(t) && !r.own)
+      if (hideC) a.pr.on = false
+      else if (kind === Kind.Jeep || kind === Kind.E30) {
         // (in THEIR paint — what their garage has, else the car's own: the same on every screen, 2026-11-28)
         { const id = kind === Kind.Jeep ? r.car || 'offroader' : 'e30'; void a.car.setCar(id, r.paint || carPaint(id)) }
         // (pushed by ours: drawn so at once — docs/PUSH.md)
@@ -1058,7 +1110,7 @@ export class Remotes {
         const o = this.shoved(a, ps.p, ps.q)
         a.car.pose(o.p, o.q, 0, dt)
       } else a.pr.on = false
-      a.car.root.userData.on = (kind === Kind.Jeep || kind === Kind.E30 || wrk || (!r.own && !!parked?.live(t))) && !this.session.garageOf(r.sid) && !this.inBay?.(a.car.root.position.x, a.car.root.position.z)
+      a.car.root.userData.on = !hideC && (kind === Kind.Jeep || kind === Kind.E30 || wrk || (!r.own && !!parked?.live(t))) && !this.session.garageOf(r.sid) && !this.inBay?.(a.car.root.position.x, a.car.root.position.z)
       { const p = this.pendingDents.get(r.sid), dm = this.damageOf(a)
         if (p && dm) { if (!p.car || p.car === a.car.id) for (const d of p.q) blow(dm, ...d); this.pendingDents.delete(r.sid) } }
       // (their car's own shape — its panels, not the box round its mirrors and bars: Vehicle.carSolid, as the enemy's)
