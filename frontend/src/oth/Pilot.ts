@@ -122,7 +122,7 @@ export class Pilot {
   /** (not ours) as last told, and when */
   private told: TaxiWire | null = null
   private toldAt = 0
-  constructor(private readonly H: PilotHooks) { this.flight = new PilotFlight(H.map()); this.places(); this.flight.park(this.homeAt!.x, this.homeAt!.z, this.homeAt!.course) }
+  constructor(private readonly H: PilotHooks) { this.flight = new PilotFlight(H.map(), undefined, H.map().play - 340); this.places(); this.flight.park(this.homeAt!.x, this.homeAt!.z, this.homeAt!.course) }
 
   get loaded(): boolean { return !!this.plane && !!this.walker?.loaded }
   /** His plane as something to sit in (main.ts's passenger, Remotes' seats) — null till it's made. */

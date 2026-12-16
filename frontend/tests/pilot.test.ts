@@ -12,16 +12,23 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAI
 // rolling hills ±170 m over ~2 km, ridges over ~700 m; level within 380 m of a strip's line, rising over the next 2.2 km
 const pad = (x: number, z: number) => { let k = 1; for (const s of STRIPS) { const f = stripFrame(s), dx = x - s.x, dz = z - s.z, u = Math.max(0, Math.abs(dx * f.ux + dz * f.uz) - s.length / 2), w = Math.abs(dx * f.vx + dz * f.vz); k = Math.min(k, Math.max(0, (Math.hypot(u, w) - 380) / 2200)) } return k }
 const base = (s: Strip) => 300 + (s.id % 4) * 60
-const map = { height: (x: number, z: number) => {
+// THE EDGE (2026-12-16 — docs/BUGS_1215.md §1): the real map's — its line at ±(play − 40), the warning 300 m in from it
+// (Edge.ts), and past the line the rim's mountains, 800 m up over 400 m — as the real outland's. BOUND=0: as before
+const PLAY = 6144, EDGE = PLAY - 40, WARN = EDGE - 300
+const BOUND = process.env.BOUND === '0' ? Infinity : WARN
+const rim = (x: number, z: number) => (process.env.RIM === "1" ? 800 : 0) * Math.min(1, Math.max(0, Math.max(Math.abs(x), Math.abs(z)) - EDGE) / 400)
+const map = { height: (x: number, z: number) => rim(x, z) + land(x, z) } as unknown as MapData
+const land = (x: number, z: number) => {
   let near = STRIPS[0], nd = Infinity
   for (const s of STRIPS) { const d = Math.hypot(x - s.x, z - s.z); if (d < nd) { nd = d; near = s } }
   const k = pad(x, z)
   return base(near) * (1 - Math.min(1, k * 4)) + 400 * Math.min(1, k * 4) + k * (170 * Math.sin(x / 330 + 1) * Math.cos(z / 290) + 60 * Math.sin((x + z) / 110))
-} } as unknown as MapData
+}
 for (const s of STRIPS) console.log(`${s.name}: flown in at ${[1, -1].map((g) => glideSlope(map, s, g)?.toFixed(1) ?? 'shut').join(' / ')}°`)
 
+let far = 0, farWhere = ''
 const fly = (from: Strip, to: Strip, landAt: number): { ok: boolean; why: string; secs: number; low: number; rounds: number; at: Strip | null } => {
-  const F = new PilotFlight(map, STRIPS), f = stripFrame(from), [px, pz] = f.at(-from.length / 6, 8)
+  const F = new PilotFlight(map, STRIPS, BOUND), f = stripFrame(from), [px, pz] = f.at(-from.length / 6, 8)
   F.park(px, pz, Math.atan2(f.ux, f.uz))
   if (!F.depart(to)) return { ok: false, why: 'no way out', secs: 0, low: 0, rounds: 0, at: null }
   let t = 0, low = Infinity, asked = false, why = ''
@@ -30,6 +37,10 @@ const fly = (from: Strip, to: Strip, landAt: number): { ok: boolean; why: string
     F.step(dt); t += dt
     if (!asked && landAt >= 0 && t >= landAt && F.flying) { F.land(); asked = true }
     const agl = F.y - map.height(F.x, F.z)
+    const out = Math.max(Math.abs(F.x), Math.abs(F.z))
+    if (out > far) { far = out; farWhere = `${from.name} → ${to.name}${landAt >= 0 ? `, land at ${landAt} s` : ''}, ${F.phase} at ${t.toFixed(0)} s` }
+    const intoEdge = F.dest && F.dest.name === 'Stillwater Field' && F.flying
+    if (out > (intoEdge ? EDGE + 450 : WARN + 150)) why ||= `past the edge's barrier (${out.toFixed(0)} m) in ${F.phase} at ${t.toFixed(0)} s`
     if (agl < -0.02) why ||= `under the land by ${(-agl).toFixed(1)} m in ${F.phase} at ${t.toFixed(0)} s`
     if (F.flying) {
       // (away from a final's last 600 m and a climb-out's first 600: well clear)
@@ -56,6 +67,8 @@ for (const a of STRIPS) for (const b of STRIPS) {
   if (a === b) continue
   for (let t = 25; t < 600; t += 20) { const r = fly(a, b, t); asks++; rounds += r.rounds; low = Math.min(low, r.low); if (!r.ok) { bad++; if (bad < 12) console.log(`   ${a.name} → ${b.name}, asked at ${t} s: ${r.why}`); worst ||= `${a.name} → ${b.name}, asked at ${t} s: ${r.why}` } }
 }
+// (the one way into Stillwater comes over the line: its short final's start ~6 390 m — the rest kept inside)
+check(far <= EDGE + 450, `out over the edge only on a short final into a strip whose one way in comes over it: the farthest out ${far.toFixed(0)} m (the warning from ${WARN}, the barrier ${EDGE - 150}) — ${farWhere}`)
 check(bad === 0, `LAND asked at ${asks} moments: every one stopped on a strip, never under the land${worst ? ' — ' + worst : ''}`)
 console.log(`${n + asks} flights, ${rounds} rounds again, the longest ${(long / 60).toFixed(1)} min, the lowest en route ${low.toFixed(0)} m`)
 console.log(failures ? `${failures} FAILED` : 'pilot: all passed')

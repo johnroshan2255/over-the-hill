@@ -21,12 +21,19 @@ const DEG = Math.PI / 180, G = 9.81
 /** speeds (m/s): the wheels leave at V_OFF, the cruise, the approach, taxiing */
 const V_OFF = 28, V_CRUISE = 46, V_APP = 30, V_TAXI = 5
 /** the turn (rad/s) — a 25° bank at the cruise; the climb and the sink (m/s) */
-const TURN = 6 * DEG, CLIMB = 4.5, SINK = 5, SINK_FINAL = 8
+const TURN = 6 * DEG, CLIMB = 4.5, SINK = 5, SINK_FINAL = 8, EDGE_TURN = 15 * DEG
 /** over the land ahead in the cruise (m); never nearer it than FLOOR off a centreline */
 const CLEAR = 140, FLOOR = 60
 /** the final: on the centreline from FINAL m out, level till the slope starts SLOPE_FROM m out; the downwind's fix that
  *  far out again and SIDE m to its side */
 const FINAL = 3000, SLOPE_FROM = 1800, SIDE = 900
+/** the shortest final (m): the slope's start and 200 m level before it — where the edge leaves less, that end isn't
+ *  flown in while the other has the room */
+const MIN_FINAL = 2000
+/** … and where a strip's only way in comes over the edge (Stillwater Field's, the pilot's own — 750 m in from the edge's
+ *  line, its open end toward it): a short final, 900 m — the 1 : 12 the strips keep clear for 800 m past an end
+ *  (docs/AIRSTRIPS.md) —, its circuit tight: the fix abeam the final's start SHORT_SIDE m aside, a steep turn onto it */
+const SHORT_FINAL = 900, SHORT_SIDE = 380
 /** the axle's height over the ground (the Kestrel's root over its wheels' feet) */
 
 export class PilotFlight {
@@ -51,7 +58,42 @@ export class PilotFlight {
   /** … and its nose up stood on its tailwheel (rad); `tail`: how much of that it shows now (down at a walk, up once she gathers way) */
   rest = 0
   tail = 0
-  constructor(private readonly map: Ground, private readonly strips: readonly Strip[] = STRIPS) {}
+  /** THE MAP'S EDGE (2026-12-16 — docs/BUGS_1215.md §1, the user: "the pilot … go out side danger zone, and when i
+   *  click me for land he never landed me"): every strip is in a corner of the outland, 750 m from the edge's line —
+   *  a final 3 km long, the circuit's fix 4.5 km out and 900 m aside, the climb-out 1.9 km straight on all lay past it,
+   *  out over the rim's mountains: there, a final too high at the fence, round again, out again… never down. Every
+   *  point he flies to is kept inside `bound` (a square, ± m), the final shortened to the room it has (an end with too
+   *  little of it not flown in while the other end has room), the circuit flown on the inner side, the climb-out
+   *  turned before the edge. */
+  constructor(private readonly map: Ground, private readonly strips: readonly Strip[] = STRIPS, readonly bound = Infinity) {}
+  /** how far from (x, z) along (dx, dz) — a unit way — before the bound */
+  private room(x: number, z: number, dx: number, dz: number): number {
+    const B = this.bound
+    if (!Number.isFinite(B)) return Infinity
+    let t = Infinity
+    if (dx > 1e-6) t = Math.min(t, (B - x) / dx); else if (dx < -1e-6) t = Math.min(t, (-B - x) / dx)
+    if (dz > 1e-6) t = Math.min(t, (B - z) / dz); else if (dz < -1e-6) t = Math.min(t, (-B - z) / dz)
+    return Math.max(0, t)
+  }
+  /** a landing that way's final: how long (m) — FINAL, or what room the bound leaves (never under MIN_FINAL) */
+  finalOf(s: Strip, sg: number): number {
+    const f = stripFrame(s), [tx, tz] = touchdownOf(s, sg)
+    return Math.max(SHORT_FINAL, Math.min(FINAL, this.room(tx, tz, -f.ux * sg, -f.uz * sg) - 150))
+  }
+  /** that way has the room for a final (the slope's whole length and a little level before it) */
+  private roomy(s: Strip, sg: number): boolean {
+    const f = stripFrame(s), [tx, tz] = touchdownOf(s, sg)
+    return this.room(tx, tz, -f.ux * sg, -f.uz * sg) >= MIN_FINAL + 150
+  }
+  /** the ways a strip is flown into — those with room first, or any if none has */
+  private ways(s: Strip): number[] {
+    const ok = [1, -1].filter((sg) => this.slope(s, sg) !== null), roomy = ok.filter((sg) => this.roomy(s, sg))
+    return roomy.length ? roomy : ok
+  }
+  private clampIn(x: number, z: number): [number, number] {
+    const B = this.bound
+    return [Math.max(-B, Math.min(B, x)), Math.max(-B, Math.min(B, z))]
+  }
 
   /** The cars' heading of the way it goes (forward (−sin h, −cos h)). */
   get heading(): number { return this.course + Math.PI }
@@ -82,7 +124,9 @@ export class PilotFlight {
     if (!ways.length) return false
     // (the way that needs the shorter taxi to its start)
     const f = stripFrame(s), u = (this.x - s.x) * f.ux + (this.z - s.z) * f.uz
-    ways.sort((a, b) => Math.abs(-a * (s.length / 2 - 40) - u) - Math.abs(-b * (s.length / 2 - 40) - u))
+    // (… with room ahead first: out over an end toward the edge, the climb-out turned at once and tight)
+    const f0 = stripFrame(s), ahead = (d: number) => { const [ex, ez] = f0.at(d * s.length / 2, 0); return this.room(ex, ez, f0.ux * d, f0.uz * d) >= 1500 ? 0 : 1 }
+    ways.sort((a, b) => ahead(a) - ahead(b) || Math.abs(-a * (s.length / 2 - 40) - u) - Math.abs(-b * (s.length / 2 - 40) - u))
     this.offWay = ways[0]
     this.from = s
     this.dest = dest ?? this.strips[(this.strips.indexOf(s) + 1) % this.strips.length]
@@ -96,13 +140,12 @@ export class PilotFlight {
     // (on a final already: that IS the landing — the strip ahead)
     if (!this.flying || this.phase === 'final') return
     let best: Strip | null = null, bw = 1, bd = Infinity
-    for (const s of this.strips) for (const sg of [1, -1]) {
-      if (this.slope(s, sg) === null) continue
-      const f = stripFrame(s), [tx, tz] = touchdownOf(s, sg)
+    for (const s of this.strips) for (const sg of this.ways(s)) {
+      const f = stripFrame(s), [tx, tz] = touchdownOf(s, sg), fin = this.finalOf(s, sg)
       // (to the final's start, then down it — and the turn it takes to face it)
-      const fx = tx - f.ux * sg * FINAL, fz = tz - f.uz * sg * FINAL
+      const fx = tx - f.ux * sg * fin, fz = tz - f.uz * sg * fin
       const c = Math.atan2(f.ux * sg, f.uz * sg), turn = Math.abs(wrap(c - Math.atan2(fx - this.x, fz - this.z)))
-      const d = Math.hypot(fx - this.x, fz - this.z) + FINAL + turn * (V_CRUISE / TURN)
+      const d = Math.hypot(fx - this.x, fz - this.z) + fin + turn * (V_CRUISE / TURN)
       if (d < bd) { bd = d; best = s; bw = sg }
     }
     if (!best) return
@@ -132,10 +175,10 @@ export class PilotFlight {
   lookAgain(): void { this.ahead = this.aheadMax = this.map.height(this.x, this.z); this.aheadI = 0; this.want = this.course }
   private pickWay(): void {
     const s = this.dest!
-    const ok = [1, -1].filter((sg) => this.slope(s, sg) !== null)
+    const ok = this.ways(s)
     // (the way whose final starts nearer)
-    const f = stripFrame(s)
-    ok.sort((a, b) => { const [ax, az] = touchdownOf(s, a), [bx, bz] = touchdownOf(s, b); return Math.hypot(ax - f.ux * a * FINAL - this.x, az - f.uz * a * FINAL - this.z) - Math.hypot(bx - f.ux * b * FINAL - this.x, bz - f.uz * b * FINAL - this.z) })
+    const f = stripFrame(s), fa = (g: number) => this.finalOf(s, g)
+    ok.sort((a, b) => { const [ax, az] = touchdownOf(s, a), [bx, bz] = touchdownOf(s, b); return Math.hypot(ax - f.ux * a * fa(a) - this.x, az - f.uz * a * fa(a) - this.z) - Math.hypot(bx - f.ux * b * fa(b) - this.x, bz - f.uz * b * fa(b) - this.z) })
     this.way = ok[0] ?? 1
   }
 
@@ -151,6 +194,8 @@ export class PilotFlight {
   private want = 0
   private turnTo(c: number, dt: number, rate = TURN): number {
     this.want = c
+    // (near the edge, flying at it: a steep turn — 15°/s, 180 m across at the cruise, not 440)
+    if (this.flying && rate === TURN && this.room(this.x, this.z, Math.sin(this.course), Math.cos(this.course)) < 1100) rate = EDGE_TURN
     const e = wrap(c - this.course), w = Math.max(-rate, Math.min(rate, e / Math.max(dt, 0.4)))
     this.course = wrap(this.course + w * dt)
     return w
@@ -164,7 +209,7 @@ export class PilotFlight {
     this.y += this.vy * dt
   }
   private drawn(w: number, dt: number): void {
-    const b = Math.max(-25 * DEG, Math.min(25 * DEG, Math.atan((this.v * w) / G))), p = this.v > 1 ? Math.atan2(this.vy, this.v) + (this.flying ? 3 * DEG : 0) : 0
+    const b = Math.max(-50 * DEG, Math.min(50 * DEG, Math.atan((this.v * w) / G))), p = this.v > 1 ? Math.atan2(this.vy, this.v) + (this.flying ? 3 * DEG : 0) : 0
     this.bank += (b - this.bank) * Math.min(1, dt * 2.5)
     this.pitch += (p - this.pitch) * Math.min(1, dt * 3)
   }
@@ -208,25 +253,41 @@ export class PilotFlight {
         this.x += Math.sin(this.course) * this.v * dt; this.z += Math.cos(this.course) * this.v * dt
         this.y = Math.max(this.y, M.height(this.x, this.z) + this.gear)
         const f = stripFrame(s), out = ((this.x - s.x) * f.ux + (this.z - s.z) * f.uz) * this.offWay - s.length / 2
-        if (out > 1900 || (out > 300 && this.y > this.landAhead() + CLEAR - 20)) { this.phase = 'cruise'; this.ahead = this.aheadMax = M.height(this.x, this.z); this.aheadI = 0 }
+        // (… and before the edge: 900 m short of it, the turn there a steep one — turnTo)
+        const edge = out > 150 && this.room(this.x, this.z, Math.sin(this.course), Math.cos(this.course)) < 900
+        if (out > 1900 || edge || (out > 300 && this.y > this.landAhead() + CLEAR - 20)) { this.phase = 'cruise'; this.ahead = this.aheadMax = M.height(this.x, this.z); this.aheadI = 0 }
         this.drawn(0, dt)
         return
       }
       case 'cruise': case 'downwind': {
-        const s = this.dest!, f = stripFrame(s), sg = this.way, [tx, tz] = touchdownOf(s, sg)
+        const s = this.dest!, f = stripFrame(s), sg = this.way, [tx, tz] = touchdownOf(s, sg), fin = this.finalOf(s, sg)
         // (how far out along the final's line we are, and to its side)
         const dx = this.x - tx, dz = this.z - tz, out = -(dx * f.ux + dz * f.uz) * sg, lat = dx * f.vx + dz * f.vz
         if (this.phase === 'cruise') {
           // inside the final's start, or off to its side past it: the downwind's fix first — out past the start, on our side
-          const aligned = out > FINAL - 600 && Math.abs(lat) < 500 && Math.abs(wrap(Math.atan2(f.ux * sg, f.uz * sg) - this.course)) < 1
-          if (out < FINAL + 300 && !aligned) { this.side = lat >= 0 ? 1 : -1; this.phase = 'downwind' }
+          const aligned = out > fin - 600 && Math.abs(lat) < 500 && Math.abs(wrap(Math.atan2(f.ux * sg, f.uz * sg) - this.course)) < 1
+          if (out < fin + 300 && !aligned) {
+            this.side = lat >= 0 ? 1 : -1
+            // (the circuit on the inner side: its fix past the edge on ours — the other side)
+            const o = fin + (fin < FINAL ? 0 : 1500), sd = fin < FINAL ? SHORT_SIDE : SIDE, sx = tx - f.ux * sg * o, sz = tz - f.uz * sg * o, inside = (k: number) => { const B = this.bound, x = sx + f.vx * k * sd, z = sz + f.vz * k * sd; return Math.max(Math.abs(x), Math.abs(z)) <= B }
+            if (!inside(this.side) && inside(-this.side)) this.side = -this.side
+            this.phase = 'downwind'
+          }
         }
         const dw = this.phase === 'downwind'
-        const gx = tx - f.ux * sg * (dw ? FINAL + 1500 : FINAL) + (dw ? f.vx * this.side * SIDE : 0), gz = tz - f.uz * sg * (dw ? FINAL + 1500 : FINAL) + (dw ? f.vz * this.side * SIDE : 0)
-        if (Math.hypot(gx - this.x, gz - this.z) < (dw ? 350 : 500)) this.phase = 'final'
+        const short = fin < FINAL, o = dw ? fin + (short ? 0 : 1500) : fin, sd = short ? SHORT_SIDE : SIDE
+        // (the final's start never moved — the line is the line; the circuit's fix kept inside the bound where it can be)
+        const gx0 = tx - f.ux * sg * o + (dw ? f.vx * this.side * sd : 0), gz0 = tz - f.uz * sg * o + (dw ? f.vz * this.side * sd : 0)
+        const [gx, gz] = dw && !short ? this.clampIn(gx0, gz0) : [gx0, gz0]
+        if (Math.hypot(gx - this.x, gz - this.z) < (dw ? (short ? 150 : 350) : 500)) this.phase = 'final'
         w = this.turnTo(Math.atan2(gx - this.x, gz - this.z), dt)
-        this.speedTo(V_CRUISE, dt, 1.5)
-        this.heightTo(this.landAhead() + CLEAR, dt)
+        this.speedTo(dw && short ? V_APP + 6 : V_CRUISE, dt, 1.5)
+        // (a short final's circuit: down to the slope's height at its start on the way — never under the land under it
+        //  and the next 600 m + FLOOR — or it reached the fence too high and went round, again and again)
+        if (dw && short) {
+          const tan = Math.tan((this.slope(s, sg) ?? 3.5) * DEG), near = Math.max(M.height(this.x, this.z), M.height(this.x + Math.sin(this.course) * 300, this.z + Math.cos(this.course) * 300), M.height(this.x + Math.sin(this.course) * 600, this.z + Math.cos(this.course) * 600))
+          this.heightTo(Math.max(M.height(tx, tz) + this.gear + fin * tan + 10, near + FLOOR), dt, CLIMB, SINK_FINAL)
+        } else this.heightTo(this.landAhead() + CLEAR, dt)
         this.x += Math.sin(this.course) * this.v * dt; this.z += Math.cos(this.course) * this.v * dt
         this.y = Math.max(this.y, M.height(this.x, this.z) + FLOOR)
         this.drawn(w, dt)

@@ -4969,7 +4969,9 @@ async function boot() {
     } else fly.update(dt)
     {
       // (the edge: what you're in and where — nothing under the title or in a garage)
-      const mode: EdgeMode = behindTitle || garage ? 'off' : !driving ? 'free' : flying ? 'plane' : riding ? 'bike' : onFoot ? 'foot' : 'car'
+      // (… nor riding with the hired pilot — 2026-12-16, BUGS_1215 §1: he's flying, you can't turn back; Stillwater's one
+      //  way in is a short final over the line — PilotFlight.ts SHORT_FINAL)
+      const mode: EdgeMode = behindTitle || garage || pilotAboard() ? 'off' : !driving ? 'free' : flying ? 'plane' : riding ? 'bike' : onFoot ? 'foot' : 'car'
       edge.update(dt, mode, mode === 'free' ? camera.position : ride.pos, mode === 'plane' && plane.turning)
     }
     arsenal.afterCamera()
