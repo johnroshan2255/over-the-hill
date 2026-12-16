@@ -3767,6 +3767,25 @@ async function boot() {
    *  burnt-out shell), FILL UP, a KIT, a CAN, DONE — a garage's and a pump's prices, nothing more. Y the first, N done,
    *  7 / 8 / 9 fill / kit / can. */
   let hankTxt = '', hankBusy = false
+  /** A FRIEND'S HANK (2026-12-16 — docs/BUGS_1215.md §6, the user: "if i call hank then i can buy things from him, add
+   *  feature that other members can buy from him too"): another player's Hank stood at their car — within 25 m of us
+   *  (on foot or in our car), his card is ours too: REPAIR / FILL our own car (by him), a KIT, a CAN, at his prices,
+   *  paid from our own ◆ — nothing on the wire (what we buy is ours alone; his clip is the caller's). N: not now, till
+   *  we've walked off. (co-op only; our own Hank first) */
+  let friendNo = -1
+  const friendHank = (): { sid: number; g: HankGhost } | null => {
+    if (!coop || coop.session.closed || hank.active) return null
+    let best: { sid: number; g: HankGhost } | null = null, bd = 25
+    for (const [sid, g] of hankGhosts) {
+      if (!g.afoot && !g.working) continue
+      const d = Math.hypot(ride.pos.x - g.wx, ride.pos.z - g.wz)
+      if (d < bd) { bd = d; best = { sid, g } }
+    }
+    if (friendNo >= 0 && (!best || best.sid !== friendNo)) { if (!best || Math.hypot(ride.pos.x - best.g.wx, ride.pos.z - best.g.wz) > 30) friendNo = -1 }
+    return best && best.sid !== friendNo ? best : null
+  }
+  /** Hank here to sell: ours, stood by our car — or a friend's by us */
+  const hankHere = () => hank.ready || !!friendHank()
   const hankCard = document.createElement('div'), hankWhat = document.createElement('em'), hankWhere = document.createElement('small'), hankLine = document.createElement('span'), hankActs = document.createElement('div')
   hankCard.className = 'oth-event offer oth-pump oth-hankcall oth-solo'   // (oth-solo: not the room's event card)
   { const t = document.createElement('b'); t.textContent = 'Hank'; hankActs.className = 'oth-event-acts'; hankCard.append(t, hankWhat, hankWhere, hankLine, hankActs) }
@@ -3782,15 +3801,17 @@ async function boot() {
   const hankWork = (secs: number, done: () => void) => {
     hankBusy = true
     holdCar('hank', true)
-    hank.startWork()
+    const ours = hank.active
+    if (ours) hank.startWork()
     audio.toolwork(secs)
-    setTimeout(() => { hankBusy = false; holdCar('hank', false); hank.endWork(); done(); hankTxt = '' }, secs * 1000)
+    setTimeout(() => { hankBusy = false; holdCar('hank', false); if (ours) hank.endWork(); done(); hankTxt = '' }, secs * 1000)
   }
   const hankRepair = () => {
     const dm = car.damage
-    if (!hank.ready || hankBusy || !dm || dm.whole) return
+    if (!hankHere() || hankBusy || !dm || dm.whole) return
     // (past a roadside fix — a burnt-out shell, or since 2026-12-13 (no fire, no blast) a dead engine: towed to a garage)
-    if (dm.wrecked || dm.dead) { towToShop(); return }
+    // (by our own Hank only — a friend's has their car on his hook)
+    if (dm.wrecked || dm.dead) { if (hank.ready) towToShop(); return }
     const cost = Math.min(hankPrice(dm.cost), journal.coins)
     hankWork(4.5, () => {
       if (car.damage !== dm) return
@@ -3803,7 +3824,7 @@ async function boot() {
     })
   }
   const hankFill = () => {
-    if (!hank.ready || hankBusy) return
+    if (!hankHere() || hankBusy) return
     const { share, cost } = pumpFill()
     if (car.fuel >= 0.99) { toast('The tank is full', 2000); return }
     if (share < 0.01) { toast(`Not enough ◆ — a full tank is ${FUEL.pricePerTank} ◆`, 2800); return }
@@ -3816,7 +3837,7 @@ async function boot() {
     })
   }
   const hankKit = () => {
-    if (!hank.ready || hankBusy) return
+    if (!hankHere() || hankBusy) return
     const n = journal.kits ?? 0
     if (n >= KIT.carry) { toast(`You carry ${KIT.carry} repair kits already`, 2200); return }
     if (!hankPay(KIT.price)) { toast(`A repair kit is ${KIT.price} ◆ — you have ${journal.coins}`, 2600); return }
@@ -3824,14 +3845,14 @@ async function boot() {
     audio.chime(); toast(`Repair kit bought from Hank — ${journal.kits} in the boot`, 2400); hankTxt = ''
   }
   const hankCanBuy = () => {
-    if (!hank.ready || hankBusy) return
+    if (!hankHere() || hankBusy) return
     const n = journal.cans ?? 0
     if (n >= CAN.carry) { toast(`You carry ${CAN.carry} cans already`, 2200); return }
     if (!hankPay(CAN.price)) { toast(`A can is ${CAN.price} ◆ — you have ${journal.coins}`, 2600); return }
     journal.cans = n + 1; keepJournal(); readouts.cans(journal.cans)
     audio.chime(); toast(`Petrol can bought from Hank — ${journal.cans} carried`, 2400); hankTxt = ''
   }
-  const hankDone = () => { if (hankBusy) return; hank.dismiss(); hankTxt = '' }
+  const hankDone = () => { if (hankBusy) return; if (hank.active) hank.dismiss(); else { const fh = friendHank(); if (fh) friendNo = fh.sid } hankTxt = '' }
   hankActs.addEventListener('pointerdown', (e) => e.stopPropagation())
   hankActs.addEventListener('click', (e) => {
     e.stopPropagation()
@@ -4042,15 +4063,32 @@ async function boot() {
   const hankWatch = () => {
     // (gone with what he came to: a garage opened, a wrecker taken, the film)
     if (hank.active && (garage || wrecker.driving || film)) hank.reset()
-    const near = hank.active && !pause && !behindTitle && !mapView.isOpen && !camHold && (hank.state === 'coming' || ((hank.ready || hank.state === 'working') && ride.pos.distanceTo(car.pos) < 25))
+    const free = !pause && !behindTitle && !mapView.isOpen && !camHold && !garage && !passenger
+    const fh = free ? friendHank() : null
+    // (a friend's Hank: our car by him for a repair or a fill — else the kit and the can only)
+    const carBy = !!fh && !!car.sim && Math.hypot(car.pos.x - fh.g.wx, car.pos.z - fh.g.wz) < 25
+    const near = (hank.active && !pause && !behindTitle && !mapView.isOpen && !camHold && (hank.state === 'coming' || ((hank.ready || hank.state === 'working') && ride.pos.distanceTo(car.pos) < 25))) || !!fh
     hankCard.classList.toggle('on', near)
     if (!near) return
     const dm = car.damage, pct = Math.round(car.fuel * 100), f = pumpFill()
-    const key = `${hank.state}|${Math.round(hank.eta)}|${dm?.cost ?? -1}|${dm?.wrecked || dm?.dead}|${pct}|${journal.kits}|${journal.cans}|${journal.coins}|${hankBusy}`
+    const key = `${fh ? 'f' + fh.sid + (carBy ? 'c' : '') : ''}|${hank.state}|${Math.round(hank.eta)}|${dm?.cost ?? -1}|${dm?.wrecked || dm?.dead}|${pct}|${journal.kits}|${journal.cans}|${journal.coins}|${hankBusy}`
     if (key === hankTxt) return
     hankTxt = key
     const kb = !document.body.classList.contains('touch')
-    if (hank.state === 'coming') {
+    if (fh) {
+      const who = coop?.session.remotes.get(fh.sid)?.name ?? 'a friend'
+      hankWhat.textContent = hankBusy ? 'At work' : 'Here'
+      hankWhere.textContent = `${who} called him`
+      hankLine.textContent = carBy ? 'He\'ll sell to you too — your car mended or filled, paid from your own ◆.' : 'He\'ll sell to you too. Bring your car by him for a repair or a fill.'
+      const hurt = !!dm && !dm.whole && !dm.wrecked && !dm.dead, full = dm ? hankPrice(dm.cost) : 0, cost = Math.min(full, journal.coins)
+      hankBtns = [
+        ['Y', !carBy ? 'Repair · bring your car' : dm?.wrecked || dm?.dead ? 'Beyond him — call your own Hank' : !hurt ? 'Nothing to repair' : cost < full ? `Repair · ${cost} ◆ (all you have)` : `Repair · ${cost} ◆`, hankRepair, !carBy || !hurt || hankBusy],
+        ['7', !carBy ? 'Fill · bring your car' : pct >= 99 ? 'Full' : `Fill · ${f.cost} ◆`, hankFill, !carBy || pct >= 99 || hankBusy],
+        ['8', (journal.kits ?? 0) >= KIT.carry ? `Kits ${journal.kits}/${KIT.carry}` : `Kit · ${KIT.price} ◆`, hankKit, (journal.kits ?? 0) >= KIT.carry || hankBusy],
+        ['9', (journal.cans ?? 0) >= CAN.carry ? `Cans ${journal.cans}/${CAN.carry}` : `Can · ${CAN.price} ◆`, hankCanBuy, (journal.cans ?? 0) >= CAN.carry || hankBusy],
+        ['N', 'Not now', hankDone, hankBusy],
+      ]
+    } else if (hank.state === 'coming') {
       hankWhat.textContent = `${Math.max(1, Math.round(hank.eta))} s`
       hankWhere.textContent = 'On his way in the wrecker'
       hankLine.textContent = 'Wait by your car — he comes to it.'
@@ -4071,7 +4109,7 @@ async function boot() {
     }
     hankActs.replaceChildren(...hankBtns.map(([k, label, , off], i) => {
       const b = document.createElement('button')
-      if (i === 0) b.className = hank.state !== 'coming' ? 'yes' : 'wide'
+      if (i === 0) b.className = fh || hank.state !== 'coming' ? 'yes' : 'wide'
       b.innerHTML = (kb ? `<kbd>${k}</kbd>` : '') + label
       b.disabled = off
       return b
@@ -6047,7 +6085,9 @@ async function boot() {
       reset: () => hank.reset(),
       get card() { return hankCard.classList.contains('on') ? hankCard.innerText.replace(/\s+/g, ' ') : null },
       press: (k: string) => { const b = hankBtns.find((x) => x[0] === k); if (b && !b[3]) { b[2](); return true } return false },
-      get ghosts() { return [...hankGhosts.entries()].map(([sid, g]) => ({ sid, x: +g.x.toFixed(1), z: +g.z.toFixed(1), afoot: g.afoot, working: g.working, loaded: g.loaded, drawn: !!g.rc?.root.visible })) },
+      /** (a friend's Hank by us — whose: their sid) */
+      get friend() { const fh = friendHank(); return fh ? fh.sid : null },
+      get ghosts() { return [...hankGhosts.entries()].map(([sid, g]) => ({ sid, x: +g.x.toFixed(1), z: +g.z.toFixed(1), wx: +g.wx.toFixed(1), wz: +g.wz.toFixed(1), afoot: g.afoot, working: g.working, loaded: g.loaded, drawn: !!g.rc?.root.visible })) },
       garage: () => { const g = nearestGarage(car.pos.x, car.pos.z); return g ? { name: g.s.l.name, x: g.at.x, z: g.at.z, d: g.d } : null },
       /** (harnesses) straight into a garage — the one named, else the nearest — as its circle does: the pause menu has none
        *  since 2026-12-12 */
