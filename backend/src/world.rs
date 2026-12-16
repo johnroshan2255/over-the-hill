@@ -1866,6 +1866,10 @@ impl World {
                 }
                 self.garages.insert(sid, shop);
                 self.all(&Ev::Garage { shop, sid });
+                // (its car into the bay: whoever sat in it out, told to everyone — 2026-12-15, BUGS_1215 §7: the
+                //  passengers' games put them out on their own, the seats stayed taken here, and the driver's game drew
+                //  them still sat in the car it drove out)
+                self.unseat(sid);
                 Ok(())
             }
             ClientMsg::Fix { to } => {
@@ -2875,6 +2879,33 @@ mod tests {
         on_foot(&mut w, f, 2.0, 0.0);
         act(&mut w, b, ClientMsg::Seat { to: 0, seat: 0 }).unwrap();
         assert!(act(&mut w, f, ClientMsg::Seat { to: a, seat: 1 }).unwrap_err().contains("far"));
+    }
+
+    #[test]
+    fn a_garage_empties_the_car() {
+        // (BUGS_1215 §7) A drives with b and c in their car into a garage: both out, told to everyone — the driver's game
+        // never draws them sat in the car it drives out; their seats free again after
+        let mut w = world();
+        let (a, mut ra) = join(&mut w, "a");
+        let (b, _rb) = join(&mut w, "b");
+        let (c, mut rc) = join(&mut w, "c");
+        let car = Entity::new(0, 1, 0, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        w.handle(Cmd::Pose { sid: a, t: 0, ents: vec![car], at: Instant::now() });
+        on_foot(&mut w, b, 2.0, 0.0);
+        on_foot(&mut w, c, -2.0, 0.0);
+        act(&mut w, b, ClientMsg::Seat { to: a, seat: 1 }).unwrap();
+        act(&mut w, c, ClientMsg::Seat { to: a, seat: 2 }).unwrap();
+        let _ = (events(&mut ra), events(&mut rc));
+        act(&mut w, a, ClientMsg::Garage { shop: 410, going_in: true }).unwrap();
+        let got = events(&mut ra);
+        for p in [b, c] {
+            assert!(got.iter().any(|e| e["t"] == "seat" && e["sid"] == p && e["to"] == 0), "{p} out: {got:?}");
+        }
+        assert!(w.members.values().all(|m| m.seat.is_none()));
+        let _ = events(&mut rc);
+        // (a passenger's own word to leave, after: nothing more told)
+        act(&mut w, b, ClientMsg::Seat { to: 0, seat: 0 }).unwrap();
+        assert!(!events(&mut rc).iter().any(|e| e["t"] == "seat"));
     }
 
     #[test]
