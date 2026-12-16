@@ -48,14 +48,25 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
     only a driven arrival counts (`SoloRace` host `driving`); **a car that broke down (engine dead, tank dry) left the
     clock running** → "Race failed! Your car broke down" at once (`broken`, `stranded()`).
   - CO-OP RACE (4 players, Meera a passenger in Kiran's car): entered, the gate moved on at every checkpoint, the flag
-    last. FOUND, NOT FIXED YET: **a passenger is credited with every checkpoint** (the server counts a `KIND_SEAT`
-    pose) — she could ride to the tower's foot and beat the drivers up the ladder. The plan: in the race and the hill
-    climb a seat counts for nothing (as King already does), the convoy keeps passengers (its spec) — `events.rs`, a
-    `cargo test` for each.
-  - FOUND, being checked: the bot drove Lookout Peak's 998 m in 260–293 s against a 290 s limit, stuck 12–14 times —
-    the bot's driving or a road a car sticks on (the `course` part's shots say which).
-  - Not run yet: climb (a plane over the summit), king (a passenger, pushing), hide, convoy, drop (accepted on foot /
-    as a passenger).
+    last. FIXED (2026-12-16, evening, on the Windows laptop): **a passenger was credited with every checkpoint**
+    (the server counted a `KIND_SEAT` pose) — now the race's checkpoints, the climb's height, the drop race's boxes and
+    King's ring count only YOUR OWN WAY: driving or on foot, never sat in another's car nor in the plane
+    (`events.rs by_own_way`; the plane over King's ring or a summit no longer holds it / ends it); the convoy keeps
+    passengers (its spec). Tests: `a_passenger_or_a_plane_passes_no_checkpoint`, `…_climbs_nothing`,
+    `a_passenger_rides_through_no_box`, King's with a plane overhead. A passenger is told at GO ("You're a passenger —
+    only your own driving counts" — `Events.ts notOwnWay`). In eventplay: Meera rode the race, 0 checkpoints, not placed.
+  - FIXED: **a passenger could never take a drop race's offer** — Y went to "may I drive?" (§3's swap, registered first);
+    now an offer card up takes Y / N first, and a passenger in a CAR accepting is brought to the grid in their own car as
+    one on foot is (out of the seat, told) — eventplay drop: all four accepted, all four on their slots. Aboard a plane: no.
+  - The Lookout Peak course: the bot, not the road — driven alone 223 s of 290 (7 resets); the shots show it off a narrow
+    switchback onto the rock beside it (cutting the hairpins).
+  - OPEN (a decision): a called event's start can be 2+ km from the room (the nearest course of that kind — a climb at
+    2.2 km, King 2.3 km) with a 60 s call: nobody gets there, it's called off. Lengthen the call by the distance, or only
+    call kinds with a course within ~1 km?
+  - eventplay.mjs on Windows: Chrome / ANGLE by platform; the stuck logger's `bd` out of its closure; everyone back at the
+    wheel before each call; cars set down 150 m of road from a far start; a longer take-off. Four game tabs on this laptop
+    drive slower than the clock — the bots' race / hide / convoy runs time out here (resets skip boxes), not a game fault.
+  - Checked after: `cargo test` (all), `npm test`, coopborrow 83 / 83, racegate 5 / 5, coopsession 32 / 32.
 
 ## 000000000000000000000000000 · REPAIR AND PETROL WITH THEIR CHOICES; HANK'S CAP; THE HIRED PILOT (2026-12-15, afternoon, on the Mac — committed 88d2124, pushed, ON THE BOX: the server by the pipeline first, then the client `index-y6G6b8NE.js`, the one before as `web.old`; `prodcheck.mjs` against the box clean)
 

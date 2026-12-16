@@ -2341,6 +2341,9 @@ async function boot() {
   }
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement)?.tagName === 'INPUT') return
+    // (an event's offer card up: its Y / N first — a passenger's Y went to "may I drive?" and a race offer could never
+    // be taken from a seat (2026-12-16, eventplay.mjs); the swap's own buttons still take a click, Y asks again after)
+    if (coopEvents?.offering) return
     if (asked && !pause && !passenger && (e.code === 'KeyY' || e.code === 'KeyN')) { e.stopImmediatePropagation(); e.preventDefault(); if (e.code === 'KeyY') letDrive(); else sayNo(); return }
     if (e.code === 'KeyY' && passenger?.phase === 'seated' && passenger.to !== PILOT_SID && passenger.hostId !== 'kestrel' && !pause) { e.stopImmediatePropagation(); askToDrive() }
   }, true)
@@ -5750,10 +5753,22 @@ async function boot() {
           guide.set({ world: world.id, x: t.x, z: t.z, name: t.name }, ride.pos)
           eventWp = guide.waypoint
         },
-        canRace: () => (passenger ? "You're riding with someone — get out to race" : climb ? 'Off the ladder first' : !car.sim ? 'Your car is on its way' : null),
+        // (a passenger in a CAR accepts as anyone does — brought to the grid in their own car, as one on foot is: GTA's
+        // way, 2026-12-16, eventplay.mjs; aboard a plane, no)
+        canRace: () => (passenger && (pilotAboard() || passengerHost()?.id === 'kestrel') ? "You're aboard a plane — land first to race" : climb ? 'Off the ladder first' : !car.sim ? 'Your car is on its way' : null),
+        notOwnWay: () => (passenger ? "You're a passenger — only your own driving counts" : flying ? 'Flying counts for nothing — drive it or go on foot' : null),
         toGrid: (x, z, h) => {
-          if (passenger || climb || !car.sim) { toast('You weren\'t in your car — the race goes on without you', 3500); return }
+          if ((passenger && (pilotAboard() || passengerHost()?.id === 'kestrel')) || climb || !car.sim) { toast('You weren\'t in your car — the race goes on without you', 3500); return }
           void fadeAround(() => {
+            // (sat in another's car: out of the seat at once — the server told, so their game stops drawing us in it)
+            const p = passenger
+            if (p) {
+              coop?.session.seat(0, 0).catch(() => {})
+              p.move?.cancel()
+              passenger = null; exitWanted = false
+              hero.unseat()
+              onFoot = true
+            }
             cut = null
             if (riding) { two.park(); riding = false }
             if (onFoot) { hero.hide(); onFoot = false }

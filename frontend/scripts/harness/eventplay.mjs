@@ -20,7 +20,8 @@ const PORT = process.env.PORT || 5200, BASE = `http://localhost:${PORT}`
 const SERVER = process.env.SERVER || '../backend/target/release/overhill-server'
 const SPORT = process.env.SPORT || 5280
 const PARTS = (process.env.PARTS || 'race,climb,king,hide,convoy,drop,solo').split(',')
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const CHROME = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+const ANGLE = process.platform === 'win32' ? 'd3d11' : 'metal'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ok = true
 const check = (c, what) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); if (!c) ok = false; return c }
@@ -44,7 +45,7 @@ const api = async (method, p, body, token) => {
 // ---- the browsers
 const errs = [], browsers = []
 const launch = async () => {
-  const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', protocolTimeout: 900000, args: ['--use-angle=metal', '--ignore-gpu-blocklist', '--window-size=960,540', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], defaultViewport: { width: 960, height: 540 } })
+  const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', protocolTimeout: 900000, args: [`--use-angle=${ANGLE}`, '--ignore-gpu-blocklist', '--window-size=960,540', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], defaultViewport: { width: 960, height: 540 } })
   browsers.push(b)
   return b
 }
@@ -125,7 +126,7 @@ const DRIVER = () => {
       const pts = []
       for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]])
       const car = o.car
-      let idx = 0, bestIdx = 0, bestT = performance.now(), back = 0, backSteer = 0, tries = 0, resets = 0, stopping = false
+      let idx = 0, offSq = 0, bestIdx = 0, bestT = performance.now(), back = 0, backSteer = 0, tries = 0, resets = 0, stopping = false
       const stuck = []
       const T0 = performance.now()
       return new Promise((res) => {
@@ -133,7 +134,7 @@ const DRIVER = () => {
           const t = sim.body.translation()
           let bi = idx, bd = 1e18
           for (let i = Math.max(0, idx - 5); i < Math.min(pts.length, idx + 60); i++) { const d = (pts[i][0] - t.x) ** 2 + (pts[i][1] - t.z) ** 2; if (d < bd) { bd = d; bi = i } }
-          idx = bi
+          idx = bi; offSq = bd
           const c = sim.controls
           c.boost = false; c.footBrake = 0; c.lift = 0; c.parked = false; c.handbrake = false
           const v = Math.abs(sim.speed), end = pts[pts.length - 1]
@@ -166,7 +167,7 @@ const DRIVER = () => {
             if (tries < 2) { tries++; back = 1.6; backSteer = (tries % 2 ? 1 : -1); bestT = now }
             else {
               { const sim = car.sim, g = o.world.map, hx = -Math.sin(sim.heading), hz = -Math.cos(sim.heading), slope = (g.height(t.x + hx * 4, t.z + hz * 4) - g.height(t.x - hx * 4, t.z - hz * 4)) / 8
-                stuck.push([Math.round(t.x), Math.round(t.z)]); window.__drv.log.push({ at: [Math.round(t.x), Math.round(t.z)], slope: +slope.toFixed(2), kmh: +(car.speedKmh ?? 0).toFixed(1), gear: sim.gear, ctl: { ...sim.controls }, water: g.waterAt?.(t.x, t.z) ?? null, off: Math.round(Math.sqrt(bd)) })
+                stuck.push([Math.round(t.x), Math.round(t.z)]); window.__drv.log.push({ at: [Math.round(t.x), Math.round(t.z)], slope: +slope.toFixed(2), kmh: +(car.speedKmh ?? 0).toFixed(1), gear: sim.gear, ctl: { ...sim.controls }, water: g.waterAt?.(t.x, t.z) ?? null, off: Math.round(Math.sqrt(offSq)) })
                 window.__drv.onStuck?.() }
               const j = Math.min(pts.length - 2, bestIdx + 12), q = pts[Math.min(pts.length - 1, j + 3)]
               car.placeAt(pts[j][0], pts[j][1], Math.atan2(-(q[0] - pts[j][0]), -(q[1] - pts[j][1])))
@@ -224,7 +225,7 @@ const PLANE = () => {
       const pl = o.plane
       pl.sim.ctl.flaps = 2
       pl.pilot = (s) => { const c = s.ctl, kt = s.airspeed / 0.5144; c.throttle = 1; c.pitch = s.grounded ? (kt > 52 ? 0.35 : 0) : Math.max(-0.5, Math.min(0.6, (0.1 - Math.asin(s.v.y / Math.max(1, s.speed))) * 3)); c.roll = -s.bank * 2; if (!s.grounded) s.ctl.flaps = 0 }
-      for (let i = 0; i < 160; i++) { await new Promise((r) => setTimeout(r, 250)); const s = pl.sim; if (s.p.y - o.world.map.height(s.p.x, s.p.z) > 40) return true }
+      for (let i = 0; i < 400; i++) { await new Promise((r) => setTimeout(r, 250)); const s = pl.sim; if (s.p.y - o.world.map.height(s.p.x, s.p.z) > 40) return true }   // (100 s: a slow machine's take-off)
       return false
     },
     /** carried there: the plane's place set each frame along the line at `agl` m over the ground, then circled */
@@ -272,6 +273,19 @@ async function callAndEnter(kind, drivers, speed = 18) {
   const [sx, sz] = course.start
   const far = await Promise.all(drivers.map(async (p) => { const c = await carOf(p); return Math.round(Math.hypot(c.x - sx, c.z - sz)) }))
   note(`${course.name}: its start ${far.join(' / ')} m from ${drivers.map((p) => N[P.indexOf(p)]).join(' / ')} — the call gives 60 s`)
+  // (at the wheel, each — a part before may have left them on a tower's deck; and a start further than a minute's drive
+  // (the room's nearest course can be 2 km off; four game tabs on one laptop drive slower than the clock): set down NEAR — 150 m of road short of it, as a player who was about —
+  // so the part plays the event, not the drive; noted)
+  for (const p of drivers) { const s = await stand(p); if (s.foot || s.pas) await intoOwn(p) }
+  for (const [i, p] of drivers.entries()) {
+    if (far[i] <= 250) continue
+    const pts = await routeVia(p, [[sx, sz]])
+    const n = pts.length / 2, j = Math.max(0, n - 1 - 75), k = Math.min(n - 1, j + 3)
+    const [x, z, qx, qz] = [pts[j * 2], pts[j * 2 + 1], pts[k * 2], pts[k * 2 + 1]]
+    await p.evaluate((x, z, h) => { const o = window.__oth; o.car.physics.follow(x, z); o.car.placeAt(x, z, h) }, x + i * 0.5, z, Math.atan2(-(qx - x), -(qz - z)))
+    await sleep(600)
+    note(`${N[P.indexOf(p)]} set down ${Math.round(Math.hypot(x - sx, z - sz))} m from the start (by road ~150 m)`)
+  }
   // into the ring by road, each a slot of its own round its middle (a ring 14 m across its radius)
   const t0 = Date.now()
   const runs = await Promise.all(drivers.map((p, i) => driveVia(p, [[sx + Math.cos(i * 1.6) * 6, sz + Math.sin(i * 1.6) * 6]], speed, 4, 75)))
@@ -315,6 +329,9 @@ if (PARTS.includes('race')) {
       // up the ladder, as each arrives: out, to the ladder's foot, F
       const climb = async (p) => {
         await out(p)
+        // (the race gone before the ladder: say why — the toasts, the result — rather than throw)
+        const gone = await p.evaluate(() => { const o = window.__oth; return o.events.state ? null : { toasts: window.__toasts.slice(-6), result: o.events.lastResult?.map((r) => `${r.place || '–'} ${r.name} ${r.score.toFixed(2)}`) ?? null } })
+        if (gone) { check(false, `${N[P.indexOf(p)]}: the race still on at the ladder (gone — toasts ${JSON.stringify(gone.toasts)}, result ${JSON.stringify(gone.result)})`); return }
         await p.evaluate(() => { const o = window.__oth, e = o.events.state, l = o.world.places.find((q) => Math.abs(q.x - e.target.x) < 1 && Math.abs(q.z - e.target.z) < 1) ?? o.world.places.reduce((b, q) => (Math.hypot(q.x - o.hero.pos.x, q.z - o.hero.pos.z) < Math.hypot(b.x - o.hero.pos.x, b.z - o.hero.pos.z) ? q : b)), z = 2.65 + 0.3 + 0.45 + 0.5; o.hero.appear(l.x + z * Math.sin(l.rot), l.z + z * Math.cos(l.rot), l.rot) })
         await sleep(700)
         await p.evaluate(() => window.__oth.foot())

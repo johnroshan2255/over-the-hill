@@ -42,7 +42,8 @@ within 60 m of the finish.
   within **the road's half-width + 4 m** (6.8 m) of its centre, or crossing its line between two poses within that
   much of its middle. That is wide enough for a car sliding through on the gravel, too narrow to skip one off the
   road. They are taken **in order**: a box missed stays the next until it is passed. The GPS's line and the mark turn
-  back to it, and the card says so.
+  back to it, and the card says so. **Your own way only** (2026-12-16): driving or on foot — riding through a box as
+  a passenger in another's car, or flying through it, passes nothing (`events.rs by_own_way`).
 - **Passed.** The gate flashes and goes, a short chime, and the card counts `box n / m`.
 
 ## The places, the courses
@@ -79,7 +80,7 @@ start is a short fade), never the course it ran last.
 | phase | how long | what happens |
 |---|---|---|
 | `call` — the OFFER | 20 s (`offerTicks`) | The card for everyone with CO-OP EVENTS on. **Y** or a tap accepts (the `enter` intent: no ring), **N** or ✕ declines (only the game knows: the card goes). The card shows who has accepted, n / 10. Everyone in the room accepted: it goes 3 s later. |
-| `count` — to the grid | 3 s + 5 s | Each accepter's car is **put on its slot**: your place in the event's list of entrants. Behind a fade, the car keeps its damage and paint. A player on foot or on the bike is put in the car, and what was hitched is left. 3 s to settle (`gatherTicks`), then 5 … 1 with the car held on its brakes (`car.held`, as the other events' count). |
+| `count` — to the grid | 3 s + 5 s | Each accepter's car is **put on its slot**: your place in the event's list of entrants. Behind a fade, the car keeps its damage and paint. A player on foot or on the bike is put in the car, and what was hitched is left; since 2026-12-16 A PASSENGER in another's car too (Y accepts from a seat — the offer's Y before "may I drive?" — out of the seat at once, told to the car's driver; aboard a plane, no: "land first"). 3 s to settle (`gatherTicks`), then 5 … 1 with the car held on its brakes (`car.held`, as the other events' count). |
 | `run` | the course's limit | Through the boxes in order. The standings are told once a second (`standing`: boxes passed, and how near the next). |
 | `done` | 10 s | The result card: the places, the times, the pay. |
 

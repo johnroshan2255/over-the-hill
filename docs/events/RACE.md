@@ -19,6 +19,9 @@ as the drop race's) **+ 90 s** — the ladder's 30 s and a minute: 2:49 for 700 
 - **Checkpoints**: one every ~170 m of road, each a ring **22 m** in radius (the road is 5.6 m wide: nobody misses one
   by cutting a corner, nobody skips one by leaving the road — they are taken IN ORDER). Your game shows the next one:
   a ring on the ground, its bearing and distance on the card, the GPS's line to it.
+- **Your own way only** (2026-12-16 — `eventplay.mjs` found a passenger credited with every checkpoint): a checkpoint is
+  passed driving or on foot; sat in someone else's car, or flying the plane, passes none and brings you no nearer the
+  next — out of the car, your own way counts again from where you are (`events.rs by_own_way`).
 - **The tower's foot** is the last checkpoint: within **12 m** of the tower. Then the ladder (F, as any tower's).
 - **Finished**: on foot or on the ladder within **9 m** of the tower and **11 m** above its base — the deck.
 - **The standings**: who has finished (by when), then who has passed the most checkpoints, then who is nearest the

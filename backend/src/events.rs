@@ -442,6 +442,15 @@ pub struct Player {
     pub p: [f32; 3],
 }
 
+/// Getting there BY THEMSELVES (2026-12-16 — `eventplay.mjs` found a passenger credited with every checkpoint of a race):
+/// driving, on foot, on a ladder — not sat in someone else's car (`KIND_SEAT`) and not in the air in a plane, which
+/// passes a checkpoint without the road and stands over a summit without climbing it. The race's checkpoints and the
+/// climb's height and the drop race's boxes count only these, and King's ring (a vehicle in it — so not on foot either);
+/// the convoy keeps its passengers (CONVOY.md).
+pub fn by_own_way(kind: u8) -> bool {
+    kind != proto::KIND_SEAT && kind != proto::KIND_PLANE
+}
+
 /// An entrant's standing: 0 in it, 1 finished (a race), 2 out (they left).
 pub const IN: u8 = 0;
 pub const FINISHED: u8 = 1;
@@ -826,7 +835,9 @@ impl Events {
                         let (k, c) = (&s.kinds.race, &s.courses.race[r.course]);
                         let mut first = false;
                         for e in r.entrants.iter_mut().filter(|e| e.state == IN) {
-                            let Some(p) = at(e.sid) else { continue };
+                            // (a passenger's or a plane's way counts for nothing — no checkpoint, no nearer the next:
+                            // their standing waits where their own way left it — `by_own_way`)
+                            let Some(p) = at(e.sid).filter(|p| by_own_way(p.kind)) else { continue };
                             // the checkpoints in order (the last: the tower's foot), then the deck
                             while e.cp < c.points.len() {
                                 let (pt, last) = (c.points[e.cp], e.cp + 1 == c.points.len());
@@ -865,6 +876,12 @@ impl Events {
                         let mut first = false;
                         for e in r.entrants.iter_mut().filter(|e| e.state == IN) {
                             let Some(p) = at(e.sid) else { continue };
+                            // (a passenger's or a plane's way through a box counts for nothing — `by_own_way`; the line
+                            // from where their own way starts again)
+                            if !by_own_way(p.kind) {
+                                e.prev = None;
+                                continue;
+                            }
                             let now = [p.p[0], p.p[2]];
                             let was = e.prev.unwrap_or(now);
                             e.prev = Some(now);
@@ -926,7 +943,8 @@ impl Events {
                         let (k, c) = (&s.kinds.climb, &s.courses.climb[r.course]);
                         for e in r.entrants.iter_mut().filter(|e| e.state == IN) {
                             let Some(p) = at(e.sid) else { continue };
-                            if flat(p.p, c.peak[0], c.peak[1]) > k.bounds {
+                            // (a passenger's height, a plane's over the summit: nobody's climb — `by_own_way`)
+                            if !by_own_way(p.kind) || flat(p.p, c.peak[0], c.peak[1]) > k.bounds {
                                 continue;
                             }
                             // (the ground under them — a car in the air is no higher than the land, + a little)
@@ -944,12 +962,13 @@ impl Events {
                     }
                     Kind::King => {
                         let (k, c) = (&s.kinds.king, &s.courses.king[r.course]);
-                        // (in the ring, in a vehicle: on foot, on a ladder or a passenger neither holds nor contests it)
+                        // (in the ring, in a vehicle: on foot, on a ladder, a passenger or the plane overhead neither holds
+                        // nor contests it — `by_own_way`)
                         let inside: Vec<u32> = r
                             .entrants
                             .iter()
                             .filter(|e| e.state == IN)
-                            .filter(|e| at(e.sid).is_some_and(|p| !proto::afoot(p.kind) && p.kind != proto::KIND_SEAT && flat(p.p, c.top[0], c.top[1]) <= k.ring_radius))
+                            .filter(|e| at(e.sid).is_some_and(|p| !proto::afoot(p.kind) && by_own_way(p.kind) && flat(p.p, c.top[0], c.top[1]) <= k.ring_radius))
                             .map(|e| e.sid)
                             .collect();
                         if let [king] = inside[..]
@@ -1438,6 +1457,55 @@ mod tests {
     }
 
     #[test]
+    fn a_passenger_or_a_plane_passes_no_checkpoint() {
+        // (2026-12-16 — eventplay.mjs: Meera, a passenger in Kiran's car, was credited with every checkpoint and could
+        // have climbed the ladder first)
+        let s = specs();
+        let (mut ev, mut tick) = started(Kind::Race, &[1, 2, 3]);
+        let c = &s.courses.race[ev.now.as_ref().unwrap().course];
+        let as_ = |sid: u32, kind: u8, x: f32, z: f32| Player { sid, kind, p: [x, 30.0, z] };
+        // 1 drives the road; 2 sits in 1's car all the way; 3 flies the plane over every checkpoint
+        for p in &c.points {
+            tick += 1;
+            ev.step(tick, &[car(1, p[0], p[1]), as_(2, proto::KIND_SEAT, p[0], p[1]), as_(3, proto::KIND_PLANE, p[0], p[1])], 3, FLAT);
+        }
+        let cp = |ev: &Events, sid: u32| ev.now.as_ref().unwrap().entrants.iter().find(|e| e.sid == sid).map(|e| (e.cp, e.score)).unwrap();
+        assert_eq!(cp(&ev, 1).0, c.points.len(), "the driver passed them all");
+        assert_eq!(cp(&ev, 2), (0, 0.0), "the passenger none, and no nearer the first");
+        assert_eq!(cp(&ev, 3), (0, 0.0), "nor the plane");
+        // both out at the tower's foot and up the ladder: not finished — the road wasn't theirs
+        tick += 1;
+        let deck = |sid: u32| Player { sid, kind: proto::KIND_FOOT, p: [c.tower.x + 2.0, c.tower.y + 13.6, c.tower.z] };
+        ev.step(tick, &[deck(2), deck(3)], 3, FLAT);
+        assert!(ev.now.as_ref().unwrap().entrants.iter().all(|e| e.state == IN), "nobody finished by riding");
+        // the passenger gets out and runs back to the road: from there it counts — the first checkpoint on foot
+        tick += 1;
+        ev.step(tick, &[Player { sid: 2, kind: proto::KIND_FOOT, p: [c.points[0][0], 0.0, c.points[0][1]] }], 3, FLAT);
+        assert_eq!(cp(&ev, 2).0, 1, "on their own feet it's theirs");
+    }
+
+    #[test]
+    fn a_passenger_or_a_plane_climbs_nothing() {
+        let s = specs();
+        let (mut ev, mut tick) = started(Kind::Climb, &[1, 2, 3]);
+        let c = &s.courses.climb[ev.now.as_ref().unwrap().course];
+        let (sx, sz, px, pz) = (c.start[0], c.start[1], c.peak[0], c.peak[1]);
+        let far = (px - sx).hypot(pz - sz);
+        let hill = move |x: f32, z: f32| c.base + ((far - (x - px).hypot(z - pz)).max(0.0)) * 0.4;
+        let at = |f: f32, sid: u32, kind: u8| {
+            let (x, z) = (sx + (px - sx) * f, sz + (pz - sz) * f);
+            Player { sid, kind, p: [x, hill(x, z) + 1.0, z] }
+        };
+        // 1 drives 30 % of the way; 2 rides in 1's car; 3 flies over the summit itself
+        tick += 1;
+        let told = ev.step(tick, &[at(0.3, 1, 1), at(0.3, 2, proto::KIND_SEAT), at(1.0, 3, proto::KIND_PLANE)], 3, &hill);
+        assert!(!told.iter().any(|t| matches!(t, Tell::Result(..))), "a plane over the summit doesn't end it");
+        let sc = |sid: u32| ev.now.as_ref().unwrap().entrants.iter().find(|e| e.sid == sid).unwrap().score;
+        assert!(sc(1) > 10.0, "the driver climbed: {}", sc(1));
+        assert_eq!((sc(2), sc(3)), (0.0, 0.0), "the passenger and the plane climbed nothing");
+    }
+
+    #[test]
     fn the_highest_ground_wins_a_climb() {
         let s = specs();
         let (mut ev, mut tick) = started(Kind::Climb, &[1, 2]);
@@ -1480,8 +1548,8 @@ mod tests {
                 car(1, tx, tz),
                 // 2 comes into the ring for the second minute (contested: nobody's time runs), then leaves it
                 if (1200..2400).contains(&since) { car(2, tx + 5.0, tz) } else { car(2, tx + 60.0, tz) },
-                // 3 stands in it on foot the whole time: neither king nor contesting
-                Player { sid: 3, kind: proto::KIND_FOOT, p: [tx - 3.0, 0.0, tz] },
+                // 3 stands in it on foot for two minutes, then flies the plane over it: neither king nor contesting
+                if since < 2400 { Player { sid: 3, kind: proto::KIND_FOOT, p: [tx - 3.0, 0.0, tz] } } else { Player { sid: 3, kind: proto::KIND_PLANE, p: [tx, 60.0, tz] } },
             ];
             if let Some(Tell::Result(_, rows)) = ev.step(tick, &players, 3, FLAT).into_iter().find(|t| matches!(t, Tell::Result(..))) {
                 break rows;
@@ -1645,6 +1713,42 @@ mod tests {
             assert_eq!(ev.now.as_ref().unwrap().course, hill, "seed {seed}: the room's own hill");
         }
         // (away from every start — one of the nearest few: a_turn_event_runs_near_the_room)
+    }
+
+    #[test]
+    fn a_passenger_rides_through_no_box() {
+        let s = specs();
+        let mut ev = Events::new(false, 11);
+        ev.call(0, Some(Kind::Drop), Some([-400.0, -200.0])).unwrap();
+        let (id, ci) = (ev.now.as_ref().unwrap().id, ev.now.as_ref().unwrap().course);
+        let c = &s.courses.drop[ci];
+        let g = by_box(&c.line, -20.0, 0.0);
+        for sid in [1, 2] {
+            ev.enter(id, sid, &format!("p{sid}"), &format!("P{sid}"), Some([g[0], 0.0, g[1]])).unwrap();
+        }
+        let mut tick = 0;
+        while ev.now.as_ref().unwrap().phase != Phase::Run {
+            tick += 1;
+            ev.step(tick, &[car(1, g[0], g[1]), car(2, g[0], g[1])], 2, FLAT);
+        }
+        // 1 drives through every box; 2 sits in 1's car beside them
+        let passed = |kind: u8, ev: &mut Events, tick: &mut u32| {
+            for b in &c.boxes {
+                for off in [-12.0, 12.0] {
+                    *tick += 1;
+                    let q = by_box(b, off, 1.0);
+                    ev.step(*tick, &[car(1, q[0], q[1]), Player { sid: 2, kind, p: [q[0], 0.0, q[1]] }], 2, FLAT);
+                    if ev.now.as_ref().is_none_or(|r| r.phase != Phase::Run) {
+                        return;
+                    }
+                }
+            }
+        };
+        passed(proto::KIND_SEAT, &mut ev, &mut tick);
+        let r = ev.now.as_ref().unwrap();
+        let of = |sid: u32| r.entrants.iter().find(|e| e.sid == sid).unwrap();
+        assert_eq!(of(1).state, FINISHED, "the driver through them all");
+        assert_eq!((of(2).state, of(2).cp), (IN, 0), "the passenger through none");
     }
 
     #[test]

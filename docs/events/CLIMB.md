@@ -15,7 +15,8 @@ straight line up is never the fastest: the event is reading the hill.
   height map: a summit 120 m or more over the land 500 m around it), the **start** a road point 350–600 m off and
   60 m or more below.
 - **What counts**: the height of the GROUND under you (the server's own height map — a car in the air, a walker on a
-  roof count as the ground below them, + 2.5 m at most), above the start ring's; only within **700 m** of the peak.
+  roof count as the ground below them, + 2.5 m at most), above the start ring's; only within **700 m** of the peak; and only YOUR OWN climb (2026-12-16) — a passenger in someone else's car, or the
+  plane over the summit, gains nothing and ends nothing (`events.rs by_own_way`).
 - **The standings**: each climber's best so far, in metres over the start.
 - **It ends** at **the course's limit** — or when someone stands on the summit (within 15 m of it, flat). The limit
   (2026-12-09 — the user: "make sure the other events act according to the countdown"; it was 2 minutes for every

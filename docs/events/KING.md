@@ -20,7 +20,8 @@ it is long enough for the hill to change hands a dozen times.
   within `rules.here` (200 m) of the room is the one played (`docs/EVENTS.md`). `events.mjs` adds it after the found
   knolls; `scripts/harness/coophill.mjs` plays it.
 - **The ring**: **12 m** in radius on the top.
-- **King**: the one player in the ring IN A VEHICLE (on foot, or a passenger, doesn't count — and doesn't contest).
+- **King**: the one player in the ring IN A VEHICLE (on foot, or a passenger, doesn't count — and doesn't contest; nor,
+  since 2026-12-16, the plane flown over it — `events.rs by_own_way`).
   Alone: your time runs. Two or more: nobody's does ("contested").
 - **The standings**: each player's seconds as king.
 - **It ends** at **3 minutes** (3 600 ticks).

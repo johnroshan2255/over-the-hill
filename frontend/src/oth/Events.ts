@@ -79,6 +79,9 @@ export interface EventHost {
   toGrid(x: number, z: number, heading: number): void
   /** (a drop race) why we can't race now (a passenger in someone's car …) — null: we can */
   canRace(): string | null
+  /** (a race, a climb, King) why what we do now scores nothing — a passenger in someone's car, the plane — null: it
+   *  counts (the server's `by_own_way`, 2026-12-16) */
+  notOwnWay?(): string | null
   /** the GPS's line: a drop race's next box; an accepted event's start ring (null: given back) */
   gps(t: { x: number; z: number; name: string } | null): void
   /** the player whose arrow is off the maps and whose name shows only close (the hider, when we seek) — 0: nobody */
@@ -294,6 +297,8 @@ export class CoopEvents {
       // waits in silence
       if (e.kind === 'hide') { if (e.hider === me) this.h.say('gogogo') } else this.h.say('go')
       if (e.kind === 'hide') this.h.toast(e.hider === this.h.session.me.sid ? 'You hide — get away, out of sight' : `${this.name(e.hider)} hides — wait for the count`, 4200)
+      // (riding along, or in the plane: said once at GO — the server counts only your own way)
+      else if (e.kind === 'race' || e.kind === 'climb' || e.kind === 'king') { const why = this.h.notOwnWay?.(); if (why) this.h.toast(why, 4500) }
     }
     this.hudT = 0
   }
