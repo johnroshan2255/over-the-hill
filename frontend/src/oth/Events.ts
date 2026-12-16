@@ -77,6 +77,10 @@ export interface EventHost {
   /** (a drop race) our car put on the start grid at (x, z) facing `heading` — behind a fade; out of the bike, off
    *  our feet into it */
   toGrid(x: number, z: number, heading: number): void
+  /** (any other event, accepted — 2026-12-16, the user: "when each accepts then must teleport to that place … not
+   *  collide / overlap") our car set down IN THE START RING at (x, z) (its middle), facing `heading` — on a free place
+   *  of our own (freeSpot.ts); null: done, else why not (we drive there then) */
+  toStart?(x: number, z: number, heading: number, r: number, slack: number): string | null
   /** (a drop race) why we can't race now (a passenger in someone's car …) — null: we can */
   canRace(): string | null
   /** (a race, a climb, King) why what we do now scores nothing — a passenger in someone's car, the plane — null: it
@@ -214,7 +218,10 @@ export class CoopEvents {
     if (c.kind !== 'drop') {
       this.accepted = c.id; this.hudT = 0
       this.h.chime()
-      this.h.toast(this.near(c) <= R.startRadius ? "You're at the start — stay in the ring" : 'Drive into the ring to join — it\'s on the GPS', 3200)
+      if (this.near(c) <= R.startRadius) { this.h.toast("You're at the start — stay in the ring", 3200); return }
+      // (TELEPORTED to the start — the ring entered once we stand in it, as ever: `enter` asked from there)
+      const s = this.start(c), no = this.h.toStart?.(s[0], s[1], this.startHeading(c), R.startRadius - 2.5, R.startRadius + R.enterSlack - 2) ?? 'none'
+      if (no) this.h.toast(no === 'none' ? 'Drive into the ring to join — it\'s on the GPS' : `${no} — drive into the ring to join (on the GPS)`, 3600)
       return
     }
     this.h.session.ask({ t: 'enter', event: c.id }).then(() => this.h.chime(), (e: unknown) => this.h.toast(e instanceof Error ? e.message : 'Not now', 3000))
@@ -377,6 +384,12 @@ export class CoopEvents {
   }
   private courseName(): string { const c = this.cur; return c ? (c.kind === 'drop' ? C.drop[c.course]?.to : (C[c.kind] as { name: string }[])[c.course]?.name) ?? '' : '' }
   private start(c: Cur): [number, number] { return (C[c.kind] as { start: number[] }[])[c.course].start as [number, number] }
+  /** the way to face at the start: along the course — at its first point (a race's gate, a convoy's waypoint) — else north */
+  private startHeading(c: Cur): number {
+    const s = this.start(c), pts = (C[c.kind] as { points?: number[][] }[])[c.course].points ?? []
+    const p = pts.find((q) => Math.hypot(q[0] - s[0], q[1] - s[1]) > 5)
+    return p ? Math.atan2(-(p[0] - s[0]), -(p[1] - s[1])) : 0
+  }
   private near(c: Cur): number { const p = this.h.pos(), s = this.start(c); return Math.hypot(p.x - s[0], p.z - s[1]) }
   private myScore(): number { return this.stand.find((r) => r.sid === this.h.session.me.sid)?.score ?? 0 }
 
@@ -500,7 +513,7 @@ export class CoopEvents {
       while (this.wp < pts.length && Math.hypot(p.x - pts[this.wp][0], p.z - pts[this.wp][1]) <= K.convoy.waypointRadius) { this.wp++; if (this.wp < pts.length) this.h.tick(); else this.h.chime() }
     }
     // "I'm in": said while we stand in the start ring, till the server lists us (asked again every 1.5 s: a pose late)
-    if (c.phase === 'call' && c.kind !== 'drop' && !mine && (this.enterT -= dt) <= 0 && this.near(c) <= R.startRadius) {
+    if (c.phase === 'call' && c.kind !== 'drop' && !mine && (this.enterT -= dt) <= 0 && this.near(c) <= R.startRadius + R.enterSlack - 1) {
       this.enterT = 1.5
       this.h.session.ask({ t: 'enter', event: c.id }).catch(() => {})
     }

@@ -784,6 +784,21 @@ async function boot() {
   }
   /** how far a place's car stands clear of every rock, wall, trunk and prop (m) */
   const SPOT_ROOM = 0.6
+  /** EVERY TELEPORT BY THE ONE SEARCH (2026-12-16 — the user: "when each accepts [an event] they must teleport to that
+   *  place, with our algorithm to not collide / overlap; all teleports should work like that"): where our car goes near
+   *  (x, z) — the event's ring, a tower, beside us on foot — one of OUR OWN standing places (freeSpot.ts: by the room's
+   *  `bay`, so two players sent to one place at once are never given one spot), dry, gentle, clear of trees, rocks,
+   *  walls and everyone seen; within `reach` first, then out to 90 and 250 m. `exact`: a place already ours alone (a
+   *  drop race's grid slot) taken as it is if it's free — box to box 1 m from everyone, nothing solid in it. */
+  const teleportSpot = (x: number, z: number, heading: number, o: { reach?: number; min?: number; others?: Foot[]; exact?: boolean } = {}): Spot | null => {
+    if (o.exact) {
+      const half = car.half, me: Foot = { x, z, r: Math.hypot(half.x, half.z), h: heading, hx: half.x, hz: half.z }
+      const seen = o.others ?? (coop && !coop.session.closed ? coop.remotes.occupied() : [])
+      physics.follow(x, z)
+      if (map.waterAt(x, z) === null && seen.every((f) => footGap(me, f) >= 1) && physics.columnFree(x, z, heading, half.x + SPOT_ROOM, half.z + SPOT_ROOM)) return { x, z, heading, d: 0, steep: false, road: false }
+    }
+    return (o.reach !== undefined ? freeSpotFor(x, z, heading, o.min ?? 0, undefined, o.others, o.reach) : null) ?? freeSpotFor(x, z, heading, o.min ?? 0, undefined, o.others)
+  }
   /** (co-op) our car put on the free place found, the camera with it; the spread's look a moment later */
   const setDown = (s: Spot) => {
     car.placeAt(s.x, s.z, s.heading)
@@ -3717,6 +3732,8 @@ async function boot() {
     if (plane.root.visible) others.push({ x: plane.root.position.x, z: plane.root.position.z, r: 7 })
     if (moto.root.visible) others.push({ x: moto.root.position.x, z: moto.root.position.z, r: 1.3 })
     if (trailer?.model.root.visible && !trailer.hitched) others.push({ x: trailer.model.root.position.x, z: trailer.model.root.position.z, r: 3.5 })
+    // (the search — teleportSpot: one of our own places, nearest you first, you and everyone kept clear; 30 m first)
+    { const s = teleportSpot(hx, hz, h, { reach: 30, others, min: 3 }); if (s && Math.hypot(s.x - hx, s.z - hz) <= 90) return { x: s.x, z: s.z, heading: s.heading } }
     const r = Math.hypot(half.x, half.z)
     for (const d of [5, 6.5, 8, 10, 12.5, 15, 18, 22, 26, 30]) {
       const n = Math.max(10, Math.round(d * 1.4))
@@ -3768,33 +3785,17 @@ async function boot() {
     if (winch.attached) return 'Unhook the winch first'
     if (wreckerRef?.lifting) return 'Let the lifted car down first'
     if (car.damage?.wrecked) return 'Your car is a burnt-out shell — call Hank'
-    const M = world.map, lim = M.play - 60, half = car.half, rr = Math.hypot(half.x, half.z), h0 = car.sim.heading
-    const dry = (px: number, pz: number) => {
-      if (Math.abs(px) > lim || Math.abs(pz) > lim || M.waterAt(px, pz) !== null || M.drowned(px, pz)) return false
-      const h = M.height(px, pz)
-      return Math.abs(M.height(px + 3, pz) - h) < 1.3 && Math.abs(M.height(px - 3, pz) - h) < 1.3 && Math.abs(M.height(px, pz + 3) - h) < 1.3 && Math.abs(M.height(px, pz - 3) - h) < 1.3
-    }
+    const h0 = car.sim.heading
     const others: Foot[] = [...(coop && !coop.session.closed ? coop.remotes.occupied() : [])]
     const cc = companion?.car
     if (cc?.root.visible && cc.model) others.push({ x: cc.root.position.x, z: cc.root.position.z, r: Math.hypot(cc.half.x, cc.half.z) })
     if (plane.root.visible) others.push({ x: plane.root.position.x, z: plane.root.position.z, r: 7 })
+    // (the search — teleportSpot — from 14 m out on the ladder's side: that side first, one of our own places — two
+    //  players teleporting to one tower at once never given one spot; the tower's legs and deck its `solid`)
     const f = ladderFoot(l), a0 = Math.atan2(f.z - l.z, f.x - l.x)
-    let at: { x: number; z: number } | null = null
-    for (const d of [9, 11, 13.5, 16, 20, 25, 32, 40, 52, 66, 84, 105]) {
-      const n = Math.max(10, Math.round(d * 0.9))
-      for (let k = 0; k < n && !at; k++) {
-        // (the ladder's side first, then round both ways)
-        const j = k === 0 ? 0 : (k & 1 ? 1 : -1) * Math.ceil(k / 2), a = a0 + (j / n) * Math.PI * 2, px = l.x + Math.cos(a) * d, pz = l.z + Math.sin(a) * d
-        if (!dry(px, pz) || world.trees.nearestIndex(px, pz, rr + 0.3, 0) >= 0) continue
-        if (!others.every((o) => footGap({ x: px, z: pz, r: rr, h: h0, hx: half.x, hz: half.z }, o) >= 1)) continue
-        at = { x: px, z: pz }
-      }
-      if (at) break
-    }
-    if (!at) return 'No room by that tower right now'
-    physics.follow(at.x, at.z)   // (the trees and rocks there made solid first: the clear spot is clear of them)
-    const c = physics.clearSpot(at.x, at.z, car.sim.heading, car.half.x, car.half.z, 2)
-    const spot = { x: c.x, z: c.z, heading: car.sim.heading }
+    const s = teleportSpot(l.x + Math.cos(a0) * 14, l.z + Math.sin(a0) * 14, h0, { reach: 105, others })
+    if (!s) return 'No room by that tower right now'
+    const spot = { x: s.x, z: s.z, heading: s.heading }
     if (onFoot) { hero.hide(); onFoot = false; winch.keysOn = true }
     if (car.parked) car.unpark(spot); else car.placeAt(spot.x, spot.z, spot.heading)
     seatDriver()
@@ -5794,6 +5795,30 @@ async function boot() {
         notOwnWay: () => (passenger ? "You're a passenger — only your own driving counts" : flying ? 'Flying counts for nothing — drive it or go on foot' : null),
         toGrid: (x, z, h) => {
           if ((passenger && (pilotAboard() || passengerHost()?.id === 'kestrel')) || climb || !car.sim) { toast('You weren\'t in your car — the race goes on without you', 3500); return }
+          // (our slot — ours alone by our place in the entrants' list — as it is if it's free; else the nearest free
+          //  place of our own by it)
+          const s = teleportSpot(x, z, h, { exact: true, reach: 30 })
+          eventSetDown(s ? s.x : x, s ? s.z : z, s ? s.heading : h, 'To the start…')
+        },
+        toStart: (x, z, h, r, slack) => {
+          if ((passenger && (pilotAboard() || passengerHost()?.id === 'kestrel')) || flying) return 'Land first'
+          if (climb) return 'Off the ladder first'
+          if (!car.sim || !car.model) return 'Your car is on its way'
+          if (garage) return 'Out of the garage first'
+          if (chute) return 'Land first'
+          if (car.damage?.wrecked) return 'Your car is a burnt-out shell'
+          if (wreckerRef?.lifting) return 'Let the lifted car down first'
+          // (a free place of our own IN the ring — its middle's 2.5 m short of its edge —, else one by its edge the server
+          //  still takes as in (its enter slack), else the nearest outside it)
+          const s = teleportSpot(x, z, h, { reach: r }) ?? freeSpotFor(x, z, h, 0, undefined, undefined, slack)
+          if (!s) return 'No room at the start'
+          eventSetDown(s.x, s.z, s.heading, 'To the start…')
+          toast(Math.hypot(s.x - x, s.z - z) <= slack ? "You're at the start — stay in the ring" : 'By the start — drive into the ring', 3200)
+          return null
+        },
+      })
+      /** our car set down at (x, z) for an event — behind a fade; out of a seat, off the bike, off our feet into it */
+      function eventSetDown(x: number, z: number, h: number, text: string) {
           void fadeAround(() => {
             // (sat in another's car: out of the seat at once — the server told, so their game stops drawing us in it)
             const p = passenger
@@ -5812,10 +5837,11 @@ async function boot() {
             if (trailer?.hitched) trailer.unhitch()
             physics.follow(x, z)
             if (car.parked) car.unpark({ x, z, heading: h }); else car.placeAt(x, z, h)
+            lastPos.copy(car.pos)
+            seatDriver()
             chase.frame(9, 1.6); chase.snap()
-          }, 'To the start…')
-        },
-      })
+          }, text)
+      }
       // WHAT AN EVENT HAS JUST EARNED US (docs/events/REWARDS.md — the server's word): said, with where to put it on
       session.on((e) => {
         if (e.t !== 'earned') return

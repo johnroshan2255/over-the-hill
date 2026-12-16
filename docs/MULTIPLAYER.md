@@ -885,3 +885,22 @@ was. All co-op users can mark it and can see the marked place and direction, not
 - Checked: `cargo test` (`a_mark_is_shared`, the golden frames), `npm run test:wire`, `coopmark.mjs` (17 checks: two
   marks side by side, a race called — both GPSes to its start and back to each one's own after, a newcomer sees both,
   a clear and a leave).
+
+### 22b · An event accepted TELEPORTS you to its start; every teleport by the one search (2026-12-16)
+
+The user: "when each accepts then must teleport to that place, but with our algorithm to not collapse / collide /
+overlap; also all teleports should work like that."
+
+- **Accept (Y / the button) → set down at the start**, behind a fade, in your own car (out of a seat, off your feet, the
+  trailer unhitched, the winch stowed): one of YOUR OWN standing places (`freeSpot.ts`, the room's `bay` — so four
+  accepting at once are never given one spot) inside the ring, else by its edge within the server's enter slack (20 m),
+  else the nearest outside it; in, as ever, by standing there (`Events.accept` → host `toStart`; the "I'm in" asked
+  out to the slack). Refused, said, and the GPS instead: aboard a plane / flying, on a ladder, in a garage, under a
+  chute, a burnt-out car, a car on the wrecker's lift.
+- **Every teleport by that search** (`main.ts teleportSpot`): the tower's (from 14 m out on the ladder's side, out to
+  105 m), CALL VEHICLE (you kept clear, 30 m first; the old rings the fallback), a drop race's grid slot (taken as it is
+  if free — 1 m from everyone, nothing solid — else the nearest free place of your own). The garage's way out keeps
+  its apron's spots (already one a player, everyone kept clear).
+- Checked: `coopteleport.mjs` — four players far apart, two on foot: all four to ONE TOWER at once, then a race ALL FOUR
+  ACCEPT at once (19 checks: ≥ 1 m box to box — least 3.2 m —, on their wheels, still, nothing solid, no water, all at
+  their wheels, all entered); `coopdrop.mjs` 47/47, `callcar.mjs` all pass, `coopmark.mjs`.
