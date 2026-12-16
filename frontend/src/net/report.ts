@@ -38,6 +38,11 @@ const STALL_MS = 250
 const stalls: string[] = []
 let stallCount = 0
 let where: () => string = () => ''
+// HITCHES (2026-12-16 — the phone's 1 % low at 20–40 in some minutes, no freeze to say where): frames of HITCH_MS …
+// STALL_MS in play, counted, the first few a report told where (as a freeze is)
+const HITCH_MS = 50
+const hitches: string[] = []
+let hitchCount = 0
 /** (in play: the loading's own long frames before it are no freeze — overhill:started) */
 let playing = false
 /** the browser's long frames lately (the one a stall was, matched by its time) */
@@ -80,6 +85,9 @@ function send(extra: Record<string, unknown> = {}): void {
   if (play && shown) body.loadPlay = Math.round((shown - play) / 100) / 10
   if (errorCount) { body.errors = errorCount; body.errorList = errors.splice(0, 3) }
   if (stallCount) { body.stalls = stallCount; body.stallList = stalls.splice(0, 3) }
+  if (hitchCount) { body.hitches = hitchCount; body.hitchList = hitches.splice(0, 5) }
+  hitchCount = 0
+  hitches.length = 0
   stallCount = 0
   stalls.length = 0
   errorCount = 0
@@ -113,6 +121,18 @@ export function startReports(o: { tier: string; api: string; gpu: string; contex
     if (document.visibilityState === 'visible') {
       const d = t - last
       if (d > 0 && d < 5000) frames.push(d)
+      if (playing && d > HITCH_MS && d <= STALL_MS) {
+        hitchCount++
+        if (hitches.length < 5) {
+          const at = t - d
+          setTimeout(() => {
+            const L = loafs.find((q) => Math.abs(q.t - at) < 60 || (q.t > at - 20 && q.t < t))
+            let w = ''
+            try { w = where() } catch { /* (never the game's problem) */ }
+            hitches.push(`${Math.round(d)} ms${w ? ' · ' + w : ''}${L ? ' · ' + L.s : ''}`.slice(0, 300))
+          }, 300)
+        }
+      }
       if (playing && d > STALL_MS && d < 5000) {
         stallCount++
         if (stalls.length < 3) {
@@ -133,7 +153,7 @@ export function startReports(o: { tier: string; api: string; gpu: string; contex
   try {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries() as (PerformanceEntry & { renderStart?: number; blockingDuration?: number; scripts?: { duration: number; sourceFunctionName?: string; sourceURL?: string; sourceCharPosition?: number; invoker?: string }[] })[]) {
-        if (e.duration < STALL_MS) continue
+        if (e.duration < HITCH_MS) continue
         const sc = (e.scripts ?? []).slice().sort((a, b) => b.duration - a.duration).slice(0, 2)
           .map((s) => `${Math.round(s.duration)} ms ${s.sourceFunctionName || s.invoker || '?'} ${(s.sourceURL ?? '').split('/').pop()?.split('?')[0] ?? ''}:${s.sourceCharPosition ?? ''}`)
         const render = e.renderStart ? Math.round(e.startTime + e.duration - e.renderStart) : 0

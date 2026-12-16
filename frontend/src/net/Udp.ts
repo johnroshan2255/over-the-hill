@@ -171,8 +171,25 @@ export class Udp {
     this.state = forGood ? 'none' : 'failed'
     this.why = why
     clearTimeout(this.retryT)
-    if (!forGood && this.tries < RETRY_MS.length) this.retryT = window.setTimeout(() => { if (!this.disposed) void this.open() }, RETRY_MS[this.tries++])
+    if (forGood) return
+    // (A HIDDEN TAB — 2026-12-16, the box's log: a co-op tab left in the background all day offered a channel 44 times
+    //  an hour: hidden, its frames stop, so do its beats; the server forgets the silent channel after 60 s, it closes,
+    //  it's offered again, it opens — tries counted afresh — and goes silent again. Hidden: asked again only once shown)
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      if (!this.onShow) {
+        this.onShow = () => {
+          if (document.visibilityState !== 'visible') return
+          document.removeEventListener('visibilitychange', this.onShow!); this.onShow = null
+          if (!this.disposed && this.state === 'failed') { this.tries = 0; void this.open() }
+        }
+        document.addEventListener('visibilitychange', this.onShow)
+      }
+      return
+    }
+    if (this.tries < RETRY_MS.length) this.retryT = window.setTimeout(() => { if (!this.disposed) void this.open() }, RETRY_MS[this.tries++])
   }
+  /** (hidden when it was lost: asked again once the tab is shown) */
+  private onShow: (() => void) | null = null
 
   private teardown(): void {
     const pc = this.pc, dc = this.dc
@@ -194,6 +211,7 @@ export class Udp {
   dispose(): void {
     this.disposed = true
     clearTimeout(this.retryT)
+    if (this.onShow) { document.removeEventListener('visibilitychange', this.onShow); this.onShow = null }
     this.teardown()
     this.state = 'off'
   }

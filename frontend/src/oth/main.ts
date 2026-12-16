@@ -2879,6 +2879,8 @@ async function boot() {
     map: () => world.map, camera, scene, pos: () => ride.pos,
     canOffer: () => !coop && !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !tour.isOpen && !tutorial?.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
     live: () => !coop && !behindTitle,
+    driving: () => !onFoot && !flying && !chute && !passenger,
+    broken: () => !onFoot && !flying && stranded(),
     toast, chime: () => audio.chime(), tick: () => audio.tick(),
     say: (l) => { if (audio.announcer) audio.say(l); else if (/^[123]$/.test(l)) audio.tick(); else if (l !== 'hurry_up') audio.chime() },
     pay: (n) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
@@ -3733,6 +3735,10 @@ async function boot() {
     const reg = regions.ofTower(l.id)
     if (!reg || !regions.unlocked.has(reg.id)) return 'Climb this tower first'
     if (!car.sim || !car.model || cut || climb || garage || passenger || flying || chute || riding) return "Can't teleport right now"
+    // (IN A RACE — the solo time race run, or a co-op event you're in from its count on: no fast travel, as GTA's in a
+    //  mission — a tower by the finish won a time race, a peak's tower a hill climb, and a hider took himself off the
+    //  ground — eventplay.mjs, 2026-12-16)
+    if (soloRace?.mine || (coopEvents?.mine && coopEvents.state?.phase !== 'call')) return 'Not during a race'
     if (trailer?.hitched) return 'Unhitch the trailer first'
     if (winch.attached) return 'Unhook the winch first'
     if (wreckerRef?.lifting) return 'Let the lifted car down first'
@@ -6553,6 +6559,8 @@ async function boot() {
     get unlocked() { return [...regions.unlocked] },
     placesOf: (id: number) => world.places.filter((l) => !regions.ofTower(l.id) && regions.of(l.x, l.z).id === id).map((l) => ({ id: l.id, name: l.name, x: l.x, z: l.z, r: l.r, found: world.landmarks.found.has(l.id) })),
     towerOf: (id: number) => regions.towerAt(regions.list[id]),
+    /** (the harness) the map's teleport to a tower: null done, else why not */
+    teleportTower: (l: Landmark) => teleportTower(l),
     regionAt: (x: number, z: number) => regions.of(x, z).id,
     /** (the harness) a region unlocked as a survey would (the money, the map, co-op told); ◆ given */
     unlockRegion: (id: number) => unlockRegion(regions.list[id]),
@@ -6656,6 +6664,9 @@ async function boot() {
     /** (car damage — scripts/harness/damagetest.mjs) the effects; the wheel's repair */
     damageFx,
     repairCar,
+    /** (the harness — eventplay.mjs: its drivers follow the roads as a player would) the GPS's road route between two
+     *  points, as [x, z, x, z, …] */
+    routeOf: (sx: number, sz: number, tx: number, tz: number): number[] => Array.from(RoadGraph.of(world.map.meta).route(sx, sz, tx, tz, world.map).pts),
     view: (x: number, z: number, h: number, yaw: number, pitch: number) => { driving = false; fly.place(x, z, h, yaw, pitch) },
     car,
     /** (fueltest.mjs, coopfuel.mjs) PETROL — the tank, the cans, the pumps and the card (docs/PLAN_fuel_chute.md §5) */

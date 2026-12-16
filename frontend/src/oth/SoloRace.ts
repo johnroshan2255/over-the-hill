@@ -84,6 +84,10 @@ export interface SoloRaceHost {
   gps(t: { x: number; z: number; name: string } | null): void
   /** the road still to drive to our waypoint, by the GPS (m) — null while the GPS isn't on ours (the player set one) */
   left?(): number | null
+  /** may getting there count now — at the wheel (not flown there, not on foot): a race is DRIVEN (eventplay.mjs) */
+  driving?(): boolean
+  /** the car can't go on — its engine dead, its tank dry: the race failed there and then, as GTA's "vehicle destroyed" */
+  broken?(): boolean
 }
 
 interface Run { to: string; x: number; z: number; road: number; limit: number; pay: number; phase: 'offer' | 'run'; left: number; long: boolean; kind: string }
@@ -123,7 +127,7 @@ export class SoloRace {
   private hurried = false
   private readonly v = new GFX.Vector3()
   /** (the harness) how the last one ended */
-  last: 'won' | 'late' | 'declined' | 'lapsed' | 'off' | null = null
+  last: 'won' | 'late' | 'broken' | 'declined' | 'lapsed' | 'off' | null = null
   readonly enabled = typeof location === 'undefined' || urlParams().get('solorace') !== '0'
 
   constructor(private readonly h: SoloRaceHost) {
@@ -227,9 +231,11 @@ export class SoloRace {
   }
 
   decline(): void { if (this.run?.phase === 'offer') this.end('declined') }
+  /** (the harness) called off quietly, whatever its phase */
+  callOff(): void { if (this.run) this.end('off') }
 
   /** Over: the card, the ring, the mark gone; the GPS given back; the next offer in 12–20 min. */
-  private end(why: 'won' | 'late' | 'declined' | 'lapsed' | 'off'): void {
+  private end(why: 'won' | 'late' | 'broken' | 'declined' | 'lapsed' | 'off'): void {
     const r = this.run
     // (how far short — the GPS's road, read before it's given back)
     const short = r && why === 'late' ? (this.h.left?.() ?? Math.max(0, Math.hypot(r.x - this.h.pos().x, r.z - this.h.pos().z) - RADIUS)) : 0
@@ -249,6 +255,8 @@ export class SoloRace {
       // (San Andreas' MISSION FAILED!: big, red, why under it)
       this.title2('Race failed!', `Out of time · ${fmtDist(short)} short of ${r?.to ?? 'it'}`, 4600, 'fail')
       this.h.say('time_over')
+    } else if (why === 'broken') {
+      this.title2('Race failed!', 'Your car broke down', 4600, 'fail')
     }
   }
 
@@ -293,7 +301,8 @@ export class SoloRace {
     if (r.phase === 'offer') {
       if (r.left <= 0) { this.end('lapsed'); return }
     } else {
-      if (d <= RADIUS) { this.end('won'); return }
+      if (d <= RADIUS && (this.h.driving?.() ?? true)) { this.end('won'); return }
+      if (this.h.broken?.()) { this.end('broken'); return }
       if (r.left <= 0) { this.end('late'); return }
       if (!this.hurried && r.left < 15) { this.hurried = true; this.h.say('hurry_up') }
       this.ring.visible = true

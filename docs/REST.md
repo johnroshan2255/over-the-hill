@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §000000000000000000000000000 below (2026-12-15, afternoon, committed 88d2124, on the box: the REPAIR / PETROL buttons and their choices, Hank's cap and shirt, the hired pilot solo and co-op behind `?pilot=1` — a wire change, the server first). Before it §00000000000000000000000000 (2026-12-15: THE DAMPERS FIRMER — every car's, for the bob along the roads at 55–90 km/h: `spec.ts CLASS_DEFAULTS`, `bounceroads.mjs`; committed c84c97a, on the box). Before it §0000000000000000000000000 (2026-12-15: CO-OP — EVERYONE SET DOWN ON FREE GROUND, anywhere on the map: `freeSpot.ts`, `spotmap.mjs`, `coophost.mjs`; committed 98d1601, on the box). Before it §000000000000000000000000 (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §0000000000000000000000000000 below (2026-12-16: the day's work — BUGS_1215 §3 DRIVE ANOTHER PLAYER'S CAR, the heights' mist, GTA's race checkpoints, all on the box; then THE EVENTS PLAYED AS PEOPLE PLAY THEM — `eventplay.mjs`, the logic fixed — and the monitor's hitches, committed, the client NOT deployed). Before it §000000000000000000000000000 (2026-12-15, afternoon, committed 88d2124, on the box: the REPAIR / PETROL buttons and their choices, Hank's cap and shirt, the hired pilot solo and co-op behind `?pilot=1` — a wire change, the server first). Before it §00000000000000000000000000 (2026-12-15: THE DAMPERS FIRMER — every car's, for the bob along the roads at 55–90 km/h: `spec.ts CLASS_DEFAULTS`, `bounceroads.mjs`; committed c84c97a, on the box). Before it §0000000000000000000000000 (2026-12-15: CO-OP — EVERYONE SET DOWN ON FREE GROUND, anywhere on the map: `freeSpot.ts`, `spotmap.mjs`, `coophost.mjs`; committed 98d1601, on the box). Before it §000000000000000000000000 (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,54 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 0000000000000000000000000000 · THE DAY'S WORK; THE EVENTS PLAYED AS PEOPLE PLAY THEM; THE MONITOR'S HITCHES (2026-12-16, on the Mac)
+
+### On the box (deployed today — the server by the pipeline first, then the client)
+
+- **0357e3f — co-op: DRIVE ANOTHER PLAYER'S CAR** (docs/BUGS_1215.md §3, docs/MULTIPLAYER.md §21): `drive` on the wire
+  (89 / 116); an EMPTY car — F at its driver's door, no asking; a car with a driver — a passenger asks, the driver's
+  Y / N card, Y swaps them; it never becomes yours; X won't take your car from a driver, brings it back empty.
+  `coopborrow.mjs` 83 / 83. With it a reconnect's seat kept (`seatedCut`'s epoch grace — `coopsession` 32 / 32).
+- **dc59e0c — the MIST ON THE HEIGHTS back** (BUGS_1215 §4 — the user: "koda manju … a filter, nothing that costs
+  more … don't make hills white"): a veil near the camera on high ground only (`Atmosphere.ts highVeil`, `uHighMist`,
+  `PassMist.ts` 260 → 420 m), faded out by 600–1 600 m so the far hills are never white; `?highmist=0`; the cost within
+  noise on every tier (`abq.mjs guardians / top1`); `highmist.mjs`.
+- **c73ee6d — RACE CHECKPOINTS AS GTA'S** (the user: "yellow thing on the ground, it must be like in GTA"): a yellow
+  open cylinder standing on the road, a double chevron pointing to the next, a chequered flag at the finish
+  (`Checkpoint.ts`, `Events.ts gate`), race and convoy; `racegate.mjs` (in `coopsuite.sh`). With it: a dropped GET
+  tried again twice (`main.ts` fetch wrapper — the "Failed to fetch" seen in a session).
+- The garage with passengers (BUGS_1215 §7, d210fdb) was live since the morning: `coopgarage` 17 / 17,
+  `coopgaragepass` 7 / 7.
+- The co-op suite on it: 31 / 37 first, the rest re-run; `towtest`, `compwinch`, `coopram` fail THE SAME on 21ac555 (the
+  code that was live before today — checked in a worktree): older than today, OPEN; `coopwet`'s tow open since 12-13.
+
+### Committed now, NOT deployed (push `main`: the pipeline deploys the server — it must go before the client)
+
+- **THE MONITOR'S HITCHES**: frames of 50–250 ms counted and the last 12 kept with where and the LoAF's script
+  (`report.ts HITCH_MS`, `reports.rs hitches / last_hitches`, the monitor's expanded row) — a stall (> 250 ms) was all
+  it saw, and the phone's 1 % lows of 20–40 fps were hitches it couldn't place. Old clients send none (`serde(default)`).
+- **A HIDDEN TAB'S UDP**: a co-op tab left hidden tried its WebRTC link again and again (one RTX 4050 tab: 44 offers an
+  hour all day); now a lost link in a hidden tab waits for the tab to show (`Udp.ts lost`, `onShow`).
+- **THE EVENTS PLAYED AS PEOPLE PLAY THEM** (the user: "play all the events like a human with all possible combinations
+  in solo and in co-op and fix any logical issues") — `scripts/harness/eventplay.mjs`: every car DRIVEN by its own
+  controls along the GPS's road route (`__oth.routeOf`), slowing for bends, backing off when stuck, reset only as a last
+  resort (logged); the keys a player presses (F, the ladder, Y / N). `PARTS=race,climb,king,hide,convoy,drop,solo`,
+  `PARTS=course COURSE=race:Lookout Peak` (one course driven alone, each stuck place logged and shot).
+  - SOLO, the time race — all passing: driven there in time and paid; N declines; unanswered it goes. FIXED: **a
+    teleport to a tower mid-race went through** and the race ran on (a tower by the finish won it) → refused, "Not during
+    a race" — and in a co-op event you're in from its count on (`main.ts teleportTower`); **flying to the finish won it** →
+    only a driven arrival counts (`SoloRace` host `driving`); **a car that broke down (engine dead, tank dry) left the
+    clock running** → "Race failed! Your car broke down" at once (`broken`, `stranded()`).
+  - CO-OP RACE (4 players, Meera a passenger in Kiran's car): entered, the gate moved on at every checkpoint, the flag
+    last. FOUND, NOT FIXED YET: **a passenger is credited with every checkpoint** (the server counts a `KIND_SEAT`
+    pose) — she could ride to the tower's foot and beat the drivers up the ladder. The plan: in the race and the hill
+    climb a seat counts for nothing (as King already does), the convoy keeps passengers (its spec) — `events.rs`, a
+    `cargo test` for each.
+  - FOUND, being checked: the bot drove Lookout Peak's 998 m in 260–293 s against a 290 s limit, stuck 12–14 times —
+    the bot's driving or a road a car sticks on (the `course` part's shots say which).
+  - Not run yet: climb (a plane over the summit), king (a passenger, pushing), hide, convoy, drop (accepted on foot /
+    as a passenger).
 
 ## 000000000000000000000000000 · REPAIR AND PETROL WITH THEIR CHOICES; HANK'S CAP; THE HIRED PILOT (2026-12-15, afternoon, on the Mac — committed 88d2124, pushed, ON THE BOX: the server by the pipeline first, then the client `index-y6G6b8NE.js`, the one before as `web.old`; `prodcheck.mjs` against the box clean)
 

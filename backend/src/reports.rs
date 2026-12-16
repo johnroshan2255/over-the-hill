@@ -119,6 +119,10 @@ pub struct Session {
     /// how long, where the player was, how fast, what ran in it (the game's report.ts)
     pub stalls: u32,
     pub last_stalls: Vec<String>,
+    /// HITCHES (2026-12-16 — the phone's 1 % low at 20–40 with no freeze to say where): frames of 50–250 ms in play, and
+    /// the last few told the same way
+    pub hitches: u32,
+    pub last_hitches: Vec<String>,
     pub build: String,
     pub ended: bool,
 }
@@ -267,6 +271,19 @@ impl Reports {
                 }
             }
         }
+        let hi = f(&v, "hitches", 0.0, 1e6) as u32;
+        if hi > 0 {
+            x.hitches = x.hitches.saturating_add(hi);
+            if let Some(list) = v.get("hitchList").and_then(Value::as_array) {
+                for e in list.iter().filter_map(Value::as_str).take(5) {
+                    x.last_hitches.push(e.chars().filter(|c| !c.is_control()).take(300).collect());
+                }
+                let n = x.last_hitches.len();
+                if n > 12 {
+                    x.last_hitches.drain(..n - 12);
+                }
+            }
+        }
         if v.get("end").and_then(Value::as_bool) == Some(true) {
             x.ended = true;
         }
@@ -390,11 +407,13 @@ mod tests {
         assert_eq!(s["played_s"], 120);
         assert_eq!(s["errors"], 1);
         assert_eq!(s["last_errors"][0], "boom");
-        r.take(ip, r#"{"sid":"abcdef123456","mode":"solo","stalls":2,"stallList":["812 ms at (10, 20) 98 km/h"]}"#).unwrap();
+        r.take(ip, r#"{"sid":"abcdef123456","mode":"solo","stalls":2,"stallList":["812 ms at (10, 20) 98 km/h"],"hitches":7,"hitchList":["64 ms at (1, 2) 40 km/h"]}"#).unwrap();
         let v = r.view(10);
         let s = &v["sessions"][0];
         assert_eq!(s["stalls"], 2);
         assert_eq!(s["last_stalls"][0], "812 ms at (10, 20) 98 km/h");
+        assert_eq!(s["hitches"], 7);
+        assert_eq!(s["last_hitches"][0], "64 ms at (1, 2) 40 km/h");
         assert!(s["live"].as_bool().unwrap());
         assert_eq!(v["summary"]["sessions_24h"], 1);
         assert!(r.take(ip, "nope").is_err());
