@@ -209,13 +209,14 @@ export class MapView {
     foot.append(this.foot, this.clearBtn)
     const hint = document.createElement('div')
     hint.className = 'oth-map-hint'
-    hint.textContent = 'Click: mark · an amber tower: teleport · drag: move · wheel / Z: zoom · right-click / Del: clear · Tab: close'
+    hint.textContent = 'Click: mark · an amber tower: teleport · drag: move · wheel / Z: zoom · right-click / Del: clear · M: close'
     this.root.append(bar, this.stack, foot, hint)
     document.body.appendChild(this.root)
     this.pointer(sig)
     // (no button of its own: the round map button shows the minimap, and tapping that opens this — main.ts)
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Tab') { e.preventDefault(); this.toggle() }
+      // (M — 2026-12-17, the user: the map on M, not Tab; never while typing, nor opened under the pause menu)
+      if (e.code === 'KeyM' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && (e.target as HTMLElement | null)?.tagName !== 'INPUT' && (this.open || !document.querySelector('.oh-front'))) { e.preventDefault(); this.toggle() }
       if (!this.open) return
       if (e.code === 'KeyZ') this.zoomToggle()
       if (e.code === 'Delete' || e.code === 'Backspace') this.setWaypoint(null)

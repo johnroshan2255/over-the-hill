@@ -10,8 +10,13 @@
 export const POND_GLSL = /* glsl */ `
 // (2026-11-08: the shallows a deep clear green-teal — they're seen THROUGH, over the bed (stillLook's opacity); the pale
 //  0.2 0.55 0.52 at half opacity over the sand read as milk)
-const vec3 SHALLOW = vec3(0.06, 0.22, 0.2);
-const vec3 DEEP = vec3(0.02, 0.15, 0.18);
+// (2026-12-17, the user's frame of a lake — "make water look like this": a bright TURQUOISE in the deep, ≈ sRGB 90 178 203,
+//  the shallows clear over the bed; was a dull teal, ours read 86 129 129. Each channel × the linear ratio)
+// (2026-12-17, evening — the user's frames of the water they want: "no reflection, but this water": MILKY — a bright
+//  turquoise in the shallows (≈ sRGB 90 200 212), deepening to a blue-teal (≈ 40 105 150) a couple of metres down; the
+//  river was one flat cyan. The body's own colour carries it; the sky only as a pale sheen at a glance)
+const vec3 SHALLOW = vec3(0.12, 0.5, 0.52);
+const vec3 DEEP = vec3(0.022, 0.085, 0.125);   // (as lit at noon ≈ sRGB 45 112 150 — the frames' mid-river)
 // the ripples' slope at p (the surface's own metres), the layers carried by drift (m) — two noise layers drifting
 // apart; rk: how much shows (they fade with distance — far water is calm, no moiré; 0: not read at all)
 vec2 pondRipple(vec2 p, vec2 drift, float rk) {
@@ -23,7 +28,14 @@ vec2 pondRipple(vec2 p, vec2 drift, float rk) {
 // the surface lit: N its normal (the ripples in it), V to the eye, k how deep it reads (0 clear … 1 deep), sun 0 … 1;
 // F out: the Fresnel (the opacity takes it)
 vec3 pondSurface(vec3 N, vec3 V, float k, float sun, out float F) {
-  vec3 body = mix(SHALLOW, DEEP, k) * (ambient(vec3(0.0, 1.0, 0.0)) + uSunColor * 0.35 * sun);
+  // (lit as a milky body: the light on it, a little more where the ripples face the sun — no mirror)
+  vec3 body = mix(SHALLOW, DEEP, k) * (ambient(vec3(0.0, 1.0, 0.0)) + uSunColor * (0.3 + 0.25 * max(dot(N, uSunDir), 0.0)) * sun);
+#ifndef POND_MIRROR
+  // NO REFLECTION (2026-12-17 — the user: "we don't need reflection"): at a glance the water only pales toward the
+  // horizon's haze — a sheen, not the sky's picture; no sun glint. (POND_MIRROR defined: the reflection as it was)
+  F = 0.02 + 0.3 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  return mix(body, uSkyHorizon * vec3(0.78, 0.9, 0.96), F * 0.75);
+#endif
   // the sky by Fresnel (art-directed: the reflection never quite whites out the water, and takes its colour)
   F = 0.02 + 0.42 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
   vec3 R = reflect(-V, N);

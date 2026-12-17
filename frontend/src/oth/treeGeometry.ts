@@ -18,14 +18,21 @@ import * as GFX from './gfx'
  * vertices, 422 triangles. Beyond them the trees are impostors baked from LOD 0 (Trees.ts).
  */
 interface Lod { tiers: number; rows: number; fold: boolean; maxFronds: number; inner: boolean; collar: number; trunkSides: number }
-const LODS: Lod[] = [
+/** THE SPIRE (2026-12-17 — the user's OTH frames side by side: their spruce a tall narrow SPIRE, ~4 : 1, its drooping
+ *  tiers down near the ground, ours a broad 2.5 : 1 cone): narrower (fewer pixels — the trees' fill is their cost),
+ *  more tiers of fewer fronds (fewer vertices), each drooping more. `?spire=0`: as it was. */
+const SPIRE = typeof location === 'undefined' || new URLSearchParams(location.search).get('spire') !== '0'
+const LODS: Lod[] = SPIRE ? [
+  { tiers: 0, rows: 3, fold: true, maxFronds: 12, inner: true, collar: 6, trunkSides: 5 },
+  { tiers: 0, rows: 2, fold: true, maxFronds: 6, inner: false, collar: 4, trunkSides: 3 },
+] : [
   { tiers: 16, rows: 4, fold: true, maxFronds: 11, inner: true, collar: 7, trunkSides: 6 },
   { tiers: 10, rows: 3, fold: true, maxFronds: 8, inner: false, collar: 6, trunkSides: 3 },
 ]
-/** Crown radius at the bottom as a share of the height (OTH spruce ≈ 3 : 1 … the references' broad skirts). */
-export const CROWN = 0.2
+/** Crown radius at the bottom as a share of the height (OTH spruce ≈ 3 : 1 … the references' broad skirts; the spire ≈ 4 : 1). */
+export const CROWN = SPIRE ? 0.235 : 0.2
 /** Where the crown starts (share of the height): the bare trunk below. */
-const CROWN_BASE = 0.1
+const CROWN_BASE = SPIRE ? 0.05 : 0.1
 /** Trunk radius at the foot (share of the height) — the same as the physics' trunk collider. */
 const TRUNK_R = 0.022
 
@@ -36,7 +43,7 @@ function rng(seed: number): () => number {
 
 const smooth01 = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t) }
 /** The crown radius at height share y (the cone, a little convex). */
-const crownR = (y: number) => CROWN * Math.pow(Math.max(0, (1 - y) / (1 - CROWN_BASE)), 0.9)
+const crownR = (y: number) => CROWN * Math.pow(Math.max(0, (1 - y) / (1 - CROWN_BASE)), SPIRE ? 1.0 : 0.9)
 
 export function spruceGeometry(lod: number, seed = 7): GFX.BufferGeometry {
   const L = LODS[Math.min(lod, LODS.length - 1)], rnd = rng(seed + lod * 101)
@@ -59,10 +66,13 @@ export function spruceGeometry(lod: number, seed = 7): GFX.BufferGeometry {
   // TRUNK: a tapered prism, warm brown, to the top — stout below the crown, thinning fast inside it (a glimpse
   // between the tiers, not a pole up the tree)
   if (L.trunkSides) {
-    const s = L.trunkSides, base = pos.length / 3, rings: [number, number, number][] = [[-0.02, TRUNK_R, 0.6], [0.3, TRUNK_R * 0.45, 0.65], [0.97, 0.0015, 0.75]]
+    const s = L.trunkSides, base = pos.length / 3, rings: [number, number, number][] = SPIRE
+      // (the spire: thin, and only to the crown's middle — the user, 2026-12-17: "dont add a huge blob as trunk"; the
+      //  branches' own leafy bases cover the middle — leafTexture.ts)
+      ? [[-0.02, TRUNK_R, 0.6], [0.15, TRUNK_R * 0.6, 0.65], [0.32, 0.0015, 0.75]] : [[-0.02, TRUNK_R, 0.6], [0.3, TRUNK_R * 0.45, 0.65], [0.97, 0.0015, 0.75]]
     for (let k = 0; k < s; k++) {
       const a = (k / s) * Math.PI * 2, cx = Math.cos(a), sz = Math.sin(a)
-      for (const [y, r, ao] of rings) v(cx * r, y, sz * r, cx, 0, sz, ao, 0)
+      for (const [y, r, ao] of rings) v(cx * r, y, sz * r, cx, SPIRE && y > CROWN_BASE ? 1.4 : 0, sz, ao, 0)
     }
     const nr = rings.length
     for (let k = 0; k < s; k++) for (let j = 0; j < nr - 1; j++) {
@@ -76,24 +86,33 @@ export function spruceGeometry(lod: number, seed = 7): GFX.BufferGeometry {
    * reach `len` (y = y0 + up·s − droop·s²), `W` its half width at the widest; folded (LOD 0) its sides hang below the
    * stem like a roof. AO from its base (dark, by the trunk) to its tip, × the tier's shade.
    */
-  const frond = (y0: number, a: number, len: number, up: number, droop: number, W: number, shade: number) => {
-    // (each plate rolled a little about its stem: its own light, the faceted look of the references)
-    const ox = Math.cos(a), oz = Math.sin(a), roll = (rnd() - 0.5) * 0.6, sx = -oz * Math.cos(roll), sz = ox * Math.cos(roll), sy = Math.sin(roll)
+  const frond = (y0: number, a: number, len: number, up: number, droop: number, W: number, shade: number, lie = 1, r0 = 0, rTot = 0, NR = L.rows) => {
+    // (each plate rolled a little about its stem: its own light, the faceted look of the references; the spire's
+    //  `lie` its roll's size — 1 upright fins, ~0.5 half tilted, ~0.1 flat: mixed, so no one view sees them all
+    //  edge-on — the user, 2026-12-17: "how to remove this gap", the trunk's line seen from under the tree)
+    const ox = Math.cos(a), oz = Math.sin(a), roll = SPIRE ? (rnd() < 0.5 ? -1 : 1) * (1.05 + 0.4 * rnd()) * lie : (rnd() - 0.5) * 0.6, sx = -oz * Math.cos(roll), sz = ox * Math.cos(roll), sy = Math.sin(roll)
     const cols = L.fold ? [-1, 0, 1] : [-1, 1]
     const lz = -(1 + Math.floor(rnd() * 4) + rnd() * 0.9)
     const rows: number[][] = []
-    for (let r = 0; r < L.rows; r++) {
-      const s = r / (L.rows - 1)
-      const reach = TRUNK_R * 0.5 + len * s, y = y0 + up * s - droop * s * s
+    for (let r = 0; r < NR; r++) {
+      const s = r / (NR - 1)
+      const reach = TRUNK_R * 0.5 + r0 + len * s, y = y0 + up * s - droop * s * s
+      // (the spire: the AO by the distance out along the whole branch — dark by the trunk, bright at the tip: their gradient)
+      const f = rTot > 0 ? (r0 + len * s) / rTot : s
       const hw = W * (0.75 + 0.25 * smooth01(s / 0.4))
-      const ao = (0.25 + 0.75 * Math.pow(s, 0.7)) * shade
+      const ao = (SPIRE ? 0.08 + 0.92 * Math.pow(f, 1.15) : 0.25 + 0.75 * Math.pow(s, 0.7)) * shade
       const out = 0.35 + 0.35 * s
-      rows.push(cols.map((c) => v(
-        ox * reach + sx * c * hw, y + sy * c * hw - (L.fold ? Math.abs(c) * 0.35 * hw : 0), oz * reach + sz * c * hw,
-        ox * out + sx * c * 0.3, 0.9 + sy * c * 0.3, oz * out + sz * c * 0.3, ao * (c === 0 ? 1 : 0.92), 1, s, c, lz,
-      )))
+      rows.push(cols.map((c) => {
+        const px = ox * reach + sx * c * hw, pz = oz * reach + sz * c * hw
+        // (the spire: the CROWN'S CONE normal at the vertex — out from the trunk and up — the same for every card
+        //  through it: the tree lit as one soft volume, no card catching the light on its own; the user's notes)
+        const rl = Math.hypot(px, pz) || 1
+        return v(px, y + sy * c * hw - (L.fold ? Math.abs(c) * (SPIRE ? 0.55 : 0.35) * hw : 0), pz,
+          SPIRE ? px / rl : ox * out + sx * c * 0.3, SPIRE ? 1.4 : 0.9 + sy * c * 0.3, SPIRE ? pz / rl : oz * out + sz * c * 0.3,
+          ao * (c === 0 ? 1 : 0.92), 1, s, c, lz)
+      }))
     }
-    for (let r = 0; r < L.rows - 1; r++) for (let c = 0; c < cols.length - 1; c++) {
+    for (let r = 0; r < NR - 1; r++) for (let c = 0; c < cols.length - 1; c++) {
       const a0 = rows[r][c], a1 = rows[r][c + 1], b0 = rows[r + 1][c], b1 = rows[r + 1][c + 1]
       tri(a0, a1, b1); tri(a0, b1, b0)
     }
@@ -101,40 +120,62 @@ export function spruceGeometry(lod: number, seed = 7): GFX.BufferGeometry {
 
   // TIERS, bottom (t 0) to top (t 1): a ring of fronds (bigger tiers more of them), on LOD 0 a second, shorter ring
   // between them a little higher, and the dark collar inside
-  const T = L.tiers
+  // (the spire — the user's frame zoomed, 2026-12-17 013953: "a set of each step and one step hides the top of the
+  //  other"): STACKED SKIRTS — each tier a whole cone of branches angled down, the next one up close enough that its
+  //  rim hangs over this one's top: the step from one to the next ~0.7 of a skirt's depth (0.577 × its radius),
+  //  found from the top down; big skirts at the foot, small ones up the spire
+  const ys: number[] = []
+  if (SPIRE) {
+    const k = L.inner ? 0.68 : 0.9, minStep = L.inner ? 0.03 : 0.05
+    for (let y = 0.95; y > CROWN_BASE + 0.03;) { ys.push(y); y -= Math.max(minStep, k * 0.577 * (crownR(y) + 0.02)) }
+    ys.reverse()
+  }
+  const T = SPIRE ? ys.length : L.tiers
   for (let i = 0; i < T; i++) {
-    const t = i / (T - 1)
-    const y0 = CROWN_BASE + 0.04 + (0.92 - CROWN_BASE - 0.04) * Math.pow(t, 0.95)
-    const R = crownR(y0) * (0.92 + 0.16 * rnd()) + 0.012
-    const n = Math.max(3, Math.min(L.maxFronds, Math.round(3 + (R / CROWN) * (L.maxFronds - 3) + rnd() * 0.8)))
+    const t = SPIRE ? (ys[i] - CROWN_BASE) / (0.95 - CROWN_BASE) : i / (T - 1)
+    const y0 = SPIRE ? ys[i] : CROWN_BASE + 0.04 + (0.92 - CROWN_BASE - 0.04) * Math.pow(t, 0.95)
+    const R = crownR(y0) * (0.92 + 0.16 * rnd()) + (SPIRE ? 0.02 : 0.012)
+    const n = Math.max(SPIRE ? 5 : 3, Math.min(L.maxFronds, Math.round(3 + (R / CROWN) * (L.maxFronds - 3) + rnd() * 0.8)))
     const shade = 0.72 + 0.28 * Math.pow(t, 0.7) // (lower tiers a little darker)
     const phase = i * 2.39996 + rnd() * 0.5
     // (every tier's fronds DROOP — the stylized reference's hanging skirts, the realistic one's drooping branches —
     //  the lower ones most; only the top two or three point up: the slender top of both)
-    const upK = 0.12 + 0.9 * Math.pow(t, 4), droopK = 0.85 - 0.35 * t
+    // (the spire — the user, 2026-12-17: "attach it 30 degree downwards"): every branch out from the trunk at 30° below
+    // level (tan 30° = 0.577), nearly straight; the top few tiers easing toward level
+    const upK = SPIRE ? -0.577 + 0.4 * smooth01((t - 0.85) / 0.15) : 0.12 + 0.9 * Math.pow(t, 4), droopK = SPIRE ? 0.1 : 0.85 - 0.35 * t
     let droopSum = 0
     for (let k = 0; k < n; k++) {
       const a = phase + ((k + (rnd() - 0.5) * 0.35) / n) * Math.PI * 2
       // (irregular: lengths and droops vary, now and then a long branch reaching out — the realistic outline)
       const len = R * (0.8 + 0.35 * rnd()) * (rnd() < 0.15 ? 1.18 : 1), droop = len * droopK * (0.75 + 0.5 * rnd())
       droopSum += droop
-      frond(y0, a, len, len * upK, droop, len * (0.36 + 0.06 * t), shade)
+      const lie = (k % 3 === 2) ? 0.5 + 0.1 * rnd() : 0.32
+      if (SPIRE && L.inner) {
+        // (the user, 2026-12-17: "each plates are too big, bigger than car itself"): TWO PLATES along each branch, each
+        // about half its length — an inner one from the trunk, an outer one from 0.4 of the way out; both on the one
+        // branch's curve (y = y0 + up·f − droop·f², f the share of the way out)
+        // (attached HIGHER by the drop down to the tip, so the tips still trace the cone and the lowest stay off the ground)
+        const up = len * upK, ya = y0 - up * 0.85
+        frond(ya, a, len * 0.55, up * 0.55, droop * 0.3025, len * 0.55 * 0.62, shade, 0.3, 0, len, 2)
+        frond(ya + up * 0.4 - droop * 0.16, a + (rnd() - 0.5) * 0.12, len * 0.6, up * 0.6 - droop * 0.48, droop * 0.36, len * 0.6 * 0.62, shade, lie, len * 0.4, len)
+      } else frond(y0, a, len, len * upK, droop, len * (SPIRE ? 0.5 : 0.36 + 0.06 * t), shade, lie, 0, SPIRE ? len : 0)
     }
-    if (L.inner) {
-      const n2 = Math.max(2, Math.round(n * 0.7)), yi = y0 + 0.018 * (1 - t)
+    if (L.inner && !SPIRE) {
+      const n2 = Math.max(2, Math.round(n * (SPIRE ? 0.6 : 0.7))), yi = y0 + 0.018 * (1 - t)
       for (let k = 0; k < n2; k++) {
         const a = phase + ((k + 0.5 + (rnd() - 0.5) * 0.4) / n2) * Math.PI * 2
         const len = R * (0.55 + 0.15 * rnd())
-        frond(yi, a, len, len * (upK + 0.1), len * droopK * 0.7, len * 0.38, shade * 0.85)
+        frond(yi, a, len, len * (upK + 0.1), len * droopK * 0.7, len * (SPIRE ? 0.5 : 0.38), shade * 0.85, 0.12)
       }
     }
     // the collar: a low dark cone inside the tier, half its reach
-    const C = L.collar, yc = y0 - (droopSum / n) * 0.45
-    const apex = v(0, y0 + 0.012, 0, 0, 1, 0, 0.14 * shade, 1)
+    const C = SPIRE ? 0 : L.collar, yc = y0 - (droopSum / n) * 0.45
+    const apex = C === 0 ? -1 : v(0, y0 + 0.012, 0, 0, 1, 0, 0.14 * shade, 1)
     const ring: number[] = []
     for (let k = 0; k < C; k++) {
       const a = phase + (k / C) * Math.PI * 2, c = Math.cos(a), z = Math.sin(a)
-      ring.push(v(c * R * 0.62, yc, z * R * 0.62, c * 0.5, 0.85, z * 0.5, 0.2 * shade, 1))
+      const rr = R * 0.62
+      ring.push(v(c * rr, yc, z * rr, c * 0.5, 0.85, z * 0.5, 0.2 * shade, 1))
     }
     for (let k = 0; k < C; k++) tri(apex, ring[k], ring[(k + 1) % C])
   }

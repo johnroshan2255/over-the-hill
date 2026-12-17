@@ -4,6 +4,9 @@
  * load the other world"; profiled: ~200 ms of this on the main thread froze the game at a crossing). MapData takes
  * the results as they come.
  */
+import { LEDGES, ledgeCut, ledgeW } from './ocrop'
+import { setLipKeep, rockyWayLine, WAYS, WAYS_SHAPE, wayAtlas, wayBake, wayLines, wayOf, type WayAtlas } from './ways'
+import { planSlides, stampSlides } from './slides'
 import type { Grid, MapMeta, OutLake } from './MapData'
 import { fetchGrid } from './pack'
 import { pathField, planPaths } from './paths'
@@ -16,11 +19,15 @@ import { PUMPS } from './pumpDefs'
 import AIRSTRIPS from './airstrips.json'
 import { OCROP_LO } from './ocrop'
 import { keep, kept, keyOf, warmKept, type KeptPrep } from './prepCache'
-import { WET_A, WET_LIP, WET_MARGIN, WET_RIM, WET_VW, wetDepth, wetOfA, wetSigned, wetV } from './wet'
+import { TECH, TECH_SHAPE, techK } from './technical'
+import { setTechPonds, techPond, LAKES_SHAPE, SEA_BOX, SEA_LEVEL, TERRACES, TERRACE_EASE, TERRACE_R, lakeBasin, marshK, terraceK, lakeZone, seaDist, seaGround } from './lakeland'
+import { LAKE_DEPTH, WET_A, WET_LIP, WET_MARGIN, WET_RIM, WET_VW, wetDepth, wetOfA, wetSigned, wetV } from './wet'
 
 /** Everything MapData and Terrain need, the arrays transferable. */
 export interface PreparedMap {
   meta: MapMeta
+  /** The ways baked (ways.ts wayAtlas) — none under ?ways=0 */
+  wayAt?: WayAtlas | null
   innerRaw: Uint16Array
   farRaw: Uint16Array
   innerH: Float32Array
@@ -266,7 +273,8 @@ export function roadField(meta: MapMeta): PreparedMap['road'] {
   // (… and under an overlook's DECK — Wonders.lookout: out from its road's end over the brink — the same bare earth: no
   //  grass up through its planks)
   const decks = (meta.outland!.places ?? []).filter((p) => p.deck).map((p) => [[p.x, p.z], [p.x + Math.cos(p.rot ?? 0) * 24, p.z + Math.sin(p.rot ?? 0) * 24]])
-  for (const L of [...tr.lines, ...decks]) for (let k = 0; k + 1 < L.length; k++) {
+  // (a ROCKY way's line — ways.ts: the shelves, the passes — a road to the GPS but not painted one: its rock shows)
+  for (const L of [...tr.lines.filter((L) => !rockyWayLine(L)), ...decks]) for (let k = 0; k + 1 < L.length; k++) {
     const ax = L[k][0], az = L[k][1], dx = L[k + 1][0] - ax, dz = L[k + 1][1] - az, l2 = dx * dx + dz * dz || 1e-9
     const i0 = Math.max(0, Math.floor((Math.min(ax, ax + dx) - R + half) / ROAD_STEP)), i1 = Math.min(n - 1, Math.floor((Math.max(ax, ax + dx) + R + half) / ROAD_STEP))
     const j0 = Math.max(0, Math.floor((Math.min(az, az + dz) - R + half) / ROAD_STEP)), j1 = Math.min(n - 1, Math.floor((Math.max(az, az + dz) + R + half) / ROAD_STEP))
@@ -521,10 +529,49 @@ function joinDeadEnds(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array
   if (O && j.lookouts.length) {
     const used = new Set((O.places ?? []).map((q) => q.name))
     j.lookouts.forEach((q, i) => {
-      let name = q.near ? `${q.near} ${q.deck ? 'Overlook' : 'Lookout'}` : q.deck ? 'The Brink' : "Road's End"
-      for (let k = 2; used.has(name); k++) name = `${name.replace(/ d+$/, '')} ${k}`
+      let name = q.near ? (/lookout|overlook/i.test(q.near) ? q.near : `${q.near} ${q.deck ? 'Overlook' : 'Lookout'}`) : q.deck ? 'The Brink' : "Road's End"   // (never 'Ridge Lookout Lookout')
+      for (let k = 2; used.has(name); k++) name = `${name.replace(/ \d+$/, '')} ${k}`   // (\d — 'Road's End 2 3 4' came of / d+$/)
       used.add(name)
       ;(O.places ??= []).push({ id: 500 + i, kind: 'view', name, x: q.x, z: q.z, y: height(q.x, q.z), r: 30, rot: q.rot, deck: q.deck })
+    })
+  }
+  // (EVERY WAY'S END that meets no road a LOOKOUT — ways.ts: a ghat road climbs to a hill's top and stops there, a shelf's
+  //  end not joined within reach stops by its water; the user: "a road can end if it's a view point": a cairn and a pennant,
+  //  named for the landmark it looks toward)
+  if (O) {
+    let id = 600
+    const used = new Set((O.places ?? []).map((q) => q.name)), all = [...(O.trails?.lines ?? []), ...meta.trails.lines]   // (the valley's tracks too)
+    for (const W of WAYS) {
+      if (W.road === false) continue
+      const own = all.find((l) => l[0][0] === W.pts[0][0] && l[0][1] === W.pts[0][1])
+      if (!own) continue   // (its road not laid — ?ways=0)
+      for (const atEnd of [false, true]) {
+        const n = W.pts.length, e = atEnd ? W.pts[n - 1] : W.pts[0], b = atEnd ? W.pts[Math.max(0, n - 4)] : W.pts[Math.min(n - 1, 3)]
+        if (all.some((l) => l !== own && l.some((p, k) => { if (!k) return false; const a = l[k - 1], ux = p[0] - a[0], uz = p[1] - a[1], t = Math.max(0, Math.min(1, ((e[0] - a[0]) * ux + (e[1] - a[1]) * uz) / (ux * ux + uz * uz || 1))); return Math.hypot(e[0] - a[0] - ux * t, e[1] - a[1] - uz * t) < 16 }))) continue
+        if ((O.places ?? []).some((q) => Math.hypot(q.x - e[0], q.z - e[1]) < 60)) continue
+        const near = (meta.landmarks ?? []).map((l) => ({ n: l.name, d: Math.hypot(l.x - e[0], l.z - e[1]) })).sort((p, c) => p.d - c.d)[0]
+        const kind = W.name?.startsWith('ghat') ? 'Pass' : 'Shore'
+        let name = near && near.d < 1500 ? `${near.n} ${kind}` : kind === 'Pass' ? 'High Pass' : 'Lakeside'
+        for (let k = 2; used.has(name); k++) name = `${name.replace(/ \d+$/, '')} ${k}`
+        used.add(name)
+        ;(O.places ??= []).push({ id: id++, kind: 'view', name, x: e[0], z: e[1], y: height(e[0], e[1]), r: 30, rot: Math.atan2(e[1] - b[1], e[0] - b[0]), deck: false })
+      }
+    }
+    // (… and a PATH's far end — paths.ts: from a shore, a valley floor or a place no road nears, on to a road; where it
+    //  began nothing marked it, the road check counted it a dead end: a lookout there, named for what it looks toward)
+    const P = meta.paths, everyLine = [...all, ...(P?.lines ?? [])]
+    P?.lines.forEach((L, li) => {
+      if (P.kind[li] !== 'path' || L.length < 2) return
+      for (const atEnd of [false, true]) {
+        const n = L.length, e = atEnd ? L[n - 1] : L[0], b = atEnd ? L[Math.max(0, n - 4)] : L[Math.min(n - 1, 3)]
+        if (everyLine.some((l) => l !== L && l.some((p, k) => { if (!k) return false; const a = l[k - 1], ux = p[0] - a[0], uz = p[1] - a[1], t = Math.max(0, Math.min(1, ((e[0] - a[0]) * ux + (e[1] - a[1]) * uz) / (ux * ux + uz * uz || 1))); return Math.hypot(e[0] - a[0] - ux * t, e[1] - a[1] - uz * t) < 16 }))) continue
+        if ((O.places ?? []).some((q) => Math.hypot(q.x - e[0], q.z - e[1]) < 60)) continue
+        const near = (meta.landmarks ?? []).map((l) => ({ n: l.name, d: Math.hypot(l.x - e[0], l.z - e[1]) })).sort((p, c) => p.d - c.d)[0]
+        let name = near && near.d < 1500 ? `${near.n} Trail's End` : P.to[li] ? `${P.to[li]} Trail's End` : "Trail's End"
+        for (let k = 2; used.has(name); k++) name = `${name.replace(/ \d+$/, '')} ${k}`
+        used.add(name)
+        ;(O.places ??= []).push({ id: id++, kind: 'view', name, x: e[0], z: e[1], y: height(e[0], e[1]), r: 30, rot: Math.atan2(e[1] - b[1], e[0] - b[0]), deck: false })
+      }
     })
   }
   meta.joins = { roads: j.roads, ends: j.ends }
@@ -580,6 +627,233 @@ function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array,
  *  (the user's first view from the spawn kept — a crown cut LEVEL to its mean sank the car 3 m and hid the lake behind
  *  its own shoulder: tried and dropped the same day); from r to r + edge back to the ground as it was (smoothstep).
  *  Before the rock's outcrops — which keep off it (rockOutcrops' keep): their 0.45 m ledges were what a car slid on. */
+/** THE TOWERS WHOSE WAY STOPS SHORT (2026-12-18, the user: "see the tower is unreachable"): Lookout Peak's — its trail
+ *  ends 30 m off and 8 m under the summit, a 10 m step of rock between (the same on the old branch). */
+const TOWER_RAMPS: readonly [number, number][] = [[-1180, -645.5]]
+/** A RAMP from the nearest trail's end up to the tower at (tx, tz): a lane 7 m wide graded straight from the trail's
+ *  height to the summit's (cut and fill, eased out over 6 m either side), its rock paint cleared (the trail's earth
+ *  then grass). After the outcrops, before the beds and the normals. */
+function towerRamp(meta: MapMeta, tx: number, tz: number, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array): void {
+  const g = meta.inner, n = g.n, k = 65535 / g.range
+  const hAt = (x: number, z: number) => innerH[Math.max(0, Math.min(n - 1, Math.round((z - g.origin) / g.step))) * n + Math.max(0, Math.min(n - 1, Math.round((x - g.origin) / g.step)))]
+  let bx = 0, bz = 0, bd = 60
+  for (const L of meta.trails?.lines ?? []) for (const p of [L[0], L[L.length - 1]]) { const d = Math.hypot(p[0] - tx, p[1] - tz); if (p && d < bd) { bd = d; bx = p[0]; bz = p[1] } }
+  if (bd >= 60) return
+  let ht = 0, c = 0
+  for (let a = 0; a < 8; a++) { ht += hAt(tx + Math.sin(a) * 2, tz + Math.cos(a) * 2); c++ }
+  ht /= c
+  const h0 = hAt(bx, bz), dx = tx - bx, dz = tz - bz, L2 = dx * dx + dz * dz, W = 3.5, E = 6
+  const x0 = Math.min(bx, tx) - W - E, x1 = Math.max(bx, tx) + W + E, z0 = Math.min(bz, tz) - W - E, z1 = Math.max(bz, tz) + W + E
+  for (let j = Math.max(0, Math.floor((z0 - g.origin) / g.step)); j <= Math.min(n - 1, Math.ceil((z1 - g.origin) / g.step)); j++) {
+    for (let i = Math.max(0, Math.floor((x0 - g.origin) / g.step)); i <= Math.min(n - 1, Math.ceil((x1 - g.origin) / g.step)); i++) {
+      const x = g.origin + i * g.step, z = g.origin + j * g.step
+      const t = Math.max(0, Math.min(1, ((x - bx) * dx + (z - bz) * dz) / L2)), d = Math.hypot(x - bx - dx * t, z - bz - dz * t)
+      if (d >= W + E) continue
+      const u = Math.max(0, Math.min(1, (d - W) / E)), w = 1 - u * u * (3 - 2 * u), q = j * n + i
+      const y = innerH[q] + (h0 + (ht - h0) * t - innerH[q]) * w
+      innerRaw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k)))
+      innerH[q] = innerRaw[q] / k + g.min
+    }
+  }
+  // (the rock paint off the lane and its shoulders)
+  const G = meta.mask, mn = G.n
+  if (mask.length < mn * mn * 4) return
+  for (let j = Math.max(0, Math.floor((z0 - G.origin) / G.step)); j <= Math.min(mn - 1, Math.ceil((z1 - G.origin) / G.step)); j++) {
+    for (let i = Math.max(0, Math.floor((x0 - G.origin) / G.step)); i <= Math.min(mn - 1, Math.ceil((x1 - G.origin) / G.step)); i++) {
+      const x = G.origin + i * G.step, z = G.origin + j * G.step
+      const t = Math.max(0, Math.min(1, ((x - bx) * dx + (z - bz) * dz) / L2)), d = Math.hypot(x - bx - dx * t, z - bz - dz * t)
+      const w = 1 - sstep(W, W + E * 0.7, d), q = (j * mn + i) * 4
+      if (w > 0) mask[q] = Math.round(mask[q] * (1 - w))
+    }
+  }
+}
+/**
+ * THE VALLEY'S ROLLING GROUND (2026-12-18 — the user's picture, Over the Hill beside ours: "continuous rolling terrain —
+ * hills and shallow valleys connect everywhere, not large flat areas … let roads follow the terrain (up, down, around)"):
+ * the outland has rolled (sculptLowlands) since 2026-11-12, the box never had — its meadows between the hills were broad
+ * even slopes, flat from the knoll. Now, as the map loads, its GENTLE ground (under ~0.12 over 40 m, gone by 0.3: the
+ * hills keep their shape) rolls — swells ~230 m across ±7 m, smaller ones ~95 m ±2.6 m, their lattice bent by a slow
+ * warp (no rows) — and THE ROADS GO WITH IT, up and over (its grades ≤ ~0.25). Held off the water (the river's, the
+ * lake's and the ponds' shores: none within 26 m, full by 78), the places, the bridges' ends, the hidden basins, the
+ * start's knoll, road and bays, the repair shops, the towers (and Lookout Peak's ramp), the technical districts and the
+ * box's last 420 m (the outland's own there). Both grids, the box's samples: the far one under it the same. Nothing a
+ * frame — the load's, cached.
+ */
+function rollValley(meta: MapMeta, innerRaw: Uint16Array, farRaw: Uint16Array): void {
+  const half = -meta.inner.origin
+  const river = distanceFields(meta), C = 4
+  const riverAt = (x: number, z: number) => river.river[Math.max(0, Math.min(river.n - 1, Math.round((z + half) / C))) * river.n + Math.max(0, Math.min(river.n - 1, Math.round((x + half) / C)))]
+  // what's kept (x, z, radius at 0, eased over the next 50 m)
+  const keep: [number, number, number][] = []
+  for (const L of meta.landmarks ?? []) keep.push([L.x, L.z, (L.r || 10) + 25])
+  for (const b of meta.bridges ?? []) { keep.push([b.x0, b.z0, 40]); keep.push([b.x1, b.z1, 40]) }
+  for (const h of meta.hidden ?? []) keep.push([h.x, h.z, Math.max(h.r, h.ro ?? 0) + 30])
+  for (const sp of SHOPS) keep.push([sp.x, sp.z, 45])
+  for (const r of VALLEY_REGIONS) { const p = r.fresh ?? r.seat; if (p) keep.push([p.x, p.z, 30]) }
+  for (const [tx, tz] of TOWER_RAMPS) keep.push([tx, tz, 50])
+  const S = START_SPOTS[meta.id]
+  if (S) { for (const [x, z] of [...S.road, ...S.pad]) keep.push([x, z, 20]); if (S.crown) keep.push([S.crown[0], S.crown[1], S.crown[2] + S.crown[3] + 10]) }
+  const kh = new Map<number, [number, number, number][]>()
+  for (const kp of keep) {
+    const m = Math.ceil((kp[2] + 50) / 64)
+    for (let j = -m; j <= m; j++) for (let i = -m; i <= m; i++) { const q = (Math.floor(kp[0] / 64) + i) * 8192 + Math.floor(kp[1] / 64) + j; const l = kh.get(q); if (l) l.push(kp); else kh.set(q, [kp]) }
+  }
+  const roll = (x: number, z: number) => {
+    const wx = x + (vn2(x / 310 + 3.3, z / 310 - 1.1) - 0.5) * 120, wz = z + (vn2(x / 310 - 6.2, z / 310 + 5.4) - 0.5) * 120
+    return (vn2(wx / 230 + 1.7, wz / 230 + 4.2) - 0.5) * 14 + (vn2(wx / 95 - 8.1, wz / 95 + 2.9) - 0.5) * 5.2
+  }
+  const weight = (x: number, z: number, slope: number) => {
+    let w = 1 - sm(0.12, 0.3, slope)
+    if (w <= 0) return 0
+    w *= 1 - sm(half - 420, half - 180, Math.max(Math.abs(x), Math.abs(z)))
+    if (w <= 0) return 0
+    w *= sm(26, 78, riverAt(x, z))
+    if (w <= 0) return 0
+    if (techK(x, z).k > 0) w *= 1 - Math.min(1, techK(x, z).k * 3)
+    for (const [kx, kz, kr] of kh.get(Math.floor(x / 64) * 8192 + Math.floor(z / 64)) ?? []) { w *= sm(kr, kr + 50, hyp(x - kx, z - kz)); if (w <= 0) return 0 }
+    return w
+  }
+  // (each grid by its own samples; the slope read 20 m either side on the grid as it was)
+  for (const [raw, g] of [[innerRaw, meta.inner], [farRaw, meta.far]] as [Uint16Array, Grid][]) {
+    const n = g.n, st = g.step, kq = g.range / 65535, src = raw.slice(), o = Math.max(1, Math.round(20 / st))
+    const H = (i: number, j: number) => src[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))] * kq
+    const i0 = Math.max(0, Math.floor((-half - g.origin) / st)), i1 = Math.min(n - 1, Math.ceil((half - g.origin) / st))
+    for (let j = i0; j <= i1; j++) {
+      const z = g.origin + j * st
+      for (let i = i0; i <= i1; i++) {
+        const x = g.origin + i * st
+        const w = weight(x, z, hyp(H(i + o, j) - H(i - o, j), H(i, j + o) - H(i, j - o)) / (2 * o * st))
+        if (w <= 0.002) continue
+        const q = j * n + i
+        raw[q] = Math.max(0, Math.min(65535, Math.round(raw[q] + (roll(x, z) * w) / kq)))
+      }
+    }
+  }
+}
+/** (the re-routed roads) the valley's tracks' raster on the box's 2 m grid — the distance to the nearest, 0 … 8 m as 0 … 255
+ *  (trail.bin's own), from meta.trails.lines */
+function trailRaster(meta: MapMeta): Uint8Array {
+  const g = meta.inner, n = g.n, out = new Uint8Array(n * n).fill(255), R = 8
+  for (const L of meta.trails.lines) for (let k = 1; k < L.length; k++) {
+    const ax = L[k - 1][0], az = L[k - 1][1], dx = L[k][0] - ax, dz = L[k][1] - az, l2 = dx * dx + dz * dz || 1e-9
+    const i0 = Math.max(0, Math.floor((Math.min(ax, ax + dx) - R - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((Math.max(ax, ax + dx) + R - g.origin) / g.step))
+    const j0 = Math.max(0, Math.floor((Math.min(az, az + dz) - R - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((Math.max(az, az + dz) + R - g.origin) / g.step))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = g.origin + i * g.step, z = g.origin + j * g.step, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), d = hyp(x - ax - u * dx, z - az - u * dz)
+      if (d < R) { const v = Math.round((d / R) * 255); if (v < out[j * n + i]) out[j * n + i] = v }
+    }
+  }
+  return out
+}
+/** (the re-routed roads) each grid's distance (m, capped) to a set of lines, on its own samples */
+function lineDist(lines: [number, number][][], g: Grid, cap: number): Float32Array {
+  const n = g.n, out = new Float32Array(n * n).fill(cap), st = g.step
+  for (const L of lines) for (let k = 1; k < L.length; k++) {
+    const ax = L[k - 1][0], az = L[k - 1][1], dx = L[k][0] - ax, dz = L[k][1] - az, l2 = dx * dx + dz * dz || 1e-9
+    const i0 = Math.max(0, Math.floor((Math.min(ax, ax + dx) - cap - g.origin) / st)), i1 = Math.min(n - 1, Math.ceil((Math.max(ax, ax + dx) + cap - g.origin) / st))
+    const j0 = Math.max(0, Math.floor((Math.min(az, az + dz) - cap - g.origin) / st)), j1 = Math.min(n - 1, Math.ceil((Math.max(az, az + dz) + cap - g.origin) / st))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = g.origin + i * st, z = g.origin + j * st, u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), d = hyp(x - ax - u * dx, z - az - u * dz)
+      if (d < out[j * n + i]) out[j * n + i] = d
+    }
+  }
+  return out
+}
+/** THE OLD ROADS' BEDS SMOOTHED AWAY (2026-12-18 — reroute.mjs moved the roads): where a road ran (meta.trailsOrig) and none
+ *  runs now, its graded strip and cut banks eased into the land round it — the ground there its own blur (~14 m), full
+ *  within 10 m of the old line, gone by 22; never within 26 m of a road that runs there now. Both grids. */
+function eraseOldBeds(meta: MapMeta, innerRaw: Uint16Array, farRaw: Uint16Array): void {
+  const old = [...meta.trailsOrig!.valley, ...meta.trailsOrig!.outland], now = [...meta.trails.lines, ...(meta.outland?.trails?.lines ?? [])]
+  for (const [raw, g, r] of [[innerRaw, meta.inner, 7], [farRaw, meta.far, 2]] as [Uint16Array, Grid, number][]) {
+    const n = g.n, kq = g.range / 65535, dO = lineDist(old, g, 24), dN = lineDist(now, g, 28)
+    const src = new Float32Array(n * n)
+    for (let q = 0; q < n * n; q++) src[q] = raw[q]
+    const bl = blurRect(src, n, n, r)
+    for (let q = 0; q < n * n; q++) {
+      if (dO[q] >= 22 || dN[q] <= 14) continue
+      const w = (1 - sm(10, 22, dO[q])) * sm(14, 26, dN[q])
+      if (w > 0.002) raw[q] = Math.max(0, Math.min(65535, Math.round(raw[q] + (bl[q] - raw[q]) * w)))
+    }
+    void kq
+  }
+}
+/** THE NEW ROADS GRADED (2026-12-18 — reroute.mjs): each line's profile read off the ground it now runs over, smoothed
+ *  (~±12 m, twice — no grade hold); its bed set to it — full over the bed (the line's half width + 1 m), eased
+ *  out over 2.5 × the change (7 m at least: banks ≤ ~22°). The bed's height every line's samples near it blended by
+ *  distance (σ 4 m): where two lines share a stretch or meet, one smooth bed (the nearest one's stepped up to 2 m —
+ *  trackdrive's flips). Never within 25 m of a
+ *  bridge. Both grids (the box's 2 m one inside it). */
+function gradeNewRoads(meta: MapMeta, innerRaw: Uint16Array, farRaw: Uint16Array): void {
+  const half = -meta.inner.origin, br = meta.bridges ?? []
+  const nearBridge = (x: number, z: number) => br.some((b) => { const dx = b.x1 - b.x0, dz = b.z1 - b.z0, l2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - b.x0) * dx + (z - b.z0) * dz) / l2)); return hyp(x - b.x0 - dx * u, z - b.z0 - dz * u) < 25 + b.w / 2 })
+  const sets: [[number, number][][], number][] = [[meta.trails.lines, meta.trails.hw], [meta.outland?.trails?.lines ?? [], meta.outland?.trails?.hw ?? meta.trails.hw]]
+  const gridAt = (raw: Uint16Array, g: Grid) => (x: number, z: number) => { const n = g.n, st = g.step, fx = Math.max(0, Math.min(n - 1.001, (x - g.origin) / st)), fz = Math.max(0, Math.min(n - 1.001, (z - g.origin) / st)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = j * n + i; return ((raw[a] * (1 - u) + raw[a + 1] * u) * (1 - v) + (raw[a + n] * (1 - u) + raw[a + n + 1] * u) * v) * (g.range / 65535) + g.min }
+  const farAt = gridAt(farRaw, meta.far)
+  for (const [raw, g, inner] of [[innerRaw, meta.inner, true], [farRaw, meta.far, false]] as [Uint16Array, Grid, boolean][]) {
+    const n = g.n, st = g.step, kq = g.range / 65535, own = gridAt(raw, g)
+    // (the box's grid past its edge: the far grid's — a clamped read gave a line running out of the box its edge's height,
+    //  and the grade's hold ramped its profile down from it for a kilometre: a mound where it met another road)
+    const hAt0 = (x: number, z: number) => { const fx = Math.max(0, Math.min(n - 1.001, (x - g.origin) / st)), fz = Math.max(0, Math.min(n - 1.001, (z - g.origin) / st)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = j * n + i; return ((raw[a] * (1 - u) + raw[a + 1] * u) * (1 - v) + (raw[a + n] * (1 - u) + raw[a + n + 1] * u) * v) * kq + g.min }
+    void hAt0
+    const hAt = (x: number, z: number) => (inner && (Math.abs(x) > half - 2 || Math.abs(z) > half - 2) ? farAt(x, z) : own(x, z))
+    const bestD = new Float32Array(n * n).fill(1e9), sw = new Float32Array(n * n), swy = new Float32Array(n * n), reach = new Float32Array(n * n), bedW = new Float32Array(n * n)
+    const S: number[] = []   // (every bed sample: x, z, y, its reach, its bed's half width)
+    for (const [lines, hw0] of sets) for (const L of lines) {
+      // (the line resampled every 2 m; its profile)
+      const P: [number, number][] = [[L[0][0], L[0][1]]]
+      for (let k = 1; k < L.length; k++) { const ax = L[k - 1][0], az = L[k - 1][1], dx = L[k][0] - ax, dz = L[k][1] - az, m = Math.max(1, Math.ceil(hyp(dx, dz) / 2)); for (let s2 = 1; s2 <= m; s2++) P.push([ax + (dx * s2) / m, az + (dz * s2) / m]) }
+      if (inner && !P.some(([x, z]) => Math.abs(x) < half && Math.abs(z) < half)) continue
+      const y = P.map(([x, z]) => hAt(x, z)), fixed = P.map(([x, z]) => nearBridge(x, z))
+      for (let pass = 0; pass < 2; pass++) { const c = y.slice(); for (let k = 0; k < P.length; k++) { if (fixed[k]) continue; let s2 = 0, w = 0; for (let q = Math.max(0, k - 6); q <= Math.min(P.length - 1, k + 6); q++) { s2 += c[q]; w++ } y[k] = s2 / w } }
+      // (no grade hold: the route's search kept the grade; a hold made two lines meeting at a point disagree by metres —
+      //  trackdrive's steps at the junctions)
+      // (on the far grid's 8 m the bed a node each side at least, its banks over 12 m: one node inside a 5.6 m road left
+      //  the surface between it and the bank's nodes tilted — trackdrive SET=outland's flips on the hillsides)
+      const hw = inner ? hw0 + 1 : Math.max(hw0 + 1, 1.1 * st)
+      for (let k = 0; k < P.length; k++) if (!fixed[k]) { const d0 = Math.abs(y[k] - hAt(P[k][0], P[k][1])); S.push(P[k][0], P[k][1], y[k], hw + Math.max(inner ? 7 : 12, 2.5 * d0), hw) }
+    }
+    // (two passes over every sample: the nearest's height first; then the bed every sample near it blended by distance
+    //  (σ 4 m) — but only those within 3 m of that height: a road on a cliff's top 5 m from one at its foot never lifted
+    //  into a mound between them)
+    const bestY = new Float32Array(n * n)
+    for (let pass = 0; pass < 2; pass++) for (let s5 = 0; s5 < S.length; s5 += 5) {
+      {
+        const x = S[s5], z = S[s5 + 1], yk = S[s5 + 2], R = S[s5 + 3], hw = S[s5 + 4]
+        if (inner && (Math.abs(x) > half + R || Math.abs(z) > half + R)) continue
+        const i0 = Math.max(0, Math.floor((x - R - g.origin) / st)), i1 = Math.min(n - 1, Math.ceil((x + R - g.origin) / st)), j0 = Math.max(0, Math.floor((z - R - g.origin) / st)), j1 = Math.min(n - 1, Math.ceil((z + R - g.origin) / st))
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const q = j * n + i, d = hyp(g.origin + i * st - x, g.origin + j * st - z)
+          if (d >= R) continue
+          if (pass === 0) { if (d < bestD[q]) { bestD[q] = d; bestY[q] = yk } if (R > reach[q]) { reach[q] = R; bedW[q] = hw } }
+          else if (Math.abs(yk - bestY[q]) < 3) { const wk = Math.exp(-(d * d) / 32) + 1e-6; sw[q] += wk; swy[q] += wk * yk }
+        }
+      }
+    }
+    for (let q = 0; q < n * n; q++) {
+      const d = bestD[q]
+      if (d >= 1e8) continue
+      const R = reach[q], bed = bedW[q]
+      const w = d <= bed ? 1 : 1 - sm(bed, R, d)
+      if (w <= 0) continue
+      const h = raw[q] * kq + g.min
+      raw[q] = Math.max(0, Math.min(65535, Math.round((h + (swy[q] / sw[q] - h) * w - g.min) / kq)))
+    }
+  }
+}
+/** (the ways' lips kept off the other roads — ways.ts setLipKeep) 0 within hw + 2 m of a road's line, 1 past hw + 9 m */
+function lipKeep(lines: [number, number][][], hw: number): (x: number, z: number) => number {
+  const C = 24, H = new Map<number, number[]>(), key = (i: number, j: number) => i * 65536 + j
+  for (const L of lines) for (let k = 1; k < L.length; k++) {
+    const [ax, az] = L[k - 1], [bx, bz] = L[k], i0 = Math.floor(Math.min(ax, bx) / C), i1 = Math.floor(Math.max(ax, bx) / C), j0 = Math.floor(Math.min(az, bz) / C), j1 = Math.floor(Math.max(az, bz) / C)
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const q = key(i, j); const l = H.get(q); if (l) l.push(ax, az, bx, bz); else H.set(q, [ax, az, bx, bz]) }
+  }
+  return (x, z) => {
+    let d = 1e9
+    const ci = Math.floor(x / C), cj = Math.floor(z / C)
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = H.get(key(ci + a, cj + b)); if (l) for (let k = 0; k < l.length; k += 4) { const dx = l[k + 2] - l[k], dz = l[k + 3] - l[k + 1], l2 = dx * dx + dz * dz || 1e-9, u = Math.max(0, Math.min(1, ((x - l[k]) * dx + (z - l[k + 1]) * dz) / l2)); d = Math.min(d, hyp(x - l[k] - dx * u, z - l[k + 1] - dz * u)) } }
+    return sm(hw + 2, hw + 9, d)
+  }
+}
 function knollPad(meta: MapMeta, [cx, cz, r, edge]: [number, number, number, number], innerRaw: Uint16Array, innerH: Float32Array): void {
   const g = meta.inner, n = g.n, k = 65535 / g.range, R = r + edge
   const i0 = Math.max(0, Math.floor((cx - R - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((cx + R - g.origin) / g.step))
@@ -598,6 +872,267 @@ function knollPad(meta: MapMeta, [cx, cz, r, edge]: [number, number, number, num
   }
 }
 
+/**
+ * THE LAKE COUNTRY'S LOWLAND (2026-12-17 — docs/PLAN_lakeland.md, lakeland.ts): its districts were hills — a lake lies
+ * only on gentle ground. Inside each, the ground eased toward its broad shape (σ ≈ 300 m) keeping a fifth of its relief
+ * (its knolls), and pulled under a ceiling rising 1.5 % inland from the big water, so the lakes by it lie at its
+ * level. The valley's small ponds inside a district give way to the lake country (dropped from the meta); the outland's
+ * named lakes keep their ground (none flattened within their reach + 120 m). Both grids, the first shaping of the load.
+ */
+/** GREYWATER MARSH's FLOOR (2026-12-17 — the user: "why is the terrain so raised there, i said 0.3 m raised from water or
+ *  max 0.5"): the ground inside its outline set to one LEVEL floor, MARSH_FLOOR, ±15 cm of slow noise — after the
+ *  lowlands' sculpt, the knolls, the outland's roughening and the banks (each put back metres of relief); blended out by
+ *  the outline's ~210 m edge (lakeland marshK) into the land round it. The pools are dug in it after (carveWetlands): its
+ *  land 0.3–0.5 m over their water. */
+const MARSH_FLOOR = 103.5
+function marshFloor(raw: Uint16Array, g: Grid): void {
+  const n = g.n, k16 = 65535 / g.range
+  for (let j = 0; j < n; j++) {
+    const z = g.origin + j * g.step
+    if (z < 1200 || z > 4400) continue
+    for (let i = 0; i < n; i++) {
+      const x = g.origin + i * g.step, mk = marshK(x, z)
+      if (mk <= 0) continue
+      const q = j * n + i, h = raw[q] / k16 + g.min
+      // (UNEVEN — the user: "rise 0.3 to 0.7, don't be the same value": 0 … ~0.42 m over its lowest, two noises; a pool's water
+      //  0.3 m under its lowest bank — carveWetlands — its land 0.3–0.7 m over it)
+      const f = MARSH_FLOOR + valueNoise(x / 53, z / 53, 231) * 0.3 + valueNoise(x / 17, z / 17, 232) * 0.12
+      raw[q] = Math.max(0, Math.min(65535, Math.round((h + (f - h) * mk - g.min) * k16)))
+    }
+  }
+}
+function lakeLowland(meta: MapMeta, innerRaw: Uint16Array, farRaw: Uint16Array): void {
+  const W = meta.water
+  if (W?.ponds) W.ponds = W.ponds.filter((p) => lakeBasin(p.cx, p.cz, 0).k < 0.3)
+  const keep = (meta.outland?.lakes ?? []).map((l) => [l.x, l.z, l.r + 40] as [number, number, number])
+  const one = (raw: Uint16Array, g: Grid, f: number, r: number) => {
+    const n = g.n, k16 = 65535 / g.range, H = new Float32Array(n * n)
+    for (let q = 0; q < n * n; q++) H[q] = raw[q] / k16 + g.min
+    // (only where a district reaches: the blur needs its whole grid, but the rest is left alone)
+    let any = false
+    for (let j = 0; j < n && !any; j += 8) for (let i = 0; i < n; i += 8) if (lakeBasin(g.origin + i * g.step, g.origin + j * g.step, 0).k > 0) { any = true; break }
+    if (!any) return
+    const B = blurCoarse(H, n, f, r)
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = g.origin + i * g.step, z = g.origin + j * g.step
+      const wander = (valueNoise(x / 420, z / 420, 211) - 0.5) * 2 + (valueNoise(x / 140, z / 140, 212) - 0.5)
+      const L = lakeBasin(x, z, wander)
+      if (L.k <= 0) continue
+      let k = L.k
+      for (const [kx, kz, kr] of keep) { const d = Math.hypot(x - kx, z - kz); if (d < kr + 120) k *= smooth(kr, kr + 120, d) }
+      if (k <= 0) continue
+      const q = j * n + i, h = H[q], b = B[q]
+      // (the marsh pressed near FLAT — its own floor only centimetres over or under the ceiling: its land 0.3–0.5 m
+      //  over its pools, mapPrep carveWetlands; elsewhere the lowland as before)
+      const mk = marshK(x, z), bb = b > L.ceil ? b - (b - L.ceil) * 0.9 * mk : b
+      let t = bb + (h - bb) * (0.2 - 0.17 * mk)
+      if (t > L.ceil) t -= (t - L.ceil) * (0.85 + 0.13 * mk)
+      const y = h + (t - h) * k
+      raw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k16)))
+    }
+  }
+  one(farRaw, meta.far, 4, 38)
+  const before = innerRaw.slice()
+  one(innerRaw, meta.inner, 16, 150)
+  // THE STREAMS AND FALLS MOVED WITH THEIR GROUND (2026-12-17 — the user's picture: a fall and its stream standing as
+  // flat blue shelves over a slope, up to 8 m over the ground — the lowland had let it down under them, their levels the
+  // meta's): each point's level moved by the ground's change under it, then never over its upstream neighbour's
+  const G = meta.inner, k16 = 65535 / G.range
+  const dAt = (x: number, z: number) => {
+    const fx = (x - G.origin) / G.step, fz = (z - G.origin) / G.step, i = Math.max(0, Math.min(G.n - 2, Math.floor(fx))), j = Math.max(0, Math.min(G.n - 2, Math.floor(fz)))
+    const u = Math.max(0, Math.min(1, fx - i)), v = Math.max(0, Math.min(1, fz - j)), n = G.n
+    const d = (q: number) => (innerRaw[q] - before[q]) / k16
+    const q = j * n + i
+    return (d(q) * (1 - u) + d(q + 1) * u) * (1 - v) + (d(q + n) * (1 - u) + d(q + n + 1) * u) * v
+  }
+  // (a stream or fall whose ground moved more than a metre GIVES WAY to the lake country, as its ponds do — the cliff a fall
+  //  dropped over smoothed away, the land round its channel let down: moved with it, the sheets still stood over the slope
+  //  — 2026-12-17, the user: "water still same"; the rest, moved by their ground's change)
+  const lift = (S: { x: number[]; z: number[] }) => { let m = 0; for (let i = 0; i < S.x.length; i++) m = Math.max(m, Math.abs(dAt(S.x[i], S.z[i]))); return m }
+  if (W?.streams) W.streams = W.streams.filter((S) => lift(S) <= 1)
+  if (W?.falls) W.falls = W.falls.filter((F) => Math.abs(dAt(F.x, F.z)) <= 1 && Math.abs(dAt(F.bx, F.bz)) <= 1)
+  for (const S of W?.streams ?? []) {
+    const n = S.y.length
+    let moved = false
+    for (let i = 0; i < n; i++) { const d = dAt(S.x[i], S.z[i]); if (Math.abs(d) > 0.01) { S.y[i] += d; moved = true } }
+    if (!moved) continue
+    // (downhill to its mouth: the higher end its source)
+    if (S.y[0] >= S.y[n - 1]) for (let i = 1; i < n; i++) S.y[i] = Math.min(S.y[i], S.y[i - 1])
+    else for (let i = n - 2; i >= 0; i--) S.y[i] = Math.min(S.y[i], S.y[i + 1])
+  }
+  for (const F of W?.falls ?? []) { F.y += dAt(F.x, F.z); F.by = Math.min(F.y - 0.5, F.by + dAt(F.bx, F.bz)) }
+}
+/**
+ * THE SEA CUT (2026-12-17 — lakeland.ts seaDist / seaGround; docs/PLAN_lakeland.md §2): the outland's grid lowered to a
+ * seabed under SEA_LEVEL and the land behind eased to a shore; the roads' points in the sea or on its beach dropped
+ * (a road split there, its pieces of one point gone); meta.sea set (MapData.seaLevel, Water's sheet). Its outland
+ * lakes in the sea dropped. The first shaping of the load: everything after reads the coast.
+ */
+function seaCut(meta: MapMeta, farRaw: Uint16Array): void {
+  seaGroundAgain(meta, farRaw)
+  const O = meta.outland
+  if (O?.trails) {
+    const lines: [number, number][][] = []
+    for (const L of O.trails.lines) {
+      let cur: [number, number][] = []
+      for (const p of L) {
+        if (seaDist(p[0], p[1]) > -14) { if (cur.length > 1) lines.push(cur); cur = []; continue }
+        cur.push(p)
+      }
+      if (cur.length > 1) lines.push(cur)
+    }
+    O.trails.lines = lines
+  }
+  if (O?.lakes) O.lakes = O.lakes.filter((L) => seaDist(L.x, L.z) < -L.r)
+  meta.sea = { level: SEA_LEVEL }
+}
+/** (seaCut's, and again after the knolls) the outland's grid to the sea's shape: lakeland.ts seaGround */
+function seaGroundAgain(meta: MapMeta, farRaw: Uint16Array): void {
+  const g = meta.far, n = g.n, k16 = 65535 / g.range
+  const i0 = Math.max(0, Math.floor((SEA_BOX[0] - 450 - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((SEA_BOX[2] + 450 - g.origin) / g.step))
+  const j0 = Math.max(0, Math.floor((SEA_BOX[1] - 450 - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((SEA_BOX[3] + 450 - g.origin) / g.step))
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const q = j * n + i, h = farRaw[q] / k16 + g.min, y = seaGround(g.origin + i * g.step, g.origin + j * g.step, h)
+    if (y !== h) farRaw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k16)))
+  }
+}
+/**
+ * THE TERRACES (2026-12-17 — lakeland.ts TERRACES; docs/PLAN_lakeland.md §4): at each site, on this grid, the ground's
+ * broad height (a local blur, σ ≈ 16 m) stepped every S m — a level TREAD, then a RISER over the step's top 25 % (on a
+ * 25 % slope: a tread ~20 m deep, a riser ~8 m across; the 8 m grid's cell takes it at ~40°, the 2 m grid as it is) —
+ * the ground's own small relief kept at a quarter on it. Only between the site's top (its height + 12 m) and its foot
+ * (− the drop − 8): the summit and the low ground as they were. Kept off the roads (14 … 40 m), and a RAMP down its fall
+ * line left unstepped (12 … 26 m off it): the way down. Eased out over the site's last TERRACE_EASE m.
+ */
+function terraces(raw: Uint16Array, g: Grid, S: number, roads: [number, number][][]): void {
+  const n = g.n, st = g.step, k16 = 65535 / g.range, R = TERRACE_R + 40
+  for (const [cx, cz, top, drop, dx, dz] of TERRACES) {
+    const i0 = Math.max(1, Math.floor((cx - R - g.origin) / st)), i1 = Math.min(n - 2, Math.ceil((cx + R - g.origin) / st))
+    const j0 = Math.max(1, Math.floor((cz - R - g.origin) / st)), j1 = Math.min(n - 2, Math.ceil((cz + R - g.origin) / st))
+    if (i0 >= i1 || j0 >= j1) continue
+    const w = i1 - i0 + 1, hgt = j1 - j0 + 1, H = new Float32Array(w * hgt)
+    for (let j = 0; j < hgt; j++) for (let i = 0; i < w; i++) H[j * w + i] = raw[(j0 + j) * n + i0 + i] / k16 + g.min
+    // (the broad height: a box blur of ~16 m, three passes, inside the window)
+    const B = blurRect(H, w, hgt, Math.max(1, Math.round(16 / st)))
+    const segs = roads.flatMap((L) => { const out: number[][] = []; for (let k = 0; k + 1 < L.length; k++) { const [ax, az] = L[k], [bx, bz] = L[k + 1]; if (Math.min(ax, bx) > cx + R + 40 || Math.max(ax, bx) < cx - R - 40 || Math.min(az, bz) > cz + R + 40 || Math.max(az, bz) < cz - R - 40) continue; out.push([ax, az, bx, bz]) } return out })
+    const ul = Math.hypot(dx, dz) || 1, ux = dx / ul, uz = dz / ul
+    for (let j = 0; j < hgt; j++) for (let i = 0; i < w; i++) {
+      const x = g.origin + (i0 + i) * st, z = g.origin + (j0 + j) * st, d = Math.hypot(x - cx, z - cz)
+      let k = 1 - sstep(TERRACE_R - TERRACE_EASE, TERRACE_R, d)
+      if (k <= 0) continue
+      const b = B[j * w + i], h = H[j * w + i]
+      k *= sstep(top - drop - 8, top - drop + 6, b) * (1 - sstep(top + 4, top + 16, b))
+      if (k <= 0) continue
+      // (the ramp: the fall line from the site's top, both ways past it)
+      const along = (x - cx) * ux + (z - cz) * uz, off = Math.abs(-(x - cx) * uz + (z - cz) * ux)
+      if (along > -120) k *= sstep(12, 26, off)
+      if (k <= 0) continue
+      let rd = 1e9
+      for (const [ax, az, bx, bz] of segs) { const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)); rd = Math.min(rd, Math.hypot(x - ax - ex * t, z - az - ez * t)) }
+      k *= sstep(14, 40, rd)
+      if (k <= 0) continue
+      const q = (b - (top - drop)) / S, nq = Math.floor(q), f = q - nq
+      const stepped = top - drop + (nq + sstep(S > 10 ? 0.62 : 0.75, 1, f)) * S + (h - b) * 0.25
+      const y = h + (stepped - h) * k
+      raw[(j0 + j) * n + i0 + i] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k16)))
+    }
+  }
+}
+/** (the valley's terraces, 2026-12-17) the box's painted rock (the mask's R) in a terrace site by the ground's slope:
+ *  a tread grass (the hill's old grey off it), a riser rock — the outland paints its rock by the slope already. */
+function terraceRock(meta: MapMeta, mask: Uint8Array, innerRaw: Uint16Array): void {
+  const G = meta.mask, n = G.n, I = meta.inner, In = I.n, kq = I.range / 65535
+  if (mask.length < n * n * 4) return
+  const hAt = (x: number, z: number) => { const i = Math.max(0, Math.min(In - 1, Math.round((x - I.origin) / I.step))), j = Math.max(0, Math.min(In - 1, Math.round((z - I.origin) / I.step))); return innerRaw[j * In + i] * kq }
+  for (const [cx, cz, top, drop] of TERRACES) {
+    if (Math.abs(cx) > -I.origin || Math.abs(cz) > -I.origin) continue
+    const R = TERRACE_R, i0 = Math.max(0, Math.floor((cx - R - G.origin) / G.step)), i1 = Math.min(n - 1, Math.ceil((cx + R - G.origin) / G.step))
+    const j0 = Math.max(0, Math.floor((cz - R - G.origin) / G.step)), j1 = Math.min(n - 1, Math.ceil((cz + R - G.origin) / G.step))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = G.origin + i * G.step, z = G.origin + j * G.step
+      let k = 1 - sstep(R - TERRACE_EASE, R, Math.hypot(x - cx, z - cz))
+      if (k <= 0) continue
+      const h = hAt(x, z) + I.min
+      k *= sstep(top - drop - 10, top - drop + 4, h) * (1 - sstep(top + 6, top + 18, h))
+      if (k <= 0) continue
+      const sl = Math.hypot(hAt(x + 3, z) - hAt(x - 3, z), hAt(x, z + 3) - hAt(x, z - 3)) / 6
+      const q = (j * n + i) * 4, want = 255 * sstep(0.55, 0.95, sl)
+      mask[q] = Math.round(mask[q] + (want - mask[q]) * k)
+    }
+  }
+}
+const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+/** (terraces') a w × h grid box-blurred r cells either side, three passes (≈ a gaussian, σ ≈ r) */
+function blurRect(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  let a = src.slice(), b = new Float32Array(w * h)
+  for (let pass = 0; pass < 3; pass++) {
+    for (let j = 0; j < h; j++) { let s2 = 0, c = 0; const o = j * w; for (let i = -r; i <= r; i++) { const ii = Math.min(w - 1, Math.max(0, i)); s2 += a[o + ii]; c++ } for (let i = 0; i < w; i++) { b[o + i] = s2 / c; s2 += a[o + Math.min(w - 1, i + r + 1)] - a[o + Math.max(0, i - r)] } }
+    for (let i = 0; i < w; i++) { let s2 = 0, c = 0; for (let j = -r; j <= r; j++) { const jj = Math.min(h - 1, Math.max(0, j)); s2 += b[jj * w + i]; c++ } for (let j = 0; j < h; j++) { a[j * w + i] = s2 / c; s2 += b[Math.min(h - 1, j + r + 1) * w + i] - b[Math.max(0, j - r) * w + i] } }
+  }
+  return a
+}
+/** A technical district's sculpt as baked by Blender (scripts/oth/techsculpt.py): its lift over the ground (cm) on a
+ *  grid from (x0, z0), n × n, step m. */
+interface TechBake { i: number; x0: number; z0: number; step: number; n: number; lift: Int16Array; ponds?: [number, number, number][] }
+/** (the load's) the districts' bakes — tech.json and its files; none if absent */
+async function techBakes(base: string): Promise<TechBake[]> {
+  try {
+    const r = await fetch(`${base}/tech.json`)
+    if (!r.ok) return []
+    const J = (await r.json()) as { districts: Omit<TechBake, 'lift'>[] & { file: string }[] }
+    return await Promise.all(J.districts.map(async (d) => ({ ...d, lift: new Int16Array(await (await fetch(`${base}/${(d as unknown as { file: string }).file}`)).arrayBuffer()) })))
+  } catch { return [] }
+}
+/**
+ * THE TECHNICAL DISTRICTS' LAND (2026-12-17 — technical.ts; SCULPTED IN BLENDER: scripts/oth/techsculpt.py — the masses
+ * one by one, kept off the roads, the places, the water and the high ground there, a sculptor's hand after it): each
+ * district's baked lift added to this grid, read bilinear. Raised, and dug a little (a hollow's floor, a plain eased flat).
+ */
+function techLand(raw: Uint16Array, g: Grid, bakes: TechBake[]): void {
+  const n = g.n, st = g.step, k16 = 65535 / g.range
+  for (const B of bakes) {
+    const x1 = B.x0 + (B.n - 1) * B.step, z1 = B.z0 + (B.n - 1) * B.step
+    const i0 = Math.max(0, Math.ceil((B.x0 - g.origin) / st)), i1 = Math.min(n - 1, Math.floor((x1 - g.origin) / st))
+    const j0 = Math.max(0, Math.ceil((B.z0 - g.origin) / st)), j1 = Math.min(n - 1, Math.floor((z1 - g.origin) / st))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const fx = Math.min(B.n - 1.001, (g.origin + i * st - B.x0) / B.step), fz = Math.min(B.n - 1.001, (g.origin + j * st - B.z0) / B.step)
+      const a = Math.floor(fx), c = Math.floor(fz), u = fx - a, v = fz - c, q = c * B.n + a, L = B.lift
+      const lift = ((L[q] * (1 - u) + L[q + 1] * u) * (1 - v) + (L[q + B.n] * (1 - u) + L[q + B.n + 1] * u) * v) / 100
+      if (Math.abs(lift) < 0.02) continue   // (a hollow's floor and a plain's high side dug: the lift below 0 there)
+      const p = j * n + i
+      raw[p] = Math.max(0, Math.min(65535, Math.round(raw[p] + lift * k16)))
+    }
+  }
+}
+/** (the valley's district) the box's painted rock by the slope: rock on the steep breaks only, the rolling flanks grass. */
+function techRock(meta: MapMeta, mask: Uint8Array, innerRaw: Uint16Array): void {
+  const G = meta.mask, n = G.n, I = meta.inner, In = I.n, kq = I.range / 65535
+  if (mask.length < n * n * 4) return
+  const hAt = (x: number, z: number) => { const i = Math.max(0, Math.min(In - 1, Math.round((x - I.origin) / I.step))), j = Math.max(0, Math.min(In - 1, Math.round((z - I.origin) / I.step))); return innerRaw[j * In + i] * kq }
+  for (const [cx, cz, R] of TECH) {
+    if (Math.abs(cx) - R > -I.origin || Math.abs(cz) - R > -I.origin) continue
+    const i0 = Math.max(0, Math.floor((cx - R - G.origin) / G.step)), i1 = Math.min(n - 1, Math.ceil((cx + R - G.origin) / G.step))
+    const j0 = Math.max(0, Math.floor((cz - R - G.origin) / G.step)), j1 = Math.min(n - 1, Math.ceil((cz + R - G.origin) / G.step))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = G.origin + i * G.step, z = G.origin + j * G.step, k = techK(x, z).k
+      if (k <= 0) continue
+      const sl = Math.hypot(hAt(x + 3, z) - hAt(x - 3, z), hAt(x, z + 3) - hAt(x, z - 3)) / 6
+      const q = (j * n + i) * 4, want = 255 * sstep(0.9, 1.25, sl)
+      mask[q] = Math.round(mask[q] + (want - mask[q]) * k)
+    }
+  }
+}
+/** (the lake country, 2026-12-17) the box's painted rock (the mask's R) thinned in its district: the lowland's knolls kept
+ *  a little of it, not the grey sheets of the hills they were. */
+function lakeRockless(meta: MapMeta, mask: Uint8Array): void {
+  const G = meta.mask, n = G.n
+  if (mask.length < n * n * 4) return
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const k = lakeBasin(G.origin + i * G.step, G.origin + j * G.step, 0).k
+    if (k > 0) { const q = (j * n + i) * 4; mask[q] = Math.round(mask[q] * (1 - 0.85 * k)) }
+  }
+}
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 /** (landDryness's, outlandDryness's) an n × n grid blurred: three box passes of r cells either side (≈ a gaussian, σ ≈ r) */
 function blurGrid(src: Float32Array, n: number, r: number): Float32Array {
   const N = n * n, a = src.slice(), b = new Float32Array(N), w = 2 * r + 1, iw = 1 / w, L = new Float32Array(n + w)
@@ -792,9 +1327,9 @@ export interface WetCarve { sheets: WetSheet[]; lvBox: WetLv; lvFar: WetLv }
 /** A wetland's levels on a grid of mp × mp corners, kept only where there's water (2026-12-13, the RAM of a 4 GB
  *  Chromebook — the outland's whole grid was 4 MB for a few per cent of it): in blocks of 32 × 32, idx the block's
  *  place in data (−1: none — every corner WET_NONE). */
-export interface WetLv { mp: number; idx: Int32Array; data: Int8Array }
-export const WET_LV_NONE: WetLv = { mp: 0, idx: new Int32Array(0), data: new Int8Array(0) }
-export function wetLvPack(O: Int8Array, mp: number): WetLv {
+export interface WetLv { mp: number; idx: Int32Array; data: Int16Array }
+export const WET_LV_NONE: WetLv = { mp: 0, idx: new Int32Array(0), data: new Int16Array(0) }
+export function wetLvPack(O: Int16Array, mp: number): WetLv {
   const nb = (mp + 31) >> 5, idx = new Int32Array(nb * nb).fill(-1)
   let k = 0
   for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
@@ -802,7 +1337,7 @@ export function wetLvPack(O: Int8Array, mp: number): WetLv {
     for (let j = bj * 32; j < Math.min(mp, bj * 32 + 32) && !any; j++) for (let i = bi * 32; i < Math.min(mp, bi * 32 + 32); i++) if (O[j * mp + i] !== WET_NONE) { any = true; break }
     if (any) idx[bj * nb + bi] = k++
   }
-  const data = new Int8Array(k * 1024).fill(WET_NONE)
+  const data = new Int16Array(k * 1024).fill(WET_NONE)
   for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
     const b = idx[bj * nb + bi]
     if (b < 0) continue
@@ -817,12 +1352,12 @@ export function wetLvGet(L: WetLv, I: number, J: number): number {
 }
 /** an older kept copy (a whole Int8Array grid) as blocks */
 export function wetLvOf(x: WetLv | Int8Array | undefined): WetLv {
-  if (!x) return WET_LV_NONE
-  if (x instanceof Int8Array) return x.length ? wetLvPack(x, Math.round(Math.sqrt(x.length))) : WET_LV_NONE
+  // (an older kept copy — cm in an Int8Array, or blocks of them: the preparation's key has moved since, so never asked)
+  if (!x || x instanceof Int8Array || !(x.data instanceof Int16Array)) return WET_LV_NONE
   return x
 }
 /** (a corner with no sheet) */
-export const WET_NONE = -128
+export const WET_NONE = -32768
 /**
  * THE WETLANDS' POOLS DUG, AND THEIR WATER (2026-12-13 — the user's screenshot: "see its not water, just blue colour with a
  * white border … each watery place must be in a basin … add actual water"): after wetlands() has written the zones (the
@@ -865,7 +1400,7 @@ export function carveWetlands(meta: MapMeta, innerRaw: Uint16Array, innerH: Floa
       // (never within a sheet cell and a metre of a road's edge: the water drawn between a dug point and the next reaches a
       //  cell — every road and track stays dry)
       if (roadGap(meta, road, fields, x, z) < cs + 1) continue
-      D[j * n + i] = Math.max(12, Math.round(wetDepth(v) * 400))
+      D[j * n + i] = Math.min(255, Math.max(12, Math.round(wetDepth(v) * 400)))
       // (the cells this point is in or a corner of)
       const I = Math.floor(i / s), J = Math.floor(j / s), Ia = i % s ? I : I - 1, Ja = j % s ? J : J - 1
       for (let JJ = Math.max(0, Ja); JJ <= Math.min(m - 1, J); JJ++) for (let II = Math.max(0, Ia); II <= Math.min(m - 1, I); II++) if (!cells[JJ * m + II]) { cells[JJ * m + II] = 1; list.push(JJ * m + II) }
@@ -914,7 +1449,7 @@ export function carveWetlands(meta: MapMeta, innerRaw: Uint16Array, innerH: Floa
     // dry). A body's level at the low third of its rim's ground (its lower rim banked up a little); its ground more than
     // WET_ISLE over the level an island.
     void level
-    const WET_STEP = 0.8, WET_ISLE = 0.6
+    const WET_STEP = 4, WET_ISLE = 5   // (2026-12-17, the lake country: a body grows over 4 m of ground and its uphill side is DUG to its level — one lake one level, never a flight of strips; its islands the pattern's, not the slope's. The marsh's 0.8 / 0.6)
     // (each cell's own body's level: the sheet drawn from it — a body flat to its edge, never tilted to a neighbour's)
     const cellLv = new Float32Array(m * m)
     {
@@ -926,6 +1461,9 @@ export function carveWetlands(meta: MapMeta, innerRaw: Uint16Array, innerH: Floa
       for (const [h0, c0] of order) {
         if (comp[c0] >= 0) continue
         const id = lvOf.length
+        // (GREYWATER MARSH: a body over 1 m of ground at most — the floor's gentle rise a flight of pools, each under
+        //  banks of 0.3–0.5 m, never one level dug a metre into the land uphill)
+        const I0 = c0 % m, step = marshK(g.origin + (I0 + 0.5) * cs, g.origin + ((c0 - I0) / m + 0.5) * cs) > 0.3 ? 1.0 : WET_STEP
         comp[c0] = id; stack.push(c0); mine.length = 0; rim.length = 0
         while (stack.length) {
           const c = stack.pop()!, I = c % m, J = (c - I) / m
@@ -933,7 +1471,7 @@ export function carveWetlands(meta: MapMeta, innerRaw: Uint16Array, innerH: Floa
           for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
             if (!di && !dj) continue
             const I2 = I + di, J2 = J + dj, c2 = J2 * m + I2
-            if (inCell(I2, J2) && comp[c2] < 0 && hc(c2) <= h0 + WET_STEP) { comp[c2] = id; stack.push(c2) }
+            if (inCell(I2, J2) && comp[c2] < 0 && hc(c2) <= h0 + step) { comp[c2] = id; stack.push(c2) }
           }
         }
         // (its rim: the corners of its cells with a cell round them not of this body)
@@ -946,7 +1484,10 @@ export function carveWetlands(meta: MapMeta, innerRaw: Uint16Array, innerH: Floa
           }
         }
         rim.sort((p, q) => p - q)
-        lvOf.push((rim.length ? rim[Math.floor(rim.length * 0.3)] : h0) - WET_MARGIN)
+        // (at its rim's LOWEST ground — 2026-12-17, the user's picture of the lake country on a hillside: at the low third
+        //  of it, the water stood over the downhill rim, flat blue shelves hanging over the slope; now never over its rim,
+        //  the uphill side dug down to it — wet.ts, the dig below)
+        lvOf.push((rim.length ? rim[0] : h0) - (step === 1.0 ? 0.3 : WET_MARGIN))   // (the marsh: 0.3 m under its lowest bank)
       }
       // each corner: its body's level — where bodies meet, the higher, and dry (the strip between two pools)
       for (const c of list) {
@@ -980,8 +1521,9 @@ export function carveWetlands(meta: MapMeta, innerRaw: Uint16Array, innerH: Floa
             if (sd > -WET_LIP && !D[q] && roadGap(meta, road, fields, x, z) < cs + 1) sd = -WET_LIP
           }
         }
-        // (a marsh is SHALLOW: under a level body the ground can lie metres down — its bed filled to 65 cm at most, a wade)
-        const y = sd > 0 ? Math.max(lv - 0.65, Math.min(H[q], lv - sd)) : Math.max(H[q], lv + Math.min(0.15, Math.max(0.004, -sd)))
+        // (a lake's bed never deeper than LAKE_DEPTH under its level: where the ground lies metres down under a level body —
+        //  a hollow — it's filled up to that)
+        const y = sd > 0 ? Math.max(lv - LAKE_DEPTH - 0.2, Math.min(H[q], lv - sd)) : Math.max(H[q], lv + Math.min(0.15, Math.max(0.004, -sd)))
         if (y === H[q]) continue
         raw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k16)))
         H[q] = raw[q] / k16 + g.min
@@ -991,12 +1533,12 @@ export function carveWetlands(meta: MapMeta, innerRaw: Uint16Array, innerH: Floa
     // THE WATER'S LEVEL KEPT where it's drawn (MapData.wetLevel — the tyres, the placers, the swimmer: the water as the
     // sheet lies, to the centimetre): at every corner of the sheet's cells, the level over the ground as dug, in cm
     // (−127 … 127; WET_NONE where no sheet is)
-    const O = new Int8Array(mp * mp).fill(WET_NONE)
+    const O = new Int16Array(mp * mp).fill(WET_NONE)
     for (const c of list) {
       const I = c % m, J = (c - I) / m
       for (let b = 0; b <= 1; b++) for (let a = 0; a <= 1; a++) {
         const k = (J + b) * mp + I + a
-        if (O[k] === WET_NONE) O[k] = Math.max(-127, Math.min(127, Math.round((L[k] - H[(J + b) * s * n + (I + a) * s]) * 100)))
+        if (O[k] === WET_NONE) O[k] = Math.max(-32767, Math.min(32767, Math.round((L[k] - H[(J + b) * s * n + (I + a) * s]) * 100)))
       }
     }
     if (fine) out.lvBox = wetLvPack(O, mp); else out.lvFar = wetLvPack(O, mp)
@@ -1123,40 +1665,32 @@ export function wetlands(meta: MapMeta, farH: Float32Array, innerH: Float32Array
     const ax = H[k + 1] - H[k - 1], az = H[k + m] - H[k - m], bx = Hb[k + 1] - Hb[k - 1], bz = Hb[k + m] - Hb[k - m]
     const sl = Math.sqrt(ax * ax + az * az) / (2 * st), slb = Math.sqrt(bx * bx + bz * bz) / (2 * st)
     const low = Hc[k] - h, valley = Hd[k] - h
-    // (the low country: gentle, under the land a kilometre round, not high)
-    // (2026-12-13: FLATTER ground only — ≤ ~6°, gone by ~9°: a marsh's water lies level; the bigger pools' sheet on 10° tilted
-    //  metres across one)
-    let e = (1 - sm(0.1, 0.16, sl)) * (1 - sm(0.07, 0.12, slb)) * sm(-14, -6, valley) * (1 - sm(560, 620, h))
+    // THE LAKE COUNTRY (2026-12-17 — lakeland.ts; the marsh's pick of 30 % of all the low country gone): the districts'
+    // zone, on ground gentle enough to hold a lake (≤ ~9°, gone by ~15° — steeper ground the land between) and not high
+    const dz = lakeZone(x, z, (valueNoise(x / 420, z / 420, 211) - 0.5) * 2 + (valueNoise(x / 140, z / 140, 212) - 0.5))
+    if (dz <= 0) continue
+    void low; void valley
+    // (a technical district's pond — lakeland.techPond: its basin dug level in the sculpt, on whatever hillside it is)
+    let e = (1 - sm(0.16, 0.26, sl)) * (techPond(x, z) ? 1 : 1 - sm(0.12, 0.2, slb)) * (1 - sm(560, 620, h))
+    if (meta.sea && x > SEA_BOX[0]) e *= 1 - sm(-160, -70, seaDist(x, z))   // (off the sea's shore: its own water there, never a lake in it at a level of its own)
     e *= K[k]
     if (e <= 0) continue
     for (const L of ell) {
       if (e <= 0) break
-      const dx = x - L.cx, dz = z - L.cz
-      if (dx * dx + dz * dz > L.R2) continue
-      const u = (dx * L.c + dz * L.s) / L.rx, v = (-dx * L.s + dz * L.c) / L.rz
+      const dx = x - L.cx, dz2 = z - L.cz
+      if (dx * dx + dz2 * dz2 > L.R2) continue
+      const u = (dx * L.c + dz2 * L.s) / L.rx, v = (-dx * L.s + dz2 * L.c) / L.rz
       e *= sm(1, 1.25, Math.sqrt(u * u + v * v))
     }
     if (e <= 0) continue
     E[k] = e
-    const wander = (valueNoise(x / 420, z / 420, 211) - 0.5) + 0.5 * (valueNoise(x / 140, z / 140, 212) - 0.5)
-    S[k] = 0.35 * cl(low / 5, -1, 1.5) + 0.3 * cl(valley / 30, -1, 1.5) - 3 * sl + wander
-    if (e > 0.5) vals[len++] = S[k]
+    S[k] = dz
   }
   lap('wet:score')
-  if (!len) return
-  const T = quantileOf(vals, len, 1 - share)
-  // the zone: how far into a wetland, 0 … 1 (its edge ~0.1 of the score wide)
+  // the zone: the district's, where the ground holds a lake
   const Z = new Float32Array(M)
-  for (let k = 0; k < M; k++) if (E[k] > 0) Z[k] = sm(T - 0.02, T + 0.06, S[k]) * sm(0.1, 0.4, E[k])
-  // (the outland's BOG — wilds.py's zone, a named place: a wetland whatever its slope, whole at its middle)
-  for (const B of (meta.outland?.zones ?? []).filter((q) => q.kind === 'bog')) {
-    const i0 = Math.max(0, Math.floor((B.x - B.r - F.origin) / st)), i1 = Math.min(m - 1, Math.ceil((B.x + B.r - F.origin) / st))
-    const j0 = Math.max(0, Math.floor((B.z - B.r - F.origin) / st)), j1 = Math.min(m - 1, Math.ceil((B.z + B.r - F.origin) / st))
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const d = Math.hypot(F.origin + i * st - B.x, F.origin + j * st - B.z) / B.r
-      if (d < 1) Z[j * m + i] = Math.max(Z[j * m + i], Math.min(1, (1 - d * d) * 1.4))
-    }
-  }
+  for (let k = 0; k < M; k++) if (E[k] > 0) Z[k] = S[k] * sm(0.1, 0.4, E[k])
+  void share; void vals; void len
   const Zs = blurGrid(Z, m, 1)
   const zAt = (x: number, z: number) => {
     const fx = cl((x - F.origin) / st, 0, m - 1.001), fz = cl((z - F.origin) / st, 0, m - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * m + i
@@ -1341,7 +1875,6 @@ export function rockOutcrops(meta: MapMeta, innerRaw: Uint16Array, innerH: Float
     for (let j = -m; j <= m; j++) for (let i = -m; i <= m; i++) { const q = (Math.floor(kp[0] / 64) + i) * 8192 + Math.floor(kp[1] / 64) + j; const l = kh.get(q); if (l) l.push(kp); else kh.set(q, [kp]) }
   }
   const src = innerH.slice(), H = (i: number, j: number) => src[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))]
-  const ridge = (x: number, z: number, c: number, s: number) => 1 - Math.abs(2 * vn2(x / c + s, z / c - s) - 1)
   // (… and THE OUTLAND'S ROADS where they run into the box — 2026-12-08, trackdrive.mjs SET=outland: the field above
   //  is the box's own tracks, so the connectors' beds were lifted into the rock's 0.5–0.75 m ledges and the car rolled
   //  on them — outlandRoadField, the same 4 m cells, the same rule)
@@ -1369,10 +1902,10 @@ export function rockOutcrops(meta: MapMeta, innerRaw: Uint16Array, innerH: Float
       for (const [kx, kz, kr] of kh.get(Math.floor(x / 64) * 8192 + Math.floor(z / 64)) ?? []) { w *= sm(kr, kr + 14, hyp(x - kx, z - kz)); if (w <= 0.01) break }
       if (w <= 0.01) continue
       // the swell, its slabs and fissures, its ledges
-      const swell = 0.55 + 0.45 * vn2(x / 23 + 1.7, z / 23 - 4.1)
-      const slab = 0.62 * ridge(x, z, 9.5, 3.3) + 0.38 * ridge(x, z, 4.1, 7.9)
+      // (ZOOMED OUT — 2026-12-17, the user, from above: "random shapes … remove that … need to zoom out": the 9.5 / 4.1 m ridged slabs and the 0.45 m ledges read as stamped blobs; now one broad swell ~60 m and soft forms ~24 m, no steps — the same 0.5 … 2.2 m)
+      const swell = 0.55 + 0.45 * vn2(x / 60 + 1.7, z / 60 - 4.1)
+      const slab = vn2(x / 24 + 3.3, z / 24 - 3.3)
       let h = 2.2 * swell * (0.35 + 0.65 * slab)
-      h = h * 0.5 + Math.floor(h / 0.45) * 0.45 * 0.5
       h *= w
       if (h < 0.03) continue
       const q = j * n + i
@@ -1755,7 +2288,9 @@ export function sculptLowlands(meta: MapMeta, raw: Uint16Array): number {
     w *= 1 - sm(0.26, 0.44, Math.hypot(Hs(i + 5, j) - Hs(i - 5, j), Hs(i, j + 5) - Hs(i, j - 5)) / (10 * st))
     if (w <= 0.01) continue
     const d = rd.get(q)
-    if (d !== undefined) { if (d < 14) continue; w *= sm(14, 44, d) }
+    // (the rolls up to the road's shoulder — 2026-12-18, the user: "the roads are on flat terrain, not the side of a bumpy
+    //  hill": a 14 m flat band each side, eased over 30 m more, held every road in a level strip; now 6 m, eased over 16)
+    if (d !== undefined) { if (d < 6) continue; w *= sm(6, 22, d) }
     w *= sm(half + 150, half + 320, m) * (1 - sm(play - 280, play - 140, m))
     for (const [kx, kz, kr] of kh.get(Math.floor(x / 256) * 4096 + Math.floor(z / 256)) ?? []) { w *= sm(kr, kr + 55, Math.hypot(x - kx, z - kz)); if (w <= 0.01) break }
     if (w <= 0.01) continue
@@ -1907,7 +2442,7 @@ function joinRoads(meta: MapMeta, trail: Uint8Array, farRaw: Uint16Array): void 
  * steep enough (~16–27°), both broken by slow noise into ragged pieces; none on a road's bed (eased in 9 → 16 m), up
  * on the big hills (their slope paints them) or past the land's edge. R8 on the world grid: 0 … 1.
  */
-export function outlandRock(meta: MapMeta, farH: Float32Array): Uint8Array {
+export function outlandRock(meta: MapMeta, farH: Float32Array, terraceOn = false): Uint8Array {
   const g = meta.far, n = g.n, st = g.step, out = new Uint8Array(n * n)
   const O = meta.outland
   if (!O || meta.id !== 'valley') return out
@@ -1927,15 +2462,19 @@ export function outlandRock(meta: MapMeta, farH: Float32Array): Uint8Array {
     for (let o = 0; o < 8; o++) { r3 += farH[q0 + OFF3[o]]; r6 += farH[q0 + OFF8[o]] }
     const rise = h - (r3 + r6) / 16, sl = hyp(H(i + 1, j) - H(i - 1, j), H(i, j + 1) - H(i, j - 1)) / (2 * st)
     // (neither a cap nor a ledge can come of it: no noise asked — most of the land; 0.7 s → ~0.15 s at load)
-    if (rise + 1.5 <= ROCK_RISE && sl <= 0.26) continue
+    // (a TERRACE: its risers rock, its treads grass, by the slope alone — lakeland.ts; blended out over its reach's edge)
+    const tk = Math.max(terraceOn ? terraceK(x, z) : 0, techK(x, z).k), tr = tk > 0 ? sm(0.9, 1.25, sl) * tk : 0   // (rock on the steep breaks only, ~42° and over — 2026-12-17: from 32° the districts' masses came out grey all over)
+    if (tk >= 1 || (rise + 1.5 <= ROCK_RISE && sl <= 0.26)) { if (tr > 0.004) out[q0] = Math.round(tr * 255); continue }
     const cap = sm(ROCK_RISE, ROCK_RISE + 3.5, rise + (vn2(x / 19 + 3.3, z / 19 - 8.1) - 0.5) * 3)
     const ledge = sm(0.26, 0.5, sl) * sm(0.38, 0.62, vn2(x / 33 - 5.2, z / 33 + 2.7)) * (1 - sm(0.9, 1.3, sl))
     // (broken: grass pockets and gaps through a cap ~10–25 m across — one smooth grey dome read as a pond of concrete)
     const brk = sm(0.24, 0.5, vn2(x / 13 + 2.2, z / 13 - 6.6) * 0.55 + vn2(x / 29 - 1.4, z / 29 + 3.8) * 0.45)
     let v = Math.max(cap * brk, ledge) * sm(0.2, 0.45, vn2(x / 61 + 9.4, z / 61 + 1.1) + 0.3)
+    v *= 1 - 0.85 * lakeBasin(x, z, 0).k   // (the lake country: a few rocky knolls, not a grey plate on each — lakeland.ts)
     const d = rd.get(j * n + i)
     if (d !== undefined) v *= sm(9, 16, d)
     v *= sm(half - 300, half - 80, m) * (1 - sm(play - 200, play - 60, m)) * (1 - sm(560, 700, h))
+    v = v * (1 - tk) + tr
     if (v > 0.004) out[j * n + i] = Math.round(Math.min(1, v) * 255)
   }
   return out
@@ -1946,6 +2485,93 @@ export function outlandRock(meta: MapMeta, farH: Float32Array): Uint8Array {
  *  and the landmarks, the strips, the sunk courts and the vales, the lakes — B held at OCROP_LO, eased in over 14 m;
  *  by the roads and the narrow ways lower, to 0.2 — under the paint's bare rock (2026-12-08: the user's frame, a
  *  track across a flat grey sheet): the way runs through the ground's own, the outcrops rise past it. The valley's rockOutcrops keeps the same. */
+/** THE LEDGES' SHORE (ocrop.ts LEDGES — the user: "a lift from the water"): a site with a lake has the ground between
+ *  its road and the water raised to the road's own height (its nearest point's, less 0.3 m) — the beach gone, the rock
+ *  rising out of the water to the road's ledge; then the benches step it (ocrop.ts). The water's own cells kept. */
+function ledgeBake(meta: MapMeta, raw: Uint16Array): void {
+  const g = meta.far, n = g.n, q = g.range / 65535
+  const H = (x: number, z: number) => {
+    const fx = Math.min(n - 1.001, Math.max(0, (x - g.origin) / g.step)), fz = Math.min(n - 1.001, Math.max(0, (z - g.origin) / g.step))
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * n + i
+    return ((raw[k] * (1 - u) + raw[k + 1] * u) * (1 - v) + (raw[k + n] * (1 - u) + raw[k + n + 1] * u) * v) * q + g.min
+  }
+  for (const S of LEDGES) {
+    if (!S.lake) continue
+    const [lx, lz, level] = S.lake
+    const i0 = Math.max(0, Math.floor((S.x - S.r - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((S.x + S.r - g.origin) / g.step))
+    const j0 = Math.max(0, Math.floor((S.z - S.r - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((S.z + S.r - g.origin) / g.step))
+    const set: [number, number][] = []
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = g.origin + i * g.step, z = g.origin + j * g.step, k = j * n + i, h = raw[k] * q + g.min
+      if (h < level - 0.2) continue
+      // (the nearest point of the site's roads)
+      let rd = 1e9, px = 0, pz = 0
+      for (const [ax, az, bx, bz] of S.seg) {
+        const ux = bx - ax, uz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz)))
+        const d = Math.hypot(x - ax - ux * t, z - az - uz * t)
+        if (d < rd) { rd = d; px = ax + ux * t; pz = az + uz * t }
+      }
+      const tx = lx - px, tz = lz - pz, tl = Math.hypot(tx, tz)
+      if ((x - px) * tx + (z - pz) * tz <= 0 || rd < 5) continue   // (the land side of the road, and the road, as they are)
+      // (… and the water's side of the shelf road as it was: raised by 8 m cells there, the waterline came out stepped)
+      if (S.way !== undefined && WAYS[S.way]) {
+        const P = WAYS[S.way].pts
+        let cb = 1e9, cd = 0, cl = 0
+        for (let c = 1; c < P.length; c++) {
+          const ax = P[c - 1][0], az = P[c - 1][1], ux = P[c][0] - ax, uz = P[c][1] - az, ll = ux * ux + uz * uz
+          const t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / ll)), dd = Math.hypot(x - ax - ux * t, z - az - uz * t)
+          if (dd < cb) { cb = dd; cd = (ux * (z - az) - uz * (x - ax)) / Math.sqrt(ll); cl = P[c - 1][3] + (P[c][3] - P[c - 1][3]) * t }
+        }
+        if (cd * cl < 0) continue
+      }
+      const r = Math.hypot(x - S.x, z - S.z), wd = 1 - Math.min(1, Math.max(0, (r - S.r * 0.7) / (S.r * 0.3)))
+      const want = H(px, pz) - 0.3, w = wd * Math.min(1, (rd - 5) / 6)
+      if (want > h && w > 0 && tl > 0) set.push([k, h + (want - h) * w])
+    }
+    for (const [k, y] of set) raw[k] = Math.max(0, Math.min(65535, Math.round((y - g.min) / q)))
+  }
+}
+/** THE LEDGES' ROCK (ocrop.ts LEDGES): a site's ground over its base the paint's bare rock — the world grid's B — by
+ *  its weights (the site's, its roads clear); the beach under the base as it was. */
+function ledgeRock(meta: MapMeta, farH: Float32Array, rock: Uint8Array, ways = true): void {
+  const g = meta.far, n = g.n
+  for (const S of LEDGES) {
+    const i0 = Math.max(0, Math.floor((S.x - S.r - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((S.x + S.r - g.origin) / g.step))
+    const j0 = Math.max(0, Math.floor((S.z - S.r - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((S.z + S.r - g.origin) / g.step))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = g.origin + i * g.step, z = g.origin + j * g.step, L = ledgeW(x, z), k = j * n + i
+      if (L.site < 0) continue
+      const w = Math.min(1, L.disc * 1.4) * L.road * Math.max(0, Math.min(1, (farH[k] - S.base + 0.6) / 1.2))
+      rock[k] = Math.max(rock[k], Math.round(255 * w))
+    }
+  }
+  // (a rocky way the rock's too — "that road should have a rocky texture"; and so no tree stands on it — its own box
+  //  only, never the whole grid)
+  for (const W of ways ? WAYS : []) {
+    if (!W.rock) continue
+    // (a technical district's LANE — narrow, ±2.2 m: its cut slips between the 8 m grid's points, the paint came out in
+    //  patches and the grass and the trees stood on it; every point within 5.2 m of its line instead)
+    if (W.walls) {
+      for (let k = 1; k < W.pts.length; k++) {
+        const [ax, az] = W.pts[k - 1], [bx, bz] = W.pts[k], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez || 1e-9
+        const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - 6 - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((Math.max(ax, bx) + 6 - g.origin) / g.step))
+        const j0 = Math.max(0, Math.floor((Math.min(az, bz) - 6 - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((Math.max(az, bz) + 6 - g.origin) / g.step))
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const x = g.origin + i * g.step, z = g.origin + j * g.step, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2))
+          if (Math.hypot(x - ax - ex * t, z - az - ez * t) < 5.2) rock[j * n + i] = 255
+        }
+      }
+      continue
+    }
+    const xs = W.pts.map((q) => q[0]), zs = W.pts.map((q) => q[1])
+    const i0 = Math.max(0, Math.floor((Math.min(...xs) - 14 - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((Math.max(...xs) + 14 - g.origin) / g.step))
+    const j0 = Math.max(0, Math.floor((Math.min(...zs) - 14 - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((Math.max(...zs) + 14 - g.origin) / g.step))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const c = ledgeCut(g.origin + i * g.step, g.origin + j * g.step, farH[j * n + i])
+      if (c.w > 0.45 && W === WAYS[wayOf(c.k)]) rock[j * n + i] = 255   // (its road, its lip and the steep of its sides — not the ease back to the land)
+    }
+  }
+}
 export function outcropRock(meta: MapMeta, farH: Float32Array, rock: Uint8Array, vales: { x: number; z: number; r: number }[], courts: { x: number; z: number }[]): void {
   const g = meta.far, n = g.n, st = g.step, lo = Math.round(OCROP_LO * 255)
   // (by a way: under the outland paint's lowest bare rock — OBARE_T 0.45 less its noise's 0.225)
@@ -1983,7 +2609,8 @@ export function outcropRock(meta: MapMeta, farH: Float32Array, rock: Uint8Array,
     if (m < half - 300 || m > playO - 60) continue
     // (the slope's rock: 1 − N.y as the paint reads it; past ~45° a cliff)
     const sl = hyp(H(i + 1, j) - H(i - 1, j), H(i, j + 1) - H(i, j - 1)) / (2 * st), steep = 1 - 1 / Math.sqrt(1 + sl * sl)
-    const sr = sm(0.1, 0.24, steep) * (1 - sm(0.26, 0.36, steep)) * sm(half - 300, half - 80, m)
+    // (none in a technical district — its own rule, outlandRock: rock on the steep breaks alone, ~42° and over — 2026-12-17)
+    const sr = sm(0.1, 0.24, steep) * (1 - sm(0.26, 0.36, steep)) * sm(half - 300, half - 80, m) * (1 - techK(x, z).k)
     let b = Math.max(rock[q], Math.round(sr * 255))
     // THE WORLD TREE'S ROCK FIELD (2026-12-10 — the user: "it feels empty there … a lot of rock near the World Tree"):
     // past its roots, out to ~470 m, the ground broken by bare rock in patches 10–40 m across (the knolls' caps'
@@ -2395,14 +3022,29 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; wet?: boolean; wetriver?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { ways?: boolean; whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; wet?: boolean; wetriver?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; sea?: boolean; terraces?: boolean; tech?: boolean; towerramp?: boolean; reroute?: boolean; roll?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
   const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
   if (useKept) warmKept()
   const metaText = await (await fetch(`${base}/meta.json`)).text()
+  const techB = o.tech === false ? [] : await techBakes(base)   // (the technical districts, sculpted in Blender — technical.ts)
+  setTechPonds(techB.flatMap((b) => b.ponds ?? []))   // (their hollows' ponds: the lake country's water — lakeland.lakeZone)
   const meta = JSON.parse(metaText) as MapMeta
+  // (no BRIDGE in GREYWATER MARSH — its floor laid flat under one, 2026-12-17: a deck left 210 m up, its hangers a striped
+  //  curtain in the fog; the marsh is driven through)
+  if (o.wet !== false && meta.bridges) meta.bridges = meta.bridges.filter((b) => marshK((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2) < 0.3)
   // (the valley alone when it's asked for — ?outland=0 (MapData.outlandOn); the terrain's own shaping of the outland's
   //  ground runs as ever below, from the meta as it was: the hills round the valley look as they did)
   const whole = o.whole === true || meta.id !== 'valley'
+  // (NOTHING LEFT STANDING IN THE SEA — 2026-12-18, the user: "lot of place gone under, but the building and the bridge and
+  //  lot of things still there": the places, the bridges and the hidden spots whose ground went under — 19 of the
+  //  Wardens' sites, Eastern Fuel, a bridge — taken off the map; their pieces in World.ts. seaDist: the coast as cut)
+  if (o.sea !== false && whole) {
+    const dry = (x: number, z: number, r = 0) => seaDist(x, z) < -12 - r
+    if (meta.bridges) meta.bridges = meta.bridges.filter((b) => dry(b.x0, b.z0) && dry(b.x1, b.z1) && dry((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2))
+    if (meta.landmarks) meta.landmarks = meta.landmarks.filter((l) => dry(l.x, l.z))
+    if (meta.outland?.places) meta.outland.places = meta.outland.places.filter((p) => dry(p.x, p.z))
+    if (meta.hidden) meta.hidden = meta.hidden.filter((h) => dry(h.x, h.z))
+  }
   const shaped = whole ? meta : structuredClone(meta)
   if (!whole) shrinkToValley(meta)
   let done = 0
@@ -2411,7 +3053,7 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
     onProgress?.((++done / 5) * 0.7)
     return b
   }
-  const [h, f, m, t, u] = await Promise.all([get('height.bin'), get('far.bin'), get('mask.bin'), get('trail.bin'), meta.mud ? get('mud.bin') : Promise.resolve(new ArrayBuffer(0))])
+  let [h, f, m, t, u] = await Promise.all([get('height.bin'), get('far.bin'), get('mask.bin'), get('trail.bin'), meta.mud ? get('mud.bin') : Promise.resolve(new ArrayBuffer(0))])
   const innerRaw = new Uint16Array(h), farRaw = new Uint16Array(f)
   // (each step's time, ms — PreparedMap.ms: the load's own account, World's timings show it)
   const ms: Record<string, number> = {}
@@ -2420,13 +3062,21 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   lap('fetch')
   // THE PREPARATION KEPT (prepCache.ts): this code, these files, these options — what came out last time, the quick
   // parts made again from it
-  const key = useKept ? keyOf([base, String(leaf), JSON.stringify({ ...o, cache: undefined }), metaText, h, f, m, t, u]) : ''
+  const key = useKept ? keyOf([base, String(leaf), JSON.stringify({ ...o, cache: undefined }), `ways:${o.ways === false ? 0 : `${WAYS.length}.${WAYS_SHAPE}`}`, `rocks:2`, `rr:${meta.trailsRerouted ?? 0}.${metaText.length}`, `lakes:${LAKES_SHAPE}.${o.sea === false ? 0 : 1}.${o.terraces === true ? 1 : 0}.${o.tech === false ? 0 : TECH_SHAPE}`, metaText, h, f, m, t, u, ...techB.map((b) => b.lift.buffer as ArrayBuffer)]) : ''   // (?ways=0 its own preparation)
   const was = useKept ? await kept(base, key) : null
   lap('kept')
   if (was) return fromKept(was, leaf, ms, lap, onProgress)
+  if (o.sea !== false && whole) seaCut(meta, farRaw)   // (THE SEA — lakeland.ts: the very first shaping; the roads into it cut before they're joined)
+  // (THE ROADS RE-ROUTED — scripts/oth/reroute.mjs, 2026-12-18: the valley's tracks' raster made from the new lines, the
+  //  old roads' beds smoothed away; the new ones graded below, at the roads' grading)
+  if (o.reroute !== false && meta.trailsRerouted && meta.trailsOrig) { t = trailRaster(meta).buffer as ArrayBuffer; eraseOldBeds(meta, innerRaw, farRaw) }
   joinRoads(shaped, new Uint8Array(t), farRaw)   // (first: the joined ends are ROAD to everything after — the sculpt keeps off them)
   if (o.beds !== false && whole) tarnsOf(meta, farRaw)   // (the falls' tarns: lakes before anything keeps off the lakes)
   lap('joinRoads')
+  if (o.wet !== false) lakeLowland(meta, innerRaw, farRaw)   // (THE LAKE COUNTRY's lowland — before anything is read from the heights)
+  lap('lowland')
+  if (o.roll !== false && meta.id === 'valley') rollValley(meta, innerRaw, farRaw)   // (THE VALLEY'S ROLLING GROUND — before anything is read from the heights; ?roll=0 the A/B)
+  lap('roll')
   if (o.sculpt !== false) sculptLowlands(shaped, farRaw)               // (before anything is derived from the heights)
   lap('sculpt')
   if (o.knolls !== false) sculptKnolls(shaped, farRaw)                 // (the small hills — after the lowlands' sculpt, before the bumps)
@@ -2436,6 +3086,10 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   if (o.rough !== false && whole) roughenOutland(shaped, farRaw)
   lap('rough')
   if (o.banks !== false) easeBanks(shaped, farRaw)
+  if (o.tech !== false) { techLand(farRaw, meta.far, techB); techLand(innerRaw, meta.inner, techB) }   // (THE TECHNICAL DISTRICTS — technical.ts: after the knolls, before the sea's shore and anything that reads a slope)
+  if (o.wet !== false && whole) marshFloor(farRaw, meta.far)   // (GREYWATER MARSH's level floor — after every shaping that adds relief)
+  if (o.sea !== false && whole) seaGroundAgain(meta, farRaw)   // (the knolls and the roughening kept out of the sea: open water, its own islands only)
+  if (o.terraces === true) { terraces(farRaw, meta.far, 14, (meta.outland?.trails?.lines ?? [])); terraces(innerRaw, meta.inner, 8, [...meta.trails.lines, ...(meta.outland?.trails?.lines ?? [])]) }   // (THE TERRACES — lakeland.ts: after the knolls, before anything reads a slope)
   lap('banks')
   // (the look, round 3: the steep ground stepped into strata — both grids, before anything is derived from them)
   if (o.peaks === true) sculptPeaks(meta, farRaw, meta.far)          // (the look, round 6: the high peaks jagged — before their strata)
@@ -2454,6 +3108,9 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   const courts = o.courts === false ? [] : sinkCourts(meta, farRaw, vales)
   lap('courts')
   const mask = new Uint8Array(m)
+  if (o.wet !== false) lakeRockless(meta, mask)   // (the lake country's ground mostly grass — its knolls' rock paint thinned)
+  if (o.tech !== false) techRock(meta, mask, innerRaw)   // (the valley's district: rock on its steep breaks only)
+  if (o.terraces === true) terraceRock(meta, mask, innerRaw)   // (the valley's terraces: their treads grass, their risers rock)
   // (the narrow ways — paths.ts: after every cut, before the heights are read; the secret passages cut here too, and
   //  kept clear of the vales, the courts, the World Tree's trunk and the stone arch)
   if (o.paths !== false) {
@@ -2467,7 +3124,13 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   lap('paths')
   carveTarns(meta, farRaw)
   if (o.grove !== false && whole) grovePools(meta, farRaw)   // (the World Tree's root pools — after every placer of the load: nothing else moves)
+  if (o.reroute !== false && meta.trailsRerouted) gradeNewRoads(meta, innerRaw, farRaw)   // (the re-routed roads' beds — before the outland's 17 % hold)
   if (o.rgrade !== false) gradeOutlandRoads(meta, farRaw, innerRaw)   // (the roads held to 17 % — after every cut; ?rgrade=0 the A/B)
+  ledgeBake(meta, farRaw)   // (the ledges' shore raised to its road — ocrop.ts LEDGES; after the roads are graded: it reads them)
+  // (THE WAYS' lines roads too — ways.ts: after the grading (their own shape is theirs), before the dead ends are joined,
+  //  the road field and every placer)
+  const notWays = [...meta.trails.lines, ...(meta.outland?.trails?.lines ?? [])]   // (the roads that aren't ways: the ways' lips kept off them)
+  if (o.ways !== false && WAYS.length && meta.outland) (meta.outland.trails ??= { hw: meta.trails.hw, lines: [] }).lines.push(...wayLines())
   lap('rgrade')
   const innerH = heightsOf(innerRaw, meta.inner), farH = heightsOf(farRaw, meta.far)
   lap('heights')
@@ -2483,18 +3146,26 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   if (o.isle !== false) isleGround(meta, innerRaw, innerH, mask)   // (?isle=0: the lake as it was — the A/B)
   // (the rock patches' own shape — after the start and the island, before the water's beds and the normals)
   if (o.outcrops !== false) rockOutcrops(meta, innerRaw, innerH, mask, fields, o.crown !== false)
+  if (o.towerramp !== false) for (const [tx, tz] of TOWER_RAMPS) towerRamp(meta, tx, tz, innerRaw, innerH, mask)   // (?towerramp=0 the A/B)
   lap('outcrops')
   // THE WATER TO THE GROUND, THEN THE GROUND TO THE WATER (carveBeds — 2026-11-30): before the normals and everything
   // else read the heights
   if (o.beds !== false && whole) endRiver(meta, farH)
   reconcileWater(meta, innerH)
   if (o.beds !== false) carveBeds(meta, innerRaw, innerH, fields.track)
+  // (the valley's ways baked into its 2 m grid — ways.ts: after every other shaping of the box, before the normals)
+  if (o.ways !== false && WAYS.length) {
+    const G = meta.inner, half = -G.origin, k = 65535 / G.range
+    if (meta.trailsRerouted) setLipKeep(lipKeep(notWays, meta.trails.hw))
+    wayBake(innerH, innerRaw, G, (v) => Math.max(0, Math.min(65535, Math.round((v - G.min) * k))), (x, z) => Math.abs(x) < half - 2 && Math.abs(z) < half - 2)
+  }
   lap('beds')
-  const orock = o.orock === false ? new Uint8Array(meta.far.n * meta.far.n) : outlandRock(meta, farH)
+  const orock = o.orock === false ? new Uint8Array(meta.far.n * meta.far.n) : outlandRock(meta, farH, o.terraces === true)
   lap('orock')
   const odry = o.landdry === false ? undefined : outlandDryness(meta, farH, orock)
   lap('odry')
   outcropRock(meta, farH, orock, vales, courts)   // (the outland's outcrops: the slope's rock in, kept off the places — ocrop.ts; after the dryness, which reads the rock as it was)
+  ledgeRock(meta, farH, orock, o.ways !== false)   // (the ledges' benches the rock's — ocrop.ts LEDGES; after the outcrops' keep-offs, which would hold them down)
   lap('okeep')
   // (the roads' field and the mud before the wetlands: they read the one and write the other)
   const road = roadField(meta)
@@ -2517,6 +3188,13 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
     if (odry) for (let q = 0; q < odry.length; q++) odry[q] = Math.round((WET_A + (1 - WET_A) * (odry[q] / 255)) * 255)
   }
   lap('wet')
+  // THE LANDSLIDES (slides.ts — 2026-12-16): found after every placer of the ground, stamped into the rock it paints
+  // before the normals carry it; the list in the meta (Rocks.ts strews their stones). ?slides=0: none
+  meta.slides = planSlides(meta, innerH, farH, mask, mud, odry)
+  // (2026-12-17, the user's frames side by side: no bare ground for a slide — their land is grass and paths with the
+  //  boulders in it; the stamp kept for ?slidebare=1)
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('slidebare') === '1') stampSlides(meta, meta.slides, mask, orock)
+  lap('slides')
   const innerNormals = normalsOf(innerH, meta.inner), farNormals = withRock(normalsOf(farH, meta.far), orock, odry)
   lap('normals')
   onProgress?.(0.8)
@@ -2530,8 +3208,25 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   if (o.walls !== false) wallsToRock(meta, mask)
   lap('walls')
   const trail = new Uint8Array(t)
-  if (useKept) { await keep(base, { key, meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry, courts, vales, wetSheets, wetLvBox, wetLvFar }); lap('keep') }
-  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, wetSheets, wetLvBox, wetLvFar, fields, water, waterBody, pyramid, courts, vales, ms }
+  // (the ways BAKED — ways.ts wayAtlas: the drawn ground's and MapData.height's one copy; the world grid read as MapData.farAt reads it)
+  let wayAt: WayAtlas | null = null
+  if (o.ways !== false && WAYS.length) {
+    const F = meta.far, n = F.n, half = -meta.inner.origin - 16
+    const g = (x: number, z: number) => {
+      let fx = (x - F.origin) / F.step, fz = (z - F.origin) / F.step
+      fx = fx < 0 ? 0 : fx > n - 1.0001 ? n - 1.0001 : fx
+      fz = fz < 0 ? 0 : fz > n - 1.0001 ? n - 1.0001 : fz
+      const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, k = j * n + i
+      const a = farH[k] + (farH[k + 1] - farH[k]) * tx, b = farH[k + n] + (farH[k + n + 1] - farH[k + n]) * tx
+      return a + (b - a) * tz
+    }
+    if (meta.trailsRerouted) setLipKeep(lipKeep(notWays, meta.trails.hw))
+    wayAt = wayAtlas(g, (x, z) => Math.abs(x) < half && Math.abs(z) < half)
+    setLipKeep(null)
+    lap('wayAt')
+  }
+  if (useKept) { await keep(base, { key, meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry, courts, vales, wetSheets, wetLvBox, wetLvFar, wayAt }); lap('keep') }
+  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, wetSheets, wetLvBox, wetLvFar, fields, water, waterBody, pyramid, courts, vales, wayAt, ms }
 }
 
 /** A KEPT preparation (prepCache.ts) made whole: the normals, the road field, the water and the pyramid made again
@@ -2551,7 +3246,7 @@ function fromKept(k: KeptPrep, leaf: number, ms: Record<string, number>, lap: (s
   lap('pyramid')
   onProgress?.(1)
   ms.fromKept = 1
-  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, wetSheets: k.wetSheets ?? [], wetLvBox: wetLvOf(k.wetLvBox), wetLvFar: wetLvOf(k.wetLvFar), fields, water, waterBody, pyramid, courts: k.courts as PreparedMap['courts'], vales: k.vales as PreparedMap['vales'], ms }
+  return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, wetSheets: k.wetSheets ?? [], wetLvBox: wetLvOf(k.wetLvBox), wetLvFar: wetLvOf(k.wetLvFar), fields, water, waterBody, pyramid, courts: k.courts as PreparedMap['courts'], vales: k.vales as PreparedMap['vales'], wayAt: k.wayAt ?? null, ms }
 }
 
 /**

@@ -14,28 +14,36 @@ import { urlParams } from '../devtools'
  *  from), the shrub dots, the forest floor (here), the trees' leaves and needles (Trees.ts, their impostors too), the
  *  bushes (Bushes.ts). The rock, tracks, water, flowers, bark and the sky keep theirs. */
 import { LOOK } from './Atmosphere'
+import { ROCK_SMOOTH_GLSL } from './rockRelief'
 
-export const PLANT_VALUE = 0.7
+// (2026-12-17 — the user, with Over the Hill frames: "fix the dull grass colour" — a step brighter again, 0.7 → 0.78)
+export const PLANT_VALUE = 0.78
 export const PLANT_VALUE_GLSL = /* glsl */ `const float PLANT_VALUE = ${PLANT_VALUE.toFixed(3)};`
 /** The GOLDEN grass a step further (2026-11-02, the user: "too bright, like someone shining a torch from the ground —
  *  dark like in Over the Hill"): lit by the noon sun it sat in the tone map's shoulder, squeezed pale and flat; × this
  *  it is OTH's deeper honey-orange (≈ 15 % darker on screen, like the greens). */
-const GOLD_VALUE = 0.66
+const GOLD_VALUE = 0.76   // (2026-12-17: 0.66 → 0.76, with the straw more orange — their warm orange-gold fields)
 
 /** `?fieldpaint=0`: the meadows without their painted clumps (the A/B — groundPaint). */
 const NO_FIELDPAINT = typeof location !== 'undefined' && urlParams().get('fieldpaint') === '0'
 
+/** EVEN FIELDS (2026-12-17 — the user's video from over the valley: "the grass does not match"; OTH's meadows are one
+ *  colour, ours a patchwork — green, olive and straw drifts a few metres to tens across, ±10 % mottling, all of it
+ *  copied by the grass cards): a field one tone, green or gold by its dryness alone (the big shapes kept), the small
+ *  drifts and the mottling gone. `?evenfield=0` the A/B. */
+const EVEN_FIELD = typeof location === 'undefined' || urlParams().get('evenfield') !== '0'   // (on for everyone — 2026-12-17, the user: "the same issue [random shapes] in all terrain, normal ground and grass ground")
+
 export const PAINT_GLSL = /* glsl */ `
-${NO_FIELDPAINT ? '#define NO_FIELDPAINT' : ''}
+${ROCK_SMOOTH_GLSL}${NO_FIELDPAINT ? '#define NO_FIELDPAINT' : ''}${EVEN_FIELD ? '\n#define EVEN_FIELD' : ''}
 ${LOOK ? "#define OTH_LOOK" : ""}
 ${PLANT_VALUE_GLSL}
 const float GOLD_VALUE = ${GOLD_VALUE.toFixed(3)};
-const vec3 STRAW      = vec3(0.68, 0.4, 0.115) * PLANT_VALUE * GOLD_VALUE;
-const vec3 STRAW_DEEP = vec3(0.58, 0.32, 0.09) * PLANT_VALUE * GOLD_VALUE;
-const vec3 STRAW_PALE = vec3(0.76, 0.5, 0.24) * PLANT_VALUE * GOLD_VALUE;
+const vec3 STRAW      = vec3(0.74, 0.37, 0.075) * PLANT_VALUE * GOLD_VALUE;
+const vec3 STRAW_DEEP = vec3(0.62, 0.29, 0.06) * PLANT_VALUE * GOLD_VALUE;
+const vec3 STRAW_PALE = vec3(0.8, 0.46, 0.15) * PLANT_VALUE * GOLD_VALUE;
 // (the user's grass colour: #59804A ≈ sRGB 89 128 74 on screen, a sunlit field by day — calibrated through the
 //  hue-keeping tone map, toneMap.ts; was an emerald ≈ 40 115 54; PLANT_VALUE darkens it from there)
-const vec3 GREEN      = vec3(0.0652, 0.1516, 0.052) * PLANT_VALUE;
+const vec3 GREEN      = vec3(0.06, 0.17, 0.038) * PLANT_VALUE;   // (2026-12-17: a clearer green)
 const vec3 GREEN_DEEP = vec3(0.0286, 0.077, 0.0249) * PLANT_VALUE;
 const vec3 SHRUB      = vec3(0.05, 0.12, 0.05) * PLANT_VALUE;
 const vec3 FOREST     = vec3(0.04, 0.07, 0.03) * PLANT_VALUE;
@@ -49,11 +57,18 @@ const vec3 ROCK_DEEP  = vec3(0.34, 0.23, 0.25);
 const vec3 SLAB       = vec3(0.13, 0.136, 0.15);
 const vec3 SLAB_DEEP  = vec3(0.066, 0.07, 0.084);
 const vec3 SNOW       = vec3(0.80, 0.85, 0.93);
-const vec3 BED        = vec3(0.6, 0.37, 0.21);
+// (the water's edge — 2026-12-17, the user: "make water side colour #929087": a pale stone grey, was an orange sand,
+//  ours read 242 202 147 — each channel × the linear ratio)
+const vec3 BED        = vec3(0.194, 0.175, 0.174);
+// (OVER THE HILL'S MARSH — 2026-12-17, the user's video: by the lake country's and the wetlands' pools the water's side
+//  is dark REDDISH-BROWN MUD, never the rivers' pale grey bank. gMarsh: the wetland zone, 0 … 1 — set by the caller
+//  that knows it, before groundPaint — Terrain.ts; 0 elsewhere)
+const vec3 MARSH_MUD  = vec3(0.118, 0.072, 0.052);
+float gMarsh = 0.0;
 // (the tracks: the user's golden-valley reference — light sandy tan packed earth ≈ sRGB 205 158 121 in the sun)
 const vec3 TRAIL      = vec3(0.40, 0.27, 0.17);
 // (the look's earth — 2026-11-13: the painted frames' tracks, a mid brown ≈ sRGB 120 92 66 in the sun)
-const vec3 TRAIL_LOOK = vec3(0.21, 0.135, 0.075);
+const vec3 TRAIL_LOOK = vec3(0.210, 0.181, 0.143);   // (2026-12-17 — the user: road #A99A83 — that on the screen in the sun)
 
 // (every paint-noise read goes through PAINT_TEX: a shader that bakes the paint — Grass.ts's field — reads mip 0, as
 //  a vertex shader does, where a fragment shader's texture() would pick the mip its own pixel spacing asks for)
@@ -129,9 +144,15 @@ vec3 grassPaint(float dry, Paint p) {
   // green low growth, dry straw over it in drifts — never one mustard carpet): the dryness broken by patches tens of
   // metres and a few metres across, a wide blend through a dry OLIVE, the straw a duller tan-gold (less orange) and a
   // step darker. The blades take it (Grass.ts), so the carpet and the paint beyond it agree.
+#ifdef EVEN_FIELD
+  float dl = clamp(d * 0.72 + 0.1, 0.0, 1.0);
+  vec3 olive = vec3(0.145, 0.178, 0.048) * PLANT_VALUE;
+  vec3 strawL = mix(vec3(0.5, 0.33, 0.12), vec3(0.6, 0.43, 0.19), 0.5 + (p.big.g - 0.5) * 0.6) * PLANT_VALUE * GOLD_VALUE * 0.86;
+#else
   float dl = clamp(d * 0.72 + 0.1 + (p.mid.r - 0.5) * 0.7 + (p.fine.r - 0.5) * 0.28 + (p.grain.r - 0.5) * 0.18, 0.0, 1.0);
   vec3 olive = mix(vec3(0.1, 0.155, 0.04), vec3(0.19, 0.2, 0.055), p.fine.g) * PLANT_VALUE;
   vec3 strawL = mix(vec3(0.5, 0.33, 0.12), vec3(0.6, 0.43, 0.19), 0.5 + (p.big.g - 0.5) * 0.6 + (p.fine.r - 0.5) * 0.5) * PLANT_VALUE * GOLD_VALUE * 0.86;
+#endif
   vec3 c = mix(green, olive, smoothstep(0.2, 0.46, dl));
   return mix(c, strawL, smoothstep(0.44, 0.74, dl));
 #else
@@ -201,14 +222,18 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   if (g.rock < 1.0) {
     col = grassPaint(m.g, p);
     // painterly mottling: soft light / dark patches a few metres across, a faint grain
+#ifdef EVEN_FIELD
+    col *= 0.98 + 0.04 * p.fine.g;
+#else
     col *= 0.9 + 0.2 * p.fine.g + (p.mid.r - 0.5) * 0.12 + (p.grain.r - 0.5) * 0.1 * near;
+#endif
     // wet hollows and stream sides: deeper green; earth on the water's very edge
     float wet = min(m.b / 0.85, 1.0);
     col = mix(col, mix(GREEN_DEEP, GREEN, p.mid.r), smoothstep(0.35, 0.85, wet) * 0.55);
-    // (a ragged, painted edge; the earth itself mottled)
-    float earth = smoothstep(0.86, 0.9, m.b + (p.grain.b - 0.5) * 0.06 + (p.fine.r - 0.5) * 0.04);
-    // (earth: soft blotches, brushed streaks and a fine sandy grain — the grain only while it's bigger than a pixel)
-    col = mix(col, DIRT * (0.8 + 0.18 * p.grain.g + 0.12 * p.fine.g + 0.12 * p.grain.b) * grain, earth * 0.88);
+    // (THE WATER'S SIDE ONE PLAIN GREY — 2026-12-17, the user: "make all like this, the new colour, no texture": the bank's
+    //  earth was a mottled orange sand; now #929087 (BED), flat, from the grass in a short step, its edge only gently ragged)
+    float earth = smoothstep(0.865, 0.88, m.b + (p.fine.r - 0.5) * 0.03);
+    col = mix(col, mix(BED, MARSH_MUD * (0.88 + 0.24 * p.fine.g), gMarsh), earth);
     // blue-grey SCREE patches on the steeper open slopes (the hillsides' grey breakup, seen from afar; no grass on them)
     float sc = p.mid.b + (p.fine.r - 0.5) * 0.35 + (p.grain.b - 0.5) * 0.1 * near + smoothstep(0.08, 0.3, steep) * 0.5 - 0.25;
     g.scree = smoothstep(0.66, 0.7, sc) * (1.0 - smoothstep(0.5, 0.8, wet)) * smoothstep(0.06, 0.14, steep);
@@ -221,7 +246,11 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
     // tussock melts into its average as it shrinks toward a pixel (no shimmer); the mean brightness stays as it was.
     // ?fieldpaint=0: without (the A/B)
 #ifndef NO_FIELDPAINT
+#ifdef EVEN_FIELD
+    float lawnK = 0.0;
+#else
     float lawnK = (1.0 - earth) * (1.0 - g.scree);
+#endif
     if (lawnK > 0.01) {
       float patchV = smoothstep(0.25, 0.75, p.fine.r + (p.mid.g - 0.5) * 0.4);
       // (the TUSSOCKS — dark clumps ~1.5 m round — gone, 2026-11-07, the user: "these dark circles in the whole terrain, I
@@ -242,9 +271,14 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
       // 0.88 0.91 0.79 on green, ~1 on the golden fields: where the land "lost its grass"). Measured, not derived — the
       // blades' warm tips, their shade among each other. Green by the colour's own tilt (sage ~2.2 G : R, olive ~1.5,
       // gold ~0.7). Baked with the rest (FAR_TINT, Terrain.ts farFieldDefines)
-      col *= mix(vec3(1.0), FAR_TINT, smoothstep(0.85, 1.3, col.g / max(col.r, 1e-3)) * farK);
 #endif
     }
+#endif
+#ifdef OTH_FARCAN
+    // (THE BLADES' OWN COLOUR — the note above — kept by the EVEN FIELD too: 2026-12-17, the user — the field past the blades a
+    //  lighter green than the blades on it, a line round the car; only the patches and grain went with the even field)
+    { float tintK = smoothstep(0.02, 0.12, foot) * (1.0 - earth) * (1.0 - g.scree);
+      col *= mix(vec3(1.0), FAR_TINT, smoothstep(0.85, 1.3, col.g / max(col.r, 1e-3)) * tintK); }
 #endif
     // SHRUB DOTS: small dark-green bushes scattered over the open slopes (thicker on the green, sparse on gold)
     // (only on open grass ground: not on the water's earth / gravel, rock or forest floor)
@@ -263,10 +297,21 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   }
   vec3 rock = mix(ROCK_DEEP, ROCK, 0.7 + (p.mid.r - 0.5) * 0.4 + (p.fine.g - 0.5) * 0.2 * paintK);
   // the valley's slabs: light blue-grey, soft streaks down the faces, a little lichen; the far ranges stay warm
+#ifdef OTH_ROCK_SMOOTH
+  // SMOOTH ROCK (2026-12-16, the user's Over the Hill videos): broad soft patches (~70 m, ~13 m) — no grain, no cracks —
+  // a cool blue-grey drift here and there, the steep faces barely darker (they went black in their own shade)
+  // (their cliffs: big soft light and dark patches, the dark ones a cool blue-grey; no grain, no spots)
+  // (ONE PLAIN GREY — 2026-12-17, the user, from above: "on rocky hills there is grey colour but there are other shades
+  //  there with random shapes, remove that": the soft patches — the paint's 70 m and 13 m noises, ±0.21 / ±0.11, and the
+  //  cool drift in the dark ones — gone; the steep faces still a hair darker, the shape lit as it is)
+  float rt = 0.86 - steep * 0.06;
+  vec3 slab = mix(SLAB_DEEP, SLAB, rt);
+#else
   vec3 slab = mix(SLAB_DEEP, SLAB, 0.78 + ((p.fine.g - 0.5) * 0.25 + (p.grain.r - 0.5) * 0.12 * near) * paintK - steep * 0.35);
   slab = mix(slab, slab * vec3(0.92, 1.0, 0.86), smoothstep(0.62, 0.8, p.mid.b) * 0.5 * paintK);
   // darker hollows a few metres across, faint cracks between the slabs
   slab *= mix(1.0, (1.0 - 0.1 * smoothstep(0.66, 0.8, p.grain.a) * near) * (0.88 + 0.2 * p.fine.a), paintK);
+#endif
   // (ALL ROCK THE VALLEY'S GREY — 2026-12-07, the user, of the pale cliffs by Stillwater Field and the great cliff: "never
   //  make rock texture white like this, always our grey": the far ranges' warm ROCK, mixed in from 700 m up, read as
   //  buff-white in the sun — the slab grey everywhere now; the high steep faces still a deeper stone, below)
@@ -286,7 +331,8 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   //  stripe from the lip to the pool — 2026-11-30, the user's waterfall screenshots; gravel lies on the flat, the face is rock)
   g.bed = smoothstep(0.9, 0.97, m.b) * (1.0 - smoothstep(0.18, 0.36, steep));
   float peb = g.bed > 0.01 ? dotsAt(xz, 0.6, 0.5, 0.07, max(0.015, foot * 0.5)) * near : 0.0;
-  col = mix(col, BED * (0.8 + 0.18 * p.grain.g + 0.12 * p.fine.g + 0.12 * p.grain.b) * grain * (1.0 + 0.25 * peb) * mix(vec3(1.0), vec3(0.9, 0.96, 0.92), p.mid.g), g.bed);
+  // (the water's gravel the same plain grey as the bank — no grain, no pebbles: 2026-12-17, "the new colour, no texture")
+  col = mix(col, BED, g.bed);
   // the DIRT TRACKS — ONE look on every track, anywhere (the user: "the same texture for all paths", after their
   // golden-valley reference): smooth packed SANDY earth, light tan, soft broad tonal drifts and a faint fine grain, two
   // worn wheel ruts a touch darker, sparse small pebbles, darker toward the grassy edge. (Over a trekking hill's rock
@@ -311,14 +357,15 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   // earth — the wheel ruts worn deep and darker still (damp), the wheels' bands darker (broad: see below)
   // along it, broad patches of darker earth a few metres across, the pebbles paler on it
   {
-    float patchK = smoothstep(0.35, 0.75, p.mid.g + (p.fine.b - 0.5) * 0.4);
-    vec3 e = TRAIL_LOOK * (0.9 + 0.14 * p.fine.g + 0.08 * p.mid.r) * speck * mix(1.0, 0.9, patchK);
+    // (2026-12-17 — the user: no dark smudges: the broad darker patches and the damp stretches gone, the wheel bands
+    //  fainter — one even earth)
+    vec3 e = TRAIL_LOOK * (0.94 + 0.08 * p.fine.g + 0.04 * p.mid.r) * speck;
     // (the WHEEL BANDS broad and soft: a box track knows its centre line only through a texture whose interpolation
     //  wobbles ~1 m — any band narrower than that broke into blocks at the texel pitch, a ladder of dashes down the track)
     float wheels = (1.0 - smoothstep(0.35, 1.1, abs(trail - 1.0))) * near;
-    e *= 1.0 - 0.14 * wheels * (0.8 + 0.2 * p.fine.r);
+    e *= 1.0 - 0.05 * wheels;
     e *= 1.0 + 0.35 * tpeb;
-    e *= 0.85 + 0.15 * smoothstep(hw, hw * 0.45, trail);
+    e *= 0.93 + 0.07 * smoothstep(hw, hw * 0.45, trail);
     // (round 5 — the user's Lanterns frame: a back-country track is STONY and WET — stones bedded in the earth, drifts
     //  of gravel, the wheels' lines damp and dark in stretches. None of it keyed to a narrow distance from the centre
     //  line (the ladder above): stones and gravel by the paint's noise alone, the damp inside the broad wheel bands)
@@ -328,10 +375,26 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
       // (a stone: the earth's own tone gone grey and a step lighter, its sun side — never a pale disc)
       e = mix(e, (e * 1.25 + vec3(0.05, 0.047, 0.043)) * (0.75 + 0.5 * p.micro.b), min(1.0, stone * 0.8 + gravel * 0.4) * near);
     }
-    e *= 1.0 - 0.4 * trackDamp(trail, p) * near;
     track = e;
   }
 #endif
+  // ROADS BY THE PLACE (2026-12-18 — the user: "make some road with different texture and colour based on the place, like
+  // rocky golden road and normal"): a GOLDEN road — warm sandy earth — through the dry gold country (the mask's dryness),
+  // a ROCKY one — cool grey gravel, stones bedded thick in it — where the land round it is rock, the tan earth elsewhere;
+  // each by the land, a slow noise moving where one turns into the next (over ~100 m of road: never a line). Baked with
+  // the ground: nothing a frame.
+  if (g.trail > 0.01) {
+    float rockyK = smoothstep(0.16, 0.34, m.r + (p.big.g - 0.5) * 0.22 + 0.25 * smoothstep(0.18, 0.4, steep));
+    float goldK = smoothstep(0.5, 0.72, m.g + (p.big.b - 0.5) * 0.35) * (1.0 - rockyK);
+    vec3 GOLDEN = vec3(0.305, 0.197, 0.066) * (0.92 + 0.1 * p.fine.g + 0.06 * p.mid.r) * speck;
+    vec3 ROCKY = vec3(0.168, 0.170, 0.178) * (0.88 + 0.16 * p.fine.g + 0.08 * p.mid.r) * speck;
+    if (near > 0.01) {
+      float st2 = dotsAt(xz + 5.1, 0.55, 0.12, 0.2, max(0.015, foot * 0.4)) + 0.7 * dotsAt(xz - 3.3, 1.4, 0.02, 0.22, max(0.02, foot * 0.4));
+      ROCKY = mix(ROCKY, ROCKY * (0.55 + 0.9 * p.micro.b), min(1.0, st2) * near);
+      GOLDEN *= 1.0 + 0.25 * tpeb;
+    }
+    track = mix(mix(track, GOLDEN, goldK), ROCKY, rockyK);
+  }
   col = mix(col, track, g.trail);
   g.col = col;
   // (the dots under what was painted over them since)

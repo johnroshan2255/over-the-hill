@@ -5,6 +5,7 @@ import type { Horizon } from './Horizon'
 import type { MapData } from './MapData'
 import { POND_GLSL } from './pond'
 import { gameParams } from '../settings'
+import { STREAM_WIDEN } from './mapPrep'
 
 /**
  * WATERFALLS (meta.water.falls — scripts/oth/scenery.mjs): each a SHEET of falling water from its lip to the plunge
@@ -20,6 +21,13 @@ const FOOT = gameParams().get('fallfoot') !== '0'
 const WHITE = gameParams().get('whitewater') !== '0'
 /** A fall's sheet in rows: at least this many (a tall one more — one every ~5 m of its drop). */
 const MIN_ROWS = 12
+/** THE LEAD-IN (2026-12-17 — the user's picture: "we use 2 types, one for the waterfall and one above, and they're not
+ *  connected": the stream's ribbon ended in a flat flap out over the bank, the fall's slab started beside it): a fall's
+ *  sheet begins LEAD m up its stream, on the stream's surface and at its width — held inside its banks —, and bends over
+ *  the lip in one piece, its rows close at the brink; the stream's ribbon stops under it (Water.ts trimAtLips), the two
+ *  overlapping over a metre and a half where the sheet fades in. */
+export const FALL_LEAD = 5
+const LEAD_ROWS = 5
 
 type Fall = NonNullable<MapData['meta']['water']['falls']>[number]
 /** A fall's LIP where the ground really ends (2026-11-04, the user's screenshots: sheets hanging in the air — the
@@ -109,7 +117,9 @@ export class Falls {
         const far = Math.max(reach(1), (f.bx - lip.x) * dx + (f.bz - lip.z) * dz + 1)
         // (a row every ~5 m of the drop — Skyfall's 164 m was 13 rows, 12.6 m apart, and the rock stood out between them)
         const ROWS = Math.max(MIN_ROWS, Math.min(40, Math.ceil(H / 5)))
-        const rowY = (r: number) => f.y + 0.05 - (H + 0.1) * (r / ROWS)
+        // (the drop's rows closer at the brink — the bend over the lip round, not one corner: (r / ROWS)^1.5 of the drop)
+        const tq = (r: number) => Math.pow(r / ROWS, 1.5)
+        const rowY = (r: number) => f.y + 0.05 - (H + 0.1) * tq(r)
         // (each row clear of the face across the sheet's whole width — five places, not its two edges — and down to the
         //  next row: the sheet runs straight between them, past whatever stands out there)
         const clear = (r: number) => {
@@ -118,9 +128,25 @@ export class Falls {
           for (const y of r < ROWS ? [rowY(r), rowY(r + 1)] : [rowY(r)]) for (const k of [-1, -0.5, 0, 0.5, 1]) m = Math.max(m, lip.face(y + 0.3, w * k))
           return m
         }
-        let foot = 0
+        let foot = 0, row = 0
+        // THE LEAD-IN: on the stream's surface, from FALL_LEAD m up it to the lip — as wide as its ribbon at its start,
+        // narrowing to the fall's own, and never out over ground that falls away under it (the flap)
+        const gnd = (o: number, side: number) => map.height(lip.x + dx * o + sx * side, lip.z + dz * o + sz * side)
+        for (let q = 0; q < LEAD_ROWS; q++) {
+          const u = q / LEAD_ROWS, o = -FALL_LEAD * (1 - u), y = f.y + 0.05 + 0.04 * (1 - u) * FALL_LEAD
+          const want = f.hw * (STREAM_WIDEN + (1 - STREAM_WIDEN) * u)
+          for (const side of [-1, 1]) {
+            let w = f.hw * 0.6
+            while (w < want && gnd(o, (w + 0.25) * side) > y - 0.25) w += 0.25
+            pos.push(lip.x + dx * o + sx * w * side, y, lip.z + dz * o + sz * w * side)
+            box.expandByPoint(new GFX.Vector3(pos[pos.length - 3], pos[pos.length - 2], pos[pos.length - 1]))
+            uv.push(side, u - 1)
+            drop.push(H)
+          }
+          const k = base + row * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); row++
+        }
         for (let r = 0; r <= ROWS; r++) {
-          const t = r / ROWS, w = f.hw * (1 + 0.18 * t), y = rowY(r)
+          const t = tq(r), w = f.hw * (1 + 0.18 * t), y = rowY(r)
           const cr = r === 0 ? 0 : clear(r)
           for (const side of [-1, 1]) {
             // (1.5 m clear of the face, not 0.35: the ground is drawn from coarser meshes a few tens of metres off, whose
@@ -132,7 +158,8 @@ export class Falls {
             uv.push(side, t)
             drop.push(H)
           }
-          if (r < ROWS) { const k = base + r * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2) }
+          if (r < ROWS) { const k = base + row * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2) }
+          row++
         }
         // the foot: where the sheet meets the pool
         const cx = lip.x + dx * foot, cz = lip.z + dz * foot
@@ -200,8 +227,10 @@ in vec2 vUV;
 in float vDrop;
 in vec3 vWorld;
 void main() {
-  float down = vUV.y * vDrop, across = vUV.x * 2.2;
-  float t = vUV.y;
+  // (vUV.y −1 … 0: the lead-in, on the stream's surface up from the lip — Falls.FALL_LEAD; 0 … 1 the drop)
+  float lead = vUV.y;
+  float down = max(vUV.y, 0.0) * vDrop, across = vUV.x * 2.2;
+  float t = max(vUV.y, 0.0);
   // FALLING WATER SPEEDS UP: the ripples are carried down by the TIME the water has fallen, √(2·d / g) — they crawl over
   // the lip, stretch and race lower down (a fixed speed read as a belt)
   float tau = sqrt(2.0 * down / 9.81);
@@ -221,7 +250,7 @@ void main() {
   // torn edges (strands), clear in over the lip, thinning out into the pool at the foot
   float n = texture(uNoise, vec2(across / 1.1, (tau - uTime) * 0.55)).r;
   float edge = 1.0 - smoothstep(0.6, 1.0, abs(vUV.x) + (n - 0.5) * 0.35);
-  float alpha = edge * (0.9 + 0.08 * F) * smoothstep(0.0, 0.03, t) * (1.0 - smoothstep(0.88, 1.0, t) * (0.6 + 0.4 * n));
+  float alpha = edge * (0.9 + 0.08 * F) * smoothstep(-1.0, -0.7, lead) * (1.0 - smoothstep(0.88, 1.0, t) * (0.6 + 0.4 * n));   // (faded in over the stream's ribbon's end)
 #ifdef OTH_WHITEWATER
   // WHITE WATER: the fall takes in air as it drops — streaks of white racing down it (carried by the time fallen, as
   // the ripples), few over the lip, most of it white by the foot; its torn edges white; over the lip a bright roll.
@@ -231,10 +260,10 @@ void main() {
   float drop01 = clamp(down / max(vDrop, 1.0), 0.0, 1.0);
   float aer = smoothstep(0.62, 0.86, w1 * 0.62 + w2 * 0.38 + 0.36 * sqrt(drop01) - 0.06 + 0.25 * smoothstep(0.55, 1.0, abs(vUV.x)));
   aer = max(aer, smoothstep(0.35, 0.95, drop01) * (0.35 + 0.4 * w2));
-  float lipRoll = (1.0 - smoothstep(0.0, 0.07, t)) * (0.55 + 0.45 * w2);
+  float lipRoll = (1.0 - smoothstep(0.0, 0.07, t)) * smoothstep(-0.3, 0.0, lead) * (0.55 + 0.45 * w2);
   vec3 foam = vec3(0.9, 0.94, 0.97) * (ambient(Ns) * 1.1 + uSunColor * (0.3 + 0.5 * max(dot(Ns, uSunDir), 0.0)));
   c = mix(c, foam, clamp(aer * 0.92 + lipRoll * 0.5, 0.0, 0.95));
-  alpha = max(alpha, edge * smoothstep(0.0, 0.03, t) * aer * (1.0 - smoothstep(0.93, 1.0, t)));
+  alpha = max(alpha, edge * smoothstep(-1.0, -0.7, lead) * aer * (1.0 - smoothstep(0.93, 1.0, t)));
 #endif
   if (alpha < 0.02) discard;
   gl_FragColor = vec4(applyAtmos(c, vWorld), alpha);

@@ -1,3 +1,4 @@
+import { WAYS } from './ways'
 import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { lodEye } from './LodEye'
@@ -11,6 +12,8 @@ import { wallStoneKept } from './mapPrep'
 import { ROCK_RELIEF_GLSL } from './rockRelief'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { OBARE_T } from './Terrain'
+import { slideStones } from './slides'
+import { roadPlaces } from './narrows'
 
 /**
  * ROCKS — Over-the-Hill boulders: chunky low-poly blocks (the convex hull of a few points on a squashed, boxy blob:
@@ -41,7 +44,9 @@ export function cellSeed(a: number, b: number, salt: number): number {
 
 export interface Inst { x: number; y: number; z: number; s: number; sy: number; rot: number; tilt: number; v: number; ax?: number; az?: number
   /** (the outland's crags and ledges: drawn on their own pass, farther — and ground to the wheels) */
-  crag?: boolean }
+  crag?: boolean
+  /** a stone of THE NARROWS (place): kept by settleVerge unless a trunk stands deep inside it — the trees behind it */
+  nar?: boolean }
 
 export class Rocks {
   readonly group = new GFX.Group()
@@ -76,7 +81,7 @@ export class Rocks {
     const mat = mk(false)
     const all = (this.all = this.place())
     for (let v = 0; v < VARIANTS + ROUND; v++) {
-      const geo = v < VARIANTS ? boulder(0x51ed + v * 977) : roundBoulder(0x7a3 + v * 131)
+      const geo = v < VARIANTS ? boulder(0x51ed + v * 977, v % 6) : roundBoulder(0x7a3 + v * 131)
       // (the physics' hull)
       this.shapes.push(geo.attributes.position.array as Float32Array)
       const n = all.filter((r) => r.v === v && !r.crag).length + this.verge.filter((r) => r.v === v).length // (+ the verges', settled later)
@@ -242,7 +247,7 @@ export class Rocks {
     }
     const fp = this.footprint.image.data as Uint8Array
     for (const r of this.verge) {
-      if (near(r.x, r.z, r.s * 0.55)) continue
+      if (near(r.x, r.z, r.nar ? r.s * 0.18 : r.s * 0.55)) continue
       this.all.push(r)
       this.toGrid(r)
       this.stampRock(fp, r)
@@ -354,7 +359,7 @@ export class Rocks {
       return Math.hypot(dx, dz) / 6
     }
     // not in / at the water, never on a track
-    const dry = (x: number, z: number) => map.placeMask(x, z, mk)[2] < 0.8 && map.trailDist(x, z) > map.meta.trails.hw + 2.5 && !map.onIsle(x, z) // (and off the lake's island — isle.ts: as the lake it was)
+    const dry = (x: number, z: number) => map.placeMask(x, z, mk)[2] < 0.8 && map.trailDist(x, z) > map.meta.trails.hw + 2.5 && map.roadEdge(x, z) > 2.5 && !map.onIsle(x, z) // (and off the lake's island — isle.ts: as the lake it was)
     const add = (x: number, z: number, size: number, sink: number) => {
       // (sunk by the ground's fall across the rock, so its uphill side never floats)
       const r = size * 0.5
@@ -448,6 +453,22 @@ export class Rocks {
         const x = gx + rnd() * 70, z = gz + rnd() * 70
         if (!dry(x, z)) continue
         add(x, z, 1.2 + rnd() * 2.6, 0.3)
+      }
+    }
+    // GRASS ROUND EVERY BOULDER (2026-12-17 — the user: "make sure its near / around have green or golden colour with
+    // grass"): a stone whose ring (its radius + 3 m) reaches ground the paint makes rock (the mask's rock over 0.2 — the
+    // paint's own noise lifts it at most 0.2 to its 0.42) or grey scree (a slope over ~0.12) taken out, after the
+    // draws — no other stone moves; the river's and the walls' below are their own
+    {
+      const st8 = (x: number, z: number) => Math.hypot(map.height(x + 4, z) - map.height(x - 4, z), map.height(x, z + 4) - map.height(x, z - 4)) / 8
+      for (let i = out.length - 1; i >= 0; i--) {
+        const b = out[i], rr = 0.5 * b.s * Math.max(b.ax ?? 1, b.az ?? 0.9) + 3
+        let bare = st8(b.x, b.z) > 0.12
+        for (let k = 0; k < 9 && !bare; k++) {
+          const a = (k / 8) * Math.PI * 2, d = k === 8 ? 0 : rr
+          if (map.placeMask(b.x + Math.cos(a) * d, b.z + Math.sin(a) * d, mk)[0] > 0.2) bare = true
+        }
+        if (bare) out.splice(i, 1)
       }
     }
     // the SCENERY's WALLS (scripts/oth/scenery.mjs): big rounded stones lining the stream roads on their uphill side
@@ -712,6 +733,132 @@ export class Rocks {
         }
       }
     }
+    // THE LANDSLIDES' STONES (slides.ts — mapPrep found them, stamped their ground): strewn down each scar and over its
+    // fan, half sunk; on the verge's list, after every stone above (no index moves) — kept clear of the trees there
+    for (const sl of map.meta.slides ?? []) {
+      if (!sl.box && map.play <= map.half + 100) continue
+      s = sl.seed
+      for (const [x, z, size] of slideStones(sl)) add(x, z, size, 0.5)
+    }
+    // THE ROADS' PLACES — their rocks (narrows.ts: one spot every ~130 m of every road given a kind by its hash — the
+    // user's Over the Hill frames, 2026-12-17): WET — big boulders both sides and out in the shallows; NARROW — big
+    // boulders lining the way, both sides or one; GORGE — huge boulders, taller than the car, close on both sides; LEDGE —
+    // blocky rocks stacked into a wall along a hillside track's downhill edge (the crags' blocks, their tops at the way's
+    // level and over it), boulders up the other side. Every stone set off the way by its own size; the filter below takes
+    // off any that still reaches it. On the verge's list, after every stone above (no index moves). ?narrows=0: none.
+    {
+      const wet = (x: number, z: number) => map.waterAt(x, z) !== null
+      // (clear of every way — the valley's tracks, the outland's roads — by the stone's own size, junctions too)
+      const clear = (x: number, z: number, r: number) => map.trailDist(x, z) > map.meta.trails.hw + r + 0.3 && map.roadEdge(x, z) > r + 0.4
+      const put = (x: number, z: number, size: number, sink: number) => { if (clear(x, z, size * 0.55)) { add(x, z, size, sink); out[out.length - 1].nar = true } }
+      const stone = (x: number, z: number, size: number) => {
+        if (!wet(x, z)) return put(x, z, size, 0.3)
+        // (in the water: only where it stands out of it by a third at least)
+        if ((map.waterAt(x, z) as number) - map.height(x, z) < size * 0.55) put(x, z, size * 1.1, 0.25)
+      }
+      // (a ledge's block: the crags' unit — ±0.5 across, 0.72 high —, facing (fx, fz) away from the way, its top h over the
+      //  way's level yR, its foot down to the ground under it)
+      const ledge = (x: number, z: number, fx: number, fz: number, w: number, d: number, h: number, yR: number) => {
+        if (!clear(x, z, Math.max(w, d) * 0.6) || wet(x, z)) return
+        const yF = Math.min(map.height(x, z), map.height(x - fz * w * 0.45, z + fx * w * 0.45), map.height(x + fz * w * 0.45, z - fx * w * 0.45), map.height(x + fx * d * 0.5, z + fz * d * 0.5))
+        const top = Math.max(yR, yF) + h, foot = yF - 0.6
+        out.push({ x, y: (top + foot) / 2, z, s: w, sy: (top - foot) / 0.72, rot: Math.atan2(fx, fz), tilt: (rnd() - 0.5) * 0.06, v: Math.floor(rnd() * VARIANTS), ax: 1, az: d / w, crag: true, nar: true })
+      }
+      // (2026-12-17, the user, driving them: "adding rocks won't make the game good — remove these unnecessary rocks": OFF;
+      //  ?narrowrocks=1 brings them back)
+      for (const P of gameParams().get('narrowrocks') === '1' ? roadPlaces(map) : []) {
+        if (P.kind === 'forest' || P.kind === 'burnt') continue
+        if (Math.abs(P.cx) < map.half && Math.abs(P.cz) < map.half ? false : map.play <= map.half + 100) continue
+        s = P.seed
+        const { cx, cz, ux, uz, hw } = P
+        const len = (P.kind === 'gorge' || P.kind === 'ledge' ? 40 : 24) + rnd() * 36, only = P.kind === 'narrow' && rnd() < 0.28 ? (rnd() < 0.5 ? -1 : 1) : 0
+        for (const side of [-1, 1]) {
+          if (only && side !== only) continue
+          for (let a = -len / 2; a < len / 2;) {
+            const px = cx + ux * a, pz = cz + uz * a
+            if (P.kind === 'ledge' && side === P.side) {
+              const w = 5 + rnd() * 4, d = w * (0.6 + 0.3 * rnd()), h = 1.8 + rnd() * 3.2, off = hw + d * 0.5 + 0.9, yR = map.height(px, pz)
+              a += w * 0.78
+              ledge(px - uz * off * side, pz + ux * off * side, -uz * side, ux * side, w, d, h, yR)
+              // (stacked: a second, taller tier behind it now and then)
+              if (rnd() < 0.55) { const o2 = off + d * 0.6, sl = (rnd() - 0.5) * w * 0.5; ledge(px - uz * o2 * side + ux * sl, pz + ux * o2 * side + uz * sl, -uz * side, ux * side, w * (0.7 + 0.3 * rnd()), d * 0.8, h + 1.5 + rnd() * 2.5, yR) }
+              continue
+            }
+            const size = P.kind === 'gorge' ? 9 + rnd() * 7 : 5.5 + rnd() * 6
+            a += size * (P.kind === 'gorge' ? 0.45 : 0.5) + size * 0.22 * rnd()
+            const off = hw + size * (P.kind === 'gorge' ? 0.5 : 0.55) + 0.7 + rnd() * 1.2
+            stone(px - uz * off * side, pz + ux * off * side, size)
+            // (now and then a second row behind — the rocks piled, not a wall)
+            if (rnd() < 0.6) { const s2 = 4 + rnd() * 5, o2 = off + size * 0.6 + s2 * 0.4; stone(px - uz * o2 * side, pz + ux * o2 * side, s2) }
+          }
+          // (by a lake: boulders out in its shallows, the side the water lies)
+          if (P.kind === 'wet' && side === P.side) for (let k = 0, n = 3 + Math.floor(rnd() * 4); k < n; k++) {
+            const a = (rnd() - 0.5) * len, d = hw + 9 + rnd() * 22, x = cx + ux * a - uz * d * side, z = cz + uz * a + ux * d * side, size = 4 + rnd() * 5
+            if (wet(x, z) && (map.waterAt(x, z) as number) - map.height(x, z) < size * 0.55) put(x, z, size, 0.25)
+          }
+        }
+      }
+      // (A FLAT STONY SHORE's boulders — ways.ts, a way of its own width that isn't a road: Heron Lake's south shore — the
+      //  user's frame: a pale flat shore, a few rounded stones lying on it and in the shallows; hashed by the way's name)
+      for (const W of WAYS) {
+        if (!W.hw || W.road !== false) continue
+        s = 7919 + W.pts.length * 131
+        for (let k = 0, n = Math.round(W.pts.length * 0.45); k < n; k++) {
+          const i = Math.min(W.pts.length - 2, Math.floor(rnd() * (W.pts.length - 1))), t = rnd(), a = W.pts[i], b = W.pts[i + 1]
+          const ux = b[0] - a[0], uz = b[1] - a[1], l = Math.hypot(ux, uz) || 1, d = (rnd() * 2 - 1) * (W.hw + 3)
+          const x = a[0] + ux * t - (uz / l) * d, z = a[1] + uz * t + (ux / l) * d
+          stone(x, z, k % 5 === 0 ? 3.2 + rnd() * 2.2 : 1.1 + rnd() * 1.6)
+        }
+      }
+    }
+    // THE LANES' ROCK WALLS (2026-12-17 — the user's Over the Hill frame: "make this kind of place … zoom in, based on the
+    // car's size … or make it using that shaped rocks"; technical.ts, ways.ts walls): along each walled lane, FORMATIONS —
+    // big stones piled into a wall beside the track, one side or both: a row of them 5–9 m across and ~2–6 m high, each
+    // overlapping the next, a second taller tier behind now and then, a loose stone or two at the track's edge; 18–50 m
+    // long, gaps of 12–50 m between (the lane's own ground, its banks). Their kinds the lumps, slabs, wedges and blocks (not
+    // the standing or leaning stones). Off the track by their own size (clear); on the verge's list, after every stone
+    // above (no index moves).
+    // (2026-12-17, the user, after the frame drops: "you can remove those rocks": OFF; ?lanerocks=1 brings them back)
+    if (gameParams().get('lanerocks') === '1') {
+      const clearW = (x: number, z: number, r: number) => map.trailDist(x, z) > map.meta.trails.hw + r + 0.3 && map.roadEdge(x, z) > r + 0.3 && map.waterAt(x, z) === null
+      // (the user's frame: big chunky stones, flat-topped — the slabs and the blocks, a lump now and then)
+      const KINDS = [1, 4, 1, 4, 0, 3]
+      const big = (x: number, z: number, size: number, tall: number) => {
+        if (!clearW(x, z, size * 0.5)) return
+        const r = size * 0.5, y = Math.min(map.height(x - r, z), map.height(x + r, z), map.height(x, z - r), map.height(x, z + r), map.height(x, z))
+        const v = KINDS[Math.floor(rnd() * KINDS.length)] + (rnd() < 0.5 ? 6 : 0)
+        out.push({ x, y: y - 0.3 * size * 0.3, z, s: size, sy: size * tall, rot: rnd() * Math.PI * 2, tilt: (rnd() - 0.5) * 0.25, v, ax: 0.85 + 0.3 * rnd(), az: 0.75 + 0.35 * rnd(), nar: true })
+      }
+      for (const W of WAYS) {
+        if (!W.walls || W.pts.length < 3) continue
+        const P = W.pts, hw = W.hw ?? 2.6, L = [0]
+        for (let i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]))
+        const at = (a: number) => {
+          let i = 1; while (i < P.length - 1 && L[i] < a) i++
+          const t = Math.min(1, Math.max(0, (a - L[i - 1]) / Math.max(1e-6, L[i] - L[i - 1]))), dx = P[i][0] - P[i - 1][0], dz = P[i][1] - P[i - 1][1], l = Math.hypot(dx, dz) || 1
+          return [P[i - 1][0] + dx * t, P[i - 1][1] + dz * t, dx / l, dz / l]
+        }
+        s = 104729 + P.length * 7 + Math.round(P[0][0] * 3)
+        for (let a = 20 + rnd() * 30; a < L[L.length - 1] - 20;) {
+          const flen = 18 + rnd() * 32, both = rnd() < 0.3, one = rnd() < 0.5 ? -1 : 1
+          for (const side of both ? [-1, 1] : [one]) {
+            for (let b = a; b < a + flen;) {
+              const [cx, cz, ux, uz] = at(b), end = b < a + 4 || b > a + flen - 6
+              const size = (6.5 + rnd() * 4) * (end ? 0.7 : 1), off = hw + size * 0.45 + 0.6 + rnd() * 1.4
+              big(cx - uz * off * side, cz + ux * off * side, size, 1.5 + 0.7 * rnd())
+              // (a second, taller tier behind it now and then)
+              if (rnd() < 0.75) { const s2 = size * (0.9 + 0.4 * rnd()), o2 = off + size * 0.5, sl = (rnd() - 0.5) * size * 0.6; big(cx - uz * o2 * side + ux * sl, cz + ux * o2 * side + uz * sl, s2, 1.8 + 0.7 * rnd()) }
+              // (… and a third, the pile's back, now and then)
+              if (rnd() < 0.3) { const s4 = size * (0.8 + 0.4 * rnd()), o4 = off + size * 1.0, sl = (rnd() - 0.5) * size; big(cx - uz * o4 * side + ux * sl, cz + ux * o4 * side + uz * sl, s4, 1.3 + 0.6 * rnd()) }
+              // (a loose stone at the track's edge)
+              if (rnd() < 0.22) { const s3 = 1.2 + rnd() * 1.4, o3 = hw + s3 * 0.5 + 0.4, sl = (rnd() - 0.5) * 6; big(cx - uz * o3 * side + ux * sl, cz + ux * o3 * side + uz * sl, s3, 1.0 + 0.4 * rnd()) }
+              b += size * (0.38 + 0.14 * rnd())   // (overlapping: one pile, not a row of stones)
+            }
+          }
+          a += flen + 12 + rnd() * 38
+        }
+      }
+    }
     this.verge = out.splice(v0)
     // (… and none in a NARROW WAY — paths.ts: a stone or a crag standing in one is taken off, after every draw)
     if (map.meta.paths?.lines.length) { const clear = (r: Inst) => map.pathEdge(r.x, r.z) > r.s * 0.55 + (r.crag ? 1.5 : 0.4); this.verge = this.verge.filter(clear); let w = 0; for (const r of out) if (clear(r)) out[w++] = r; out.length = w }
@@ -880,7 +1027,8 @@ function roundBoulder(seed: number, detail = 3): GFX.BufferGeometry {
  * One boulder shape (unit size): a CHAMFERED BLOCK — each corner of a box of random proportions (jittered) cut by
  * three chamfer points, a few faces bulged a little — then hulled: big flat faces, soft bevelled edges, flat-shaded.
  */
-function boulder(seed: number): GFX.BufferGeometry {
+function boulder(seed: number, kind = 0): GFX.BufferGeometry {
+  if (SMOOTH_SHAPES) return smoothBoulder(seed, kind)
   let s = seed >>> 0
   const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
   const ex = 0.5, ey = 0.5 * (0.55 + 0.35 * rnd()), ez = 0.5 * (0.65 + 0.35 * rnd())
@@ -900,6 +1048,49 @@ function boulder(seed: number): GFX.BufferGeometry {
   // flat faces, the chamfer bands between them smoothed (creased normals): big planes with soft rounded edges
   // (2026-11-04: smooth across all but the sharpest edges — the user wants smoothness, not facets)
   const g = toCreasedNormals(new ConvexGeometry(pts), Math.PI / 2.2)
+  g.deleteAttribute('uv')
+  return g
+}
+
+/** THE SMOOTH STONES (2026-12-16 — the user's Over the Hill videos: "make rocks smooth"): their boulders are simple
+ *  rounded masses — a low-poly outline, light rolling across each face, a hard turn only where the rock really turns.
+ *  A rounded box (a superellipsoid, its own proportions) sampled at ~40 points, its top domed, its bottom flat in the
+ *  ground — hulled (the physics' hull is the same points) and shaded smooth across all but the sharpest turns. The
+ *  same triangle budget as the blocks (~80). ?rockshape=old: the chamfered blocks. */
+const SMOOTH_SHAPES = gameParams().get('rockshape') !== 'old'
+// (NOT ALL ONE SHAPE — 2026-12-17, the user: "dont make all same shape": six kinds, two variants each — 0 a rounded lump,
+//  1 a low flat slab, 2 a tall standing stone, 3 a wedge (its top sloping away), 4 an angular block with a corner
+//  chipped off, 5 a leaning stone; each still its own proportions, the same ~80 triangles, still convex — its hull)
+function smoothBoulder(seed: number, kind = 0): GFX.BufferGeometry {
+  let s = seed >>> 0
+  const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
+  const K = [[0.62, 0.3, 0.12, 0.78, 0.2, 0.55, 0.15], [0.2, 0.08, 0.6, 0.35, 0.36, 0.08, 0.1], [0.62, 0.3, 0.5, 0.15, 0.38, 0.1, 0.0], [0.42, 0.2, 0.55, 0.35, 0.36, 0.12, 0.0], [0.6, 0.15, 0.7, 0.25, 0.22, 0.08, 0.0], [0.5, 0.25, 0.6, 0.3, 0.4, 0.15, 0.0]][kind % 6]
+  // (per kind: height, its spread; depth, its spread; roundness, its spread — 0.2 boxy … 0.7 a lump; …)
+  const ex = 0.5, ey = 0.5 * (K[0] + K[1] * rnd()), ez = 0.5 * (K[2] + K[3] * rnd())
+  const e = K[4] + K[5] * rnd()
+  const lean = kind === 5 ? 0.22 + 0.12 * rnd() : 0, slope = kind === 3 ? 0.55 + 0.25 * rnd() : 0
+  const chip = kind === 4 ? { nx: Math.cos(rnd() * 6.283), nz: Math.sin(rnd() * 6.283), c: 0.22 + 0.08 * rnd() } : null
+  const sp = (c: number, p: number) => Math.sign(c) * Math.pow(Math.abs(c), p)
+  const pts: GFX.Vector3[] = []
+  const lat = 8, lon = 16
+  for (let i = 0; i <= lat; i++) {
+    const v = -Math.PI / 2 + (Math.PI * i) / lat, n = i === 0 || i === lat ? 1 : lon
+    for (let j = 0; j < n; j++) {
+      const u = (2 * Math.PI * (j + (i % 2) * 0.5)) / lon + (rnd() - 0.5) * 0.35
+      const cv = Math.cos(v), sv = Math.sin(v)
+      let x = ex * sp(cv, e) * sp(Math.cos(u), e), y = ey * sp(sv, e), z = ez * sp(cv, e) * sp(Math.sin(u), e)
+      const k = 0.9 + 0.14 * rnd()
+      x *= k; z *= k
+      if (y > 0) { const t = y / ey; x *= 1 - 0.18 * t * t; z *= 1 - 0.18 * t * t }   // (the top domed in)
+      if (y > 0 && slope > 0) y *= 1 - slope * (0.5 - x / (2 * ex))                    // (a wedge: lower toward −x)
+      if (y > 0 && lean > 0) { const t = y / ey; x += lean * ex * t; z *= 1 - 0.25 * t }  // (leaning over, narrower up)
+      if (chip) { const d = x * chip.nx + z * chip.nz + y * 0.6 - chip.c; if (d > 0) { x -= d * chip.nx * 0.8; z -= d * chip.nz * 0.8; y -= d * 0.5 } }   // (a corner cut off)
+      if (y < -ey * 0.55) y = -ey * 0.55                                              // (the bottom flat)
+      pts.push(new GFX.Vector3(x, y + ey * 0.12, z))
+    }
+  }
+  // (smooth all over — theirs shade as one soft surface, no facet ever shows; the flat bottom is under the ground)
+  const g = toCreasedNormals(new ConvexGeometry(pts), Math.PI * 0.75)
   g.deleteAttribute('uv')
   return g
 }
@@ -930,7 +1121,6 @@ in float vUp;
 #ifdef OTH_CRAG
 uniform vec4 uCragSnow; // the early snow: x, z, radius, the line's height
 #endif
-const vec3 STONE = vec3(0.2, 0.205, 0.23);
 float fhash(vec3 n) { return fract(sin(dot(floor(n * 300.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 void main() {
   vec3 N = normalize(vN);
@@ -938,10 +1128,13 @@ void main() {
   // light grey, each face a touch different, the tops lighter, a soft darkening into the ground (where the relief
   // shows the faces are one plain grey: the relief is their detail)
   float paintK = 1.0;
-#ifdef OTH_ROCK_RELIEF
+#if defined(OTH_ROCK_RELIEF) && !defined(OTH_ROCK_SMOOTH)
   paintK = 1.0 - reliefShow(max(length(dFdx(vWorld)), length(dFdy(vWorld))));
 #endif
-  vec3 albedo = STONE * mix(0.72, 1.0, smoothstep(0.0, 0.45, vUp)) * mix(0.86, 1.1, smoothstep(0.2, 0.9, N.y)); // (no per-face tone: smooth; a slab's top lighter than its side)
+  // (THE GROUND'S OWN ROCK GREY — 2026-12-17, the user: "big smooth different shaped rock must have the same rocky texture
+  //  colour": paint.ts's slab, mix(SLAB_DEEP, SLAB, 0.86 − 0.06 · steep), exactly — no patches, no lighter tops; the
+  //  darkening into the ground is the light's, ao below)
+  vec3 albedo = mix(vec3(0.066, 0.07, 0.084), vec3(0.13, 0.136, 0.15), 0.86 - 0.06 * (1.0 - clamp(N.y, 0.0, 1.0)));
   float ao = mix(0.6, 1.0, smoothstep(0.0, 0.5, vUp));
 #ifdef OTH_CRAG
   // GRASS CAPS (2026-11-12, docs/NEXT_outland.md §2 — the references' cliffs wear grass on every top; ours were grey
@@ -966,12 +1159,16 @@ void main() {
 #endif
   // HIGH / ULTRA on PCs: the crumpled 3D relief over every face (the light only: the colour above is the face's own)
   float cav = 1.0;
-#ifdef OTH_ROCK_RELIEF
+#if defined(OTH_ROCK_RELIEF) && !defined(OTH_ROCK_SMOOTH)
   N = rockRelief(vWorld, N, 1.0, dFdx(vWorld), dFdy(vWorld), cav);
+#endif
+#ifdef OTH_ROCK_SMOOTH
+  N = rockGrain(vWorld, N, length(uCamPos - vWorld));
+  albedo *= gRockFleck;
 #endif
   float sun = sunVisibility(vWorld.xz);
   vec3 c = shade(albedo, N, V, 0.75, 0.04, ao * cav, sun, 0.05);
-  c += rockFill(albedo, N) * ao;
+  c += rockFillS(albedo, N, sun) * ao;
   c += headlight(albedo, N, vWorld);
   gl_FragColor = vec4(applyAtmos(c, vWorld), 1.0);
   #include <tonemapping_fragment>

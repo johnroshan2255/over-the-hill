@@ -1,4 +1,5 @@
 import { urlParams } from '../devtools'
+import { SEA_BOX, marshK, seaDist } from './lakeland'
 import * as GFX from './gfx'
 import { type Court, NO_ROADS, type Vale, type PreparedMap, ROAD_REACH, ROAD_STEP } from './mapPrep'
 import { type PathKind, type Paths, PATH_HW, PATH_REACH, pathCentreAt, pathField } from './paths'
@@ -6,7 +7,8 @@ import { gameParams } from '../settings'
 import { LOOK } from './Atmosphere'
 import { samplePaint } from './noiseTex'
 import { OBARE_T } from './Terrain'
-import { OCROP_LO, OCROP_ON, ocropH, ocropW } from './ocrop'
+import { WAYS_ON, useWayAtlas } from './ways'
+import { OCROP_LO, OCROP_ON, ledgeNear, ocropG, ocropW } from './ocrop'
 import { isleOf, onIsle } from './isle'
 import { dryOfA, wetDepth, wetOfA, wetShape, wetV } from './wet'
 import type { WetSheet } from './mapPrep'
@@ -123,6 +125,11 @@ export interface MapMeta {
   /** The dirt tracks: centre lines; `rough` = the indices of the rock-crawling routes (trekking hills, formations). */
   trails: { hw: number; lines: [number, number][][]; rough?: number[] }
   landmarks?: Landmark[]
+  /** THE ROADS RE-ROUTED (scripts/oth/reroute.mjs, 2026-12-18): set once the lines are the new ones; the originals kept */
+  trailsRerouted?: number
+  trailsOrig?: { valley: [number, number][][]; outland: [number, number][][] }
+  /** THE LANDSLIDES (slides.ts — found by mapPrep at load): their scars and fans; Rocks.ts strews their stones. */
+  slides?: import('./slides').Slide[]
   /** MUD + WILDFLOWERS (mud.bin: RG8 on the mask's grid — R mud, G blossoms, 0 … 1) and the marsh's centre / radius. */
   mud?: { n: number; step: number; origin: number; marsh: { x: number; z: number; r: number } | null }
   /** HIDDEN PLACES (terrain.py): basins seen only from inside — a falls basin (cliff ring, gorge, its fall into a pool)
@@ -141,6 +148,8 @@ export interface MapMeta {
   /** (made as the map loads — roadjoin.ts: the DEAD ENDS JOINED) the joins laid (each also an outland road) and every
    *  road end that stopped for nothing — joined, or not and why */
   joins?: { roads: [number, number][][]; ends: import('./roadjoin').DeadEnd[] }
+  /** (made as the map loads — mapPrep.seaCut: THE SEA, lakeland.ts — its level; absent with ?sea=0) */
+  sea?: { level: number }
   outland?: {
     play: number
     peaks: { x: number; z: number; h: number; name?: string }[]
@@ -369,6 +378,7 @@ export class MapData {
   readonly vales: Vale[]
 
   private constructor(p: PreparedMap) {
+    useWayAtlas(p.wayAt)   // (the ways baked — ways.ts: before any height is read)
     const meta = (this.meta = p.meta), mask = p.mask, trail = p.trail, mud = p.mud
     this.inner = new HeightGrid(meta.inner, p.innerRaw, p.innerH, p.innerNormals) as BoxGrid
     this.far = new HeightGrid(meta.far, p.farRaw, null, p.farNormals)   // (p.farH: the worker's own, not kept — `at` decodes the same floats)
@@ -585,6 +595,16 @@ export class MapData {
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = (j * n + i) * 2, M = this.mud, r = n * 2
     return ((M[k] * (1 - u) + M[k + 2] * u) * (1 - v) + (M[k + r] * (1 - u) + M[k + r + 2] * u) * v) / 255
   }
+  /** THE SEA's surface at (x, z) where it stands `above` (m) over the ground, else null (lakeland.ts; meta.sea, made by
+   *  mapPrep.seaCut): its coast within 60 m — the land behind it is over its level, eased so (seaGround). wetLevel asks it
+   *  first, so the tyres, the placers, the swimmer and the GPS take it as water. */
+  seaLevel(x: number, z: number, above = 0.03): number | null {
+    const S = this.meta.sea
+    if (!S || x < SEA_BOX[0] || z < SEA_BOX[1] || z > SEA_BOX[3]) return null
+    if (this.coarseHeight(x, z) > S.level + 2) return null
+    if (this.height(x, z) > S.level - above || seaDist(x, z) < -60) return null
+    return S.level
+  }
   /** The wetland under (x, z) as the ground DRAWS it — the water [0] and its clay bank [1] (wet.ts wetShape, the
    *  terrain's own): 0 on dry land. */
   wetAt(x: number, z: number): [number, number] {
@@ -594,6 +614,7 @@ export class MapData {
    *  a bank, a dried spot). The water AS DRAWN (2026-12-13): the level the sheet lies at, kept at its cells' corners —
    *  bilinear between, as the sheet; the tyres, the placers and the swimmer find it where it shows, to the centimetre. */
   wetLevel(x: number, z: number, above = 0.03): number | null {
+    if (this.meta.sea && x > SEA_BOX[0]) { const s = this.seaLevel(x, z, above); if (s !== null) return s }
     const inB = Math.abs(x) < this.half && Math.abs(z) < this.half, A = inB ? this.wetLvBox : this.wetLvFar
     if (!A.mp) return null
     const G = inB ? this.inner : this.far, s = inB ? 2 : 1, cs = G.step * s, mp = A.mp
@@ -712,10 +733,14 @@ export class MapData {
   mudAt(x: number, z: number): number {
     // (shallow water over silt: a 4 × 4 wades it, a road car's driven wheels dig in — wetdrive.mjs. The water AS DRAWN
     //  — wetLevel —, full past 8 cm; the clay bank by the pattern, as the ground paints it)
-    const L = this.wetLevel(x, z, 0)
-    const water = L === null ? 0 : 0.7 * Math.min(1, (L - this.height(x, z)) / 0.08)
+    const L = this.meta.sea && this.seaLevel(x, z, 0) !== null ? null : this.wetLevel(x, z, 0)   // (the sea's floor firm: sand and shingle, no silt)
+    // (GREYWATER MARSH — 2026-12-17, the user: "cars can travel and wont sink": its 0.3–0.5 m over a FIRM bed — a soft
+    //  silt a third of what it was: every car wades it, slower, a few cm down)
+    const water = L === null ? 0 : 0.25 * Math.min(1, (L - this.height(x, z)) / 0.08)
     const w = this.wetAt(x, z)
-    return Math.max(water, w[1] > 0 ? w[1] * (0.4 + 0.15 * this.wet) : 0)
+    // (GREYWATER MARSH — 2026-12-17, the user's picture: "mostly wet muddy place … if tire is 30 cm then 5 cm will go under":
+    //  all its ground soft wet mud, the tyres ~5 cm down in it — Vehicle.surfaceAt out.sink — and its ruts deep, TyreTracks)
+    return Math.max(water, w[1] > 0 ? w[1] * (0.4 + 0.15 * this.wet) : 0, 0.4 * marshK(x, z))   // (the marsh: ~5 cm down, never held fast — the user: "dont stuck the car too much")
   }
 
 
@@ -746,7 +771,7 @@ export class MapData {
         else resolve(e.data.map as PreparedMap)
       }
       w.addEventListener('message', on)
-      w.postMessage({ id, base, leaf, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0', isle: gameParams().get('isle') !== '0', mounds: gameParams().get('mounds') !== '0', outcrops: gameParams().get('outcrops') !== '0', landdry: gameParams().get('landdry') !== '0', wet: gameParams().get('wet') !== '0', wetriver: gameParams().get('wetriver') !== '0', rgrade: gameParams().get('rgrade') !== '0', grove: gameParams().get('grove') !== '0' && gameParams().get('grovepools') !== '0', crown: gameParams().get('knollpad') !== '0', cache: gameParams().get('prepcache') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
+      w.postMessage({ id, base, leaf, ways: WAYS_ON, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0', isle: gameParams().get('isle') !== '0', mounds: gameParams().get('mounds') !== '0', outcrops: gameParams().get('outcrops') !== '0', landdry: gameParams().get('landdry') !== '0', wet: gameParams().get('wet') !== '0', sea: gameParams().get('sea') !== '0', terraces: gameParams().get('terraces') === '1', tech: gameParams().get('tech') !== '0', towerramp: gameParams().get('towerramp') !== '0', reroute: gameParams().get('reroute') !== '0', roll: gameParams().get('roll') !== '0', wetriver: gameParams().get('wetriver') !== '0', rgrade: gameParams().get('rgrade') !== '0', grove: gameParams().get('grove') !== '0' && gameParams().get('grovepools') !== '0', crown: gameParams().get('knollpad') !== '0', cache: gameParams().get('prepcache') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
     })
     return new MapData(p)
   }
@@ -771,7 +796,7 @@ export class MapData {
     const f = this.far, n = f.n, ti = Math.min(n - 2, i >> 2), tj = Math.min(n - 2, j >> 2), a = (tj * n + ti) * 4 + 2, N = f.nb
     if (f.ch !== 4) return h
     const t00 = N[a], t10 = N[a + 4], t01 = N[a + n * 4], t11 = N[a + n * 4 + 4], lo = OCROP_LO * 255
-    if (t00 <= lo && t10 <= lo && t01 <= lo && t11 <= lo) return h
+    if (t00 <= lo && t10 <= lo && t01 <= lo && t11 <= lo && !ledgeNear(x - 2, z - 2, x + 2, z + 2)) return h   // (… nor a ledge — ocrop.ts LEDGES)
     const c = this.ocChunk(i >> 5, j >> 5, true)
     if (c === null) return h
     if (c === undefined) {
@@ -779,7 +804,7 @@ export class MapData {
       const sx = (i & 3) * 0.25, sz = (j & 3) * 0.25, x0 = i * 2 - fh, z0 = j * 2 - fh
       const k = (p: number, q: number, cx: number, cz: number) => {
         const b = ((t00 * (1 - p) + t10 * p) * (1 - q) + (t01 * (1 - p) + t11 * p) * q) / 255
-        return b > OCROP_LO ? ocropH(cx, cz, ocropW(b)) : 0
+        return ocropG(cx, cz, b > OCROP_LO ? ocropW(b) : 0, this.farAt)
       }
       return h + (k(sx, sz, x0, z0) * (1 - u) + k(sx + 0.25, sz, x0 + 2, z0) * u) * (1 - v) + (k(sx, sz + 0.25, x0, z0 + 2) * (1 - u) + k(sx + 0.25, sz + 0.25, x0 + 2, z0 + 2) * u) * v
     }
@@ -813,6 +838,8 @@ export class MapData {
     // (any rock: the 8 m texels over it — the chunks lie on them, so the bilinear rock's highest is at one)
     let any = false
     for (let z = z0; z <= z0 + 64 && !any; z += 8) for (let x = x0; x <= x0 + 64; x += 8) if (f.blue(x, z) > OCROP_LO) { any = true; break }
+    const led = ledgeNear(x0, z0, x0 + 64, z0 + 64)
+    if (led) any = true
     let c: Float32Array | null = null
     if (any) {
       c = new Float32Array(33 * 33)
@@ -823,9 +850,9 @@ export class MapData {
         for (let ii = 0; ii < 33; ii++) {
           const ti = Math.min(n - 2, ti0 + Math.min(7, ii >> 2)), p = (ii - (ti - ti0) * 4) * 0.25, a = (tj * n + ti) * 4 + 2
           const t00 = N[a], t10 = N[a + 4], t01 = N[a + n * 4], t11 = N[a + n * 4 + 4]
-          if (t00 <= lo && t10 <= lo && t01 <= lo && t11 <= lo) continue
+          if (t00 <= lo && t10 <= lo && t01 <= lo && t11 <= lo && !led) continue
           const b = ((t00 * (1 - p) + t10 * p) * (1 - q) + (t01 * (1 - p) + t11 * p) * q) / 255
-          if (b > OCROP_LO) c[jj * 33 + ii] = ocropH(x0 + ii * 2, z, ocropW(b))
+          if (b > OCROP_LO || led) c[jj * 33 + ii] = ocropG(x0 + ii * 2, z, b > OCROP_LO ? ocropW(b) : 0, this.farAt)
         }
       }
     }
@@ -834,6 +861,8 @@ export class MapData {
     return c
   }
   private readonly ocChunks = new Map<number, Float32Array | null>()
+  /** (the world grid's own height — the ledges step it: ocrop.ts ocropG) */
+  private readonly farAt = (x: number, z: number): number => this.far.sample(x, z)
   /** NO OUTCROPS WITHIN r of (x, z) — a place planned after the map's preparation (Wardens.ts: a town): the rock (B)
    *  let down under the paint's bare rock there (as by a way — mapPrep.outcropRock), eased back over 14 m; the chunks
    *  over it forgotten, the texture sent again. Before anything stands there: the plan's own pieces read height() after. */
@@ -861,6 +890,7 @@ export class MapData {
    *  the physics' tiles there take 2 m cells. */
   outcropsIn(x0: number, z0: number, size: number): boolean {
     if (!OCROP_ON) return false
+    if (ledgeNear(x0 - 8, z0 - 8, x0 + size + 8, z0 + size + 8)) return true
     for (let z = z0 - 8; z <= z0 + size + 8; z += 8) for (let x = x0 - 8; x <= x0 + size + 8; x += 8) if (!this.inBox(x, z) && this.far.blue(x, z) > OCROP_LO) return true
     return false
   }

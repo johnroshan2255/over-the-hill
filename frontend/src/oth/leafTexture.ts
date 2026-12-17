@@ -187,6 +187,10 @@ export function createFrondTexture(): GFX.DataTexture {
 }
 let frondTex: GFX.DataTexture | null = null
 
+/** THE SHARDS (2026-12-17 — the user's OTH frames zoomed in: every branch a flat plate of one colour cut into long SHARP
+ *  flame-like points swept forward, crisp edged, no soft lobes, the tone flat along it): the spikes more, longer, swept
+ *  further, the ends left sharp, the tone flatter. `?shard=0`: the rounded plates as they were. Same texture, same cost. */
+const SHARD = typeof location === 'undefined' || new URLSearchParams(location.search).get('shard') !== '0'
 function makeFrondTexture(): GFX.DataTexture {
   const W = 1024, H = 512, TW = W / 2, TH = H / 2, SS = 3, SW = TW * SS, SH = TH * SS
   const data = new Uint8Array(W * H * 4)
@@ -195,7 +199,7 @@ function makeFrondTexture(): GFX.DataTexture {
   const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
   const smooth01 = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t) }
   const mask = new Uint8Array(SW * SH)
-  const BLUR = 4 // (px, per box pass: the rounding of the spike ends)
+  const BLUR = SHARD ? 3 : 4 // (px, per box pass: the rounding of the ends — the lobes' a little: slightly rounded, a soft painted edge)
   // value noise on the atlas's texel grid (scale: divide the coordinates), 0…1
   const hash = (i: number, j: number) => (((Math.imul(i, 374761393) + Math.imul(j, 668265263)) ^ 0x5bd1e995) >>> 0) % 1000 / 1000
   const noise = (x: number, y: number) => {
@@ -222,21 +226,76 @@ function makeFrondTexture(): GFX.DataTexture {
     mask.fill(0)
     const ox = (tile % 2) * TW, oy = Math.floor(tile / 2) * TH
     // the CORE: narrow by the trunk, widest a little past the middle, then the long END SPIKE to u = 1
-    const core = (u: number) => (0.1 + 0.16 * smooth01(u / 0.5)) * Math.min(1, Math.pow(Math.max(0, (1 - u) / 0.32), 1.1))
-    for (let i = 0; i < 40; i++) {
+    const core = (u: number) => (SHARD ? 0.13 + 0.05 * smooth01(u / 0.4) : 0.1 + 0.16 * smooth01(u / 0.5)) * Math.min(1, Math.pow(Math.max(0, (1 - u) / 0.32), 1.1))
+    if (!SHARD) for (let i = 0; i < 40; i++) {
       const ua = i / 40, ub = (i + 1) / 40
       tri(ua, -core(ua), ub, -core(ub), ub, core(ub))
       tri(ua, -core(ua), ub, core(ub), ua, core(ua))
     }
     // the SPIKES off both edges: base on the core's edge, the point forward and out
-    for (const side of [-1, 1]) {
+    // THEIR TEETH (2026-12-17, the user's frame zoomed: "each teeth of theirs look different"): SAW TEETH — the outer
+    // edge a long gentle slope out to the point, the inner edge cut sharply back to the stem; lying nearly ALONG the
+    // branch, each over the next so only thin slanted slits show between; very UNEVEN — a long thin flame, then a
+    // stub; now and then a small second point on a tooth's back (the torn-ribbon look)
+    if (SHARD) {
+      // A BRANCH SPRAY of FEATHERS, drawn in the card's own units (x 0…1 along, y −0.5…0.5 across — the card is as wide
+      // as long, the tile twice as many texels along: v = y / 0.5): a main feather out along the middle and side
+      // feathers off it, swept forward. Each a FEATHER: a thin stem, long thin uneven teeth leaving it at ~20° toward its
+      // tip, each over the next (thin slits between), now and then a second small point on one, tapering to its point.
+      // TORN BLADES (the user's close-ups of theirs, 2026-12-17 013505 / 013524: "see each are diff"): a branch is a
+      // few broad BLADES fanned from one point, each pointing out — its upper edge a smooth curve, its END TORN into
+      // three to five blunt teeth of uneven length (the longest low), a tooth or two off its underside near the end;
+      // every tile its own blades (count, angles, lengths, widths, teeth), the plates mirrored at random by their roll
+      const blade = (x0: number, y0: number, dir: number, len: number, w: number) => {
+        const c = Math.cos(dir), sn = Math.sin(dir)
+        const P = (s: number, q: number): [number, number] => [x0 + s * len * c - q * sn, (y0 + s * len * sn + q * c) / 0.5]
+        const T = (s0: number, q0: number, s1: number, q1: number, s2: number, q2: number) => { const p = P(s0, q0), a = P(s1, q1), b = P(s2, q2); tri(p[0], p[1], a[0], a[1], b[0], b[1]) }
+        const end = 0.7 + 0.08 * rnd()
+        const wu = (s: number) => w * (0.45 + 0.55 * Math.sin(Math.PI * 0.5 * Math.min(1, s / 0.55)))
+        const wl = (s: number) => wu(s) * (0.75 + 0.1 * rnd())
+        for (let i = 0; i < 14; i++) {
+          const sa = (i / 14) * end, sb = ((i + 1) / 14) * end
+          T(sa, -wl(sa), sb, -wl(sb), sb, wu(sb)); T(sa, -wl(sa), sb, wu(sb), sa, wu(sa))
+        }
+        // the torn end: teeth across the width, uneven, the longest low
+        const nt = 3 + Math.floor(rnd() * 3), top = wu(end), bot = -wl(end)
+        for (let k = 0; k < nt; k++) {
+          const f = (k + 0.5) / nt, q = top + (bot - top) * f, d = (top - bot) / nt * (0.55 + 0.15 * rnd())
+          const tl = (0.1 + 0.22 * rnd()) * (0.7 + 0.6 * f)
+          T(end - 0.06, q + d, end - 0.06, q - d, end + tl, q - (0.02 + 0.05 * rnd()) * len)
+        }
+        // a tooth or two off the underside, near the end, pointing out and down
+        const nu = 1 + Math.floor(rnd() * 2)
+        for (let k = 0; k < nu; k++) {
+          const s = end - 0.12 - 0.18 * rnd() * (k + 1) / nu, q = -wl(s)
+          T(s - 0.07, q * 0.85, s + 0.03, q * 0.85, s + 0.12 + 0.06 * rnd(), q - (0.04 + 0.05 * rnd()) * len)
+        }
+      }
+      // a SOLID MASS the blades come out of (the user, 2026-12-17: "why the gap. its not thick enough"): full from the
+      // trunk out to past the middle, its outer edge torn by the blades leaving it
+      {
+        const hm = (x: number) => (0.2 + 0.12 * Math.sin(Math.PI * Math.min(1, x / 0.62))) * Math.min(1, (0.66 - x) / 0.18)
+        for (let i = 0; i < 20; i++) {
+          const xa = (i / 20) * 0.66, xb = ((i + 1) / 20) * 0.66
+          tri(xa, -hm(xa) / 0.5, xb, -hm(xb) / 0.5, xb, hm(xb) / 0.5)
+          tri(xa, -hm(xa) / 0.5, xb, hm(xb) / 0.5, xa, hm(xa) / 0.5)
+        }
+      }
+      const nb = 3 + Math.floor(rnd() * 2)
+      blade(0, (rnd() - 0.5) * 0.04, -0.06 + 0.08 * rnd(), 0.92 + 0.08 * rnd(), 0.125 + 0.03 * rnd())
+      for (let b = 1; b < nb; b++) {
+        const side = (b % 2) ? 1 : -1
+        blade(0.1 + 0.22 * rnd(), side * 0.04 * rnd(), side * (b > 2 ? 0.22 + 0.12 * rnd() : 0.45 + 0.2 * rnd()), 0.5 + 0.22 * rnd(), 0.095 + 0.025 * rnd())
+      }
+    }
+    if (!SHARD) for (const side of [-1, 1]) {
       const n = 6 + Math.floor(rnd() * 3)
       for (let k = 0; k < n; k++) {
         const u = 0.08 + (0.72 * (k + 0.2 + 0.6 * rnd())) / n
         const env = 0.45 + 0.55 * Math.sin(Math.PI * Math.min(1, (u + 0.05) / 0.95)) // (short by the trunk and the end)
-        const reach = (0.62 + 0.36 * rnd()) * env // how far out (of the half width)
-        const fwd = (0.1 + 0.08 * rnd()) * (0.7 + 0.6 * env) // how far forward its point sits
-        const base = 0.045 + 0.03 * rnd() // its base's half length along the core
+        const reach = SHARD ? (0.75 + 0.23 * rnd()) * (0.55 + 0.45 * env) : (0.62 + 0.36 * rnd()) * env // how far out (of the half width)
+        const fwd = SHARD ? 0.32 + 0.1 * rnd() : (0.1 + 0.08 * rnd()) * (0.7 + 0.6 * env) // how far forward its point sits
+        const base = SHARD ? 0.04 + 0.012 * rnd() : 0.045 + 0.03 * rnd() // its base's half length along the core (their blades: broad feet, a narrow V between)
         const c = core(u) * 0.85
         tri(u - base, side * c, u + base, side * c, Math.min(0.97, u + fwd), side * Math.min(0.98, reach))
       }
@@ -267,15 +326,16 @@ function makeFrondTexture(): GFX.DataTexture {
     }
     for (let py = 0; py < TH; py++) for (let px = 0; px < TW; px++) {
       const x = ox + px, y = oy + py
-      const a = Math.min(1, Math.max(0, (cov[py * TW + px] - 0.5 + (noise(x / 9, y / 9) - 0.5) * 0.14) * 3 + 0.5))
+      const a = Math.min(1, Math.max(0, (cov[py * TW + px] - 0.5 + (SHARD ? (noise(x / 5, y / 5) - 0.5) * 0.36 + (noise(x / 2.1 + 3.7, y / 2.1 + 1.3) - 0.5) * 0.2 : (noise(x / 9, y / 9) - 0.5) * 0.14)) * 3 + 0.5))
       if (a <= 0) continue
       const u = (px + 0.5) / TW, v = Math.abs(((py + 0.5) / TH) * 2 - 1), k = (y * W + x) * 4
       // smooth tone lighter toward the end and out along the spikes, MOTTLED (soft blotches + a fine grain: the
       // references' painted noise)
       const mottle = 0.86 + 0.2 * noise(x / 26 + 7.1, y / 26 + 3.3) + 0.08 * (noise(x / 3.5 + 1.7, y / 3.5 + 9.2) - 0.5)
-      data[k] = Math.round(Math.min(1, (0.45 + 0.45 * Math.pow(u, 0.8) + 0.15 * v) * mottle) * 255)
+      data[k] = Math.round(Math.min(1, SHARD ? (0.72 + 0.28 * Math.pow(u, 0.7)) * (0.94 + 0.12 * noise(x / 26 + 7.1, y / 26 + 3.3)) : (0.45 + 0.45 * Math.pow(u, 0.8) + 0.15 * v) * mottle) * 255)
       // depth: the plate's starting part, by the trunk, clearly darker (the user: "inside the starting part bit darker")
-      data[k + 1] = Math.round((0.15 + 0.85 * smooth01((u - 0.04) / 0.62)) * 255)
+      // (the shards: flat along — their plates one colour, only the first stretch by the trunk a little darker)
+      data[k + 1] = Math.round((SHARD ? 0.75 + 0.25 * smooth01(u / 0.5) : 0.15 + 0.85 * smooth01((u - 0.04) / 0.62)) * 255)
       data[k + 3] = Math.round(a * 255)
     }
   }
@@ -304,3 +364,52 @@ vec4 frondCard(float s, float c, float lz) {
   return t;
 }
 `
+
+/** THE GRASS CLUMP (2026-12-17 — the user's OTH zoom: their grass a CARD a clump, "a solid, opaque base at the bottom and
+ *  spiky, jagged grass-blade tips painted along the top edge"): 256 square, alpha only — the colour is the card's own
+ *  (Grass.ts GCARD). Row 0 the card's root. SEAMLESS along u (it repeats along a card at a fixed size in the world —
+ *  a wider card shows more of it, never stretched): a solid base to ~30 %, ~26 thin sharp blades out of it, their
+ *  heights uneven; the edges soft over ~1.5 texels so the mips keep their shape far off. */
+export function createClumpTexture(): GFX.DataTexture {
+  return (clumpTex ??= shared(makeClumpTexture()))
+}
+let clumpTex: GFX.DataTexture | null = null
+
+function makeClumpTexture(): GFX.DataTexture {
+  const N = 256
+  const data = new Uint8Array(N * N * 4)
+  for (let i = 0; i < N * N; i++) { data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = 255 }
+  let s = 0x6c4a3f11
+  const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
+  const n = 26
+  const blades: { cx: number; y0: number; w: number; h: number; lean: number }[] = []
+  for (let i = 0; i < n; i++) blades.push({
+    cx: (i + 0.5 + (rnd() - 0.5) * 0.6) / n, y0: 0.15 + 0.12 * rnd(),
+    w: 0.022 + 0.016 * rnd(), h: 0.6 + 0.4 * rnd(), lean: 0.02 + 0.06 * rnd(),
+  })
+  const px = 1.5 / N
+  for (let y = 0; y < N; y++) {
+    const v = (y + 0.5) / N
+    for (let x = 0; x < N; x++) {
+      const u = (x + 0.5) / N
+      let cov = (0.28 + 0.04 * Math.sin(Math.PI * 4 * u) - v) / px
+      for (const bl of blades) {
+        if (v < bl.y0 || v > bl.h + px) continue
+        const q = (v - bl.y0) / (bl.h - bl.y0)
+        let du = u - (bl.cx + bl.lean * q * q); du -= Math.round(du)
+        cov = Math.max(cov, (bl.w * Math.pow(Math.max(0, 1 - q), 0.85) - Math.abs(du)) / px)
+      }
+      data[(y * N + x) * 4 + 3] = Math.round(Math.max(0, Math.min(1, cov * 0.5 + 0.5)) * 255)
+    }
+  }
+  const tex = new GFX.DataTexture(data, N, N, GFX.RGBAFormat, GFX.UnsignedByteType)
+  tex.minFilter = GFX.LinearMipmapLinearFilter
+  tex.magFilter = GFX.LinearFilter
+  tex.generateMipmaps = true
+  tex.wrapS = GFX.RepeatWrapping
+  tex.wrapT = GFX.ClampToEdgeWrapping
+  tex.anisotropy = 4
+  tex.colorSpace = GFX.NoColorSpace
+  tex.needsUpdate = true
+  return tex
+}

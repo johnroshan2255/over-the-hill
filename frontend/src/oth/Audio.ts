@@ -544,7 +544,8 @@ export class OthAudio {
     this.startNow = start
     for (const t of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(t, start)
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'KeyM' || !this.ctx) return
+      // (Shift + M since 2026-12-17: M is the map's)
+      if (e.code !== 'KeyM' || !e.shiftKey || e.repeat || !this.ctx || (e.target as HTMLElement | null)?.tagName === 'INPUT') return
       // (CrazyGames' mute wins: M never brings the sound back over it)
       this.muted = platform.muteAudio ? true : !this.muted
     })

@@ -52,6 +52,9 @@ export class Rain {
           vV = position.y;
           float d = d0;
           vFade = smoothstep(1.5, 4.0, d) * (1.0 - smoothstep(14.0, 21.0, d));
+          // (and out toward the box's top and bottom — 2026-12-17: in the marsh's fog its top showed as a hard bar the streaks
+          //  hung from, a curtain off to one side)
+          vFade *= 1.0 - smoothstep(0.28, 0.46, abs(p.y - uCamPos.y) / BOX.y);
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
         }`,
       fragmentShader: /* glsl */ `

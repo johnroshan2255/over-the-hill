@@ -1,4 +1,5 @@
 import * as GFX from './gfx'
+import { SEA_BOX, SEA_LEVEL } from './lakeland'
 import { lodEye } from './LodEye'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
 import type { MapData } from './MapData'
@@ -6,7 +7,30 @@ import { ROAD_REACH, ROAD_STEP } from './mapPrep'
 import { WET_A_GLSL } from './wet'
 import { PATH_HW, PATH_REACH } from './paths'
 import { PAINT_GLSL } from './paint'
-import { NFAR_DECL, OCROP_GLSL, OCROP_HI, OCROP_LO, OCROP_MAX, ocropDefines } from './ocrop'
+import { CUT_HW, wayAtlasNow, wayGridSize, WAYS } from './ways'
+import { TECH, TECH_EASE } from './technical'
+import { MARSH_POLY } from './lakeland'
+/** (GLSL) marshK — lakeland.ts's, Greywater Marsh's outline as constants: how far into it xz is, 0 … 1 (60 m out → 150 m in) */
+function marshGlsl(): string {
+  const f = (v: number) => v.toFixed(1), P = MARSH_POLY
+  const edges = P.map((b, i) => {
+    const a = P[(i + P.length - 1) % P.length], ez = b[1] - a[1] || 1e-3
+    return `  { vec2 e = vec2(${f(b[0] - a[0])}, ${f(b[1] - a[1])}), w = p - vec2(${f(a[0])}, ${f(a[1])}); vec2 q = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0); d = min(d, dot(q, q));
+    if (((${f(a[1])} > p.y) != (${f(b[1])} > p.y)) && p.x < ${f(a[0])} + (p.y - ${f(a[1])}) * ${f(b[0] - a[0])} / ${ez.toFixed(3)}) ins = !ins; }`
+  }).join('\n')
+  return `float marshK(vec2 p) {
+  if (p.x < 3100.0 || p.x > 4900.0 || p.y < 1250.0 || p.y > 4350.0) return 0.0;
+  float d = 1e12; bool ins = false;
+${edges}
+  return smoothstep(-60.0, 150.0, ins ? sqrt(d) : -sqrt(d));
+}`
+}
+/** (GLSL) techK — technical.ts's, the districts as constants: how far into one xz is, 0 … 1 */
+function techGlsl(): string {
+  const f = (v: number) => v.toFixed(1)
+  return `float techK(vec2 xz) {\n  float k = 0.0;\n${TECH.map(([x, z, r]) => `  k = max(k, 1.0 - smoothstep(${f(r - TECH_EASE)}, ${f(r)}, distance(xz, vec2(${f(x)}, ${f(z)}))));`).join('\n')}\n  return k;\n}`
+}
+import { LEDGES, NFAR_DECL, OCROP_GLSL, OCROP_HI, OCROP_LO, OCROP_MAX, ocropDefines } from './ocrop'
 import { ROCK_RELIEF_GLSL } from './rockRelief'
 import { DIRT_RELIEF_GLSL } from './dirtRelief'
 import type { Tier } from './quality'
@@ -78,6 +102,17 @@ export class Terrain {
     this.origin = -map.farHalf
     this.levels = Math.ceil(Math.log2((2 * map.farHalf) / this.leaf))
     this.buildPyramid()
+    // (the WAYS' CUTS in the boxes — ways.ts: a shelf or a pass 10–20 m under the land the pyramid knows; a box whose
+    //  bottom sat over a cut's floor was culled looking down into it — 2026-12-17)
+    for (const W of WAYS) for (let i = 1; i < W.pts.length; i++) {
+      const a = W.pts[i - 1], b = W.pts[i], r = (W.hw ?? CUT_HW) + 44
+      // (… and UP to the road and its lip: a pass built out over a slope stands tens of metres over the land the pyramid knows —
+      //  its fill under it was over the box's top, the box went out of the view first and the ground with it, the sky
+      //  through a hole beside the road — 2026-12-17, the user: "terrain disappears when moving the camera")
+      this.widen(Math.min(a[0], b[0]) - r, Math.min(a[1], b[1]) - r, Math.max(a[0], b[0]) + r, Math.max(a[1], b[1]) + r, Math.min(a[2], b[2]) - 4, Math.max(a[2], b[2]) + 4)
+    }
+    // (the LEDGES' benches — ocrop.ts: stepped down to a bench up to a step under the grid; the boxes over a site a step deeper)
+    for (const S of LEDGES) this.deepen(S.x - S.r, S.z - S.r, S.x + S.r, S.z + S.r, S.step + 1)
 
     // the patch: (G+1)² vertices, quads split along alternating diagonals (no directional grain)
     const pos = new Float32Array((G + 1) * (G + 1) * 3)
@@ -110,6 +145,7 @@ export class Terrain {
       uHFar: { value: map.far.tex },
       uNIn: { value: map.inner.normalTex },
       uNFar: { value: map.far.normalTex },
+      ...(() => { const w = waysTextures(); return { uWays: { value: w.at }, uWayIx: { value: w.ix } } })(),   // (the ways baked — ways.ts)
       uMask: { value: map.maskTex },
       uInGrid: { value: g(map.inner) },
       uFarGrid: { value: g(map.far) },
@@ -157,8 +193,10 @@ export class Terrain {
     }
     // (the places' paving — PAVE_GLSL: the valley's only; the full look on PCs, the texture alone on phones)
     const pave: Record<string, string> = gameParams().get('pave') === '0' ? {} : { OTH_PAVE: '', ...(tier.paveHi ? { OTH_PAVE_HI: '' } : {}) }
-    // (THE FIELD SEEN FROM ABOVE — OTH_TUFTS in FRAG; ?tufts=0: without, the A/B)
-    const tufts: Record<string, string> = gameParams().get('tufts') === '0' ? {} : { OTH_TUFTS: '' }
+    // (THE FIELD SEEN FROM ABOVE — OTH_TUFTS in FRAG: OFF since 2026-12-17 — the user, from a hill: "what is that small
+    //  rounds of green and yellow" — each clump dark at its foot and light at its rim read as rings, a pattern over every
+    //  field; ?tufts=1: back, the A/B)
+    const tufts: Record<string, string> = gameParams().get('tufts') === '1' ? { OTH_TUFTS: '' } : {}
     const mat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: this.uniforms,
@@ -190,6 +228,13 @@ export class Terrain {
     }
   }
 
+  /** The patches over x0 … x1, z0 … z1 a further `by` m deep (a bench stepped down in them). */
+  private deepen(x0: number, z0: number, x1: number, z1: number, by: number): void {
+    for (let L = 0; L <= this.levels; L++) {
+      const size = this.leaf * 2 ** L, c = 2 ** (this.levels - L), mn = this.minH[L]
+      for (let j = Math.max(0, Math.floor((z0 - this.origin) / size)); j <= Math.min(c - 1, Math.floor((z1 - this.origin) / size)); j++) for (let i = Math.max(0, Math.floor((x0 - this.origin) / size)); i <= Math.min(c - 1, Math.floor((x1 - this.origin) / size)); i++) mn[j * c + i] -= by
+    }
+  }
   /** Min / max heights per node, per level: the map's (computed with it in the loader's worker, mapPrep.ts). */
   private buildPyramid(): void {
     const P = this.map.pyramid
@@ -370,7 +415,8 @@ float terrainHeight(vec2 xz) {
   if (inBox(xz)) return gridHeight(uHIn, uInGrid, uInScale, xz);
 #ifdef OTH_OCROP
   // (the outland's rock raised into outcrops — ocrop.ts, as MapData.height)
-  return gridHeight(uHFar, uFarGrid, uFarScale, xz) + ocropH(xz);
+  float g = gridHeight(uHFar, uFarGrid, uFarScale, xz);
+  return g + ocropG(xz, g);   // (… and the ledges — ocrop.ts)
 #else
   return gridHeight(uHFar, uFarGrid, uFarScale, xz);
 #endif
@@ -423,6 +469,7 @@ uniform float uWorldOrigin;
 uniform float uAgl2;
 in vec4 aNode; // x0, z0, size, level
 out vec3 vWorld;
+out vec4 vLedgeN;   // (the ledges' normal at the vertex — ocrop.ts; 0 elsewhere; w 1 where it is one: across a triangle it fades out toward a vertex without)
 
 // one geomorph step: level L's vertices that its coarser parent lacks slide onto the parent's edge as dist nears L's rim
 vec2 morphStep(vec2 xz, float dist, float L, float c) {
@@ -444,6 +491,22 @@ void main() {
   xz = morphStep(xz, dist, aNode.w + 2.0, cell * 4.0);
   float h = terrainHeight(xz);
   vWorld = vec3(xz.x, h, xz.y);
+  vLedgeN = vec4(0.0);
+#ifdef OTH_OCROP
+  // (THE LEDGES' LIGHT — ocrop.ts: their benches are in the drawn heights, not the 8 m grid's normals. Their normal from
+  //  the heights 1 m either side, at each vertex, blended across the triangles: lit by the triangles' own flat facets
+  //  it was the 2 m triangles everywhere, every face a mosaic)
+  if (!inBox(xz)) {
+    float lr, lb, ls;
+    // (its span the mesh's own cell, 2 m near and 4 … 16 m on the coarser levels — 2026-12-17, the user: "all smooth, no
+    //  big triangles": taken 1 m apart on a 16 m cell, each vertex caught its own riser and every big triangle a shade of
+    //  its own)
+    float cy, e = max(1.0, cell);
+    // (only where the cut shapes the ground — 2026-12-17, the user's picture: "patches": its faint far ease, 40 m out on the
+    //  grass, lit by the coarse rings' big triangles came out a scatter of dark angular patches)
+    if (ledgeW(xz, lr, lb, ls) > 0.0 || ledgeCut(xz, 1e4, cy) > 0.35) vLedgeN = vec4(terrainHeight(xz - vec2(e, 0.0)) - terrainHeight(xz + vec2(e, 0.0)), 2.0 * e, terrainHeight(xz - vec2(0.0, e)) - terrainHeight(xz + vec2(0.0, e)), 1.0);
+  }
+#endif
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `
@@ -507,8 +570,13 @@ float outlandBare(vec4 nf, vec4 mid) {
 // (the last outlandMask's wetland zone, 0 … 1 — the world grid's A below WET_A: mapPrep.wetlands; read after it)
 float gWetO = 0.0;
 ${WET_A_GLSL}
+${techGlsl()}
 vec4 outlandMask(vec2 xz, float steep, float h, vec4 big, vec4 mid) {
   float rock = smoothstep(0.1, 0.24, steep + (big.b - 0.5) * 0.12) + smoothstep(700.0, 1100.0, h) * smoothstep(0.04, 0.14, steep);
+  // (THE TECHNICAL DISTRICTS — technical.ts, 2026-12-17, the user: "only expose rock faces on steep, natural breaks": their
+  //  masses' flanks, 30–45°, came out grey all over; in a district rock from ~42°, whole by ~54°)
+  float tk = techK(xz);
+  if (tk > 0.0) rock = mix(rock, smoothstep(0.26, 0.42, steep + (big.b - 0.5) * 0.06), tk);
   float forest = smoothstep(0.52, 0.62, big.r + mid.g * 0.25) * (1.0 - smoothstep(560.0, 820.0, h + (mid.r - 0.5) * 160.0));
   // (a bare cap clears the forest's floor — the trees keep off it, Trees.ts: the valley's rock has no wood on it)
   vec4 nf = texture(uNFar, ((xz - uFarGrid.z) / uFarGrid.y + 0.5) / uFarGrid.x);
@@ -565,14 +633,29 @@ uniform vec4 uStony; uniform vec4 uMeadow0; uniform vec4 uMeadow1; uniform vec4 
 //  ground cache's coarse rings lost the islands, and painted pool over the dry ground between)
 vec4 wetShape(vec2 xz, float zone, float fine) {
   if (zone < 0.02) return vec4(0.0);
-  // (2026-12-13 ONE MARSH, NOT PUDDLES — wet.ts wetV, the same to the digit: the zone sharpened, its heart ~70 % water)
-  float zc = smoothstep(0.1, 0.35, zone);
-  float a = textureLod(uNoise, xz * (1.0 / 188.0) + vec2(0.13, 0.71), 0.0).g;   // (wet.ts WET_TILE_OUT)
-  if (fine > 0.5) a += (textureLod(uNoise, xz * (1.0 / 47.0) + vec2(0.29, 0.47), 0.0).r - 0.5) * 0.3;   // (WET_TILE_BOX: islets)
-  float v = zc + (a - 0.5) * 3.1 - (1.0 - zc) * 0.5;
-  if (fine > 0.5 && v > 0.3) v += (textureLod(uNoise, xz * (1.0 / 13.0) + vec2(0.57, 0.29), 0.0).r - 0.5) * 0.45;
+  // (THE LAKE COUNTRY — wet.ts wetV, the same to the digit: three tiles that never line up, the box's 47 m one more)
+  // (warped — the eroded shapes: wet.ts the same)
+  vec2 wp = xz + vec2(textureLod(uNoise, xz * (1.0 / 173.0) + vec2(0.41, 0.05), 0.0).r - 0.5, textureLod(uNoise, xz * (1.0 / 173.0) + vec2(0.83, 0.29), 0.0).g - 0.5) * 70.0;
+  float a = (textureLod(uNoise, xz * (1.0 / 731.0) + vec2(0.13, 0.71), 0.0).g - 0.5) * 0.2
+    + (textureLod(uNoise, wp * (1.0 / 263.0) + vec2(0.37, 0.19), 0.0).r - 0.5) * 0.3
+    + (textureLod(uNoise, wp * (1.0 / 97.0) + vec2(0.61, 0.83), 0.0).g - 0.5) * 0.4
+    + (textureLod(uNoise, wp * (1.0 / 61.0) + vec2(0.07, 0.53), 0.0).r - 0.5) * 0.22;
+  if (fine > 0.5) a += (textureLod(uNoise, xz * (1.0 / 47.0) + vec2(0.29, 0.47), 0.0).r - 0.5) * 0.1;
+  float v = 0.62 + a * 3.4 + (min(zone, 1.0) - 0.7) * 0.35 + 0.14 - (1.0 - smoothstep(0.02, 0.15, zone)) * 0.6;
   // (w: how deep toward the pool's heart, 0 … 1 — wet.ts wetDepth's ramp; z the white line, ~0.5 m, at the waterline)
-  return vec4(smoothstep(0.615, 0.625, v), smoothstep(0.56, 0.6, v), smoothstep(0.603, 0.61, v) * (1.0 - smoothstep(0.618, 0.628, v)), smoothstep(0.62, 0.8, v));
+  return vec4(smoothstep(0.615, 0.625, v), smoothstep(0.58, 0.61, v), smoothstep(0.603, 0.61, v) * (1.0 - smoothstep(0.618, 0.628, v)), smoothstep(0.68, 1.07, v));
+}
+// GREYWATER MARSH'S GROUND (2026-12-17 — the user: "green place is less there, most of the place will be brown wet clay
+// mud, green grass … at some random place … the road … most wet clay mud"): over the marsh's zone (the wetlands' zone —
+// lakeland.ts: the marsh its one district) MUD, the roads too, GRASS only in patches ~10–40 m, about a quarter of it.
+// 1: the mud. Grass.ts reads the same (no blades on the mud).
+${marshGlsl()}
+float marshMud(vec2 xz, float zone) {
+  if (zone < 0.02) return 0.0;
+  float n = textureLod(uNoise, xz * (1.0 / 61.0) + vec2(0.17, 0.43), 0.0).r * 0.7 + textureLod(uNoise, xz * (1.0 / 17.0) + vec2(0.71, 0.29), 0.0).g * 0.3;
+  // (GREEN PATCHES ~20–60 m, ragged, never round — a quarter of it: 2026-12-17, the user: "add some green place often …
+  //  random shape, so we can grow grass, big grasses")
+  return smoothstep(0.02, 0.2, zone) * (1.0 - smoothstep(0.555, 0.6, n));
 }
 // (the BOULDER FIELD's bed — the zone 'rocks': bare grey stone under its boulders, whole at its middle, broken into
 //  islands of grass toward its rim)
@@ -656,6 +739,10 @@ ${ROAD_GLSL}
 // where the grass stands (the grass shader's rule: not on rock, not in water, thinner in the forest)
 float grassy0(vec4 m, float rk, float fo) { return (1.0 - smoothstep(0.02, 0.1, rk)) * (1.0 - smoothstep(0.9, 0.97, m.b)) * (1.0 - 0.55 * fo); }
 vec2 gridUv(vec4 g, vec2 xz) { return ((xz - g.z) / g.y + 0.5) / g.x; }
+// (the MASK read SMOOTH — 2026-12-18, the user: "fix the pattern": its 4 m cells read bilinear and cut at the rock's
+//  threshold drew straight-sided, cornered patches; the fraction eased within each cell (one tap still) rounds them.
+//  Grass.ts reads it the same way, so the blades end where the rock begins)
+vec2 gridUvS(vec4 g, vec2 xz) { vec2 t = (xz - g.z) / g.y, i = floor(t), f = t - i; return (i + f * f * (3.0 - 2.0 * f) + 0.5) / g.x; }
 // a smooth 1D value noise (0..1): the cliffs' beds by height, of uneven thickness
 float strataH(float i) { return fract(sin(i * 12.9898 + 4.1) * 43758.5453); }
 float strataN(float x) { float i = floor(x), f = x - i; return mix(strataH(i), strataH(i + 1.0), f * f * (3.0 - 2.0 * f)); }
@@ -715,7 +802,12 @@ vec3 farNormal(vec2 xz) {
 }
 vec3 groundNormal(vec2 xz, bool box) {
   if (!box) return farNormal(xz);
-  vec3 n = unpackN(texture(uNIn, gridUv(uInGrid, xz), 0.8).rg);
+  vec2 nuv = gridUv(uInGrid, xz);
+  vec3 n = unpackN(texture(uNIn, nuv, 0.8).rg);
+  // (A WALL LIT SMOOTH — 2026-12-18, the user: "see the triangle pattern, smoothen it": a cliff cut across the 2 m grid is a
+  //  zigzag of triangles, and its 2 m normals lit every tooth a shade of its own; on a wall the normal read ~2 mips
+  //  blurrier, the zigzag averaged out — one more tap, on walls only)
+  if (n.y < 0.66) n = normalize(mix(n, unpackN(texture(uNIn, nuv, 2.8).rg), smoothstep(0.66, 0.42, n.y)));
   float k = boxRimN(xz);
   return k > 0.0 ? normalize(mix(n, farNormal(xz), k)) : n;
 }
@@ -781,7 +873,7 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   // (the box's rim: its mask handed over to the outland's — boxRim; 1 beyond the box)
   float rim = box ? boxRim(xz, (p.big.g - 0.5) * 100.0 + (p.mid.r - 0.5) * 40.0) : 1.0;
   vec4 m = vec4(0.0);
-  if (box) m = texture(uMask, gridUv(uMaskGrid, xz));
+  if (box) m = texture(uMask, gridUvS(uMaskGrid, xz));
   if (rim > 0.0) {
     vec4 mo;
     mo = outlandMask(xz, steep, h, p.big, p.mid);
@@ -797,6 +889,7 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   if (rd - uRoadG.z < trail - thw) { trail = rd; thw = uRoadG.z; outRoad = 1.0; }
   // (a NARROW WAY — paths.ts: the same earth, one car wide)
   { float pd = pathCentre(xz); if (pd - PATH_HW < trail - thw) { trail = pd; thw = PATH_HW; outRoad = 0.0; } }
+  gMarsh = smoothstep(0.02, 0.12, trailT.b);
   Ground g = groundPaint(xz, m, h, steep, p, foot, trail, thw, farG ? 0.0 : farDots); // (painted shrub dots only beyond the real bushes)
   vec3 col = g.col;
   // (a road of the outland is not one earth from end to end: grey GRAVEL as it climbs — whole by ~560 m — and darker,
@@ -817,9 +910,9 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
     //  walls. The outland's rock is the valley's slab grey, its relief and all.)
     // a LAKE's shore and bed: wet gravel from half a metre over the water down
     float lw = lakeDepth(xz, h);
+    // (its colour gone — 2026-12-17, the user: "remove this texture": the land's own ground to the water, as in the valley)
     if (lw > -0.55) {
       float shore = smoothstep(-0.55, 0.05, lw + (p.fine.r - 0.5) * 0.3);
-      col = mix(col, BED * (0.8 + 0.2 * p.fine.g + 0.14 * p.mid.r) * mix(1.0, 0.7, smoothstep(0.0, 2.5, lw)), shore * (1.0 - 0.7 * g.rock));
       g.bed = max(g.bed, shore); g.snow *= 1.0 - shore; g.trail *= 1.0 - shore;
     }
   }
@@ -853,7 +946,8 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
     //  REMOVED 2026-12-07 by the rule: nothing stretched (the user, of the cliffs' vertical streaks). The ledges' moss stays.)
     float streak = 0.0;
     col *= mix(vec3(1.0), band * (1.0 - 0.16 * streak), cliffK);
-    col = mix(col, mix(GREEN, GREEN_DEEP, p.fine.g) * 1.1, cliffK * smoothstep(0.8, 0.95, nfY) * 0.75);
+    // (the ledges' MOSS on a face's flat facets — REMOVED 2026-12-17, the user: "one texture to another makes a triangle
+    //  shape … remove that in all the map": a facet's own up is a triangle's — green triangles cut into every grey face)
   }
 
   float rough = mix(0.92, 0.62, g.rock);
@@ -867,6 +961,23 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   //  speckle of the drift's colour beyond the blades is gone; s.flower stays 0 — the ground cache's slot unused.)
   s.flower = 0.0;
   float mudA = 0.0, mudPool = 0.0;
+  // (GREYWATER MARSH's wet clay all over — marshMud by its outline, the roads too: brown, darker and glossier in its wet
+  //  hollows, grass in patches; the pools' banks and beds over it, below)
+  if (!box) { float mm = marshMud(xz, marshK(xz));
+    if (mm > 0.0) { vec4 mc = texture(uNoise, xz * 0.21 + vec2(0.53, 0.07));
+      // (ONE COLOUR — the user: "no 2 color needed there" — a faint grain only; no dark patches, no pools in its hollows)
+      vec3 CLAYW = vec3(0.13, 0.08, 0.058) * (0.94 + 0.12 * mc.r);
+      // (its TEXTURE — the user's picture, 2026-12-17: the clay churned into WAVY RAISED RIDGES ~1.1 m apart, each a pale
+      //  lit edge and a thin shadow behind it — embossed, not drawn: "remove this black lines". Worked out from the
+      //  ridges' own profile, no normal and no extra read — the same on a phone as on a PC; bent by two noises (never
+      //  straight, never repeating), broken into lengths, faded where a ridge is under a pixel)
+      float wt = dot(xz, vec2(0.6, 0.8)) * 0.9 + (texture(uNoise, xz * 0.043 + vec2(0.11, 0.37)).r - 0.5) * 14.0 + (mc.g - 0.5) * 2.6;
+      float rd = fract(wt); rd = rd > 0.5 ? rd - 1.0 : rd;
+      float rk = (1.0 - smoothstep(0.035, 0.13, abs(rd))) * smoothstep(0.22, 0.4, mc.b) * (1.0 - smoothstep(0.18, 0.45, fwidth(wt)));
+      float rs = clamp(-rd / 0.05, -1.0, 1.0);
+      CLAYW *= 1.0 + rk * (0.45 * max(rs, 0.0) - 0.2 * max(-rs, 0.0));
+      col = mix(col, CLAYW, mm);
+      rough = mix(rough, 0.5, mm); } }
   if (mud > 0.02) {
     // THE WETLANDS (2026-12-12 — docs/PLAN_wetland.md, the user's four pictures; the brown mud they took the place of):
     // channels and pools round grass islands (wetShape), a band of wet reddish CLAY round them; since 2026-12-13 the
@@ -876,23 +987,45 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
     vec4 wsh = wetShape(xz, mud, box ? 1.0 : 0.0);
     vec4 ch = texture(uNoise, xz * 0.47 + vec2(0.37, 0.11));        // (the clay's grain: ~2 m)
     float nearW = smoothstep(0.55, 0.95, wsh.y);                   // (darker, wetter clay toward the water)
-    vec3 CLAY = mix(vec3(0.25, 0.15, 0.095), vec3(0.17, 0.095, 0.06), nearW) * (0.88 + 0.24 * ch.r);
-    CLAY *= 1.0 - 0.16 * smoothstep(0.58, 0.82, ch.g);              // (footprints, tyre smears)
+    // (THE LAKES' SHORE — 2026-12-17, docs/PLAN_lakeland.md: the marsh's red clay gone for a band of GRAVEL and stone, the
+    //  ground's rock grey warmed a touch, darker and wetter toward the water; its grain the same one read)
+    // (OVER THE HILL'S MARSH — 2026-12-17, the user's video: the banks REDDISH-BROWN MUD, dark and wet at the water, never
+    //  a pale sand; the grey gravel of that morning gone)
+    vec3 CLAY = mix(vec3(0.125, 0.072, 0.052), vec3(0.07, 0.042, 0.033), nearW) * (0.86 + 0.28 * ch.r);
+    CLAY *= 1.0 - 0.12 * smoothstep(0.6, 0.85, ch.g);              // (stones darker here and there)
     // (the pool's bed MURKY TEAL — the water's own colour from above: under the sheet it's hardly seen through the murk;
     //  past the sheet's reach — Water.ts WET_FAR, the far ground and the cache's outer rings — it IS the water)
     // (2026-12-13 — "what the hell is this blue sheets": one flat teal read as paint. Now the shallows a lighter green-olive
     //  silt, the heart a dark blue-teal — the water's depth seen through it near, and past the sheet's reach its look)
     // (2026-12-13 — the user: "remove the blue paint used for water, I never asked for a paint": NO WATER PAINTED — the
     //  bed is the earth it is, dark wet silt; the water over it is the sheet's alone, and where no sheet is, none shows)
-    vec3 BED = mix(vec3(0.15, 0.12, 0.085), vec3(0.09, 0.075, 0.055), wsh.w) * (0.86 + 0.28 * ch.b);
+    // (OVER THE HILL'S MARSH — 2026-12-17, the user's video: the ground round and under the pools DARK REDDISH-BROWN MUD,
+    //  broken by patches of dark grass — where the dug bed stands over the water it showed as a pale tan sand)
+    vec3 BED = mix(vec3(0.112, 0.068, 0.05), vec3(0.07, 0.044, 0.034), wsh.w) * (0.86 + 0.28 * ch.b);
     mudA = wsh.y;
     col = mix(col, CLAY, wsh.y * (1.0 - wsh.x));
+    vec3 dryCol = col;
     col = mix(col, BED, wsh.x);
+    // (the grass's dark patches into the mud, ~3–6 m — the video's banks: never one bare ring round a pool)
+    { float gp = smoothstep(0.52, 0.64, ch.g * 0.55 + texture(uNoise, xz * 0.11 + vec2(0.23, 0.61)).r * 0.6 - 0.08 * nearW);
+      col = mix(col, dryCol * vec3(0.62, 0.74, 0.62), gp * wsh.y * 0.85); }
     // (the pictures' WHITE LINE along the water's edge — baked: the far wetlands keep it where the sheet's own foam is gone)
-    col = mix(col, vec3(0.6, 0.66, 0.66) * (0.9 + 0.2 * ch.r), wsh.z * 0.85 * (1.0 - g.rock));
+    // (thin and BROKEN — theirs: a white thread along the edge with gaps, never a ring round every pool)
+    col = mix(col, vec3(0.6, 0.66, 0.66) * (0.9 + 0.2 * ch.r), wsh.z * 0.6 * smoothstep(0.42, 0.62, ch.g) * (1.0 - g.rock));
     rough = mix(rough, mix(0.6, 0.35, wsh.x), wsh.y);
     s.flower *= 1.0 - mudA;
     // (no mirror painted on it now: the water over it is real — s.bog stays 0, the puddles' pass not taken for it)
+  }
+  // THE SEA'S SHORE (2026-12-17 — lakeland.ts: its level ${SEA_LEVEL} m, the outland's east past x ${SEA_BOX[0]}): SAND and
+  // SHINGLE from under the waterline to ~2 m over it, wet and darker at the water, pebbles here and there; the land's own
+  // rock keeps its grey. Baked with the ground (the cache): nothing a frame.
+  if (!box && xz.x > ${SEA_BOX[0]}.0 && h < ${(SEA_LEVEL + 2.4).toFixed(1)}) {
+    vec4 sc = texture(uNoise, xz * 0.31 + vec2(0.71, 0.23));
+    float sk = 1.0 - smoothstep(${(SEA_LEVEL + 1).toFixed(1)}, ${(SEA_LEVEL + 2.4).toFixed(1)}, h + (sc.b - 0.5) * 0.6);
+    vec3 SAND = mix(vec3(0.43, 0.39, 0.31), vec3(0.27, 0.245, 0.2), smoothstep(${(SEA_LEVEL + 0.7).toFixed(1)}, ${(SEA_LEVEL - 0.2).toFixed(1)}, h)) * (0.9 + 0.2 * sc.r);
+    SAND *= 1.0 - 0.2 * smoothstep(0.62, 0.8, sc.g);   // (pebbles)
+    col = mix(col, SAND, sk * (1.0 - 0.7 * g.rock));
+    rough = mix(rough, 0.7, sk);
   }
   // (round 5's standing pools and wet gloss in the wheel lines are GONE — 2026-11-13, the user: "remove water on the
   //  road". The damp stretches stay as darker earth, paint.ts trackDamp; the mires' mud keeps its own pools.)
@@ -1074,6 +1207,7 @@ ${SHADOW_GLSL}
 ${SHAPE_GLSL}
 ${PAVE_GLSL}
 in vec3 vWorld;
+in vec4 vLedgeN;
 
 uniform float uGrassR;
 uniform float uBushR;
@@ -1094,6 +1228,25 @@ void main() {
   vec3 Ns = groundNormal(xz, box);
 #endif
   vec3 dpx = dFdx(vWorld), dpy = dFdy(vWorld);
+#if defined(OTH_OCROP) && !defined(TC_NONORM)
+  // (THE LEDGES — ocrop.ts: their benches are in the drawn heights, not the 8 m grid's normals — their own normal, the vertex's, VERT)
+  if (!box && vLedgeN.w > 0.0) {
+    float lr, lb, ls, cy, lw = ledgeW(xz, lr, lb, ls), cw = ledgeCut(xz, 1e4, cy);
+    vec3 nl = normalize(vLedgeN.xyz);
+    // (THE WAY'S OWN SURFACE LIT AT THE PIXEL — 2026-12-17, the user: "remove the pattern": on its road, its lip and the
+    //  lip's rise the drawn height IS the way's (cw 1), so its normal is read from the way's atlas round the pixel, a metre
+    //  each side — not the mesh's corners, which made a narrow 2 m lip a row of lit and dark teeth; its banks, half the
+    //  land's, as before)
+    if (cw > 0.9) {
+      float yx0, yx1, yz0, yz1;
+      float c1 = min(min(ledgeCut(xz - vec2(1.0, 0.0), 1e4, yx0), ledgeCut(xz + vec2(1.0, 0.0), 1e4, yx1)), min(ledgeCut(xz - vec2(0.0, 1.0), 1e4, yz0), ledgeCut(xz + vec2(0.0, 1.0), 1e4, yz1)));
+      if (c1 > 0.9) nl = normalize(mix(nl, normalize(vec3(yx0 - yx1, 2.0, yz0 - yz1)), smoothstep(0.9, 0.99, min(cw, c1))));
+    }
+    // (faded across a triangle toward a vertex without one — 2026-12-17, the user's picture: "patches": one vertex's bank
+    //  normal held over a whole coarse triangle, out on the grass, a dark wedge under every lane)
+    Ns = normalize(mix(Ns, nl, max(lw * lr, cw) * smoothstep(0.0, 1.0, vLedgeN.w)));
+  }
+#endif
   float dcam = length(vWorld.xz - uLodPos.xz);
   bool farG = dcam > 2000.0;
   // the pixel's footprint on the ground (m): the paint's small marks fade before they'd shimmer
@@ -1179,9 +1332,35 @@ void main() {
         float rag = texture(uNoise, xz * (1.0 / 3.3)).g;
         wet = 1.0 - smoothstep(0.1 + 0.12 * rag, 0.3 + 0.14 * rag, up);
       }
-      col *= 1.0 - 0.36 * wet * (1.0 - s.rock * 0.4);
+      // (no darkened band — 2026-12-17: the water's side the one plain grey, "no texture")
       s.rough = mix(s.rough, 0.5, wet * 0.7);
       s.grassy *= 1.0 - wet;
+    }
+  }
+  // THE WATER'S SIDE (2026-12-17 — the user: the water's side #929087, then "the smooth transition from green to the
+  // water's side starts 1–2 metres out, no need for that much — just 20 cm"): grey from the waterline to ~30 cm over the
+  // water (its top ragged, ±8 cm by a slow noise), and from the grass into it over ~20 cm ACROSS THE GROUND whatever the
+  // slope (horizontal metres = height ÷ the facet's tan) — by the ground's own height, never a mask's band with straight,
+  // triangular edges; under the water darker with depth. The valley's still waters (uShore), the outland's lakes (lakeDepth)
+  {
+    float lvl = -1e6;
+    if (box) {
+      if (dot(xz - uShore0.xy, xz - uShore0.xy) < uShore0.z * uShore0.z) lvl = uShore0.w;
+      else if (dot(xz - uShore1.xy, xz - uShore1.xy) < uShore1.z * uShore1.z) lvl = uShore1.w;
+      else if (dot(xz - uShore2.xy, xz - uShore2.xy) < uShore2.z * uShore2.z) lvl = uShore2.w;
+      else if (dot(xz - uShore3.xy, xz - uShore3.xy) < uShore3.z * uShore3.z) lvl = uShore3.w;
+    } else {
+      float lw = lakeDepth(xz, vWorld.y);
+      if (lw > -8.9) lvl = vWorld.y + lw;
+    }
+    float up = vWorld.y - lvl;
+    if (up < 0.6 && up > -6.0) {
+      vec3 nf = normalize(cross(dpx, dpy));
+      float ny = max(abs(nf.y), 0.05), tn = max(sqrt(max(1.0 - ny * ny, 0.0)) / ny, 0.002);
+      float rag = texture(uNoise, xz * (1.0 / 2.7)).g, top = 0.22 + 0.16 * rag;
+      float band = 1.0 - smoothstep(-0.1, 0.1, (up - top) / tn);
+      col = mix(col, BED, band);   // (plain — "the new colour, no texture", under the water too)
+      s.grassy *= 1.0 - band;
     }
   }
   col = mix(col, SHRUB, s.dots);
@@ -1229,14 +1408,19 @@ void main() {
   float cav = 1.0;
   // THE ROCK'S RELIEF, LIVE on every rock pixel — cached ground or not, as before the ground cache (2026-11-06, the
   // user: "all should have the same … the same as 2 days before"; GroundCache's bake says why)
-#if defined(OTH_ROCK_RELIEF) && !defined(TC_RELIEF)
+#if defined(OTH_ROCK_RELIEF) && !defined(TC_RELIEF) && !defined(OTH_ROCK_SMOOTH)
   N = rockRelief(vWorld, N, s.relief, dpx, dpy, cav);
+#endif
+#if defined(OTH_ROCK_SMOOTH) && !defined(TC_RELIEF)
+  if (s.relief > 0.05) N = normalize(mix(N, rockGrain(vWorld, N, length(uCamPos - vWorld)), s.relief));
 #endif
 #if defined(OTH_ROCK_RELIEF) && defined(OTH_DIRT) && !defined(TC_RELIEF)
   // THE DIRT'S RELIEF (dirtRelief.ts): the bare earth's clods, stones and cracks in the light — the tracks, the roads,
   // the Wardens' worn paths and yards
   {
     float dirtK = s.trail * (1.0 - s.rock);
+    // (not in the marsh: its roads are its clay, its ridges painted (above); the soil's stones read as dry ground)
+    { float mk0 = marshK(vWorld.xz); if (mk0 > 0.0) dirtK *= 1.0 - smoothstep(0.02, 0.3, marshMud(vWorld.xz, mk0)); }
     if (dirtK > 0.02) { float dcav; N = dirtRelief(vWorld, N, dirtK, dpx, dpy, dcav); cav *= dcav; }
   }
 #endif
@@ -1261,6 +1445,9 @@ void main() {
   // grass's edge, where the ground alone must look like the field from afar
   float under = s.under * (1.0 - smoothstep(uGrassR * 0.3, uGrassR * 0.95, length(vWorld - uLodPos)));
   vec3 lit = col * (1.0 - 0.14 * under);
+#if defined(OTH_ROCK_SMOOTH) && !defined(TC_RELIEF)
+  lit *= mix(1.0, gRockFleck, s.relief); // (the near rock's stipple, rockRelief.ts)
+#endif
 #ifdef OTH_DIRT
   // THE WET EARTH (dirtRelief.ts): darker and glossier in its hollows than on its crests — where the soil's shape shows
   // (no even sheet of gloss: farther off the rain's darkening alone, Atmosphere's shade)
@@ -1289,12 +1476,14 @@ void main() {
 #else
   vec3 c = shade(lit, N, V, s.rough, 0.04, ao, sun, wrap);
 #endif
-  c += rockFill(lit, N) * s.rock * ao;
+  c += rockFillS(lit, N, sun) * s.rock * ao;
   c += headlight(lit, N, vWorld);
   // PUDDLES (the rain): pools in the tracks' ruts and dips, a still dark mirror of the sky, spreading as it gets wetter
   // (and on bare FLAT rock — 2026-11-07, the user: "just some water on the ground": where the rain lies and shows; the
   //  grass hides its own)
   float pudOn = max(s.trail, s.rock * smoothstep(0.955, 0.985, Ns.y));
+  // (none on GREYWATER MARSH's clay — its roads too: dark pools read as black stains on it, the user 2026-12-17)
+  { float mkP = marshK(xz); if (mkP > 0.0) pudOn *= 1.0 - smoothstep(0.02, 0.3, marshMud(xz, mkP)); }
 #ifdef TC_PUD
   if (false) {   // (?tcut=pud — pudOn declared above it: in the other arm the cut did not compile, 2026-11-11)
 #else
@@ -1366,4 +1555,13 @@ function nearest4(slot: Int32Array, dist: Float64Array, id: number, d: number): 
   let k = 3
   while (k > 0 && dist[k - 1] > d) { dist[k] = dist[k - 1]; slot[k] = slot[k - 1]; k-- }
   dist[k] = d; slot[k] = id
+}
+/** uWays: the ways baked (ways.ts wayAtlas — RG halves); uWayIx: a 64 m cell's tile and base (RG floats) — both read
+ *  exact (texelFetch), bilinear by hand as MapData.height reads them. */
+function waysTextures(): { at: GFX.DataTexture; ix: GFX.DataTexture } {
+  const a = wayAtlasNow(), g = wayGridSize()
+  const at = new GFX.DataTexture(a ? a.data : new Uint16Array(2), a ? a.aw : 1, a ? a.ah : 1, GFX.RGFormat, GFX.HalfFloatType)
+  const ix = new GFX.DataTexture(a ? a.ix : new Float32Array([-1, 0]), a ? g.w : 1, a ? g.h : 1, GFX.RGFormat, GFX.FloatType)
+  for (const t of [at, ix]) { t.minFilter = t.magFilter = GFX.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true }
+  return { at, ix }
 }

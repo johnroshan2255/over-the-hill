@@ -35,6 +35,8 @@ export interface KeptPrep {
   wetSheets?: { pos: Float32Array; idx: Uint32Array; dep: Float32Array }[]
   wetLvBox?: import('./mapPrep').WetLv | Int8Array
   wetLvFar?: import('./mapPrep').WetLv | Int8Array
+  /** (ways.ts wayAtlas) */
+  wayAt?: import('./ways').WayAtlas | null
 }
 
 const DB = 'oth-prep', STORE = 'maps'

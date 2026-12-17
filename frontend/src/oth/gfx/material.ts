@@ -176,7 +176,9 @@ vec3 othGrade(vec3 c) {
   //  (R ≈ G, no blue) where theirs is a neutral warm brown (1 : 0.84 : 0.6): the colour a step CALMER — least in the
   //  darks — and the shade's tint a brown that keeps its blue)
   float sh = clamp(1.0 - 2.0 * l, 0.0, 1.0), hi = clamp(2.0 * l - 0.9, 0.0, 1.0), w = uOthWarm;
-  g = l + (g - l) * (1.0 - 0.16 * sh);
+  // (2026-12-17 — the user's Over the Hill frames, their saturation 0.42–0.68: the colour a step RICHER again, the darks
+  //  as calm as before)
+  g = l + (g - l) * (1.12 - 0.2 * sh);
   // (by night the S and the warmth fade (uOthWarm → 0): the night's blue kept, its darks not crushed)
   vec3 gs = min(g, vec3(1.0));
   g += (gs * gs * (3.0 - 2.0 * gs) - gs) * (0.14 + 0.38 * w);
@@ -191,7 +193,8 @@ vec3 othGrade(vec3 c) {
   { float dk = clamp(1.0 - l * 5.0, 0.0, 1.0); g += vec3(0.05, 0.058, 0.066) * (dk * dk * uOthDim); }
   // (the highlights gold by taking green and blue DOWN — never red up: pushed past 1 it clipped, a low sun's sky a flat
   //  peach over a tenth of the frame)
-  g *= 1.0 + vec3(0.0, -0.022, -0.082) * (hi * w);
+  // (2026-12-17: a third of it — the sky is bright, and it lost its blue to this: a grey sky)
+  g *= 1.0 + vec3(0.0, -0.01, -0.028) * (hi * w);
   g = mix(g0, g, uOthGrade);
   return g * g;
 }

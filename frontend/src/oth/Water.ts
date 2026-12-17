@@ -2,8 +2,9 @@ import * as GFX from './gfx'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
 import type { MapData } from './MapData'
 import { LAKE_DISC, RIVER_WIDEN, STREAM_WIDEN } from './mapPrep'
-import { fallLip } from './Falls'
+import { FALL_LEAD, fallLip } from './Falls'
 import { POND_GLSL } from './pond'
+import { SEA_BOX, seaDist } from './lakeland'
 import type { Tier } from './quality'
 import { HEIGHT_GLSL, type Terrain } from './Terrain'
 import { SHADOW_GLSL } from './TerrainShadow'
@@ -31,6 +32,8 @@ export class Water {
   private readonly still: GFX.ShaderMaterial
   /** The wetlands' water's material (addWetland): the still water's, its sheet wherever it lies — no owner to ask. */
   private readonly wetMaterial: GFX.ShaderMaterial
+  /** The sea's (addSea): the wetlands' sheet with its depth read a pixel, never faded with distance. */
+  private readonly seaMaterial: GFX.ShaderMaterial
   /** The players' ponds (GroundEdits.ts): a disc each, at its level (eased up as it fills). */
   private readonly dug = new Map<string, GFX.Mesh>()
 
@@ -38,7 +41,7 @@ export class Water {
     const t = terrain.uniforms
     const uniforms = {
       ...atmos.uniforms,
-      uHIn: t.uHIn, uHFar: t.uHFar, uInGrid: t.uInGrid, uFarGrid: t.uFarGrid, uInScale: t.uInScale, uFarScale: t.uFarScale, uBoxHalf: t.uBoxHalf,
+      uHIn: t.uHIn, uHFar: t.uHFar, uInGrid: t.uInGrid, uFarGrid: t.uFarGrid, uInScale: t.uInScale, uFarScale: t.uFarScale, uBoxHalf: t.uBoxHalf, uWays: t.uWays, uWayIx: t.uWayIx,
       uShBox: t.uShBox, uShWorld: t.uShWorld, uShBoxGrid: t.uShBoxGrid, uShOn: t.uShOn, uTreeSh: t.uTreeSh, uTreeShGrid: t.uTreeShGrid, uTreeShOn: t.uTreeShOn,
       uRocks: { value: rockFootprint },
       // (the ground the still water owns — mapPrep.ts waterOwner: the lake / ponds draw only on it, the ribbons off it)
@@ -59,6 +62,11 @@ export class Water {
     this.wetMaterial = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3, uniforms,
       defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), WET_SHEET: '', ...wcut() },
+      vertexShader: VERT_WET, fragmentShader: FRAG, transparent: true, depthWrite: false, side: GFX.DoubleSide,
+    })
+    this.seaMaterial = new GFX.ShaderMaterial({
+      glslVersion: GFX.GLSL3, uniforms,
+      defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), SEA_SHEET: '', ...wcut() },
       vertexShader: VERT_WET, fragmentShader: FRAG, transparent: true, depthWrite: false, side: GFX.DoubleSide,
     })
     // A POOL OF ITS OWN (the outland's lakes — Wonders.addLakes): the still water's own shader, its depth from the
@@ -103,7 +111,7 @@ export class Water {
     //  the valley's Hidden Falls and Veil Falls hung on out over the drop, 20 m up in front of their cliffs)
     const lips = (map.meta.water.falls ?? []).map((F) => fallLip(map, F)).filter((p) => p !== null)
     const streams = (map.meta.water.streams ?? []).map((S) => intoRiver(trimAtLips(S, lips), r))
-    this.group.add(ribbons([{ ...r, widen: RIVER_WIDEN, stream: false }, ...(out ? [{ ...out, widen: RIVER_WIDEN, stream: false }] : []), ...streams.map((S) => ({ ...S, widen: STREAM_WIDEN, stream: true }))].filter((L) => L.x.length > 1).map(downstreamFirst).map(smooth).map((L) => meetStill(L, map)), flowing))
+    this.group.add(ribbons([{ ...r, widen: RIVER_WIDEN, stream: false }, ...(out ? [{ ...out, widen: RIVER_WIDEN, stream: false }] : []), ...streams.map((S) => ({ ...S, widen: STREAM_WIDEN, stream: true }))].filter((L) => L.x.length > 1).map(downstreamFirst).map(smooth).map((L) => meetStill(L, map)), flowing, lips.length ? { h: (x, z) => map.height(x, z), near: (x, z) => lips.some((p) => Math.hypot(x - p.x, z - p.z) < 14) } : undefined))
   }
 
   /** A PLAYER'S POND (GroundEdits.ts — dug in a claim): the still water's disc at (x, z), r across, its surface at y
@@ -157,6 +165,36 @@ export class Water {
     if (gameParams().get('wetkeep') !== '1') map.wetSheets = []
     return n
   }
+  /**
+   * THE SEA'S WATER (2026-12-17 — lakeland.ts, mapPrep.seaCut): one sheet at its level over its coast's box, 48 m cells
+   * wherever a corner is within 80 m of the sea — the land behind stands over its level, the depth test drops the sheet
+   * there before it's shaded. The ponds' own look (stillLook), its depth read from the ground under each pixel (the
+   * shore exact), drawn as far as the land is: no fade. One draw. Nothing with ?sea=0 (meta.sea absent).
+   */
+  addSea(map: MapData): number {
+    const S = map.meta.sea
+    if (!S) return 0
+    const C = 48, x0 = SEA_BOX[0] - 100, z0 = SEA_BOX[1], nx = Math.ceil((Math.min(SEA_BOX[2], -map.meta.far.origin) - x0) / C), nz = Math.ceil((SEA_BOX[3] - z0) / C)
+    const wet = new Uint8Array((nx + 1) * (nz + 1))
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) wet[j * (nx + 1) + i] = seaDist(x0 + i * C, z0 + j * C) > -80 ? 1 : 0
+    const pos = new Float32Array((nx + 1) * (nz + 1) * 3), idx: number[] = []
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) { const q = (j * (nx + 1) + i) * 3; pos[q] = x0 + i * C; pos[q + 1] = S.level; pos[q + 2] = z0 + j * C }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1
+      if (wet[a] | wet[b] | wet[c] | wet[d]) idx.push(a, c, b, b, c, d)
+    }
+    if (!idx.length) return 0
+    const g = new GFX.BufferGeometry()
+    g.setAttribute('position', new GFX.BufferAttribute(pos, 3))
+    g.setAttribute('aDep', new GFX.BufferAttribute(new Float32Array(pos.length / 3), 1))
+    g.setIndex(new GFX.BufferAttribute(new Uint32Array(idx), 1))
+    g.computeBoundingSphere()
+    g.releasable = true
+    const m = new GFX.Mesh(g, this.seaMaterial)
+    m.renderOrder = 5
+    this.group.add(m)
+    return idx.length / 3
+  }
   setDugLevel(id: string, y: number): void { const m = this.dug.get(id); if (m) m.position.y = y }
   removeDug(id: string): void {
     const m = this.dug.get(id)
@@ -177,9 +215,10 @@ type Line = { x: number[]; z: number[]; y: number[]; hw: number[]; wk?: number[]
 function trimAtLips<L extends Line>(L: L, lips: NonNullable<ReturnType<typeof fallLip>>[]): L {
   let cur: L = L
   for (const p of lips) {
-    const past = cur.x.map((x, i) => {
+    const past = cur.x.map((x, i) => {   // (each point's way past the lip, −1 none)
       const ex = x - p.x, ez = cur.z[i] - p.z, along = ex * p.dx + ez * p.dz, side = -ex * p.dz + ez * p.dx
-      return along > 0 && along < 30 && Math.abs(side) < p.hw * 2 + 4 && Math.abs(cur.y[i] - p.y) < Math.min(1.5, 0.4 * p.drop) ? along : -1
+      // (from FALL_LEAD up the lip on: the fall's sheet begins there, on the stream's surface — Falls.ts; its end 1.5 m under it)
+      return along > -FALL_LEAD + 1.5 && along < 30 && Math.abs(side) < p.hw * 2 + 4 && Math.abs(cur.y[i] - p.y) < Math.min(1.5, 0.4 * p.drop) ? along : -1
     })
     if (!past.some((a) => a > 0)) continue
     const x: number[] = [], z: number[] = [], y: number[] = [], hw: number[] = [], wk: number[] = []
@@ -188,7 +227,7 @@ function trimAtLips<L extends Line>(L: L, lips: NonNullable<ReturnType<typeof fa
       if (past[i] < 0) { x.push(cur.x[i]); z.push(cur.z[i]); y.push(cur.y[i]); hw.push(cur.hw[i]); if (cur.wk) wk.push(cur.wk[i]); continue }
       // (the past points are at one end — the run's downstream end: keep one, on the edge, next to the kept ones)
       const nextKept = (i > 0 && past[i - 1] < 0) || (i < cur.x.length - 1 && past[i + 1] < 0)
-      if (nextKept && !moved) { moved = true; x.push(cur.x[i] - p.dx * past[i]); z.push(cur.z[i] - p.dz * past[i]); y.push(cur.y[i]); hw.push(cur.hw[i]); if (cur.wk) wk.push(cur.wk[i]) }
+      if (nextKept && !moved) { moved = true; x.push(cur.x[i] - p.dx * (past[i] + FALL_LEAD - 1.5)); z.push(cur.z[i] - p.dz * (past[i] + FALL_LEAD - 1.5)); y.push(cur.y[i]); hw.push(cur.hw[i]); if (cur.wk) wk.push(cur.wk[i]) }
     }
     cur = { ...cur, x, z, y, hw, ...(cur.wk ? { wk } : {}) }
   }
@@ -276,12 +315,14 @@ function meetStill<L extends Line & { widen: number }>(L: L, map: MapData): L {
  *  of a tight bend, where the offset edge folded over itself into a sharp corner), downstream toward index 0 — aFlow =
  *  the downstream direction × speed (faster where the surface drops more), aUV = (metres downstream from its source,
  *  metres across, −1 … 1 across: the outer edge fades out, never a cut). */
-function ribbons(lines: (Line & { widen: number; stream: boolean })[], mat: GFX.Material): GFX.Mesh {
+/** The ground for a ribbon held back over a fall's drop: its height, and whether a point is by a lip. */
+interface Ground { h: (x: number, z: number) => number; near: (x: number, z: number) => boolean }
+function ribbons(lines: (Line & { widen: number; stream: boolean })[], mat: GFX.Material, ground?: Ground): GFX.Mesh {
   const total = lines.reduce((a, L) => a + L.x.length, 0)
   const pos = new Float32Array(total * 2 * 3), flow = new Float32Array(total * 2 * 2), uv = new Float32Array(total * 2 * 4), idx: number[] = []
   let o = 0
   for (const { x, z, y, hw, wk, widen, stream } of lines) {
-    o += ribbon(x, z, y, hw, wk ?? null, widen, stream, pos, flow, uv, idx, o)
+    o += ribbon(x, z, y, hw, wk ?? null, widen, stream, pos, flow, uv, idx, o, ground)
   }
   const g = new GFX.BufferGeometry()
   g.setAttribute('position', new GFX.BufferAttribute(pos, 3))
@@ -294,7 +335,7 @@ function ribbons(lines: (Line & { widen: number; stream: boolean })[], mat: GFX.
   return m
 }
 /** One ribbon written from vertex pair o on; returns its pair count. */
-function ribbon(x: number[], z: number[], y: number[], hw: number[], wk: number[] | null, widen: number, stream: boolean, pos: Float32Array, flow: Float32Array, uv: Float32Array, idx: number[], o: number): number {
+function ribbon(x: number[], z: number[], y: number[], hw: number[], wk: number[] | null, widen: number, stream: boolean, pos: Float32Array, flow: Float32Array, uv: Float32Array, idx: number[], o: number, ground?: Ground): number {
   const n = x.length
   // arc length from the source (the last point) down
   const s = new Float32Array(n)
@@ -318,7 +359,24 @@ function ribbon(x: number[], z: number[], y: number[], hw: number[], wk: number[
     // (the heading turning + bends the line toward the (−tz, tx) side — the first vertex's: its edge is the inner one;
     //  there the reach is held to 85 % of the bend's radius, never under the water's own half width)
     const w = hw[i] * (wk ? wk[i] : widen), inner = Math.max(hw[i] * 1.05, 0.85 / Math.max(1e-4, Math.abs(kap[i])))
-    const wl = kap[i] > 0 ? Math.min(w, inner) : w, wr = kap[i] < 0 ? Math.min(w, inner) : w
+    let wl = kap[i] > 0 ? Math.min(w, inner) : w, wr = kap[i] < 0 ? Math.min(w, inner) : w
+    // (NEVER OUT OVER A DROP — 2026-12-17, the user's picture of a stream at a fall's lip: its widened edge a flat flap out
+    //  in the air where the bank fell away. Walked out from the line: a side that meets its BANK — ground over the water —
+    //  is kept whole (the bank clips it, as everywhere); one that never does is held to where the ground under it stood
+    //  highest, never under 0.6 of its half width. Its bed lies under the water as every bed: that alone holds nothing back)
+    // (only within 14 m of a fall's lip — the falls alone: every other river and stream as it was)
+    if (ground && ground.near(x[i], z[i])) {
+      const keep = (sx: number, sz: number, ww: number) => {
+        let best = -1e9, at = ww
+        for (let k = 0; k <= ww + 0.01; k += 0.5) {
+          const g = ground.h(x[i] + sx * k, z[i] + sz * k)
+          if (g > y[i]) return ww
+          if (g > best + 0.02) { best = g; at = k }
+        }
+        return y[i] - best > 0.6 ? Math.max(hw[i] * 0.6, Math.min(ww, at + 0.5)) : ww
+      }
+      wl = keep(-tz, tx, wl); wr = keep(tz, -tx, wr)
+    }
     pos.set([x[i] - tz * wl, y[i], z[i] + tx * wl, x[i] + tz * wr, y[i], z[i] - tx * wr], (o + i) * 6)
     const drop = Math.max(0, (y[b] - y[a]) / l) // (the surface's fall per metre, downstream)
     // (a stream calms over its last 30 m into the water it joins — the river, a lake: the same calm water at the mouth)
@@ -396,7 +454,10 @@ vec4 stillLook(vec2 xz, float depth, vec3 V, float sun, float dcam, float flowK,
   vec2 slope = pondRipple(xz, vFlow * uTime * flowK, 1.0 - smoothstep(25.0, 160.0, dcam));
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   // body colour: see-through shallows → deep teal; the sky by Fresnel; the sun's glint
-  float k = 1.0 - exp(-depth * 0.55), F;
+  // (the deep sooner — 2026-12-17, the user's frames: turquoise along the banks, blue-teal mid-river a metre or two down;
+  //  and broad soft patches over it, lighter and darker, 30–60 m across: the water's own depth and silt, never one flat colour)
+  float patchN = texture(uNoise, xz / 47.0 + vec2(uTime * 0.0015, 0.0)).g;
+  float k = clamp(1.0 - exp(-depth * 0.95) + (patchN - 0.5) * 0.22, 0.0, 1.0), F;
   vec3 c = pondSurface(N, V, k, sun, F);
   // THE SHORE (2026-11-08, the user's screenshot — a milky pale band along the beach: "the sides of the water must be
   // properly shaded and look real good"): the water ABSORBS — clear at the edge, the bed showing through darkened and
@@ -405,10 +466,14 @@ vec4 stillLook(vec2 xz, float depth, vec3 V, float sun, float dcam, float flowK,
   // falling a few cm, unevenly along the shore) — the bank's wet band is main()'s
   float lap = shoreLap(xz);
   float dl = depth + lap;
-  float foam = smoothstep(-0.004, 0.006, dl) * (1.0 - smoothstep(0.012, 0.04, dl)) * (1.0 - smoothstep(0.3, 0.9, shoreM));
+  // (the white line at the waterline a little broader — the user's frames: a clear wavy white edge along every shore)
+  // (by the metres from the waterline, not the depth: on a steep bank the few cm of depth were a hair's width — no line)
+  float wav = texture(uNoise, xz / 5.0 + vec2(uTime * 0.02, 0.0)).r;
+  float foam = smoothstep(-0.004, 0.004, dl) * (1.0 - smoothstep(0.12 + 0.2 * wav, 0.3 + 0.3 * wav, shoreM + lap * 4.0));
   if (foam > 0.0) foam *= (0.35 + 0.65 * smoothstep(0.25, 0.7, texture(uNoise, xz / 7.0 + vec2(uTime * 0.01, 0.0)).r)) * (1.0 - smoothstep(60.0, 140.0, dcam)); // (a soft line, thicker and thinner along the shore — never dashes)
   c = mix(c, vec3(0.86, 0.9, 0.92) * (ambient(vec3(0.0, 1.0, 0.0)) * 1.3 + uSunColor * 0.5 * sun), foam * 0.8);
-  float alpha = clamp((1.0 - exp(-max(dl, 0.0) * 1.4)) * 0.97 + F * 0.45 * smoothstep(0.0, 0.05, dl) + foam * 0.6, 0.0, 1.0);
+  // (MILKY: the bed shows only in the first few cm — 0.35 at once, opaque by ~1 m; it was clear glass to 2 m)
+  float alpha = clamp((0.35 + 0.65 * (1.0 - exp(-max(dl, 0.0) * 2.6))) * smoothstep(0.0, 0.03, dl) + F * 0.3 * smoothstep(0.0, 0.05, dl) + foam * 0.7, 0.0, 1.0);
   return vec4(c, alpha);
 }
 
@@ -420,14 +485,14 @@ void main() {
 #endif
   // the ground the still water owns (mapPrep.ts waterOwner): the lake and the ponds draw only there, the ribbons only
   // off it — and a ribbon's outer edge fades out (where its bank is under the water: never a straight cut)
-#if defined(STILL_POOL) || defined(WET_SHEET)
+#if defined(STILL_POOL) || defined(WET_SHEET) || defined(SEA_SHEET)
   vec4 ow = vec4(1.0, 0.5, 0.0, 0.0);   // (a pool of its own, a wetland's: the owner mask not asked)
 #else
   vec4 ow = texture(uOwn, ((xz - uOwnGrid.z) / uOwnGrid.y + 0.5) / uOwnGrid.x);
 #endif
 #ifdef WC_DEPTH
   float depth = 2.0;
-#elif defined(WET_SHEET)
+#elif defined(WET_SHEET) || defined(SEA_SHEET)
   // (2026-12-13: a wetland's depth READ HERE from the ground as dug — its 4 m vertices' depths drew straight-edged pale
   //  patches and lines across a pool where a corner stood on a bank; the shore exact, curved, wherever the ground meets it)
   float depth = vWorld.y - terrainHeight(xz);
@@ -445,7 +510,8 @@ void main() {
 #ifdef WET_SHEET
   // (a marsh's water is MURKY — peat, silt and weed: a wetland's pool, 2–48 cm, lit as the pond water three times as deep;
   //  as clear as that it read as bare mud from anywhere above it. Its waterline where it is: the depth only scaled)
-  depth *= 3.0;
+  // (GREYWATER MARSH — 2026-12-17, the user: "reduce water blue, make it bit transparent": as it is, the mud seen through)
+  depth *= 1.2;
 #endif
 // (the wet bank above the waterline: the TERRAIN draws it — Terrain.ts uShore; this sheet lies under the bank there)
   if (depth < 0.0) discard;
@@ -456,14 +522,14 @@ void main() {
   float keep = (1.0 - own) * (1.0 - smoothstep(0.8, 1.0, abs(vUV.z)));
   keep *= 1.0 - vUV.w * smoothstep(0.3, 0.9, ow.a); // (a stream fades out in the river it joins: never a second layer)
   keep *= smoothstep(0.0, 8.0, vUV.x); // (and every ribbon fades in from its source — over a creek running into it, at a fall's foot — never a square cut)
-#elif defined(STILL_POOL) || defined(WET_SHEET)
+#elif defined(STILL_POOL) || defined(WET_SHEET) || defined(SEA_SHEET)
   float keep = 1.0;
 #else
   float keep = own;
 #endif
   if (keep < 0.004) discard;
   vec3 V = normalize(uCamPos - vWorld);
-#if defined(WC_SUN) || defined(OTH_WATER) || defined(WET_SHEET)
+#if defined(WC_SUN) || defined(OTH_WATER) || defined(WET_SHEET) || defined(SEA_SHEET)
   float sun = 1.0;
 #else
   float sun = sunVisibility(xz);
@@ -503,13 +569,18 @@ void main() {
   vec4 st = stillLook(xz, depth, V, sun, dcam, 1.0, shoreM);
   vec3 c = st.rgb;
   float alpha = st.a;
-#elif defined(WET_SHEET)
+#elif defined(WET_SHEET) || defined(SEA_SHEET)
   // A WETLAND'S WATER IS THE PONDS' OWN (2026-12-13 — the user: "we already have water in the game … make it like that"):
   // the lake's and the ponds' look — its colour by depth, ripples, the sky, the foam line lapping at the waterline —
   // still (no current); only the sun's shadow not read (sun 1)
   vec4 st = stillLook(xz, depth, V, sun, dcam, 0.0, shoreM);
   vec3 c = st.rgb;
   float alpha = st.a;
+#ifdef WET_SHEET
+  // (the marsh's water: less blue — half toward its own grey — and a little clear: the brown bed through it)
+  c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.95, 1.0, 1.02), 0.45);
+  alpha *= 0.72;
+#endif
 #else
   vec4 st = stillLook(xz, depth, V, sun, dcam, 1.0, shoreM);
   vec3 c = st.rgb;

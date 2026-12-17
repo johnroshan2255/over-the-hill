@@ -308,8 +308,8 @@ function script(touch: boolean, tower: string): Beat[] {
       { caps: ['S'], label: 'Brake · reverse', done: (w) => w.held('KeyS') > 0.5 || w.held('ArrowDown') > 0.5 },
     ]
   const map: Item[] = [
-    { caps: [touch ? 'Tap the minimap' : 'Tab'], label: 'Open the map', done: (w) => w.map || w.mapWas },
-    { caps: [touch ? '✕' : 'Tab'], label: 'Close it', done: (w) => w.mapWas && !w.map },
+    { caps: [touch ? 'Tap the minimap' : 'M'], label: 'Open the map', done: (w) => w.map || w.mapWas },
+    { caps: [touch ? '✕' : 'M'], label: 'Close it', done: (w) => w.mapWas && !w.map },
   ]
   // (SHORT — 2026-12-10, the user: "shorten Hank's speech": four lines, not eight; no looking-about list — the camera
   //  is learnt by using it; the first line points at the starter crates' circles down the hill — Crates.starter)

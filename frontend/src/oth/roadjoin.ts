@@ -72,6 +72,18 @@ export function planJoins(meta: MapMeta, ground: JoinGround, places: JoinPlace[]
   const addWay = (l: [number, number][]) => { const li = lines.length; lines.push({ id: `join ${roads.length}`, l, source: false }); lenOf.push(0); for (const [x, z] of l) { const kk = key(Math.floor(x / 32), Math.floor(z / 32)); let a = H.get(kk); if (!a) H.set(kk, (a = [])); a.push([x, z, li, 0]) } }
   const nSources = lines.length
   let lastWhy = ''
+  const look = (ex: number, ez: number, back: [number, number]) => {
+      let fx = ex - back[0], fz = ez - back[1]
+      const fl = Math.hypot(fx, fz) || 1
+      fx /= fl; fz /= fl
+      if (!lookouts.some((q) => Math.hypot(q.x - ex, q.z - ez) < 120)) {
+        const y0 = h(ex, ez)
+        let drop = 0
+        for (let s = 4; s <= 24; s += 2) drop = Math.max(drop, y0 - h(ex + fx * s, ez + fz * s))
+        const near = (meta.landmarks ?? []).map((l) => ({ n: l.name, d: Math.hypot(l.x - ex, l.z - ez) })).sort((a, b) => a.d - b.d)[0]
+        lookouts.push({ x: ex, z: ez, rot: Math.atan2(fz, fx), deck: drop > 8, near: near && near.d < 600 ? near.n : '' })
+      }
+  }
   for (let li = 0; li < nSources; li++) {
     const L = lines[li]
     if (!L.source || L.l.length < 2) continue
@@ -81,7 +93,9 @@ export function planJoins(meta: MapMeta, ground: JoinGround, places: JoinPlace[]
       if (places.some((q) => Math.hypot(q.x - ex, q.z - ez) < q.r)) continue
       if (bridges.some(([bx, bz]) => Math.hypot(bx - ex, bz - ez) < 30)) continue
       if (Math.max(Math.abs(ex), Math.abs(ez)) > ground.edge) continue
-      if (h(ex, ez) - ring(ex, ez, 60) > 15) continue
+      // (a SUMMIT: the end of a mountain road — a lookout on it, as where no join reaches: the user, 2026-12-17: "roads can end
+      //  if it's a view point")
+      if (h(ex, ez) - ring(ex, ez, 60) > 15) { look(ex, ez, atEnd ? L.l[Math.max(0, L.l.length - 3)] : L.l[Math.min(L.l.length - 1, 2)]); continue }
       const dead: DeadEnd = { x: Math.round(ex), z: Math.round(ez), line: L.id, joined: false, len: 0 }
       ends.push(dead)
       const target = (x: number, z: number) => nearest(x, z, 3.5, (o, s) => o !== li || Math.abs(s - sEnd) > 300)
@@ -98,17 +112,7 @@ export function planJoins(meta: MapMeta, ground: JoinGround, places: JoinPlace[]
         dead.why ??= 'no way over the ground within reach (' + lastWhy + ')'
         // SOMETHING TO SEE where it stops: a lookout — over the brink if the land drops away ahead (its way: the road's
         // last 16 m), else a cairn; none within 120 m of another
-        const back = atEnd ? L.l[Math.max(0, L.l.length - 3)] : L.l[Math.min(L.l.length - 1, 2)]
-        let fx = ex - back[0], fz = ez - back[1]
-        const fl = Math.hypot(fx, fz) || 1
-        fx /= fl; fz /= fl
-        if (!lookouts.some((q) => Math.hypot(q.x - ex, q.z - ez) < 120)) {
-          const y0 = h(ex, ez)
-          let drop = 0
-          for (let s = 4; s <= 24; s += 2) drop = Math.max(drop, y0 - h(ex + fx * s, ez + fz * s))
-          const near = (meta.landmarks ?? []).map((l) => ({ n: l.name, d: Math.hypot(l.x - ex, l.z - ez) })).sort((a, b) => a.d - b.d)[0]
-          lookouts.push({ x: ex, z: ez, rot: Math.atan2(fz, fx), deck: drop > 8, near: near && near.d < 600 ? near.n : '' })
-        }
+        look(ex, ez, atEnd ? L.l[Math.max(0, L.l.length - 3)] : L.l[Math.min(L.l.length - 1, 2)])
         continue
       }
       dead.why = undefined

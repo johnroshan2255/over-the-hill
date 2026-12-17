@@ -60,7 +60,7 @@ export class HowTo {
     const t = this.touch()
     const keys: [string, string][] = t
       ? [['◀ ▶', 'Steer'], ['GAS · BRAKE', 'Drive'], ['Drag', 'Look'], ['Door', 'Get out / in'], ['☰', 'Menu']]
-      : [['W A S D', 'Drive / walk'], ['Mouse', 'Look'], ['F', 'Get out / in · climb'], ['Space', 'Handbrake'], ['Tab', 'Map'], ['J', 'Notes'], ['Q', 'Menu']]
+      : [['W A S D', 'Drive / walk'], ['Mouse', 'Look'], ['F', 'Get out / in · climb'], ['Space', 'Handbrake'], ['M', 'Map'], ['B', 'Your cars & items'], ['J', 'Notes'], ['Q', 'Menu']]
     this.root.innerHTML = `<div class="hw-box"><h2>How to play</h2>
       <div class="hw-cards">${CARDS.map(([ic, title, text], i) => `<div class="hw-card"><i>${i + 1}</i><svg viewBox="0 0 24 24">${ICON[ic]}</svg><b>${title}</b><span>${text}</span></div>`).join('')}</div>
       <div class="hw-keys">${keys.map(([k, what]) => `<span><kbd>${k}</kbd>${what}</span>`).join('')}</div>

@@ -619,10 +619,9 @@ export function wreck(c: Ctx, waterY: number): void {
 
 // ------------------------------------------------------------------------------------------- the unsettling
 /** A DEAD TREE: a bare grey trunk, leaning, its branches forking twice, a broken top. */
-export function deadTree(b: Builder, x: number, z: number, g: Ground, h: number, seed: number): void {
+export function deadTree(b: Builder, x: number, z: number, g: Ground, h: number, seed: number, bark: RGB = [0.1, 0.09, 0.085]): void {
   let s = (seed * 2654435761) >>> 0
   const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
-  const bark: RGB = [0.1, 0.09, 0.085]
   const y = g(x, z), top = V(x + (rnd() - 0.5) * 1.2, y + h, z + (rnd() - 0.5) * 1.2)
   b.log(V(x, y - 0.4, z), top, 0.22 + 0.1 * rnd(), bark)
   const branch = (p: GFX.Vector3, dir: GFX.Vector3, len: number, r: number, depth: number) => {

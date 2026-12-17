@@ -2,7 +2,7 @@
 // with Chrome's sampling profiler on; every frame's time kept in the page; the samples inside the long frames (≥ LONG
 // ms) summed — by function (self), and by the game's own function on the stack nearest the top (who called it).
 //   node scripts/harness/hitchprof.mjs [way] [seconds]   env: SET (tracks | roads | paths) SPEED (28) TIER (ultra) LONG (40) QS
-//     FROM (the way's point to start at: a spot part-way along it)
+//     SET=lane-0-15 (a technical district's lane, waysData.ts)  FROM (the way's point to start at: a spot part-way along it)
 import puppeteer from 'puppeteer-core'
 const way = Number(process.argv[2] || 0), secs = Number(process.argv[3] || 40)
 const SET = process.env.SET || 'tracks', SPEED = Number(process.env.SPEED || 28), TIER = process.env.TIER || 'ultra', LONG = Number(process.env.LONG || 40)
@@ -17,7 +17,7 @@ await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { ti
 if (process.env.CPU) { const c = await p.createCDPSession(); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU) }) } // (a phone's CPU, roughly: ×4)
 await p.evaluate(() => window.__oth.drive(true))
 for (let k = 0; k < 30; k++) await p.keyboard.press('Minus')
-const L = (await p.evaluate((SET, way) => { const m = window.__oth.world.map.meta; return ({ tracks: m.trails.lines, roads: m.outland?.trails?.lines ?? [], paths: m.paths?.lines ?? [] })[SET][way] }, SET, way)).slice(Number(process.env.FROM || 0))
+const L = (await p.evaluate(async (SET, way) => { if (SET.startsWith('lane-')) return (await import('/src/oth/waysData.ts')).WAY_DATA.find((w) => w.name === SET).pts.map((q) => [q[0], q[1]]); const m = window.__oth.world.map.meta; return ({ tracks: m.trails.lines, roads: m.outland?.trails?.lines ?? [], paths: m.paths?.lines ?? [] })[SET][way] }, SET, way)).slice(Number(process.env.FROM || 0))
 // place at the start, settle
 await p.evaluate((L) => { const o = window.__oth, [a, q] = [L[0], L[Math.min(3, L.length - 1)]]; o.car.placeAt(a[0], a[1], Math.atan2(-(q[0] - a[0]), -(q[1] - a[1]))) }, L)
 await new Promise((r) => setTimeout(r, 5000))

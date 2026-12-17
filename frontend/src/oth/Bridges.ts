@@ -11,6 +11,8 @@ import { separateCoplanar } from './coplanar'
 
 /** ?coplanar=0: the builder's pieces left in one plane where they lie (the A/B — coplanar.ts) */
 const COPLANAR = typeof location === 'undefined' || urlParams().get('coplanar') !== '0'
+/** ?bridgedeck=old: the plank bridges' deck as before 2026-12-17 (Builder.bridge) */
+const OLD_DECK = typeof location !== 'undefined' && urlParams().get('bridgedeck') === 'old'
 
 /**
  * THE OVERLAP PASS IN WORKERS (coplanar.worker.ts — 2026-12-15: 2.7 s of the load's main thread at a 4× slower CPU; a
@@ -129,6 +131,9 @@ export class Builder {
   private s: number
 
   constructor(seed: number) { this.s = seed >>> 0 }
+  /** Take `o`'s random sequence, surface and glow where they stand: a piece built here comes out as it would in `o`
+   *  (and `o.takeState(this)` after it, `o` goes on as if it had built it — Wonders' lookouts, one builder a tile). */
+  takeState(o: Builder): this { this.s = o.s; this.setSurf(o.surfNow); this.setGlow(o.glowNow); return this }
   /** what coplanar.ts did over every builder's geometries (its time — __oth.coplanar; `slow`: each geometry that took
    *  over 15 ms) */
   static readonly coplanar = { ms: 0, pairs: 0, faces: 0, slow: [] as string[] }
@@ -211,30 +216,67 @@ export class Builder {
     const up = new GFX.Vector3(0, 1, 0), across = new GFX.Vector3().crossVectors(up, along).normalize()
     const deckUp = new GFX.Vector3().crossVectors(along, across).normalize()
     const half = br.w / 2
-    // PLANKS: across the bridge, ~0.26 m wide with a thin gap, each a little longer / shorter, skewed, its own tone
-    // (each plank's skew kept within 3 cm at its ends of the one before's: skewed apart they ran into each other's ends —
-    //  faces in one plane, docs/ZFIGHT.md)
-    // (a BROKEN bridge — the island's, isle.ts: a plank gone here and there — never two side by side: the deck's
-    //  whole to the wheels (Physics), the gaps the eye's —, one LOOSE and rolled on its stringers, some rotten dark)
+    // THE DECK LAID BY HAND (2026-12-17 — the user's picture of a backwoods crossing: "bridges look like this"): a
+    // floor of CROSS PLANKS, each its own width with gaps of its own between (the stringers show through), two WHEEL
+    // TRACKS of long planks laid along on top (three side by side a track, pieces of 2.4–4.2 m butted end to end,
+    // staggered), and here and there a short REPAIR BOARD thrown across the floor beside the tracks at an angle. All
+    // weathered grey-olive. The physics' deck is flat at 0: the tracks' tops +3.5 cm over it, the floor's −3.5 — a wheel
+    // on either never visibly in or above the wood. (A BROKEN bridge — the island's, isle.ts — as before: a cross plank
+    // gone here and there, never two side by side, one loose and rolled, some rotten dark.) ?bridgedeck=old: as before
     const broken = br.kind === 'broken'
-    const P = 0.29, n = Math.floor((L + 0.6) / P)
-    let was = 0, gone = false
-    for (let i = 0; i < n; i++) {
-      const t = -0.3 + (i + 0.5) * ((L + 0.6) / n)
-      const lim = 0.03 / (half + 0.11)
-      const skew = (was = was + Math.max(-lim, Math.min(lim, (this.rnd() - 0.5) * 0.05 - was)))
-      let ax = across.clone().applyAxisAngle(deckUp, skew), al = along.clone().applyAxisAngle(deckUp, skew), up = deckUp
-      const c = a.clone().addScaledVector(along, t).addScaledVector(across, (this.rnd() - 0.5) * 0.14)
-      c.addScaledVector(deckUp, -0.055 + (this.rnd() - 0.5) * 0.025)
-      let tone = this.wood()
-      if (broken) {
-        const r = this.rnd()
-        if (!gone && i > 8 && i < n - 8 && r < 0.07) { gone = true; continue }
-        gone = false
-        if (r > 0.9) { const roll = (this.rnd() - 0.5) * 0.07; ax = ax.clone().applyAxisAngle(al, roll); up = deckUp.clone().applyAxisAngle(al, roll); c.addScaledVector(deckUp, 0.025) }
-        if (r > 0.7 && r <= 0.9) tone = this.wood(0.55 + 0.2 * this.rnd())
+    if (OLD_DECK) this.oldDeck(a, along, across, deckUp, L, half, broken)
+    else {
+      const deck = (k = 1): [number, number, number] => { const t = this.wood(k), g = 0.55 + 0.25 * this.rnd(); return [t[0] * (1 - g) + 0.118 * g * k, t[1] * (1 - g) + 0.108 * g * k, t[2] * (1 - g) + 0.066 * g * k] }
+      // (the floor: from 0.3 m before the deck to 0.3 m past it)
+      let t = -0.3, gone = false, i = 0
+      while (t < L + 0.3) {
+        const hw = 0.11 + 0.05 * this.rnd(), gap = 0.05 + 0.15 * this.rnd() * this.rnd()
+        const tc = t + hw
+        t = tc + hw + gap
+        if (tc + hw > L + 0.5) break
+        const skew = (this.rnd() - 0.5) * 0.012
+        let ax = across.clone().applyAxisAngle(deckUp, skew), al = along.clone().applyAxisAngle(deckUp, skew), up = deckUp
+        const c = a.clone().addScaledVector(along, tc).addScaledVector(across, (this.rnd() - 0.5) * 0.2).addScaledVector(deckUp, -0.08 + (this.rnd() - 0.5) * 0.01)
+        let tone = deck(0.82 + 0.18 * this.rnd())
+        i++
+        if (broken) {
+          const r = this.rnd()
+          if (!gone && i > 8 && tc < L - 3 && r < 0.07) { gone = true; continue }
+          gone = false
+          if (r > 0.9) { const roll = (this.rnd() - 0.5) * 0.07; ax = ax.clone().applyAxisAngle(al, roll); up = deckUp.clone().applyAxisAngle(al, roll); c.addScaledVector(deckUp, 0.02) }
+          if (r > 0.7 && r <= 0.9) tone = deck(0.5 + 0.2 * this.rnd())
+        }
+        this.box(c, ax, up, al, half + (this.rnd() - 0.5) * 0.24, 0.045, hw - 0.005, tone)
       }
-      this.box(c, ax, up, al, half + (this.rnd() - 0.5) * 0.22, 0.055, 0.125, tone)
+      // (the wheel tracks: at ±0.88 m, three planks 0.28 m wide each, 0.31 apart; their pieces butted, staggered)
+      for (const side of [-1, 1]) for (let p = -1; p <= 1; p++) {
+        const o = side * 0.88 + p * 0.31
+        // (staggered by the first piece's own length — never out past the deck's ends onto the road)
+        let u = -0.25, first = true
+        while (u < L + 0.25) {
+          const len = Math.min(first ? 0.8 + this.rnd() * 2.6 : 2.4 + this.rnd() * 1.8, L + 0.25 - u)
+          first = false
+          if (len > 0.5) {
+            const yaw = (this.rnd() - 0.5) * 0.012
+            const ax = across.clone().applyAxisAngle(deckUp, yaw), al = along.clone().applyAxisAngle(deckUp, yaw)
+            const c = a.clone().addScaledVector(along, u + len / 2).addScaledVector(across, o + (this.rnd() - 0.5) * 0.02).addScaledVector(deckUp, 0.003)
+            this.box(c, ax, deckUp, al, 0.14, 0.035, len / 2 - 0.02, deck(0.95 + 0.2 * this.rnd()))
+          }
+          u += len + 0.03 + this.rnd() * 0.1
+        }
+      }
+      // (repair boards: on the floor between a track and the curb, one every ~5 m a side, laid at an angle)
+      const zIn = 0.88 + 0.31 + 0.14 + 0.08, zOut = half - 0.4
+      for (const side of [-1, 1]) for (let u = 2 + this.rnd() * 3; u < L - 2; u += 3.5 + this.rnd() * 4) {
+        if (this.rnd() < 0.3) continue
+        const th = (this.rnd() - 0.5) * 1.6, len = 0.9 + this.rnd() * 0.9
+        const ext = (len / 2) * Math.abs(Math.sin(th)) + 0.13 * Math.abs(Math.cos(th))
+        if (zOut - zIn < 2 * ext) continue
+        const o = side * (zIn + ext + this.rnd() * (zOut - zIn - 2 * ext))
+        const ax = across.clone().applyAxisAngle(deckUp, th), al = along.clone().applyAxisAngle(deckUp, th)
+        const c = a.clone().addScaledVector(along, u).addScaledVector(across, o).addScaledVector(deckUp, 0.003)
+        this.box(c, ax, deckUp, al, 0.13, 0.035, len / 2, deck(0.9 + 0.2 * this.rnd()))
+      }
     }
     // STRINGERS under the planks
     for (const o of [-half + 0.45, 0, half - 0.45]) {
@@ -269,6 +311,34 @@ export class Builder {
       this.log(e0.setY(e0.y + 0.82), e1.setY(e1.y + 0.82), 0.1, this.wood(0.9))
       const c0 = a.clone().addScaledVector(across, sd * (half - 0.14)).addScaledVector(along, -0.2), c1 = b.clone().addScaledVector(across, sd * (half - 0.14)).addScaledVector(along, 0.2)
       this.log(c0.setY(c0.y + 0.1), c1.setY(c1.y + 0.1), 0.12, this.wood(0.85))
+    }
+  }
+
+  /** The deck as it was before 2026-12-17 (?bridgedeck=old): planks across, ~0.26 m wide, a thin gap, each skewed a little. */
+  private oldDeck(a: GFX.Vector3, along: GFX.Vector3, across: GFX.Vector3, deckUp: GFX.Vector3, L: number, half: number, broken: boolean): void {
+    // PLANKS: across the bridge, ~0.26 m wide with a thin gap, each a little longer / shorter, skewed, its own tone
+    // (each plank's skew kept within 3 cm at its ends of the one before's: skewed apart they ran into each other's ends —
+    //  faces in one plane, docs/ZFIGHT.md)
+    // (a BROKEN bridge — the island's, isle.ts: a plank gone here and there — never two side by side: the deck's
+    //  whole to the wheels (Physics), the gaps the eye's —, one LOOSE and rolled on its stringers, some rotten dark)
+    const P = 0.29, n = Math.floor((L + 0.6) / P)
+    let was = 0, gone = false
+    for (let i = 0; i < n; i++) {
+      const t = -0.3 + (i + 0.5) * ((L + 0.6) / n)
+      const lim = 0.03 / (half + 0.11)
+      const skew = (was = was + Math.max(-lim, Math.min(lim, (this.rnd() - 0.5) * 0.05 - was)))
+      let ax = across.clone().applyAxisAngle(deckUp, skew), al = along.clone().applyAxisAngle(deckUp, skew), up = deckUp
+      const c = a.clone().addScaledVector(along, t).addScaledVector(across, (this.rnd() - 0.5) * 0.14)
+      c.addScaledVector(deckUp, -0.055 + (this.rnd() - 0.5) * 0.025)
+      let tone = this.wood()
+      if (broken) {
+        const r = this.rnd()
+        if (!gone && i > 8 && i < n - 8 && r < 0.07) { gone = true; continue }
+        gone = false
+        if (r > 0.9) { const roll = (this.rnd() - 0.5) * 0.07; ax = ax.clone().applyAxisAngle(al, roll); up = deckUp.clone().applyAxisAngle(al, roll); c.addScaledVector(deckUp, 0.025) }
+        if (r > 0.7 && r <= 0.9) tone = this.wood(0.55 + 0.2 * this.rnd())
+      }
+      this.box(c, ax, up, al, half + (this.rnd() - 0.5) * 0.22, 0.055, 0.125, tone)
     }
   }
 

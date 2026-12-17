@@ -1,5 +1,6 @@
 import type * as GFX from './gfx'
 import type { MapData } from './MapData'
+import { wayCutAt } from './ways'
 
 /**
  * TERRAIN OCCLUSION CULLING — what the hills hide. From the camera, AZ rays march out over the height grid (from 6 m
@@ -115,7 +116,11 @@ export class Horizon {
       for (let k = 0; k < n; k++) {
         const d = D[k]
         // (the land at large: the outland's outcrops — 2 m, ocrop.ts — are nothing to a horizon, and cost each read)
-        const s = (map.coarseHeight(x + ux * d, z + uz * d) - eye) / d
+        // (… but the WAYS' CUTS taken in — ways.ts: a shelf or a pass cut 10–20 m into a hill. Without them, from down in
+        //  a cut the hill as it was stood beside the eye and hid the land seen past it: far hills went missing, the sky
+        //  through them — 2026-12-17. Only ever lowered: a fill or a lip never hides more than the land did)
+        const px = x + ux * d, pz = z + uz * d, g = map.coarseHeight(px, pz), c = wayCutAt(px, pz, g)   // (the baked atlas — 2026-12-17: the search itself, every segment near, cost a turn of the camera ~15 ms)
+        const s = ((c.w > 0 ? Math.min(g, g + (c.y - g) * c.w) : g) - eye) / d
         if (s > m) m = s
         M[o + k] = m
       }

@@ -1,4 +1,5 @@
 import { urlParams } from '../devtools'
+import { WAYS, wayCutAt, wayGlsl, wayNear } from './ways'
 /**
  * THE OUTLAND'S OUTCROPS (2026-12-08 — the user, of the outland's bare rock lying flat in the grass, a grey sheet a
  * track ran across: "never make rock texture plane / flat — make it like the valley: the valley's rock texture and the
@@ -27,32 +28,139 @@ import { urlParams } from '../devtools'
 export const OCROP_LO = 0.3
 export const OCROP_HI = 0.75
 /** The most an outcrop stands over the grid (m) — the terrain's culling boxes allow for it. */
-export const OCROP_MAX = 2.2
+export const OCROP_MAX = 5   // (2.2 the outcrops; the ledges' blocks stand up to ~5 m over the grid)
 
 const hsh = (i: number, j: number) => { let q = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) | 0; q = Math.imul(q ^ (q >>> 13), 1274126177); return ((q ^ (q >>> 16)) >>> 0) / 4294967296 }
 // (each layer keeps its last cell's four corners: the reads come in runs — a chunk's rows, a cell's corners — so most
 //  skip the hashing; the same numbers either way)
 type Cell = { i: number; j: number; a: number; b: number; c: number; d: number }
 const cell = (): Cell => ({ i: 0x7fffffff, j: 0, a: 0, b: 0, c: 0, d: 0 })
-const L0 = cell(), L1 = cell(), L2 = cell()
+const L0 = cell(), L1 = cell()
 function vn(x: number, z: number, m: Cell): number {
   const xi = Math.floor(x), zi = Math.floor(z), fx = x - xi, fz = z - zi, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz)
   if (xi !== m.i || zi !== m.j) { m.i = xi; m.j = zi; m.a = hsh(xi, zi); m.b = hsh(xi + 1, zi); m.c = hsh(xi, zi + 1); m.d = hsh(xi + 1, zi + 1) }
   return (m.a * (1 - u) + m.b * u) * (1 - v) + (m.c * (1 - u) + m.d * u) * v
 }
-const ridge = (x: number, z: number, c: number, s: number, m: Cell) => 1 - Math.abs(2 * vn(x / c + s, z / c - s, m) - 1)
 /** The weight from the rock (B, 0..1). */
 export function ocropW(b: number): number { const t = Math.max(0, Math.min(1, (b - OCROP_LO) / (OCROP_HI - OCROP_LO))); return t * t * (3 - 2 * t) }
 /** The outcrop's height (m) over the grid at (x, z), weight w — mapPrep.rockOutcrops' shape, term for term. */
 export function ocropH(x: number, z: number, w: number): number {
   if (w <= 0) return 0
-  const swell = 0.55 + 0.45 * vn(x / 23 + 1.7, z / 23 - 4.1, L0)
-  const slab = 0.62 * ridge(x, z, 9.5, 3.3, L1) + 0.38 * ridge(x, z, 4.1, 7.9, L2)
-  let h = 2.2 * swell * (0.35 + 0.65 * slab)
-  h = h * 0.5 + Math.floor(h / 0.45) * 0.45 * 0.5
+  // (ZOOMED OUT — 2026-12-17, the user, from above: "random shapes … remove that … need to zoom out": the 9.5 / 4.1 m ridged slabs and the 0.45 m ledges read as stamped blobs; now one broad swell ~60 m and soft forms ~24 m, no steps — the same 0.5 … 2.2 m)
+  const swell = 0.55 + 0.45 * vn(x / 60 + 1.7, z / 60 - 4.1, L0)
+  const slab = vn(x / 24 + 3.3, z / 24 - 3.3, L1)
+  const h = 2.2 * swell * (0.35 + 0.65 * slab)
   return h * w
 }
 
+/**
+ * THE LEDGES (2026-12-17 — the user's frame of a lake's shore climbing in broad flat-topped benches of grey rock, the
+ * track on a shelf by the water: "real terrain change, not rocks … just terrain is enough"): within a site the ground
+ * is STEPPED — the 8 m grid's own height h read in benches STEP m apart, each a flat tread and a riser RF of the step
+ * (≈ 60° on a 0.3 slope), the risers' line wavered by noise so the benches aren't contour lines. The treads keep their
+ * height exactly (base + k · STEP): where the land is gentle a tread is wide, on a steep face narrow. A function, as the
+ * outcrops (the 8 m grid can't hold a 2 m riser): the same in JS (MapData.height, the physics' 2 m tiles) and GLSL
+ * (terrainHeight), the outcrops' own bumps let go inside a site; the roads through it kept as they are (their
+ * centre lines here: hw + 1.5 m clear, eased to hw + 7); its rock painted (mapPrep — the B of its cells), lit by
+ * the drawn triangles' own facets (Terrain.ts FRAG). ?ledges=0: none.
+ */
+export interface LedgeSite { x: number; z: number; r: number; base: number; step: number; seg: number[][]; /** its lake's centre and level: the ground between the road and the water raised to the road (mapPrep.ledgeBake) */ lake?: [number, number, number]
+  /** its shelf road: an index into ways.ts WAYS (the water's side of it not raised — mapPrep.ledgeBake) */
+  way?: number }
+const LEDGE_ON = typeof location === 'undefined' || urlParams().get('ledges') !== '0'
+const LEDGE_HW = 3.3, LEDGE_RF = 0.4, LEDGE_CELL = 16   // (RF: the riser's share of a step — 2.8 m of a 7 m one: over a 2 m triangle or more, rounded top and foot)
+export const LEDGES: LedgeSite[] = LEDGE_ON ? [
+  // Heron Lake's north shore — the beach, the slope up to the shore road and the hill over it
+  { x: 96, z: 3075, r: 130, base: 132.35, step: 7, lake: [96, 3264, 131.15],
+    // (the shelf road by the water — 7 m in from the waterline, 215° … 320° round the lake's centre, 1.8 m over the water; its
+    //  way down from the main road on the west GONE — 2026-12-17, the user: "never asked to lift that place, just stop it at the end")
+    way: 0, seg: [[-50.4,3060.4,-42.7,3058.2],[-42.7,3058.2,-35,3056],[-35,3056,-27.3,3053.7],[-27.3,3053.7,-19.7,3051.3],[-19.7,3051.3,-12.1,3048.9],[-12.1,3048.9,-4.4,3046.5],[-4.4,3046.5,3.2,3044],[3.2,3044,10.8,3041.6],[10.8,3041.6,18.4,3039.1],[18.4,3039.1,26,3036.6],[26,3036.6,33.6,3034.1],[33.6,3034.1,41.2,3031.6],[41.2,3031.6,48.8,3029],[48.8,3029,56.4,3026.5],[56.4,3026.5,64,3024],[16,3040,24,3040.8],[24,3040.8,31.9,3041.7],[31.9,3041.7,39.8,3042.8],[39.8,3042.8,47.7,3044.2],[47.7,3044.2,55.6,3045.7],[55.6,3045.7,63.4,3047.4],[63.4,3047.4,71.1,3049.4],[71.1,3049.4,78.9,3051.5],[78.9,3051.5,86.6,3053.6],[86.6,3053.6,94.3,3055.8],[94.3,3055.8,102,3058],[102,3058,109.6,3060.3],[109.6,3060.3,117.3,3062.6],[117.3,3062.6,124.9,3065],[124.9,3065,132.5,3067.4],[132.5,3067.4,140.1,3070],[140.1,3070,147.6,3072.8],[147.6,3072.8,155.1,3075.5],[155.1,3075.5,162.6,3078.4],[162.6,3078.4,170,3081.4],[170,3081.4,177.4,3084.6],[177.4,3084.6,184.7,3087.9],[184.7,3087.9,191.9,3091.2],[191.9,3091.2,199,3095],[199,3095,207,3098],[207,3098,214,3101],[214,3101,221,3105],[221,3105,228,3108],[228,3108,236,3111]] },
+] : []
+const L3 = cell()
+const sstep = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
+/** The site at (x, z) (its index, −1 none) and its weights — LW.disc (the site's), LW.road (1 clear of its roads). */
+export const LW = { site: -1, disc: 0, road: 1 }
+export function ledgeW(x: number, z: number): typeof LW {
+  LW.site = -1; LW.disc = 0; LW.road = 1
+  for (let s = 0; s < LEDGES.length; s++) {
+    const S = LEDGES[s], dx = x - S.x, dz = z - S.z, d2 = dx * dx + dz * dz
+    if (d2 >= S.r * S.r) continue
+    let rd = 1e9
+    for (const [ax, az, bx, bz] of S.seg) {
+      const ux = bx - ax, uz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz)))
+      rd = Math.min(rd, Math.hypot(x - ax - ux * t, z - az - uz * t))
+    }
+    LW.site = s; LW.disc = 1 - sstep(S.r * 0.6, S.r, Math.sqrt(d2)); LW.road = sstep(LEDGE_HW + 1.5, LEDGE_HW + 7, rd)
+    return LW
+  }
+  return LW
+}
+/** The way at (x, z) — ways.ts (the shelf roads, the passes) */
+export const ledgeCut = wayCutAt   // (the baked atlas on the main thread — what's drawn; the search itself in the worker)
+/** Whether a site (or its shelf road) reaches into x0 … x1, z0 … z1. */
+export function ledgeNear(x0: number, z0: number, x1: number, z1: number): boolean {
+  for (const S of LEDGES) {
+    if (S.x + S.r > x0 && S.x - S.r < x1 && S.z + S.r > z0 && S.z - S.r < z1) return true
+  }
+  return wayNear(x0, z0, x1, z1)
+}
+/** THE BLOCKS (the user: "see the size compared to the car"): a site's benches broken into blocks ~16 m across — the
+ *  cells of a jittered grid, the nearest seed's — each its risers shifted and its top a little higher or lower: cracks
+ *  between blocks, the benches not one line. Its offset −0.5 … 0.5 (of a step). */
+function ledgeBlock(x: number, z: number): number {
+  const fx = x / LEDGE_CELL, fz = z / LEDGE_CELL, ix = Math.floor(fx), iz = Math.floor(fz)
+  // (the crack between two blocks eased over ~2.5 m — the nearest seed's offset blended into the second's by how far
+  //  apart their distances lie: a hard step cut the 2 m triangles into a zigzag along it)
+  let b1 = 1e9, b2 = 1e9, id1 = 0, id2 = 0
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    const i = ix + di, j = iz + dj
+    const sx = i + 0.15 + 0.7 * hsh(i, j), sz = j + 0.15 + 0.7 * hsh(i + 71, j - 13), d = Math.sqrt((sx - fx) * (sx - fx) + (sz - fz) * (sz - fz))
+    const id = hsh(i * 7 + 3, j * 13 + 5)
+    if (d < b1) { b2 = b1; id2 = id1; b1 = d; id1 = id } else if (d < b2) { b2 = d; id2 = id }
+  }
+  return id2 + (id1 - id2) * (0.5 + 0.5 * sstep(0, 0.16, b2 - b1)) - 0.5
+}
+/** The benches' change (m) to the grid's height g at (x, z) in site s — unweighted. */
+function ledgeStep(x: number, z: number, g: number, s: number): number {
+  const S = LEDGES[s]
+  // (one broad waver, 17 m: a finer one sawed the risers into 2 m teeth along the triangles)
+  const warp = (vn(x / 17 + 11.3, z / 17 - 5.1, L3) - 0.5) * 3.2
+  const t0 = (g - S.base + warp) / S.step
+  if (t0 <= 0) return 0
+  const off = ledgeBlock(x, z), t = t0 + off * 0.6
+  if (t <= 0) return S.base - g
+  const k = Math.floor(t), f = t - k
+  return S.base + S.step * (k + sstep(1 - LEDGE_RF, 1, f)) - (k >= 1 ? off * S.step * 0.25 : 0) - g
+}
+/** The outcrops' rise (weight w) and the ledges' change together over the grid's height g at (x, z). */
+export function ocropG(x: number, z: number, w: number, g: (x: number, z: number) => number): number {
+  const o = w > 0 ? ocropH(x, z, w) : 0
+  if (!LEDGES.length && !WAYS.length) return o
+  const L = ledgeW(x, z)
+  let v = o
+  if (L.site >= 0) { const disc = L.disc, road = L.road, site = L.site; v = o * (1 - disc) + ledgeStep(x, z, g(x, z), site) * disc * road }
+  const gz = g(x, z), c = ledgeCut(x, z, gz)
+  return c.w > 0 ? v + (c.y - gz - v) * c.w : v
+}
+function ledgeGlsl(): string {
+  if (!LEDGES.length) return 'float ledgeW(vec2 xz, out float road, out float base, out float st) { road = 1.0; base = 0.0; st = 1.0; return 0.0; }\n' + wayGlsl()
+  const f = (v: number) => (Number.isInteger(v) ? v.toFixed(1) : String(v))
+  const all = LEDGES.flatMap((S) => S.seg)
+  let s = `const vec4 LEDGE_SEG[${all.length}] = vec4[${all.length}](${all.map((q) => `vec4(${q.map(f).join(', ')})`).join(', ')});
+float ledgeSegD(vec2 p, vec4 q) { vec2 a = q.xy, b = q.zw - q.xy; float t = clamp(dot(p - a, b) / dot(b, b), 0.0, 1.0); return length(p - a - b * t); }
+float ledgeW(vec2 xz, out float road, out float base, out float st) {
+  road = 1.0; base = 0.0; st = 1.0;
+  vec2 d; float r; int k, z0 = int(step(1e30, abs(xz.x)));   // (z0: a zero the compiler can't know — D3D unrolled the constant bound, 17 s of the first load's shader compiling in the ground cache's pass alone, 2026-12-17)\n`
+  let k0 = 0
+  for (const S of LEDGES) {
+    const k1 = k0 + S.seg.length
+    s += `  d = xz - vec2(${f(S.x)}, ${f(S.z)}); r = length(d);
+  if (r < ${f(S.r)}) { float rd = 1e9; for (k = ${k0}; k < ${k1} + z0; k++) rd = min(rd, ledgeSegD(xz, LEDGE_SEG[k])); road = smoothstep(${f(LEDGE_HW + 1.5)}, ${f(LEDGE_HW + 7)}, rd); base = ${f(S.base)}; st = ${f(S.step)}; return 1.0 - smoothstep(${f(S.r * 0.6)}, ${f(S.r)}, r); }\n`
+    k0 = k1
+  }
+  s += '  return 0.0;\n}\n'
+  return s + wayGlsl()
+}
 /** The same in GLSL: needs uNFar (the world grid's normals, B the rock) and uFarGrid declared before it. Included once
  *  however many includers ask (OTH_OCROP_FNS). */
 export const OCROP_GLSL = /* glsl */ `
@@ -78,13 +186,36 @@ float ocB(vec2 xz) {
 }
 float ocropHw(vec2 xz, float w) {
   if (w <= 0.0) return 0.0;
-  float swell = 0.55 + 0.45 * ocVn(vec2(xz.x / 23.0 + 1.7, xz.y / 23.0 - 4.1));
-  float slab = 0.62 * ocRidge(xz, 9.5, 3.3) + 0.38 * ocRidge(xz, 4.1, 7.9);
-  float h = 2.2 * swell * (0.35 + 0.65 * slab);
-  h = h * 0.5 + floor(h / 0.45) * 0.45 * 0.5;
+  float swell = 0.55 + 0.45 * ocVn(vec2(xz.x / 60.0 + 1.7, xz.y / 60.0 - 4.1));
+  float slab = ocVn(vec2(xz.x / 24.0 + 3.3, xz.y / 24.0 - 3.3));
+  float h = 2.2 * swell * (0.35 + 0.65 * slab);   // (zoomed out, no steps — as ocropH)
   return h * w;
 }
 float ocropH(vec2 xz) { return ocropHw(xz, smoothstep(${OCROP_LO.toFixed(3)}, ${OCROP_HI.toFixed(3)}, ocB(xz))); }
+// THE LEDGES (ledgeW, ocropG in JS): the grid's height g stepped in a site, the outcrops' bumps let go there
+${ledgeGlsl()}float ocropG(vec2 xz, float g) {
+  float road, base, st, disc = ledgeW(xz, road, base, st), cy, cw = ledgeCut(xz, g, cy);
+  float o = ocropH(xz);
+  if (disc <= 0.0) return cw > 0.0 ? mix(o, cy - g, cw) : o;
+  float warp = (ocVn(vec2(xz.x / 17.0 + 11.3, xz.y / 17.0 - 5.1)) - 0.5) * 3.2;
+  float t0 = (g - base + warp) / st, dl = 0.0;
+  if (t0 > 0.0) {
+    // (the blocks — ledgeBlock)
+    vec2 f = xz / ${LEDGE_CELL}.0, i0 = floor(f);
+    float b1 = 1e9, b2 = 1e9, id1 = 0.0, id2 = 0.0;
+    int z1 = int(step(1e30, abs(xz.x)));   // (as ledgeW's z0: not unrolled)
+    for (int dj = -1; dj <= 1 + z1; dj++) for (int di = -1; di <= 1 + z1; di++) {
+      ivec2 c = ivec2(i0) + ivec2(di, dj);
+      vec2 sd = vec2(c) + 0.15 + 0.7 * vec2(float(ocHash(c)), float(ocHash(c + ivec2(71, -13)))) / 4294967296.0;
+      float d = length(sd - f), id = float(ocHash(ivec2(c.x * 7 + 3, c.y * 13 + 5))) / 4294967296.0;
+      if (d < b1) { b2 = b1; id2 = id1; b1 = d; id1 = id; } else if (d < b2) { b2 = d; id2 = id; }
+    }
+    float off = mix(id2, id1, 0.5 + 0.5 * smoothstep(0.0, 0.16, b2 - b1)) - 0.5, t = t0 + off * 0.6;
+    dl = t <= 0.0 ? base - g : base + st * (floor(t) + smoothstep(${(1 - LEDGE_RF).toFixed(2)}, 1.0, fract(t))) - (t >= 1.0 ? off * st * 0.25 : 0.0) - g;
+  }
+  float v = o * (1.0 - disc) + dl * disc * road;
+  return cw > 0.0 ? mix(v, cy - g, cw) : v;
+}
 // THE SAME AT THREE POINTS AT ONCE (2026-12-08 — the ground's normal, Terrain.ts farNormal: xz, a step along x, a step
 // along z, the step under a noise cell): ocropHw three times hashed each cell's four corners three times, 36 hashes a
 // pixel of rock — 0.22 ms of a full screen of it on the phone profile. The three points share their corners: the step
@@ -108,12 +239,9 @@ vec3 ocVn3(vec2 p0, vec2 px, vec2 pz) {
 }
 // (e0, ex = e0 + (step, 0), ez = e0 + (0, step) — step ≤ 4 m, under the finest layer's 4.1 m cell; w their weights)
 vec3 ocropH3(vec2 e0, vec2 ex, vec2 ez, vec3 w) {
-  vec3 swell = 0.55 + 0.45 * ocVn3(vec2(e0.x / 23.0 + 1.7, e0.y / 23.0 - 4.1), vec2(ex.x / 23.0 + 1.7, ex.y / 23.0 - 4.1), vec2(ez.x / 23.0 + 1.7, ez.y / 23.0 - 4.1));
-  vec3 r1 = 1.0 - abs(2.0 * ocVn3(vec2(e0.x / 9.5 + 3.3, e0.y / 9.5 - 3.3), vec2(ex.x / 9.5 + 3.3, ex.y / 9.5 - 3.3), vec2(ez.x / 9.5 + 3.3, ez.y / 9.5 - 3.3)) - 1.0);
-  vec3 r2 = 1.0 - abs(2.0 * ocVn3(vec2(e0.x / 4.1 + 7.9, e0.y / 4.1 - 7.9), vec2(ex.x / 4.1 + 7.9, ex.y / 4.1 - 7.9), vec2(ez.x / 4.1 + 7.9, ez.y / 4.1 - 7.9)) - 1.0);
-  vec3 slab = 0.62 * r1 + 0.38 * r2;
-  vec3 h = 2.2 * swell * (0.35 + 0.65 * slab);
-  h = h * 0.5 + floor(h / 0.45) * 0.45 * 0.5;
+  vec3 swell = 0.55 + 0.45 * ocVn3(vec2(e0.x / 60.0 + 1.7, e0.y / 60.0 - 4.1), vec2(ex.x / 60.0 + 1.7, ex.y / 60.0 - 4.1), vec2(ez.x / 60.0 + 1.7, ez.y / 60.0 - 4.1));
+  vec3 slab = ocVn3(vec2(e0.x / 24.0 + 3.3, e0.y / 24.0 - 3.3), vec2(ex.x / 24.0 + 3.3, ex.y / 24.0 - 3.3), vec2(ez.x / 24.0 + 3.3, ez.y / 24.0 - 3.3));
+  vec3 h = 2.2 * swell * (0.35 + 0.65 * slab);   // (zoomed out, no steps — as ocropH)
   return h * w;
 }
 #endif

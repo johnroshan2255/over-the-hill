@@ -9,6 +9,7 @@ import type { Tier } from './quality'
 import { gameParams } from '../settings'
 import { cellSeed, type Rocks } from './Rocks'
 import { grovesOf } from './Groves'
+import { MARSH_POLY, marshK } from './lakeland'
 import { LEAF_GLSL } from './leafTexture'
 import { PLANT_VALUE_GLSL } from './paint'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
@@ -314,7 +315,7 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
       const p = 0.05 + 0.18 * green + 0.3 * edge + 0.12 * Math.min(1, mk[2] / 0.6) - 0.15 * Math.max(0, mk[3] - 0.6)
         + (rd > 11 && rd < 34 ? 0.45 : 0) + (td > hw + 1.5 && td < 12 ? 0.3 : 0) + (sd > 12 && sd < 150 ? 0.25 : 0)
       if (rnd() > p) continue
-      if (map.trailDist(x, z) < hw + 1.2) continue
+      if (map.trailDist(x, z) < hw + 1.2 || map.roadEdge(x, z) < 1.2) continue
       const gi = Math.round((x - g.origin) / g.step), gj = Math.round((z - g.origin) / g.step)
       if (fp[gj * g.n + gi] > 60) continue
       const size = 0.7 + 1.4 * Math.pow(rnd(), 1.6)
@@ -412,6 +413,25 @@ export function* placeBushes(map: MapData, rocks: Rocks, out: number[], part: 'a
       const x = gx + rnd() * GO, z = gz + rnd() * GO, y = stand(x, z)
       if (y === null || rnd() < (y - 380) / 220) continue
       bush(x, z, y)
+    }
+    // GREYWATER MARSH (2026-12-17 — the user: "i dont see grass and bushes there"): bushes on the land between its pools,
+    // alone and in twos and threes, ~one a 20 m cell — never in the water, on a road or on the sea's shore; each cell its
+    // own seed (a tile's: those whose cell is in it)
+    {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+      for (const [px, pz] of MARSH_POLY) { x0 = Math.min(x0, px); x1 = Math.max(x1, px); z0 = Math.min(z0, pz); z1 = Math.max(z1, pz) }
+      const GM = 20
+      for (let gz = Math.floor(z0 / GM) * GM; gz < z1; gz += GM, yield) for (let gx = Math.floor(x0 / GM) * GM; gx < x1; gx += GM) {
+        if (!inR(gx, gz)) continue
+        s = cellSeed(Math.round(gx), Math.round(gz), 64)
+        if (rnd() > 0.55) continue
+        const n = 1 + Math.floor(rnd() * rnd() * 3), cx = gx + rnd() * GM, cz = gz + rnd() * GM
+        for (let k = 0; k < n; k++) {
+          const x = cx + (rnd() - 0.5) * 4 * k, z = cz + (rnd() - 0.5) * 4 * k
+          if (marshK(x, z) < 0.3 || map.wetLevel(x, z, -0.05) !== null || map.seaLevel(x, z, -0.5) !== null || map.roadEdge(x, z) < 1.4) continue
+          bush(x, z, map.height(x, z))
+        }
+      }
     }
     // (the PARKLAND's groves — Trees.ts parklandOf: a ring of bushes about their feet, a few out on the meadow)
     let groves = 0

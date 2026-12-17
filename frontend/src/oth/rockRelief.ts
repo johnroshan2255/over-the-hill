@@ -12,10 +12,15 @@ import { urlParams } from '../devtools'
  * rock and scree (Terrain.ts) and the boulders (Rocks.ts); needs ATMOS_GLSL (uNoise) before it.
  */
 /** `?relieffine=0` (the A/B): the fine creases' read on every relief pixel, as before 2026-11-16. */
+/** SMOOTH ROCK (2026-12-16 — the user's Over the Hill videos: "make rocks smooth"): no crumpled relief on rock — the
+ *  ground's rock and scree, the boulders — only soft broad tone; the roads' soil relief stays (dirtRelief). Cheaper: up
+ *  to 18 reads a rock pixel gone on HIGH / ULTRA. `?rocksmooth=0`: the crumpled relief as before (the A/B). */
+export const ROCK_SMOOTH = typeof location === 'undefined' || urlParams().get('rocksmooth') !== '0'
+export const ROCK_SMOOTH_GLSL = ROCK_SMOOTH ? '#ifndef OTH_ROCK_SMOOTH\n#define OTH_ROCK_SMOOTH\n#endif\n' : ''
 const FINE_ALWAYS = typeof location !== 'undefined' && urlParams().get('relieffine') === '0'
 
 export const ROCK_RELIEF_GLSL = /* glsl */ `
-${FINE_ALWAYS ? '#define RELIEF_FINE_ALWAYS' : ''}
+${ROCK_SMOOTH_GLSL}${FINE_ALWAYS ? '#define RELIEF_FINE_ALWAYS' : ''}
 #ifdef OTH_ROCK_RELIEF
 // how much of the relief shows on a pixel px metres across: 1 near … 0 once its creases shrink under a pixel (~0.2 →
 // ~0.9 m). The rock's PAINTED colour breakup (paint.ts, Rocks.ts) — the fake relief from before — fades in only as
@@ -81,4 +86,44 @@ vec3 rockRelief(vec3 p, vec3 N, float k, vec3 dpx, vec3 dpy, out float cav) {
   return normalize(abs(det) * N - grad);
 }
 #endif
+// THE ROCK'S NEAR STIPPLE (2026-12-17 — the user's close-up of their rock: "dot doty", fine light and dark flecks over
+// the stone; the Worley grain before it read as a honeycomb): small round DOTS 2–4 cm — raised light flecks where the
+// paint's fine fbm (G) is high, small dark pits where it's low, the stone smooth between —, in the light (a bump, its
+// slope by two neighbour reads) and in the colour (gRockFleck, × the albedo by the caller). NEVER STRETCHED (the user's
+// rule): read on all three planes, blended by the normal (sharpened), a plane that counts for little skipped. Only the
+// rock right by you; the mips soften it with distance.
+float gRockFleck = 1.0;
+// (SAND, not dots — the user's next frame: "it should be like sand, small small rises": only RISES out of the stone, many
+//  and small, in the light alone — no light / dark flecks in the colour)
+// (GRAVEL — the user's picture: packed angular little stones, each a lit bump, dark cracks between: the paint's Worley
+//  cells (A, ~0 in a cell's middle … its edge) raised into a STONE each, its height broken by the fbm (G) so no two are
+//  alike and no honeycomb)
+// (POPCORN — the user's frame of their rock: a dense stucco of small ROUND BUMPS packed all over, one size, each lit
+//  on one side; no cracks, no dents, no big shapes: a dome on every Worley cell (A: 0 at its middle), heights a little
+//  varied by the fbm (G))
+// (LEDGES — the user's sharp frame of their rock: small irregular chips and plateaus, crisp edges, each a hard shadow
+//  on one side and lit on the other, in the light alone: the fbm (G) TERRACED — flat steps, a sharp rise between)
+float rockDot(vec4 h) { float t = (h.g * 0.6 + (1.0 - h.a) * 0.4) * 3.0; return floor(t) + smoothstep(0.5, 0.95, fract(t)); }
+// (explicit mips: the reads sit in branches, where the GPU's own derivatives are undefined — a blurred mip, nothing seen)
+float rockGrainH(vec2 uv, float lod, out vec2 g) {
+  float e = exp2(lod) / 256.0;   // (a step of the mip read: the slope true at any distance)
+  float f0 = rockDot(textureLod(uNoise, uv, lod)), fu = rockDot(textureLod(uNoise, uv + vec2(e, 0.0), lod)), fv = rockDot(textureLod(uNoise, uv + vec2(0.0, e), lod));
+  g = vec2(fu - f0, fv - f0) * (0.004 / (e * 0.6));   // (steps 4 mm high on a 0.6 m tile)
+  return f0;
+}
+vec3 rockGrain(vec3 p, vec3 N, float dist) {
+  gRockFleck = 1.0;
+  float k = 1.0 - smoothstep(6.0, 12.0, dist);   // (the user: "near means real near" — only the rock right by you)
+  if (k <= 0.0) return N;
+  vec3 w = pow(abs(N), vec3(4.0)); w /= w.x + w.y + w.z;
+  vec3 q = p * (1.0 / 0.6), G = vec3(0.0);   // (chips ~3–8 cm)
+  vec2 g;
+  float f = 0.0, lod = max(log2(dist * 0.64), 0.0);   // (a pixel ≈ dist × 1.5 mm at 1080p; a texel 2.3 mm)
+  if (w.x > 0.04) { f += w.x * rockGrainH(q.zy, lod, g); G += w.x * vec3(0.0, g.y, g.x); }
+  if (w.y > 0.04) { f += w.y * rockGrainH(q.xz, lod, g); G += w.y * vec3(g.x, 0.0, g.y); }
+  if (w.z > 0.04) { f += w.z * rockGrainH(q.xy, lod, g); G += w.z * vec3(g.x, g.y, 0.0); }
+  G *= k;
+  gRockFleck = 1.0;   // (the light alone)
+  return normalize(N - (G - N * dot(N, G)));
+}
 `

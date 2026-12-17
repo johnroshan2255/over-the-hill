@@ -430,7 +430,7 @@ export class Tutorial {
       { task: { text: 'Survey the land', say: 'Watch the fog lift', done: () => H.unlocked() } },
       { hank: 'There she goes — the fog\'s off. That\'s your land now.', card: regions },
       { task: { text: 'Climb down', keys: T ? [] : ['F'], say: T ? 'Tap the button' : 'F — climb down', spot: '.oth-door', done: () => H.climb() === 0 } },
-      { task: { text: 'Open the map', keys: T ? [] : ['Tab'], say: T ? 'Tap the minimap' : 'Tab — the map', spot: '.oth-radar', spotPc: '.oth-radar', dim: true, done: () => H.mapOpen() } },
+      { task: { text: 'Open the map', keys: T ? [] : ['M'], say: T ? 'Tap the minimap' : 'M — the map', spot: '.oth-radar', spotPc: '.oth-radar', dim: true, done: () => H.mapOpen() } },
       { task: { text: 'Teleport', sub: T ? `Tap ${tw.name}'s amber tower — TELEPORT` : `Click ${tw.name}'s amber tower — TELEPORT`, say: T ? 'Tap the amber tower → TELEPORT' : 'Click the amber tower → TELEPORT', start: () => { this.mark = H.teleports() }, done: () => H.teleports() > this.mark, nudge: [30, T ? `Tap the amber tower on the map — ${tw.name} — then TELEPORT. Pinch to zoom in.` : `Click the amber tower on the map — ${tw.name} — then TELEPORT. The wheel zooms in.`] } },
       { hank: "That's the job, ranger. Climb every tower, find every place — the whole country's out there. I'm on the wheel if you need me.", end: true },
     ]

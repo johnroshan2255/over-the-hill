@@ -1,6 +1,7 @@
 import * as GFX from './gfx'
 import { ATMOS_GLSL, type Atmosphere } from './Atmosphere'
 import type { MapData } from './MapData'
+import { marshK } from './lakeland'
 import type { Tier } from './quality'
 import type { Vehicle } from './Vehicle'
 
@@ -107,7 +108,8 @@ export class TyreTracks {
     const onGround = contact && c.y < ground + 0.35 && this.map.bridgeAt(c.x, c.z) === null && this.map.waterAt(c.x, c.z) === null
     const mud = this.map.mudAt(c.x, c.z), track = Math.max(0, Math.min(1, (hw + 0.3 - this.map.trailDist(c.x, c.z)) / 0.8))
     // (the desert's LOOSE SAND — its mask's G, not on the rock: deep ruts, darker, lasting longer)
-    const sand = 0
+    // (… and GREYWATER MARSH's soft mud — lakeland.ts marshK: the same deep ruts, the tyres ~5 cm in it)
+    const sand = marshK(c.x, c.z) > 0.3 ? 1 : 0
     const dark = onGround ? Math.max(mud * 0.6, track * 0.32, sand * 0.44) : 0
     const prev = this.last[k]
     if (dark < 0.05) { this.last[k] = null; return false }

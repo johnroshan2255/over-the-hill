@@ -1,5 +1,6 @@
 import { grovesOf } from './Groves'
 import { isleOf, isleTrees } from './isle'
+import { roadPlaces, ROAD_PLACES_ON } from './narrows'
 import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 import type { Horizon } from './Horizon'
@@ -7,6 +8,7 @@ import { ATMOS_GLSL, FRAG_OUT, LOOK, LOOK_REACH, type Atmosphere } from './Atmos
 import { type MapData, ROCK_BARE } from './MapData'
 import type { Tier } from './quality'
 import { gameParams } from '../settings'
+import { marshK } from './lakeland'
 import { cellSeed, type Rocks } from './Rocks'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { createFrondTexture, createLeafTexture, FROND_GLSL, LEAF_GLSL } from './leafTexture'
@@ -74,6 +76,8 @@ export class Trees {
   /** ?treemid=geo: the conifers' mid LOD mesh (A/B) — else their impostors start at the near ring. */
   private readonly midGeo = gameParams().get('treemid') === 'geo'
   private readonly rankFade = gameParams().get('rankfade') !== '0'
+  /** ?rankcut=0: every far tile's trees walked one by one, as before (the A/B of tile()'s order by rank) */
+  private readonly rankCut = gameParams().get('rankcut') !== '0'
   /** THE LOD DISSOLVE's bookkeeping (?lodfade=0: swapped whole, as before): each tree within the near and mid rings at
    *  the last pick, by its number — the LOD it had; the trees mid-dissolve — the LOD they leave and when they began. */
   private readonly lodFade = gameParams().get('lodfade') !== '0'
@@ -198,13 +202,20 @@ export class Trees {
 
   /** (the trees from `count` to n into their 64 m tiles) */
   private tile(n: number): void {
+    const dirty = new Set<number[]>()
     for (let i = this.count; i < n; i++) {
       const o = i * TREE_STRIDE, k = this.key(Math.floor(this.data[o] / TILE), Math.floor(this.data[o + 2] / TILE))
       let l = this.tiles.get(k)
       if (!l) this.tiles.set(k, (l = []))
       l.push(i)
+      dirty.add(l)
       this.tileMaxH.set(k, Math.max(this.tileMaxH.get(k) ?? 0, this.data[o + 1] + this.data[o + 3]))
     }
+    // each tile's list BY RANK (2026-12-17 — the user: "reduce tree cost"): past treeFar the rank cull keeps only the
+    // trees whose rank is under the share, so update() stops at the first one over its tile's best share — the far
+    // tiles' trees, most of the ~485 000, no longer walked one by one at each repick. Nothing drawn changes.
+    const d = this.data
+    for (const l of dirty) l.sort((a, b) => d[a * TREE_STRIDE + 7] - d[b * TREE_STRIDE + 7])
     this.count = n
   }
   /** MORE TREES after the rest (World.outlandJob: the outland's woods, placed once the game has begun): numbered after
@@ -490,7 +501,10 @@ export class Trees {
       this.box.max.set(x0 + TILE + 6, (this.tileMaxH.get(k) ?? 0) + 2, z0 + TILE + 6)
       if (!this.frustum.intersectsBox(this.box)) continue
       if (this.horizon?.hidden(x0 - 6, z0 - 6, x0 + TILE + 6, z0 + TILE + 6, this.box.max.y)) { this.occluded++; continue } // (behind a hill)
+      // (a tile wholly past treeFar: its list is by rank, and no tree in it ranks past its nearest point's share — tile())
+      const dmin = Math.sqrt(nx * nx + nz * nz), cut = !lens && dmin > R[2] && this.rankCut ? Math.pow(R[2] / dmin, 0.85) : 2
       for (const t of list) {
+        if (d[t * TREE_STRIDE + 7] > cut) break
         if (this.gone.has(t)) continue
         const o = t * TREE_STRIDE
         const dx = d[o] - cx, dz = d[o + 2] - cz, away = Math.sqrt(dx * dx + dz * dz), dist = lens ? Math.sqrt(E.d2(d[o], d[o + 2])) : away
@@ -664,6 +678,16 @@ function impostorQuad(): GFX.BufferGeometry {
 // (PERF, 2026-11-13: only while the sun is under ~38° — by day the rim is a trace and every leaf's fragment paid for
 //  it; a branch on a uniform. `?trim=0`: never — the A/B.)
 const TRIM = gameParams().get('trim') !== '0'
+/** THEIR TREES' COLOUR (2026-12-17 — the user's OTH frames side by side, "what is the difference?"): their spruce a deep
+ *  BLUE-GREEN (12 66 42 lit, 2 32 24 in its shade), ours an olive grey-green (58 68 46 lit, 59 69 48 shaded — no
+ *  difference); their larch a saturated gold (164 115 3). The red out of the green, the gold deeper, and the crown's
+ *  sun side against its shaded side as theirs (`TREE_LIT`: a few instructions, no fetch). `?tcol=old`: as it was. */
+/** `?grasstrees=0`: no grass-coloured spruces (the A/B). */
+const GRASS_TREES = gameParams().get('grasstrees') !== '0'
+const TCOL = gameParams().get('tcol') !== 'old'
+const TREE_LIT = (c: string, N: string) => !TCOL ? '' : /* glsl */ `
+  { float nl = dot(${N}, uSunDir);
+    ${c} *= mix(1.0, mix(0.8, 1.1, smoothstep(-0.2, 0.8, nl)) * mix(0.9, 1.0, vSun), (1.0 - uNight) * smoothstep(0.0, 0.12, uSunDir.y)); }`
 /** `?tbirch=0`: the tracks' and roads' spruce stay spruce (the look's birches among them — the A/B). */
 const TBIRCH = gameParams().get('tbirch') !== '0'
 const RIM = (c: string, ao: string) => !TRIM ? '' : /* glsl */ `if (uSunDir.y < 0.62 && uNight < 0.99) {
@@ -671,6 +695,11 @@ const RIM = (c: string, ao: string) => !TRIM ? '' : /* glsl */ `if (uSunDir.y < 
     ${c} += albedo * uSunColor * (rimK * rimK * smoothstep(-0.25, 0.55, dot(N, uSunDir)) * mix(0.7, 0.0, smoothstep(0.15, 0.62, uSunDir.y)) * (1.0 - uNight)) * ${ao} * vSun;
   }`
 /** The species' colours (spruce, larch, snag trunk), a little different per tree (j = −0.5…0.5). */
+const GRASS_TREE_GLSL = /* glsl */ `
+vec3 grassTree(float species, float seed) {
+  return species < 0.5 && fract(seed * 3.17 + 0.41) < 0.3 ? vec3(9.0, 1.03, 0.78) : vec3(1.0);   // (× the spruce mid green: the meadow GROUND on the screen, 95 100 47 — the user: "make it ground colour")
+}
+`
 const SPECIES_GLSL = /* glsl */ `
 ${PLANT_VALUE_GLSL}
 // a LEAF MASS's surface: small round leaves (the paint texture's cell channel, in the tree's own space: every tree of a
@@ -687,8 +716,8 @@ vec3 leafMass(vec3 albedo, vec3 p, vec3 n) {
 // colour, dark by the trunk, lighter out to its spiky end, the end a touch yellower in the sun (a larch's paler gold)
 // (tint 0…1 per plate: each its own shade — the references' layered plates catch the light differently)
 vec3 frondTone(vec3 albedo, vec4 ft, float s, float tint, float species) {
-  albedo *= (0.4 + 0.8 * ft.r) * (0.55 + 0.45 * ft.g) * (0.82 + 0.36 * tint);
-  return albedo * mix(vec3(1.0), species < 0.5 ? vec3(1.15, 1.12, 0.92) : vec3(1.1, 1.06, 0.95), smoothstep(0.5, 1.0, s));
+  albedo *= (0.4 + 0.8 * ft.r) * (0.55 + 0.45 * ft.g) * ${TCOL ? '(0.5 + 0.75 * tint)' : '(0.82 + 0.36 * tint)'};
+  return albedo * mix(vec3(1.0), species < 0.5 ? vec3(1.15, 1.12, 0.92) : vec3(1.1, 1.06, 0.95), smoothstep(0.5, 1.0, s) * ${TCOL ? '0.0' : '1.0'});
 }
 // a leaf CARD's tint (0…1 per card): a little lighter / darker, one card in eight of a birch still yellow-green
 vec3 leafTone(vec3 albedo, float tint, float species) {
@@ -728,6 +757,14 @@ vec3 oakShape(vec3 p, float fol, vec3 cc) {
   return vec3(cc.x * 1.5, 0.27 + (cc.y - 0.3) * 0.86, cc.z * 1.5) + (p - cc) * 1.22;
 }
 float aoFloor(float species) { return species > 2.5 ? 0.4 : species > 0.5 ? 0.36 : 0.22; }
+// (the spruce, TCOL — the user, 2026-12-17: "make the gradient stronger like theirs"): the same green by the trunk, the
+// branch BRIGHT out at its tip
+float aoRamp(float species, float ao) { return species < 0.5 ? mix(0.22, 1.75, pow(ao, 1.35)) : mix(aoFloor(species), 1.15, ao); }
+// GRASS-COLOURED TREES (2026-12-17 — the user: "make some trees have grass colour"; their golden trees match their golden
+// fields): three spruces in ten, by the tree's own seed, their needles the meadow's green (paint.ts GREEN, the user's
+// #59804A field) — a multiplier on the spruce's mid green, so the near tree and its impostor (its tint) agree
+${GRASS_TREE_GLSL}
+const float LARCH_K = 1.2;   // (2026-12-17 — the user: the golden larch's own colour, "just a bit lighter")
 vec3 treeAlbedo(float species, float fol, float j) {
   if (fol < 0.5) {
     if (species > 5.5) return vec3(0.17, 0.11, 0.07);         // the oak: a warm dark brown
@@ -738,13 +775,13 @@ vec3 treeAlbedo(float species, float fol, float j) {
   //  still green)
   //  (× PLANT_VALUE, paint.ts: the leaves and needles a touch darker; the bark above keeps its own)
   // (2026-11-07, the user: "a darker green to the trees, not the grass" — the spruce ~28 % deeper, the same hue)
-  if (species < 0.5) return mix(vec3(0.022, 0.062, 0.03), vec3(0.078, 0.215, 0.088), 0.5 + j * 0.35) * PLANT_VALUE;
+  if (species < 0.5) return ${TCOL ? 'mix(vec3(0.004, 0.055, 0.022), vec3(0.012, 0.21, 0.08), 0.5 + j * 0.35)' : 'mix(vec3(0.022, 0.062, 0.03), vec3(0.078, 0.215, 0.088), 0.5 + j * 0.35)'} * PLANT_VALUE;
   // (the look, round 5: the larch a deeper orange-gold with its tones further apart, the birch a touch deeper — in the
   //  golden hour the pure yellows sat in the tone map's shoulder, flat bright cones)
-  if (species < 1.5) return ${LOOK ? 'mix(vec3(0.4, 0.19, 0.03), vec3(0.8, 0.5, 0.085), 0.5 + j * 0.9)' : 'mix(vec3(0.6, 0.33, 0.04), vec3(0.95, 0.66, 0.12), 0.55 + j * 0.4)'} * PLANT_VALUE;
+  if (species < 1.5) return ${TCOL ? 'mix(vec3(0.44, 0.18, 0.003), vec3(0.8, 0.42, 0.008), 0.5 + j * 0.8) * LARCH_K' : LOOK ? 'mix(vec3(0.4, 0.19, 0.03), vec3(0.8, 0.5, 0.085), 0.5 + j * 0.9)' : 'mix(vec3(0.6, 0.33, 0.04), vec3(0.95, 0.66, 0.12), 0.55 + j * 0.4)'} * PLANT_VALUE;
   // (2026-11-06, in the valley's colours: the aspen ORANGE to gold, a deep red-orange only at one end of its range —
   //  the near-pure red was the strongest colour in the valley; the birch a clean gold, not a mustard)
-  if (species < 3.5) return ${LOOK ? 'mix(vec3(0.58, 0.33, 0.045), vec3(0.86, 0.6, 0.1), 0.5 + j * 0.8)' : 'mix(vec3(0.7, 0.42, 0.05), vec3(0.92, 0.67, 0.11), 0.5 + j * 0.8)'} * PLANT_VALUE;
+  if (species < 3.5) return ${TCOL ? 'mix(vec3(0.46, 0.19, 0.003), vec3(0.78, 0.4, 0.008), 0.5 + j * 0.8)' : LOOK ? 'mix(vec3(0.58, 0.33, 0.045), vec3(0.86, 0.6, 0.1), 0.5 + j * 0.8)' : 'mix(vec3(0.7, 0.42, 0.05), vec3(0.92, 0.67, 0.11), 0.5 + j * 0.8)'} * PLANT_VALUE;
   if (species < 4.5) return mix(vec3(0.62, 0.15, 0.03), vec3(0.9, 0.5, 0.08), 0.5 + j * 0.9) * PLANT_VALUE;
   if (species > 5.5) return mix(vec3(0.07, 0.19, 0.035), vec3(0.2, 0.36, 0.06), 0.5 + j * 0.8) * PLANT_VALUE; // (the oak: a lush, bright green — the user's Genshin frames)
   return mix(vec3(0.06, 0.15, 0.03), vec3(0.15, 0.26, 0.045), 0.5 + j * 0.8) * PLANT_VALUE; // (the green broadleaf deeper too)
@@ -859,7 +896,7 @@ void main() {
   vSpecies = species;
   // the species' colour, a little different per tree
   vAlb = treeAlbedo(species, fol, fract(aT1.z * 7.31) - 0.5);
-  // the light where it stands: terrain + tree shadow at the root for the lower crown, open sky toward the top
+${GRASS_TREES ? '  if (fol > 0.5) vAlb *= grassTree(species, aT1.z);\n' : ''}  // the light where it stands: terrain + tree shadow at the root for the lower crown, open sky toward the top
   float rootSun = sunVisibility(aT0.xz);
   // (a broadleaf's crown starts low — a third of the way up: the shade at the root only for its lowest leaves, or the
   //  whole lower half of every crown sat in its own shadow, a hard dark band under a bright top)
@@ -905,11 +942,14 @@ void main() {
   // a frond's underside (a broadleaf's LEAF CARD has none: lit as the crown's volume, whichever way the card faces —
   // its back half darkened at random was most of the crown's speckle)
   bool card = vLeaf.z > 0.5;
-  float under = gl_FrontFacing || card ? 1.0 : 0.62;
-  if (!gl_FrontFacing && !card) N.y = -abs(N.y) * 0.4;
+  float under = gl_FrontFacing || card ? 1.0 : ${TCOL ? "0.92" : "0.62"};
+  if (!gl_FrontFacing && !card) N.y = ${TCOL ? "N.y" : "-abs(N.y) * 0.4"};
   vec3 V = normalize(uCamPos - vWorld);
   // tips light, the inside of the crown dark; the top of the tree a touch lighter
-  vec3 albedo = vAlb * mix(aoFloor(vSpecies), 1.15, vAo) * under * (0.9 + 0.18 * vH);
+  vec3 albedo = vAlb * ${TCOL ? "aoRamp(vSpecies, vAo)" : "mix(aoFloor(vSpecies), 1.15, vAo)"} * under * (0.9 + 0.18 * vH);
+  ${TCOL ? `// (the user, 2026-12-17: "hide the inside brown thing … they make it look fluffy"): a conifer's trunk INSIDE its crown
+  //  takes the crown's own dark core green — brown only below the branches
+  if (vFol < 0.5 && vSpecies < 1.5) albedo = mix(albedo * 0.35, treeAlbedo(vSpecies, 1.0, 0.0) * 0.6, smoothstep(0.1, 0.18, vH));` : ''}
   // broadleaf: each LEAF a round disc, its own tone, one in ten still yellow-green
   // a broadleaf LEAF CARD: tiny separate leaves, the gaps between them cut out (the sky shows through); a conifer
   // BRANCH FROND: needle-covered sprigs, the gaps between them cut out (feathery edges, fingered ends)
@@ -958,6 +998,7 @@ void main() {
   float back = pow(max(dot(-V, uSunDir), 0.0), 3.0);
   c += albedo * uSunColor * back * (vSpecies > 0.5 ? 0.55 : 0.25) * vAo * vSun;
   ${LOOK ? RIM('c', 'vAo') : ''}
+  ${TREE_LIT('c', 'N')}
   gl_FragColor = vec4(applyAtmos(c, vWorld), alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -1011,9 +1052,12 @@ void main() {
   vec3 N = normalize(vN);
   // (as the tree's own shader: a leaf card has no underside)
   bool card = vLeaf.z > 0.5;
-  float under = gl_FrontFacing || card ? 1.0 : 0.62;
-  if (!gl_FrontFacing && !card) N.y = -abs(N.y) * 0.4;
-  vec3 albedo = vAlb * mix(aoFloor(uSpecies), 1.15, vAo) * under * (0.9 + 0.18 * vH);
+  float under = gl_FrontFacing || card ? 1.0 : ${TCOL ? "0.92" : "0.62"};
+  if (!gl_FrontFacing && !card) N.y = ${TCOL ? "N.y" : "-abs(N.y) * 0.4"};
+  vec3 albedo = vAlb * ${TCOL ? "aoRamp(uSpecies, vAo)" : "mix(aoFloor(uSpecies), 1.15, vAo)"} * under * (0.9 + 0.18 * vH);
+  ${TCOL ? `// (the user, 2026-12-17: "hide the inside brown thing … they make it look fluffy"): a conifer's trunk INSIDE its crown
+  //  takes the crown's own dark core green — brown only below the branches
+  if (vFol < 0.5 && uSpecies < 1.5) albedo = mix(albedo * 0.35, treeAlbedo(uSpecies, 1.0, 0.0) * 0.6, smoothstep(0.1, 0.18, vH));` : ''}
   if (card) {
     vec4 lt = leafCard(vLeaf.xy, vLeaf.z);
     if (lt.a < 0.5) discard;
@@ -1035,6 +1079,7 @@ void main() {
 const IMP_VERT = /* glsl */ `
 ${ATMOS_GLSL}
 ${LOD_GLSL}
+${GRASS_TREE_GLSL}
 uniform vec4 uFarGrid;
 ${SHADOW_GLSL}
 in vec4 aT0; // x, y, z, height
@@ -1047,7 +1092,7 @@ out vec3 vWorld;
 out float vSun;
 out float vRot;
 out float vSpecies;
-out float vTint;
+out vec3 vTint;
 out vec2 vKeep;
 void main() {
   float H = aT0.w * lodGrow(aT1.w, vKeep);
@@ -1089,7 +1134,7 @@ void main() {
   vWorld = p;
   vRot = aT1.x;
   vSpecies = aT1.y;
-  vTint = 0.92 + 0.16 * fract(aT1.z * 7.31);
+  vTint = (0.92 + 0.16 * fract(aT1.z * 7.31)) * ${GRASS_TREES ? 'grassTree(aT1.y, aT1.z)' : 'vec3(1.0)'};
   vSun = mix(sunVisibility(aT0.xz), sunVisibilityTerrain(aT0.xz), position.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
@@ -1108,7 +1153,7 @@ in vec3 vWorld;
 in float vSun;
 in float vRot;
 in float vSpecies;
-in float vTint;
+in vec3 vTint;
 in vec2 vKeep;
 void main() {
   // (the mip level from the cell's own derivatives — the frame may differ from one pixel to the next below)
@@ -1161,12 +1206,16 @@ void main() {
   //  toward the camera and up — so the outline never darkens)
   N = normalize(mix(normalize(V + vec3(0.0, 1.0, 0.0)), N, smoothstep(0.5, 0.95, a.a)));
   vec3 alb = min(a.rgb / cov, vec3(1.0));
-  vec3 albedo = alb * alb * vTint;
+  // (THE GRASS-COLOURED SPRUCES' TINT ON THE NEEDLES ONLY — 2026-12-18, the user: "the trunk of pine look red from far": its
+  //  red × 9 lit the baked trunk's brown a bright red; the near tree tints its needles alone. A texel is needles where its
+  //  green tops its red — the trunk keeps the tree's own shade (the tint's brightness jitter, its R × 9 not))
+  vec3 albedo = alb * alb * mix(vec3(vTint.g), vTint, smoothstep(-0.004, 0.012, alb.g - alb.r));
   vec3 col = shade(albedo, N, V, 0.85, 0.03, mix(0.55, 1.0, nn.a), vSun, 0.3);
   col += headlight(albedo, N, vWorld);
   float back = pow(max(dot(-V, uSunDir), 0.0), 3.0);
   col += albedo * uSunColor * back * (vSpecies > 0.5 ? 0.55 : 0.25) * nn.a * vSun;
   ${LOOK ? RIM('col', 'nn.a') : ''}
+  ${TREE_LIT('col', 'N')}
   gl_FragColor = vec4(applyAtmos(col, vWorld), alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -1182,6 +1231,10 @@ void main() {
 export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'all' | 'box' | 'out' = 'all', rect?: [number, number, number, number]): Generator<void, void, void> {
   const G = 6.5, half = map.half - 50
   const woods = gameParams().get('woods') !== '0'
+  // FULLER (2026-12-17 — the user, with Over the Hill frames: "make more trees to feel fuller" — the woods cost ~nothing on
+  // the GPU, abq forest / hill / spawn ±0.05 ms with them hidden): the stands wider, the copses and the lone trees more;
+  // the outland's the same (below). ?full=0: as before (the A/B).
+  const FULL = gameParams().get('full') !== '0'
   const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
   let s = 0x7f4a7c15
   const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
@@ -1233,18 +1286,18 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
       // small noise peaks). ~86 % more trees than the scatter (42.9k, was 23.1k): the farther ones are impostors, which
       // the mid LOD now hands over to sooner and the far rank cull thins sooner (quality.ts) — the same mean frame time,
       // measured (docs/ARCHITECTURE.md "Woods"). `?woods=0`: the old scatter and ranges (A/B).
-      const stand = woods ? smooth(0.42, 0.58, clump) : 0
+      const stand = woods ? (FULL ? smooth(0.36, 0.54, clump) : smooth(0.42, 0.58, clump)) : 0
       const copse = woods ? (1 - forest) * smooth(0.62, 0.72, clumpS) * smooth(0.35, 0.6, clump) : 0
       const p = woods
         ? forest * (0.012 + 0.78 * stand) * (groveN > 0.55 ? 1.4 : 1) + bands * Math.max(0, clumpS * 1.6 - 0.42) * 0.85
-          + 0.003 + 0.018 * Math.max(0, mk[3] - 0.08) + 0.45 * copse
+          + (FULL ? 0.007 : 0.003) + 0.018 * Math.max(0, mk[3] - 0.08) + (FULL ? 0.65 : 0.45) * copse
         : forest * (0.058 + 0.25 * clump) * (groveN > 0.55 ? 2 : 1) + bands * Math.max(0, clumpS * 1.6 - 0.42)
           + 0.005 + 0.034 * Math.max(0, mk[3] - 0.08)
       const r = rnd()
       if (r > p) continue
       if (mk[2] > 0.75 || mk[0] > ROCK_BARE || map.onIsle(x, z)) continue // water / its banks, rock (the lake's island — isle.ts: as the lake it was)
       if (map.rockShown(x, z, mk[0]) > ROCK_BARE) continue // (… and the outland's rock showing in the box's last 300 m — 2026-12-15)
-      if (map.trailDist(x, z) < hw + 3) continue
+      if (map.trailDist(x, z) < hw + 3 || map.roadEdge(x, z) < 3) continue   // (… and the roads of the road field — the ways, the joins: ways.ts)
       if ((x - sp.x) ** 2 + (z - sp.z) ** 2 < 16 * 16) continue
       if (hiddenClear(x, z)) continue
       const gi = Math.round((x - g.origin) / g.step), gj = Math.round((z - g.origin) / g.step)
@@ -1334,7 +1387,7 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
     // noise picks the 20 %), and the parkland's groves mostly spruce, as the valley's are. ?oveg=0: as it was (the A/B).
     const OROADS = gameParams().get('oroads') !== '0'
     const OGROUPS = gameParams().get('ogroups') !== '0', GROUP_P = 0.25
-    const OVEG = gameParams().get('oveg') !== '0', THIN2 = OVEG ? 0.36 : THIN, STAND2 = OVEG ? 1.2 : 0.6
+    const OVEG = gameParams().get('oveg') !== '0', THIN2 = OVEG ? (FULL ? 0.48 : 0.36) : THIN, STAND2 = OVEG ? (FULL ? 1.5 : 1.2) : 0.6
     // (clear of the outland's places — the ranger towers — and of the gorge bridges' ends)
     const keepOff: [number, number, number][] = [...(map.meta.landmarks ?? []).filter((l) => Math.abs(l.x) > map.half || Math.abs(l.z) > map.half).map((l) => [l.x, l.z, 18] as [number, number, number]),
       ...(map.meta.bridges ?? []).flatMap((b) => (Math.abs(b.x0) > map.half || Math.abs(b.z0) > map.half ? [[b.x0, b.z0, 12], [b.x1, b.z1, 12]] as [number, number, number][] : [])),
@@ -1492,6 +1545,61 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
   //  reach of anyone stuck in one. Last of all, each spot hashed (no rnd() draw): no tree above moves. A 14 m grid over
   //  the wetland zone; dry ground 1.5 m clear of the water all round; off the roads, the rock, the steep.
   yield* wetIsleTrees(map, out, part, rect)
+  // THE ROADS' PLACES — their trees (narrows.ts, 2026-12-17 — the user's Over the Hill frames): FOREST — spruce and
+  // golden larch standing right at the track's edge, two rows, the car squeezing between trunks; BURNT — a stand of
+  // dead grey trees (the snag) over the slope the track crosses. Last of all, each hashed (no rnd() draw): no tree above
+  // moves. A stand belongs to the tile its spot lies in.
+  yield* roadWoods(map, out, part, rect)
+}
+function* roadWoods(map: MapData, out: number[], part: 'all' | 'box' | 'out', rect?: [number, number, number, number]): Generator<void, void, void> {
+  if (!ROAD_PLACES_ON) return
+  const half = map.half, play = map.play - 80, hw = map.meta.trails.hw
+  const h01 = (x: number, z: number, k: number) => ((((Math.imul(Math.floor(x * 3) + k * 7919, 73856093) ^ Math.imul(Math.floor(z * 3) - k * 104729, 19349663)) >>> 0) % 10007) / 10007)
+  const mk: [number, number, number, number] = [0, 0, 0, 0]
+  const [rx0, rz0, rx1, rz1] = rect ?? (part === 'box' ? [-half, -half, half, half] : [-play, -play, play, play])
+  const ok = (x: number, z: number): number | null => {
+    if (Math.max(Math.abs(x), Math.abs(z)) > play) return null
+    if (map.trailDist(x, z) < hw + 1.2 || map.roadEdge(x, z) < 1.2 || map.pathEdge(x, z) < 1) return null
+    if (map.waterAt(x, z) !== null || map.drowned(x, z)) return null
+    if (Math.hypot(map.height(x + 3, z) - map.height(x - 3, z), map.height(x, z + 3) - map.height(x, z - 3)) / 6 > 0.75) return null
+    if (Math.abs(x) < half && Math.abs(z) < half) { map.placeMask(x, z, mk); if (map.rockShown(x, z, mk[0]) > ROCK_BARE || mk[2] > 0.75) return null }
+    else if (map.onOutlandRock(x, z, ROCK_BARE)) return null
+    return map.height(x, z)
+  }
+  let n = 0
+  for (const P of roadPlaces(map)) {
+    if (P.kind !== 'forest' && P.kind !== 'burnt') continue
+    // (the burnt stands OFF — 2026-12-17: the snag drew as short white stumps, not a burnt wood; ?burnt=1 brings them)
+    if (P.kind === 'burnt' && gameParams().get('burnt') !== '1') continue
+    const inBox = Math.abs(P.cx) < half && Math.abs(P.cz) < half
+    if ((part === 'box' && !inBox) || (part === 'out' && inBox)) continue
+    if (P.cx < rx0 || P.cx >= rx1 || P.cz < rz0 || P.cz >= rz1) continue
+    if (++n % 16 === 0) yield
+    const { cx, cz, ux, uz } = P, w = P.hw
+    if (P.kind === 'forest') {
+      const len = 40 + 40 * h01(cx, cz, 1)
+      for (let a = -len / 2, i = 0; a < len / 2; a += 4.2 + 2.8 * h01(cx + a, cz, 2), i++) for (const side of [-1, 1]) for (const row of [0, 1]) {
+        const k = h01(cx + a * 1.3, cz + side * 7 + row * 3, 3)
+        if (row === 1 && k > 0.7) continue
+        const off = row === 0 ? w + 1.5 + 2.2 * k : w + 6 + 4 * k, sl = (h01(cx, cz + a, 4 + row) - 0.5) * 2.5
+        const x = cx + ux * (a + sl) - uz * off * side, z = cz + uz * (a + sl) + ux * off * side
+        const y = ok(x, z)
+        if (y === null) continue
+        const q = h01(x, z, 6), sp = q < 0.6 ? 0 : 1
+        out.push(x, y - 0.3, z, (sp === 0 ? 11 : 10) + 7 * h01(x, z, 7), h01(x, z, 8) * Math.PI * 2, sp, h01(x, z, 9), h01(x, z, 10))
+      }
+    } else {
+      // (the burnt stand: 25–45 bare trunks over ~±55 m along the way, out to ~45 m either side)
+      const m = 25 + Math.floor(20 * h01(cx, cz, 11))
+      for (let i = 0; i < m; i++) {
+        const a = (h01(cx + i, cz, 12) - 0.5) * 110, side = h01(cx, cz + i, 13) < 0.5 ? -1 : 1, off = w + 2 + 43 * Math.pow(h01(cx - i, cz, 14), 0.8)
+        const x = cx + ux * a - uz * off * side, z = cz + uz * a + ux * off * side
+        const y = ok(x, z)
+        if (y === null) continue
+        out.push(x, y - 0.3, z, 9 + 8 * h01(x, z, 15), h01(x, z, 16) * Math.PI * 2, 2, h01(x, z, 17), h01(x, z, 18))
+      }
+    }
+  }
 }
 function* wetIsleTrees(map: MapData, out: number[], part: 'all' | 'box' | 'out', rect?: [number, number, number, number]): Generator<void, void, void> {
   if (gameParams().get('wettrees') === '0') return
@@ -1506,18 +1614,23 @@ function* wetIsleTrees(map: MapData, out: number[], part: 'all' | 'box' | 'out',
     if ((part === 'box' && !inBox) || (part === 'out' && inBox)) continue
     // (in a wetland, or on an ISLAND — 2026-12-13: a marsh lies level, its higher ground an island with the zone taken
     //  out — water within 10 m of it)
-    if (map.wetZone(gx, gz) < 0.3 && !(map.drowned(gx + 10, gz) || map.drowned(gx - 10, gz) || map.drowned(gx, gz + 10) || map.drowned(gx, gz - 10))) continue
-    if (h01(gx, gz, 1) > 0.55) continue
-    const x = gx + (h01(gx, gz, 2) - 0.5) * G * 0.9, z = gz + (h01(gx, gz, 3) - 0.5) * G * 0.9
-    if (map.drowned(x, z) || map.drowned(x + 1.5, z) || map.drowned(x - 1.5, z) || map.drowned(x, z + 1.5) || map.drowned(x, z - 1.5)) continue
+    const inMarsh = marshK(gx, gz) > 0.3
+    if (!inMarsh && map.wetZone(gx, gz) < 0.3 && !(map.drowned(gx + 10, gz) || map.drowned(gx - 10, gz) || map.drowned(gx, gz + 10) || map.drowned(gx, gz - 10))) continue
+    // (GREYWATER MARSH — 2026-12-17, the user's video: dark spruce and green broadleaf, thicker there — up to two a cell
+    //  on its land, "to look fuller"; its DEAD TREES are MarshBuild.ts's, never the pine snag)
+    for (let t = 0; t < (inMarsh ? 2 : 1); t++) {
+    if (h01(gx + t * 5.3, gz, 1) > (inMarsh ? (t ? 0.55 : 0.92) : 0.55)) continue
+    const x = gx + (h01(gx + t * 5.3, gz, 2) - 0.5) * G * 0.9, z = gz + (h01(gx, gz + t * 5.3, 3) - 0.5) * G * 0.9
+    if ((map.drowned(x, z) || map.drowned(x + 1.5, z) || map.drowned(x - 1.5, z) || map.drowned(x, z + 1.5) || map.drowned(x, z - 1.5))) continue
     if (map.trailDist(x, z) < hw + 3 || map.roadEdge(x, z) < 3 || map.pathEdge(x, z) < 2) continue
     if (Math.hypot(map.height(x + 3, z) - map.height(x - 3, z), map.height(x, z + 3) - map.height(x, z - 3)) / 6 > 0.5) continue
     if (inBox) { map.placeMask(x, z, mk); if (map.rockShown(x, z, mk[0]) > ROCK_BARE || mk[2] > 0.75) continue }
     else if (map.onOutlandRock(x, z, ROCK_BARE)) continue   // (the outland's rock too — 2026-12-15: it had no check)
     // (the marsh's own trees: birch and aspen — gold, orange — and alder-green oak; a spruce now and then)
-    const k = h01(x, z, 4), sp = k < 0.35 ? 3 : k < 0.6 ? 4 : k < 0.85 ? 6 : 0
+    const k = h01(x, z, 4), sp = inMarsh ? (k < 0.6 ? 0 : 6) : k < 0.35 ? 3 : k < 0.6 ? 4 : k < 0.85 ? 6 : 0
     const H = (sp === 0 ? 9 : 7.5) + 6 * h01(x, z, 5)
     out.push(x, map.height(x, z) - 0.3, z, H, h01(x, z, 6) * Math.PI * 2, sp, h01(x, z, 7), h01(x, z, 8))
+    }
   }
 }
 /** The parkland's groves (x, z, reach) — Trees.placeTrees makes them, Bushes.placeBushes rings them. */

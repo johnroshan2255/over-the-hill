@@ -82,6 +82,8 @@ export class Sky {
           if (uDeck.x > 0.0) { vec3 d3 = deckAmount(uCamPos + d * 20000.0, d * 20000.0, 20000.0); c = mix(c, deckOver(c, d3), d3.x); cl = max(cl, d3.x); }
           // (in the pass's cloud the sun, the clouds and the stars are gone: the sky is the cloud you're in — skyColor)
           if (uMist > 0.001) { float mk = mistK(); c = mix(c, skyColor(d), mk); cl = mix(cl, 1.0, mk); }
+          // (GREYWATER MARSH's fog — Atmosphere.ts applyAtmos: the sky lost in it too, a little light left overhead)
+          if (uMarsh > 0.001) { float mk = uMarsh * (0.86 - 0.32 * smoothstep(0.1, 0.9, d.y)); c = mix(c, uMistColor * vec3(0.8, 0.9, 1.0) * 0.92, mk); cl = mix(cl, 1.0, mk); }
           // alpha 0 marks the SKY for the god rays (Post): everything else writes 1 — a cloud mostly (rays through gaps)
           // (a hair of dither: the post pass did it — without it the sky's long gradients band in 8 bits)
           c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0) * uGlow;

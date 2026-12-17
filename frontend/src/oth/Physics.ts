@@ -172,6 +172,11 @@ export class OthPhysics {
   }
 
   /** The LANDMARKS' colliders (Landmarks.ts): boxes; a dock's deck is GROUND (the wheel rays see it). */
+  /** (since 2026-12-17 STREAMED, as the props' boxes: landmarksAsProps — the ~600 boxes of every place on the map were
+   *  each a fixed collider the physics paid for every step, wherever the car was. This, the old way, is ?lmstream=0) */
+  static landmarksAsProps(cols: { c: GFX.Vector3; h: GFX.Vector3; q: GFX.Quaternion; ground: boolean }[]): PropCollider[] {
+    return cols.map((k) => ({ x: k.c.x, y: k.c.y, z: k.c.z, rot: 0, hx: k.h.x, hy: k.h.y, hz: k.h.z, q: [k.q.x, k.q.y, k.q.z, k.q.w] as [number, number, number, number], ground: k.ground, place: !k.ground && Math.max(k.h.x, k.h.z) >= 1 && k.h.y >= 0.8, fric: 0.8 }))
+  }
   addLandmarks(cols: { c: GFX.Vector3; h: GFX.Vector3; q: GFX.Quaternion; ground: boolean }[]): void {
     const body = this.pw.world.createRigidBody(this.R.RigidBodyDesc.fixed())
     this.statics.push(body)
@@ -433,7 +438,7 @@ export class OthPhysics {
       const h = b.rot / 2
       this.propCols.set(it.i, this.pw.world.createCollider(
         this.R.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setRotation(b.q ? { x: b.q[0], y: b.q[1], z: b.q[2], w: b.q[3] } : { x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) })
-          .setCollisionGroups(b.ground ? group(Groups.Static | Groups.StaticMesh, STATIC_MESH_FILTER) : group(Groups.Static, 0xffff)).setFriction(0.7),
+          .setCollisionGroups(b.ground ? group(Groups.Static | Groups.StaticMesh, STATIC_MESH_FILTER) : group(Groups.Static | (b.place ? Groups.Place : 0), 0xffff)).setFriction(b.fric ?? 0.7),
         this.rockBody,
       ))
     } else {

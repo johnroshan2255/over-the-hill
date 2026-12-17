@@ -1,5 +1,7 @@
+import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { asset } from '../paths'
 import { Isle } from './IsleBuild'
+import { MarshTrees } from './MarshBuild'
 import { isleOf } from './isle'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK } from './Atmosphere'
@@ -17,6 +19,7 @@ import { planWardens, Wardens } from './Wardens'
 import { loadWardens } from './wardenRec'
 import { type Landmark, MapData } from './MapData'
 import { gameParams } from '../settings'
+import { marshK, seaDist } from './lakeland'
 import { placeThings } from './Places'
 import type { DeadEnd } from './roadjoin'
 import { NOTES, planSites, regrowPads } from './Sites'
@@ -105,6 +108,8 @@ export class World {
   wardens: Wardens | null = null
   /** THE LAKE'S ISLAND's things and its daily crate (IsleBuild.ts — isle.ts; null: a world without one, ?isle=0) */
   isle: Isle | null = null
+  /** GREYWATER MARSH's dead trees (MarshBuild.ts; null: ?marshtrees=0, or a map without the marsh) */
+  marshTrees: MarshTrees | null = null
 
   private constructor(
     readonly id: WorldId,
@@ -214,10 +219,49 @@ export class World {
     // THE WARDENS' COUNTRY (Wardens.ts): its ruins planned now, so the trees, bushes and stones keep off them
     const wrec = await wardensRec
     const wplan = await step('wardens plan', () => planWardens(map, rocks, wrec))
+    // (GREYWATER MARSH — 2026-12-17, the user: "remove the stones from that place … broken stone walls": the roads' walls,
+    //  their rubble and creepers, kept out of the marsh — lakeland.ts marshK; their solids with them)
+    { const WALLS = new Set(['drywall', 'drywall2', 'creeper', 'kerb', 'kerb2', 'rubble', 'block', 'stone'])
+      const gone = wplan.pieces.filter((p) => WALLS.has(p.k) && marshK(p.x, p.z) > 0)
+      if (gone.length) {
+        wplan.pieces = wplan.pieces.filter((p) => !(WALLS.has(p.k) && marshK(p.x, p.z) > 0))
+        const kept = wplan.pieces.filter((p) => marshK(p.x, p.z) > 0)
+        wplan.cols = wplan.cols.filter((c) => marshK(c.x, c.z) <= 0 || kept.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 4))
+      } }
+    // (… and THE OLD ROADS' WALLS — 2026-12-18, the roads re-routed (scripts/oth/reroute.mjs): the recorded plan's walls,
+    //  kerbs and rubble lined the old roads; where one now crosses or stands on a road (any way: tracks, roads, paths), its
+    //  solid and every piece inside that solid taken off — trackdrive SET=outland stalled on them)
+    if (map.meta.trailsRerouted) {
+      const onWay = (c: { x: number; z: number; rot: number; hx: number; hz: number }) => {
+        const L = Math.max(c.hx, c.hz), ax = c.hx >= c.hz ? Math.cos(c.rot) : Math.sin(c.rot), az = c.hx >= c.hz ? -Math.sin(c.rot) : Math.cos(c.rot)
+        for (let t = -1; t <= 1.001; t += 0.25) if (map.wayEdge(c.x + ax * L * t, c.z + az * L * t) < 0.6) return true
+        return false
+      }
+      const inside = (c: { x: number; z: number; rot: number; hx: number; hz: number }, x: number, z: number) => {
+        const dx = x - c.x, dz = z - c.z, co = Math.cos(c.rot), si = Math.sin(c.rot), u = dx * co - dz * si, v = dx * si + dz * co
+        return Math.abs(u) < c.hx + 0.6 && Math.abs(v) < c.hz + 0.6
+      }
+      const gone = wplan.cols.filter((c) => c.hx * c.hz < 40 && onWay(c))
+      if (gone.length) {
+        const G = new Set(gone)
+        wplan.cols = wplan.cols.filter((c) => !G.has(c))
+        wplan.pieces = wplan.pieces.filter((p) => !gone.some((c) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < (Math.max(c.hx, c.hz) + 1) ** 2 && inside(c, p.x, p.z)))
+      }
+    }
+    // (… and NOTHING OF THEIRS IN THE SEA — 2026-12-18: the recorded plan's sites, walls and solids whose ground went under
+    //  the sea, gone with them; mapPrep took the sites themselves off the map)
+    if (map.meta.sea) {
+      const dry = (x: number, z: number) => seaDist(x, z) < -6
+      wplan.pieces = wplan.pieces.filter((p) => dry(p.x, p.z))
+      wplan.cols = wplan.cols.filter((c) => dry(c.x, c.z))
+      wplan.keep = wplan.keep.filter(([x, z]) => dry(x, z))
+      wplan.sites = wplan.sites.filter((l) => dry(l.x, l.z))
+    }
     // (THE WETLANDS dried round what was placed after them — the camps, the new sites, the Wardens' — MapData.dryAround)
     map.dryAround([...placed.camps.map((c) => [c.x, c.z, c.r + 8] as const), ...plan.sites.map((s) => [s.x, s.z, s.r + 8] as const), ...plan.keep, ...wplan.keep])
     // (… and then THE WETLANDS' WATER laid in their pools — Water.addWetland: what dryAround left of it)
     water.addWetland(map)
+    water.addSea(map)   // (THE SEA — lakeland.ts: one sheet, its coast the ground's)
     const wk = new Map<number, [number, number, number][]>()
     for (const k of wplan.keep) { const h = Math.floor(k[0] / 64) * 4096 + Math.floor(k[1] / 64); const l = wk.get(h); if (l) l.push(k); else wk.set(h, [k]) }
     const wardenOpen = (x: number, z: number) => {
@@ -248,6 +292,8 @@ export class World {
     rocks.removeWithin(wplan.keep)
     // (the stones in a wetland's water — not the crags: they stand out of it)
     rocks.removeIf((r) => !r.crag && map.wetAt(r.x, r.z)[0] > 0.4)
+    // (… and every stone in GREYWATER MARSH — the user: "remove the stones from that place")
+    rocks.removeIf((r) => marshK(r.x, r.z) > 0.15)
     // (the alleys came after the stones: a stone in one taken out)
     { const ps = map.meta.paths; if (ps) rocks.removeWithin(ps.lines.flatMap((L, i) => (ps.kind[i] === 'alley' ? L.map(([x, z]) => [x, z, 2.6] as [number, number, number]) : []))) }
     // (and the small things on it: pebbles, logs, stumps — never a sign, a camp's)
@@ -275,7 +321,7 @@ export class World {
     if (airstrips) { airstrips.horizon = horizon; grass.setStrips(STRIPS.map((s) => ({ ...s, kind: LOOK_GRASS[s.look] }))) }
     const bridges = await step('bridges', () => new Bridges(map, atmos, shadow, tier, env.farGrid))
     // without the post pass: the bloom and the god rays painted forward (Glow.ts)
-    const glow = tier.bloom ? null : await step('glow', () => new Glow(map, atmos))
+    const glow = tier.bloom ? null : await step('glow', () => new Glow(map, atmos, tier.name === 'ultra' && !isMobileDevice() ? 40 : tier.name === 'high' && !isMobileDevice() ? 32 : 20))
     atmos.uniforms.uGlow.value = glow ? 1 : 0
     // (the verges' stones join the rocks now, clear of the trees, the things and the new places: Rocks.settleVerge)
     // (… and the Wardens' ground beyond the box: the outland's outcrops and verge stones — Rocks.ts — are verge stones)
@@ -284,7 +330,8 @@ export class World {
     await step('pads', () => regrowPads(map, map.meta.landmarks ?? []))
     // the CAMPS and the NEW PLACES join the landmarks (built, found, on the map like them); the notes left at them
     // (the airstrips last: after the new places were planned round what was there — none of them moves)
-    const places = (map.meta.landmarks = [...(map.meta.landmarks ?? []), ...placed.camps, ...plan.sites, ...(id === 'valley' ? airstripPlaces(map) : [])])
+    const places = (map.meta.landmarks = [...(map.meta.landmarks ?? []), ...placed.camps, ...plan.sites, ...(id === 'valley' ? airstripPlaces(map) : [])]
+      .filter((l) => !map.meta.sea || seaDist(l.x, l.z) < -6))   // (none in THE SEA — 2026-12-18: what was planned before it was cut)
     for (const l of places) if (!l.note && NOTES[l.name]) l.note = NOTES[l.name]
     const landmarks = await step('landmarks', async () => { const l = new Landmarks(map, atmos, shadow, tier, env.farGrid, rocks.footprint); await l.ready; return l })
     // (and the meadows' small RUINS — Places.ts / Props.ts: a chimney among low walls, local x 0.4 … 6, z ±2.5 — paved
@@ -309,6 +356,10 @@ export class World {
     // THE LAKE'S ISLAND (isle.ts): its hut, wrecks and daily crate — run into as the landmarks are
     const isle = isleOf(id) && gameParams().get('isle') !== '0' ? await step('isle', () => new Isle(map, atmos, shadow, tier, env.farGrid, rocks.footprint)) : null
     if (isle) { isle.horizon = horizon; landmarks.colliders.push(...isle.colliders) }
+    const marshTrees = id === 'valley' && gameParams().get('marshtrees') !== '0' ? await step('marsh trees', () => new MarshTrees(map, atmos, shadow, tier, env.farGrid)) : null
+    // (their trunks STREAMED round the car with the props' boxes — Physics.follow — not 2 365 fixed colliders in the
+    //  physics world: those cost every step, measured +1.7–2.6 ms a frame on a phone's CPU, 2026-12-17)
+    if (marshTrees) { marshTrees.horizon = horizon; props.colliders.push(...marshTrees.colliders.map((k) => ({ x: k.c.x, y: k.c.y, z: k.c.z, rot: 0, hx: k.h.x, hy: k.h.y, hz: k.h.z }))) }
     wonders.addLakes(water.poolMaterial())
     // (the Wardens' named sites join the landmarks — found, on the map and the signposts, the GPS round them — after
     //  Landmarks is built: their stones are Wardens' own; their colliders stream with the props')
@@ -442,6 +493,7 @@ export class World {
     w.group.add(props.group, landmarks.group, terrain.mesh, grass.group, rocks.group, trees.group, bushes.group, water.group, falls.group, bridges.group)
     if (airstrips) { w.airstrips = airstrips; w.group.add(airstrips.group) }
     if (isle) { w.isle = isle; w.group.add(isle.group) }
+    if (marshTrees) { w.marshTrees = marshTrees; w.group.add(marshTrees.group) }
     // (THE KESTREL: main.ts makes it now — Plane.ts, flown; ParkedPlane.ts, only to look at, is gone)
     if (glow) w.group.add(glow.group)
     if (birds) w.group.add(birds.mesh)
@@ -490,7 +542,7 @@ export class World {
   focus(on: boolean): void {
     if (on === !!this.focusWas) return
     if (on) {
-      const objs = [this.grass.group, this.rocks.group, this.trees.group, this.bushes.group, this.props.group, this.water.group, this.falls.group, this.bridges.group, this.glow?.group, this.birds?.mesh, this.wardens?.group, this.clutter?.group, this.flowers?.group, this.mist?.mesh, this.wonders?.group, this.airstrips?.group, this.isle?.group].filter((o): o is GFX.Object3D => !!o)
+      const objs = [this.grass.group, this.rocks.group, this.trees.group, this.bushes.group, this.props.group, this.water.group, this.falls.group, this.bridges.group, this.glow?.group, this.birds?.mesh, this.wardens?.group, this.clutter?.group, this.flowers?.group, this.mist?.mesh, this.wonders?.group, this.airstrips?.group, this.isle?.group, this.marshTrees?.group].filter((o): o is GFX.Object3D => !!o)
       this.focusWas = objs.map((o) => [o, o.visible])
       for (const o of objs) o.visible = false
       // (the horizon isn't kept up in here: forgotten, nothing hidden by it — built whole on the first frame out)
@@ -531,6 +583,7 @@ export class World {
     this.falls.cull()
     this.airstrips?.cull()
     this.isle?.cull(camera.position)
+    this.marshTrees?.cull(camera.position)
   }
 }
 

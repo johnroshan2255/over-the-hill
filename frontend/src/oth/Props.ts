@@ -256,7 +256,11 @@ export interface PropCollider { x: number; y: number; z: number; rot: number; hx
   /** (its full turn, when it's more than `rot` about y — a stair's ramp, a fallen column: Wardens.ts; x, y, z, w) */
   q?: [number, number, number, number]
   /** (GROUND: the wheels' rays see it — a platform, a plinth: Wardens.ts) */
-  ground?: boolean }
+  ground?: boolean
+  /** (a PLACE's wall — the camera stops in front of it: a landmark's big box, Physics.addLandmarks) */
+  place?: boolean
+  /** (its friction, when not 0.7) */
+  fric?: number }
 
 export class Props {
   readonly group = new GFX.Group()

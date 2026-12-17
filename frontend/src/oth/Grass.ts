@@ -1,4 +1,5 @@
 import { FADE_HW, STRIP_COVER_GLSL } from './Airstrips'
+import { SEA_BOX, SEA_LEVEL } from './lakeland'
 import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere, LOOK } from './Atmosphere'
@@ -9,6 +10,7 @@ import { HEIGHT_GLSL, ROAD_GLSL, SHAPE_GLSL, rimDefines, shapeDefines, type Terr
 import { SHADOW_GLSL } from './TerrainShadow'
 import { PAVE_FRAME_GLSL } from './paveTex'
 import { NFAR_DECL, ocropDefines } from './ocrop'
+import { createClumpTexture } from './leafTexture'
 import { gameParams } from '../settings'
 import { urlParams } from '../devtools'
 
@@ -176,14 +178,14 @@ export class Grass {
   constructor(private readonly map: MapData, atmos: Atmosphere, terrain: Terrain, tier: Tier, rockFootprint: GFX.Texture, renderer: GFX.WebGLRenderer) {
     const GLADE = gladeOn()
     this.glade = GLADE
-    const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT * (GLADE ? Number(urlParams().get('gladeamt') ?? 1) || 1 : 1)
+    const R = tier.grassRadius, D0 = tier.grassDensity * AMOUNT * (GLADE ? Number(urlParams().get('gladeamt') ?? 1) || 1 : 1) * (GLADE && FUR ? 0.3 : 1)
     const mg = map.meta.mask
     this.d0.value = this.d0Full = D0
     const t = terrain.uniforms
     const uniforms: Record<string, GFX.IUniform> = {
       ...atmos.uniforms,
       uHIn: t.uHIn, uHFar: t.uHFar, uInGrid: t.uInGrid, uFarGrid: t.uFarGrid, uInScale: t.uInScale, uFarScale: t.uFarScale,
-      uBoxHalf: t.uBoxHalf, uNIn: t.uNIn, uNFar: t.uNFar,
+      uBoxHalf: t.uBoxHalf, uNIn: t.uNIn, uNFar: t.uNFar, uWays: t.uWays, uWayIx: t.uWayIx,
       uShBox: t.uShBox, uShWorld: t.uShWorld, uShBoxGrid: t.uShBoxGrid, uShOn: t.uShOn,
       uTreeSh: t.uTreeSh, uTreeShGrid: t.uTreeShGrid, uTreeShOn: t.uTreeShOn,
       uMask: { value: map.maskTex },
@@ -210,7 +212,7 @@ export class Grass {
     this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...ocropDefines(), ...(paved ? { OTH_PAVE: '' } : {}), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}), ...gcut() })
     Object.assign(uniforms, this.field.uniforms)
     // (?grass=glade: the cotton the tufts grow out of — the near ring's reach)
-    if (GLADE && !/cotton/.test(urlParams().get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
+    if (GLADE && !FUR && !/cotton/.test(urlParams().get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
     // (2026-10-27, 400 fps at 1080p: each ring is built at its INNER edge's density and the rank cull thins it outward —
     //  the culled tufts still cost a vertex each; the near ring (to 0.25 R) split in two halves those: its outer half
     //  built at half the density, straight blades)
@@ -233,7 +235,8 @@ export class Grass {
     const bounds = GLADE ? [0, 0.06, 0.12, 0.18, 0.25, 0.36, 0.5, 0.7, 1].map((k) => k * R) : [0, 0.12 * R, 0.25 * R, 0.55 * R, R]
     const tiles = GLADE ? [4, 4, 4, 4, 8, 8, 16, 16] : [4, 4, 8, 16]
     const blades = GLADE
-      ? [1.35, 1.35, 1.1, 1.0, 0.8, 0.7, 0.55, 0.45].map((k) => Math.max(3, Math.round(F * k)))
+      // (FUR: a tuft is 2–3 crossed CARDS — 6 vertices each — where it was ~17 blades of 7)
+      ? FUR ? [3, 3, 3, 3, 2, 2, 2, 2] : [1.35, 1.35, 1.1, 1.0, 0.8, 0.7, 0.55, 0.45].map((k) => Math.max(3, Math.round(F * k)))
       : [F, F, Math.max(4, Math.round(F * 0.7)), Math.max(3, Math.round(F * 0.45))]
     // (the NEAREST ring — to 0.06 R, ~4 m at ULTRA, the blades under the chase camera, the biggest on the screen — at
     //  least three segments: ?gladeseg0=, the A/B — docs/NEXT_grass.md)
@@ -241,7 +244,7 @@ export class Grass {
     const segs = GLADE ? [seg0, nearSeg, Math.min(2, nearSeg), Math.min(2, nearSeg), 1, 1, 1, 1] : [tier.grassSegments, 1, 1, 1]
     for (let r = 0; r < bounds.length - 1; r++) {
       const density = densityAt(D0, bounds[r])
-      const geo = tuftTile(tiles[r], density, blades[r], segs[r], 0x9e37 + r * 101)
+      const geo = tuftTile(tiles[r], density, blades[r], segs[r], 0x9e37 + r * 101, GLADE && FUR)
       const max = Math.ceil(((2 * bounds[r + 1]) / tiles[r] + 2) ** 2)
       const attr = new GFX.InstancedBufferAttribute(new Float32Array(max * 2), 2)
       attr.setUsage(GFX.DynamicDrawUsage)
@@ -249,8 +252,8 @@ export class Grass {
       geo.instanceCount = 0
       const mat = new GFX.ShaderMaterial({
         glslVersion: GFX.GLSL3,
-        uniforms: { ...uniforms, uBuild: { value: density }, uRin: { value: bounds[r] }, uRout: { value: bounds[r + 1] }, uFan: { value: blades[r] } },
-        defines: { ...shapeDefines(), ...rimDefines(), ...ocropDefines(), ...(CARFLAT_OFF ? { NO_CARFLAT: '' } : {}), ...gcut(), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}) }, // (no specular: on blades of roughness 0.85 it never showed)
+        uniforms: { ...uniforms, uBuild: { value: density }, uRin: { value: bounds[r] }, uRout: { value: bounds[r + 1] }, uFan: { value: blades[r] }, ...(GLADE && FUR ? { uClump: { value: createClumpTexture() } } : {}) },
+        defines: { ...shapeDefines(), ...rimDefines(), ...ocropDefines(), ...(CARFLAT_OFF ? { NO_CARFLAT: '' } : {}), ...gcut(), ...(GLADE ? { GLADE: '', ...gladeOff(), ...(FUR ? { GCARD: '' } : {}), ...(!FUR && BLADE_EDGE && r < 4 ? { GEDGE: '' } : {}) } : {}) }, // (no specular: on blades of roughness 0.85 it never showed)
         vertexShader: VERT,
         fragmentShader: FRAG,
         side: GFX.DoubleSide,
@@ -329,17 +332,19 @@ export class Grass {
     for (const ring0 of this.rings) {
       const ring = thin === 1 ? ring0 : this.lensRing(ring0, thin)
       const T = ring.tile, a = ring.tiles.array as Float32Array
-      const i0 = Math.floor((cx - ring.rout) / T), i1 = Math.floor((cx + ring.rout) / T)
-      const j0 = Math.floor((cz - ring.rout) / T), j1 = Math.floor((cz + ring.rout) / T)
+      // (the cards' rings cross-fade 1.5 m past their bounds: their tiles there too)
+      const xo = this.glade && FUR ? ring.rout + 1.5 : ring.rout, xi = this.glade && FUR ? Math.max(0, ring.rin - 1.5) : ring.rin
+      const i0 = Math.floor((cx - xo) / T), i1 = Math.floor((cx + xo) / T)
+      const j0 = Math.floor((cz - xo) / T), j1 = Math.floor((cz + xo) / T)
       let n = 0
       for (let j = j0; j <= j1; j++) {
         for (let i = i0; i <= i1; i++) {
           const x = i * T, z = j * T
           // nearest / farthest point of the tile from the camera (horizontal)
           const nx = Math.max(x - cx, 0, cx - x - T), nz = Math.max(z - cz, 0, cz - z - T)
-          if (nx * nx + nz * nz > ring.rout * ring.rout) continue
+          if (nx * nx + nz * nz > xo * xo) continue
           const fx = Math.max(Math.abs(x - cx), Math.abs(x + T - cx)), fz = Math.max(Math.abs(z - cz), Math.abs(z + T - cz))
-          if (fx * fx + fz * fz < ring.rin * ring.rin) continue
+          if (fx * fx + fz * fz < xi * xi) continue
           const h0 = this.corner(ring, i, j), h1 = this.corner(ring, i + 1, j + 1), h2 = this.corner(ring, i + 1, j), h3 = this.corner(ring, i, j + 1)
           this.box.min.set(x, Math.min(h0, h1, h2, h3) - 1.5, z)
           this.box.max.set(x + T, Math.max(h0, h1, h2, h3) + 2.5, z + T)
@@ -367,10 +372,11 @@ function densityAt(d0: number, d: number): number {
  * segments (2: a quad + the tip, 5 vertices; 1: one triangle). Per vertex: aTuft (local x, local z, rank, seed),
  * aBlade (fan angle, lean, height ×, width ×) and aV (t along the blade 0..1, side −1 / 0 / +1).
  */
-function tuftTile(T: number, density: number, fan: number, segs: number, seed: number): GFX.InstancedBufferGeometry {
+function tuftTile(T: number, density: number, fan: number, segs: number, seed: number, card = false): GFX.InstancedBufferGeometry {
   const K = Math.max(1, Math.round(density * T * T))
   const g = Math.ceil(Math.sqrt(K))
-  const vpb = segs * 2 + 1
+  // (a CARD: three columns of two — side −1 / 0 / +1, t 0 / 1 —, four triangles)
+  const vpb = card ? 6 : segs * 2 + 1
   const nv = K * fan * vpb
   const tuft = new Float32Array(nv * 4), blade = new Float32Array(nv * 4), v = new Float32Array(nv * 2), pos = new Float32Array(nv * 3)
   const idx: number[] = []
@@ -392,8 +398,10 @@ function tuftTile(T: number, density: number, fan: number, segs: number, seed: n
         tuft.set([lx, lz, rank, ts], o * 4)
         blade.set([ang, lean, hk, wk], o * 4)
         const tip = q === vpb - 1
-        v.set([tip ? 1 : Math.floor(q / 2) / segs, tip ? 0 : q % 2 ? 1 : -1], o * 2)
+        if (card) v.set([q & 1, (q >> 1) - 1], o * 2)
+        else v.set([tip ? 1 : Math.floor(q / 2) / segs, tip ? 0 : q % 2 ? 1 : -1], o * 2)
       }
+      if (card) { for (let c = 0; c < 2; c++) { const a = base + c * 2; idx.push(a, a + 2, a + 1, a + 2, a + 3, a + 1) } continue }
       for (let sg = 0; sg < segs; sg++) {
         const l = base + sg * 2, r = l + 1
         if (sg < segs - 1) idx.push(l, r, l + 2, r, l + 3, l + 2)
@@ -435,6 +443,18 @@ function gladeOff(): Record<string, string> {
 }
 
 /** ?carflat=0 (the cost A/B): the grass not pressed flat under the car. */
+/** FUR (2026-12-17 — the user: "make fur like, but in less cost"; their grass a soft furry carpet, ours straws with dark
+ *  between): fewer blades a tuft (× 0.6), each wider (× 1.75) with a soft round tip — the same cover for fewer vertices —
+ *  and the carpet's contrast taken out (the roots' shade, a tuft's light or dark, the root's AO): one soft pile.
+ *  `?fur=0` the A/B. */
+const FUR = typeof location !== 'undefined' && urlParams().get('fur') === '1'
+/** The glade blade's width (m, at its root): 0.052 until 2026-12-17; `?bladew=` the A/B. */
+const BLADE_W = (typeof location !== 'undefined' && Number(urlParams().get('bladew'))) || 0.068
+/** TORN EDGES on the near blades (2026-12-17 — the user: "the noise on edge like we have for our tree leaf"): each
+ *  edge eaten into by two octaves of value noise along the blade (leafTexture.ts SHARD's, 9 and 23 a blade), the two
+ *  sides and every blade their own. A cut-out, so only the rings to ~18 m (a blade a few pixels past it); `?bladeedge=0`
+ *  the A/B. */
+const BLADE_EDGE = typeof location === 'undefined' || urlParams().get('bladeedge') !== '0'
 const CARFLAT_OFF = typeof location !== 'undefined' && urlParams().get('carflat') === '0'
 
 /** COST TESTS (docs/PERF.md, abq.mjs): ?gcut=early,nonorm,nowind,nosun,nolight,nofield,noh — a part of the blade's
@@ -481,6 +501,12 @@ out vec3 vFlower; // a flower blade's head colour (lit; = vColor on the other bl
 out float vT;
 out vec3 vN;
 out float vSun;
+#ifdef GCARD
+out vec2 vCard; // along the card in clumps (repeating), its side −1..1
+#endif
+#ifdef GEDGE
+out float vSide; // the blade's side −1..1, + 4 × its seed (an integer: the same at all its vertices)
+#endif
 
 vec3 unpackN(vec2 e) { vec2 n = e * 2.0 - 1.0; return vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y); }
 
@@ -489,7 +515,15 @@ void main() {
   float d = length(root - uLodPos.xz) * uThin;
   // density share at this distance → keep this tuft? (and how much wider, to hold the coverage)
   float share = (uD0 / (1.0 + pow(d / 9.0, 1.5))) / uBuild;
+#ifdef GCARD
+  // (NO POPS — 2026-12-17, the user driving: "sudden changes of grass": a clump the distance thins out SHRINKS away (its
+  //  rank's last tenth), and the rings CROSS-FADE over 3 m — one ring's clumps sink as the next's rise; a card that
+  //  came and went at once showed)
+  float keep = step(aTuft.z, share) * step(uRin - 1.5, d) * step(d, uRout + 1.5);
+  float fadeIn = clamp((share - aTuft.z) * 10.0, 0.0, 1.0) * (uRin > 0.0 ? smoothstep(uRin - 1.5, uRin + 1.5, d) : 1.0) * (1.0 - smoothstep(uRout - 1.5, uRout + 1.5, d));
+#else
   float keep = step(aTuft.z, share) * step(uRin - 0.5, d) * step(d, uRout + 0.5);
+#endif
   float widen = inversesqrt(clamp(share, 0.05, 1.0));
 #ifdef GCUT_EARLY
   keep = 0.0;
@@ -504,12 +538,12 @@ void main() {
   }
   // the root's paint and growth: the FIELD's two texels (GrassField — baked from the map as the camera moves)
 #ifdef GCUT_NOFIELD
-  vec4 FA = vec4(0.5, 0.6, 0.3, 1.0), FB = vec4(0.8, 0.5, 0.0, 0.5);
+  vec4 FA = vec4(0.5, 0.6, 0.3, 0.5), FB = vec4(0.8, 0.5, 0.0, 0.5);
 #else
   vec4 FA = textureLod(uFieldA, root * uField.z, 0.0), FB = textureLod(uFieldB, root * uField.z, 0.0);
 #endif
   vec3 col0 = FA.rgb * FA.rgb;
-  float grow = FA.a;
+  float grow = FA.a * 2.0;   // (baked at half — 2026-12-17: the marsh's tussocks grow to ~2×; oA below)
   float approach = FB.r * 1.15;
   // (NO FLOWER BLADES — 2026-12-04, the user: "the old flower … the colour on the terrain and the grass tips that
   //  change colour to a flower — remove that": the wildflowers are Flowers.ts's now, real ones in clumps; a blade's top
@@ -517,12 +551,20 @@ void main() {
   float flower = 0.0;
 #if defined(GLADE) && !defined(GLADE_NO_MOUND) && !defined(GLADE_NO_FIELDMOUND)
   // (the glade: the tallness × its MOUNDS baked into the field's B.g — fieldTall below: one noise read a vertex less)
-  float tall = (0.6 + 1.1 * FB.g) * aBlade.z;
+  //  (B.g 0.6 … 2.6 since 2026-12-18 — the TUSSOCKS ROUND THE BOULDERS need the room; fbG the old scale for the rest)
+  float tall = (0.6 + 2.0 * FB.g) * aBlade.z, fbG = min(FB.g * (2.0 / 1.1), 1.0);
 #else
-  float tall = mix(0.95, 1.45, smoothstep(0.2, 0.8, FB.g)) * aBlade.z;
+  float tall = mix(0.95, 1.45, smoothstep(0.2, 0.8, FB.g)) * aBlade.z, fbG = FB.g;
 #endif
   float edge = 1.0 - smoothstep(uRadius * 0.8, uRadius, d);
+#ifdef GCARD
+  // (full height up to a track's edge, then off — a bank's wall, not a ramp down to the dirt; in CLUMPS — mounds ~3 m
+  //  across, low grass between them: the world's noise, fixed)
+  float height = 0.85 * aBlade.z * (0.85 + 0.3 * fbG) * grow * edge * keep * mix(0.1, 1.0, smoothstep(0.12, 0.4, approach))
+    * mix(0.75, 1.1, smoothstep(0.3, 0.7, textureLod(uNoise, root * (1.0 / 3.3) + 0.71, 0.0).b)) * fadeIn;
+#else
   float height = tall * grow * edge * keep * mix(0.1, 1.0, approach) * (1.0 + 0.12 * flower);
+#endif
 #if defined(GLADE) && !defined(GLADE_NO_MOUND) && defined(GLADE_NO_FIELDMOUND)
   // (the glade's MOUNDS read here, a vertex at a time — ?gladeoff=fieldmound, the A/B: the field bakes them now)
   height *= 0.72 + 0.4 * smoothstep(0.32, 0.68, textureLod(uNoise, root * (1.0 / 23.0) + 0.37, 0.0).g);
@@ -594,7 +636,15 @@ void main() {
   float t = aV.x;
 #ifdef GLADE
   // (thin blades narrowing to a soft point — tiny-world's 1 − 0.85 t^1.2 — and more of them a tuft)
-  float width = 0.052 * aBlade.w * uWidthK * widen * mix(0.55, 1.0, approach) * (1.0 - 0.85 * pow(t, 1.2)) * step(0.001, height);
+#ifdef GCARD
+  // (a CARD: as wide at its top as at its root — the clump's spikes are its texture's)
+  // (the far ones WIDER — fewer clumps there, the same cover: a solid mass at every distance, not a thinning field)
+  float width = 0.75 * aBlade.w * uWidthK * clamp(sqrt(1.0 + pow(d / 9.0, 1.5)), 1.0, 3.5) * mix(0.55, 1.0, approach) * step(0.001, height);
+#else
+  // (a bit WIDER — 2026-12-17, the user: "make each blade a bit more width and the noise on the edge like our tree
+  //  leaf": × 1.3; the torn edge, GEDGE, takes back ~15 % of it)
+  float width = ${BLADE_W} * aBlade.w * uWidthK * widen * mix(0.55, 1.0, approach) * (1.0 - 0.85 * pow(t, 1.2)) * step(0.001, height);
+#endif
 #else
   float width = 0.1 * aBlade.w * uWidthK * widen * mix(0.55, 1.0, approach) * (1.0 - t * t) * step(0.001, height);
 #endif
@@ -615,12 +665,27 @@ void main() {
   float droop = 0.0;
   float out_ = (0.05 + 0.22 * aBlade.y) * t * t;
 #else
+#ifdef GCARD
+  float droop = 0.0;
+  float out_ = (0.08 + 0.14 * aBlade.y) * t;
+#else
   float droop = 0.12 + 0.3 * fract(aTuft.w * 17.31 + aBlade.x * 2.17);
   float out_ = (0.2 + 0.4 * aBlade.y) * pow(t, 1.5);
+#endif
 #endif
   vec2 base = root + dir * (0.02 + 0.1 * aBlade.y);
   vec3 p = vec3(base.x, h - 0.03, base.y);
   p.xz += side * aV.y * width * 0.5 + dir * out_ * height + wind * t * t * height;
+#ifdef GCARD
+  // (BENT: its middle column pushed out — an arc seen from above, never a line edge-on)
+  p.xz += dir * (1.0 - aV.y * aV.y) * width * 0.2;
+  // (FIXED IN THE WORLD — 2026-12-17, the user's video: "it's changing every time … theirs never change, in all angles
+  //  it's the same": nothing of the card follows the camera. Each LIES BACK ~35° along its own direction, for good — seen
+  //  from above, its face; from the side, a bank)
+  p.xz += dir * t * height * 0.15;
+  // (its u in the world — one clump a 0.75 m along it, from its middle: a wider card shows more of them, none moves)
+  vCard = vec2(aV.y * 0.5 * width / 0.75 + fract(aTuft.w * 13.7 + aBlade.x * 0.37), aV.y);
+#endif
   p.y += height * (t - droop * t * t) * (1.0 - 0.25 * t * dot(wind, wind));
 #else
   vec2 lean = dir * (0.05 + 0.22 * aBlade.y) + wind;
@@ -631,6 +696,9 @@ void main() {
 #endif
   vWorld = p;
   vT = t;
+#ifdef GEDGE
+  vSide = aV.y + 4.0 * floor(fract(aTuft.w * 7.13 + aBlade.x * 1.7) * 64.0);
+#endif
   // the ground's colour; each blade a touch lighter facing the sun, darker away (low-poly tone), gusts lift it
   float face = dot(dir, normalize(uSunDir.xz + vec2(1e-4)));
   // (one blade in eight stands in its neighbours' shade: the field's darker strokes)
@@ -642,11 +710,22 @@ void main() {
   //  and warmer at the sunlit tip; a tuft a little lighter or darker than the next — one soft carpet, not straws)
   {
     float gh = smoothstep(0.0, 1.0, t);
+#ifdef GCARD
+    // (the card's root the ground's own colour — it melts into it —, lighter up to the sunlit spikes)
+    // (the user: "it exactly matches terrain so that we won't even notice": the ground's colour, root to tip)
+    // (the root's shade only from the side — from above a root is under the grass over it: there it was a dark
+    //  stroke a card, the user's "is this fluffy to you"; from above the ground's colour, the tips a touch lighter)
+    float side_ = 1.0 - smoothstep(0.35, 0.8, normalize(uCamPos - vec3(root.x, h, root.y)).y);
+    vColor = col0 * mix(mix(0.86, 0.82, side_), mix(0.9, 1.0, side_), smoothstep(0.0, 0.7, t));
+#else
     vec3 cg = gh < 0.5 ? mix(col0 * vec3(0.84, 0.87, 0.87), col0 * 0.92, gh * 2.0) : mix(col0 * 0.92, col0 * vec3(1.08, 1.06, 0.88), (gh - 0.5) * 2.0);
     vColor = cg * (0.92 + 0.16 * fract(aTuft.w * 9.73)) * (1.0 + gust * 0.06);
+#endif
   }
   // (a tuft lit as ONE SOFT MOUND: its blades' normals tilt outward up the blade, half-way back to the ground's)
-#ifdef GLADE_NO_DOME
+#if defined(GCARD)
+  vN = N; // (the card's normal the ground's, straight up: lit as the ground it grows from)
+#elif defined(GLADE_NO_DOME)
   vN = normalize(N + vec3(dir.x, 0.0, dir.y) * 0.18);
 #else
   vN = normalize(mix(N, normalize(N + vec3(dir.x, 0.0, dir.y) * 0.5 * t), 0.5));
@@ -668,7 +747,11 @@ void main() {
   vec3 Vv = normalize(uCamPos - p);
 #ifdef GLADE
   // (its own root-to-tip ramp is in the colour: only a little shade at the root)
+#ifdef GCARD
+  float ao = 1.0;
+#else
   float ao = mix(0.86, 1.0, smoothstep(0.0, 0.7, t));
+#endif
   vec3 albedo = vColor;
 #else
   float ao = mix(${LOOK ? '0.58' : '0.8'}, 1.0, smoothstep(0.0, 0.85, t));
@@ -688,7 +771,7 @@ void main() {
   // (the glade's VELVET: the tips glow at grazing angles — a soft, furry carpet; and translucent tips lit through
   //  against the sun, warm)
   float gh2 = t * t;
-#ifndef GLADE_NO_SHEEN
+#if !defined(GLADE_NO_SHEEN) && !defined(GCARD)
   c += albedo * pow(1.0 - abs(dot(Vv, N)), 2.0) * 0.1 * gh2;
   // (the tips lit through, IN THEIR OWN COLOUR and as strong as the ground under them is — Terrain.ts "the fields'
   //  sheen", col × sun × back × 0.11; t² averages ~⅓ up a blade: × 0.33. 2026-12-02, the user, toward a low sun: "ground
@@ -727,8 +810,31 @@ in vec3 vFlower;
 in float vT;
 in vec3 vN;
 in float vSun;
+#ifdef GCARD
+in vec2 vCard;
+uniform sampler2D uClump;
+#endif
+#ifdef GEDGE
+in float vSide;
+float edgeHash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+float edgeNoise(float x) { float i = floor(x), f = fract(x); return mix(edgeHash(i), edgeHash(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+#endif
 
 void main() {
+#ifdef GEDGE
+  // THE TORN EDGE: the edge eaten into by up to ~35 % of the half width, two octaves along the blade, its own each side
+  {
+    float k = floor((vSide + 1.0) * 0.25), s = vSide - 4.0 * k;
+    float sd = k * 7.31 + (s > 0.0 ? 3.7 : 0.0);
+    float cut = (edgeNoise(vT * 9.0 + sd) * 0.6 + edgeNoise(vT * 23.0 + sd * 1.3) * 0.4) * 0.36;
+    if (abs(s) > 1.0 - cut) discard;
+  }
+#endif
+#ifdef GCARD
+  // THE CLUMP'S CUT-OUT: a solid base and swept spikes, alpha-tested (its colour is the vertex's)
+  // (the card's two ends thinned to nothing — no straight cut)
+  if (texture(uClump, vec2(vCard.x, vT)).a < 0.5 + 0.5 * smoothstep(0.75, 1.0, abs(vCard.y)) * vT + 0.5 * smoothstep(0.92, 1.0, abs(vCard.y))) discard;
+#endif
   // (lit per vertex: the vertex shader's colour, interpolated — the pixel only tone-maps it; a flower blade's top
   //  third its head's colour)
   gl_FragColor = vec4(mix(vColor, vFlower, smoothstep(0.64, 0.68, vT)), 1.0);
@@ -823,7 +929,7 @@ void main() {
   float dE = length(p - uLodPos.xz);
   // (the lumps settle flat toward the near sheet's edge; the whole sheet sinks into the ground at the grass's)
   float lk = uLumpy * (1.0 - smoothstep(uCotton.z * 0.55, uCotton.z * 0.92, dE));
-  float k = (1.0 - smoothstep(uCotton.w * 0.85, uCotton.w, dE)) * FA.a * mix(0.1, 1.0, min(1.0, FB.r * 1.15));
+  float k = (1.0 - smoothstep(uCotton.w * 0.85, uCotton.w, dE)) * min(1.0, FA.a * 2.0) * mix(0.1, 1.0, min(1.0, FB.r * 1.15));
   // (pressed flat under the car, as the blades are)
   vec2 rc = p - uCarBox.xy;
   vec2 rl = vec2(rc.x * uCarBox.z - rc.y * uCarBox.w, rc.x * uCarBox.w + rc.y * uCarBox.z);
@@ -1040,7 +1146,7 @@ void main() {
   vec2 root = (X + 0.5) * uField.y;
   // (the grass vertex shader's root, as it was before 2026-11-03)
   float h = terrainHeight(root);
-  vec4 m = textureLod(uMask, ((root - uMaskGrid.z) / uMaskGrid.y + 0.5) / uMaskGrid.x, 0.0);
+  vec4 m; { vec2 t = (root - uMaskGrid.z) / uMaskGrid.y, i = floor(t), f = t - i; m = textureLod(uMask, (i + f * f * (3.0 - 2.0 * f) + 0.5) / uMaskGrid.x, 0.0); }   // (eased in its cell, as Terrain.ts gridUvS)
   // THE GROUND'S OWN NORMAL — the one the terrain paints with where the grass grows: mip 0 (~1 m texels; groundNormal's
   // 0.8 is a BIAS on the automatic level, which up close — a pixel, or a near cache texel, far under a texel — clamps to
   // mip 0). It was 2.5 mips (~6 m): a track's narrow cut, steep enough for the terrain to paint it grey scree, read
@@ -1060,6 +1166,12 @@ void main() {
     float eb = uBoxHalf - uInGrid.y;
     if (abs(root.x) > eb || abs(root.y) > eb) {
       N = unpackN(textureLod(uNFar, ((root - uFarGrid.z) / uFarGrid.y + 0.5) / uFarGrid.x, 0.0).rg);
+#ifdef OTH_OCROP
+      // (on a way's cut and banks the slope the ground is LIT and painted with — Terrain.ts VERT's vLedgeN, the drawn heights
+      //  2 m either side — not the 8 m grid's: read steep there, the blades were left out as on rock, in dark wedges down
+      //  every lane's bank — 2026-12-17, the user's picture: "patches")
+      { float cyG; if (ledgeCut(root, 1e4, cyG) > 0.35) N = normalize(vec3(terrainHeight(root - vec2(2.0, 0.0)) - terrainHeight(root + vec2(2.0, 0.0)), 4.0, terrainHeight(root - vec2(0.0, 2.0)) - terrainHeight(root + vec2(0.0, 2.0)))); }
+#endif
       m = outlandMask(root, 1.0 - N.y, h, pn.big, pn.mid); { float st = stonyAt(root, pn.mid.g); m.r = max(m.r, st); m.a *= 1.0 - st; } trail = 99.0; trailT = vec4(0.0, 0.0, gWetO, meadowAt(root, pn.mid.b));
       floorK = onFloor(root);
     } else {
@@ -1081,7 +1193,7 @@ void main() {
   Ground g = groundPaint(root, m, h, 1.0 - N.y, pn, 0.0, 99.0, uTrailHW, 0.0); // (no painted shrub dots under the grass: the bushes are real there)
   // (the early snow, Terrain.ts earlySnow: where it lies solid, no blade; in the dusting the tips stand through it)
   // (… and none in a lake or on its wet shore)
-  { float eb2 = uBoxHalf - uInGrid.y; if (abs(root.x) > eb2 || abs(root.y) > eb2) { float sline; g.snow = max(max(g.snow, smoothstep(0.5, 0.9, snowFall(root, h, pn.big.r, pn.mid.g, pn.fine.g, pn.mid.b, sline))), smoothstep(-0.45, -0.1, lakeDepth(root, h))); } }
+  { float eb2 = uBoxHalf - uInGrid.y; if (abs(root.x) > eb2 || abs(root.y) > eb2) { float sline; g.snow = max(max(g.snow, smoothstep(0.5, 0.9, snowFall(root, h, pn.big.r, pn.mid.g, pn.fine.g, pn.mid.b, sline))), smoothstep(-0.32, -0.2, lakeDepth(root, h))); } }
   float tx = trail < uTrailHW + 3.5 ? trackEdge(root, trail) : trail; // (beyond its reach the edge changes nothing: exact)
   float onTrack = 1.0 - smoothstep(uTrailHW - 0.35, uTrailHW + 0.15, tx); // (trackMask, its ragged distance kept)
   // (none on rock, snow, the water's gravel and the earth band along it; thinner under the forest)
@@ -1104,6 +1216,14 @@ void main() {
   float mud = wetShape(root, mudB.r, step(max(abs(root.x), abs(root.y)), uBoxHalf - uInGrid.y)).y;
   // (WILDFLOWERS: mud.bin G, the drift — once one blade in ~5 there in bloom at its top; none now: Flowers.ts's clumps)
   grow *= 1.0 - smoothstep(0.25, 0.55, mud); // (none in the mud: a reedy fringe round it, below)
+  // (GREYWATER MARSH: grass in its patches — Terrain.ts — and out on the clay TUSSOCKS, ~1–3 m clumps a few metres apart:
+  //  2026-12-17, the user: "i dont see grass and bushes there")
+  grow *= mix(1.0, 0.9 * smoothstep(0.6, 0.74, textureLod(uNoise, root * (1.0 / 9.0) + vec2(0.27, 0.11), 0.0).g), smoothstep(0.35, 0.65, marshMud(root, marshK(root))));
+  // (… and in CLUMPS — the user: "some clump bigger and some smaller to feel natural": tussocks ~3–8 m, from half the
+  //  height to nearly twice it)
+  float mkR = marshK(root);
+  if (mkR > 0.02) grow *= mix(1.0, mix(0.9, 2.0, smoothstep(0.32, 0.72, textureLod(uNoise, root * (1.0 / 5.3) + vec2(0.41, 0.77), 0.0).r * 0.75 + textureLod(uNoise, root * (1.0 / 1.7) + vec2(0.13, 0.59), 0.0).g * 0.25)), smoothstep(0.02, 0.2, mkR));
+  if (root.x > ${SEA_BOX[0]}.0) grow *= smoothstep(${(SEA_LEVEL + 1.5).toFixed(1)}, ${(SEA_LEVEL + 2.5).toFixed(1)}, h);   // (none on the SEA'S beach — lakeland.ts; Terrain.ts paints it sand)
   // (none on a lake's or a pond's floor — mapPrep.ts waterOwner G: the depth under it, 128 + 64 / m; the desert's oasis
   //  grew a carpet under the lagoon's shallows)
   // (the box's own maps — the boulders' footprint, the water's owner — cover the BOX only — 2026-11-13, the user: "some
@@ -1137,7 +1257,13 @@ void main() {
   // half up (~3 m round it). (The water's banks keep their edge: the mask can't tell a bank from a wet meadow.)
   float approach = smoothstep(uTrailHW, uTrailHW + 2.5, tx);
   approach = min(approach, (1.0 - g.rockNear) * (1.0 - g.screeNear));
-  approach = min(approach, 1.0 - inFp * smoothstep(0.02, 0.45, textureLod(uRocks, inUv, 1.5).r));
+  // (… only at the stone's very edge now — 2026-12-18, the user: "wherever we have rocks put bigger grass clumps near it":
+  //  a few metres out the TUSSOCKS, fieldTall below)
+  approach = min(approach, 1.0 - inFp * smoothstep(0.3, 0.75, textureLod(uRocks, inUv, 1.0).r));
+  // (THE TUSSOCKS ROUND A BOULDER: within ~6 m of its footprint (a wider mip of it), in clumps ~2.5 m across from the
+  //  noise — half as tall again to two and a half times, thickest nearest the stone; nothing a frame: the field's bake)
+  float nearRock = inFp * smoothstep(0.004, 0.05, textureLod(uRocks, inUv, 2.2).r);
+  float rockTall = nearRock * (0.35 + 1.15 * smoothstep(0.4, 0.72, textureLod(uNoise, root * (1.0 / 2.6) + vec2(0.63, 0.21), 0.0).b)) * mix(0.6, 1.0, smoothstep(0.02, 0.2, textureLod(uRocks, inUv, 1.4).r));
   approach = max(approach * (1.0 - smoothstep(0.1, 0.3, mud)), smoothstep(0.08, 0.25, mud) * 1.15); // (REEDS: the marsh's edge tall)
   approach = max(approach, tuft * 0.5); // (a tuft between the stones: short, but there)
   approach *= 1.0 - 0.72 * floorK; // (a court's grass short — onFloor)
@@ -1154,7 +1280,7 @@ void main() {
   //  edge (paint.ts) — as the valley's do; they had a colour of their own over a red ground)
   vec3 col0 = g.col;
   col0 = mix(col0, vec3(0.13, 0.2, 0.06), mown * 0.65); // (the mown strip's green)
-  oA = vec4(sqrt(max(col0, vec3(0.0))), clamp(grow, 0.0, 1.0));
+  oA = vec4(sqrt(max(col0, vec3(0.0))), clamp(grow * 0.5, 0.0, 1.0));
 #ifdef GCUT_DEBUG
   // (?gcut=debug — what cuts the grass, a blade everywhere at full height: R rock near, G scree near, B under the trees)
   oA = vec4(sqrt(vec3(g.rockNear, g.screeNear, shaded)), 1.0); approach = 1.15;
@@ -1164,7 +1290,8 @@ void main() {
   //  the paint's noise, slow — 0.68 … 1.62 as (0.6 + 1.1 g): the grass's vertex reads it with the rest of the field,
   //  the noise no longer fetched at every vertex)
   float fieldTall = mix(0.95, 1.45, smoothstep(0.2, 0.8, m.g)) * (0.72 + 0.4 * smoothstep(0.32, 0.68, textureLod(uNoise, root * (1.0 / 23.0) + 0.37, 0.0).g));
-  oB = vec4(clamp(approach / 1.15, 0.0, 1.0), clamp((fieldTall - 0.6) / 1.1, 0.0, 1.0), mudB.g, clamp(groundRelief(root) * 0.25 + 0.5, 0.0, 1.0));
+  fieldTall *= 1.0 + rockTall;
+  oB = vec4(clamp(approach / 1.15, 0.0, 1.0), clamp((fieldTall - 0.6) / 2.0, 0.0, 1.0), mudB.g, clamp(groundRelief(root) * 0.25 + 0.5, 0.0, 1.0));
 #else
   oB = vec4(clamp(approach / 1.15, 0.0, 1.0), m.g, mudB.g, clamp(groundRelief(root) * 0.25 + 0.5, 0.0, 1.0)); // (A: the small shapes, ±2 m)
 #endif

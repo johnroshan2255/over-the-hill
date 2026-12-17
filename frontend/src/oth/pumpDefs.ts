@@ -8,5 +8,5 @@ export const PUMPS: PumpDef[] = [
   { id: 416, name: 'Southgate Fuel', x: -3063, z: -4866, rot: 0.927 },
   { id: 417, name: 'North Road Fuel', x: -2069, z: 5337, rot: -1.889 },
   { id: 418, name: 'Mesa Road Fuel', x: 4700, z: -2549, rot: -1.09 },
-  { id: 419, name: 'Eastern Fuel', x: 4858, z: 1316, rot: -1.305 },
+  { id: 419, name: 'Eastern Fuel', x: 4877, z: 1455, rot: -2.16 },   // (moved 2026-12-18 out of the sea, lakeland.ts — onto The Shallows' headland, by its road)
 ]

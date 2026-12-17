@@ -75,6 +75,9 @@ interface Ride { ride: RideId; car?: VehicleDef; name: string; line: string; blu
  *  640 × 360, made by scripts/harness/garageshots.mjs (run it again after a model changes). */
 const RIDE_IMG = import.meta.glob('../assets/ui/cars/*.jpg', { query: '?url', import: 'default', eager: true }) as Record<string, string>
 const rideImg = (id: string): string | undefined => RIDE_IMG[`../assets/ui/cars/${id}.jpg`]
+/** A car's picture for a list (B's, oth/Owned.ts): in its paint once that's made (the list renders again), its factory
+ *  colour till then. */
+export function carPicture(id: string, hex: string | null): string | undefined { return (hex ? paintedPicture(id, hex, () => {}) : undefined) ?? rideImg(id) }
 /** THE PICTURES IN YOUR PAINT (2026-12-03): each car's paint sheet (garageshots.mjs: the same view painted black over
  *  white) laid out as black + paint × (white − black), in linear light — made once per car and colour, kept as a blob's
  *  URL. Undefined till it's made (then `onReady`). */

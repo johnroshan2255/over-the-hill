@@ -19,7 +19,9 @@ import type { MapData } from './MapData'
  * it. Everything is additive or multiplied over the frame — no render target, no blit. ≈ 0.05 ms CPU, the GPU a few
  * soft quads.
  */
-const SHAFTS = 28
+// (2026-12-17 — the user: "we need our old god rays": 28 → 40 beams, ~2.6× as bright, longer and wider — they had faded
+//  to nothing under the new light; still one instanced draw of 40 additive quads)
+const SHAFTS = 40
 
 /** The page's vignette, shared by the worlds alive (counted). */
 let vignette: HTMLDivElement | null = null
@@ -45,7 +47,8 @@ export class Glow {
   /** Off the page (another world: World.dispose — the geometry and materials go with the world's group). */
   dispose(): void { if (this.overlay && --vignettes === 0) this.overlay.remove() }
 
-  constructor(private readonly map: MapData, private readonly atmos: Atmosphere) {
+  /** beams: the light shafts drawn (ULTRA 40; HIGH 32, MEDIUM / LOW / a phone 20 — World.ts) */
+  constructor(private readonly map: MapData, private readonly atmos: Atmosphere, private readonly beams = SHAFTS) {
     const u = atmos.uniforms
     // THE SUN GLARE
     this.glareMat = new GFX.ShaderMaterial({
@@ -90,7 +93,7 @@ export class Glow {
     g.setIndex([0, 1, 2, 0, 2, 3])
     this.shaftAttr = new GFX.InstancedBufferAttribute(new Float32Array(SHAFTS * 4), 4).setUsage(GFX.DynamicDrawUsage)
     g.setAttribute('aC', this.shaftAttr)
-    g.instanceCount = SHAFTS
+    g.instanceCount = this.beams
     this.shaftMat = new GFX.ShaderMaterial({
       uniforms: { uSunDir: u.uSunDir, uCamPos: u.uCamPos, uColor: { value: new GFX.Color() }, uK: { value: 0 }, uTime: u.uTime },
       vertexShader: /* glsl */ `
@@ -100,10 +103,12 @@ export class Glow {
         uniform float uTime;
         varying vec2 vUv;
         varying float vA;
+        varying float vS;
         void main() {
+          vS = aC.w;
           // the beam runs down along the sunlight from 22 m up; it turns about that axis to face the camera
           vec3 ax = -uSunDir;
-          float L = 26.0 + aC.w * 14.0, w = 1.2 + aC.w * 2.2;
+          float L = 34.0 + aC.w * 18.0, w = 1.6 + aC.w * 2.8;
           vec3 top = aC.xyz - ax * L * 0.55;
           vec3 mid = top + ax * L * 0.5;
           vec3 side = normalize(cross(ax, normalize(uCamPos - mid))) * w;
@@ -111,7 +116,7 @@ export class Glow {
           vUv = vec2(position.x, position.y);
           float d = length(mid - uCamPos);
           // (gone near the lens and far off; a slow breathing per beam)
-          vA = smoothstep(4.0, 14.0, d) * (1.0 - smoothstep(55.0, 80.0, d)) * (0.65 + 0.35 * sin(uTime * 0.35 + aC.w * 40.0));
+          vA = smoothstep(4.0, 12.0, d) * (1.0 - smoothstep(70.0, 100.0, d)) * (0.65 + 0.35 * sin(uTime * 0.35 + aC.w * 40.0));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -119,8 +124,11 @@ export class Glow {
         uniform float uK;
         varying vec2 vUv;
         varying float vA;
+        varying float vS;
         void main() {
           float across = 1.0 - smoothstep(0.0, 1.0, abs(vUv.x));
+          // RAYS, not a haze: a few thin streaks across the beam (light through the gaps in the leaves), each beam its own
+          across *= 0.5 + 0.9 * pow(0.5 + 0.5 * sin(vUv.x * 6.0 + vS * 40.0 + vUv.y * 1.5), 2.0);
           float along = smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
           gl_FragColor = vec4(uColor * across * across * along * vA * uK, 1.0);
         }`,
@@ -197,7 +205,7 @@ export class Glow {
     this.shafts.visible = sk > 0.01
     if (this.shafts.visible) {
       this.shaftMat.uniforms.uK.value = sk
-      ;(this.shaftMat.uniforms.uColor.value as GFX.Color).copy(u.uSunDisc.value).multiplyScalar(0.05)
+      ;(this.shaftMat.uniforms.uColor.value as GFX.Color).copy(u.uSunDisc.value).multiplyScalar(0.21)
       if (this.lastPlace.distanceToSquared(c) > 144) { this.lastPlace.copy(c); this.place(c, sun) }
     }
   }
@@ -207,17 +215,17 @@ export class Glow {
     const a = this.shaftAttr.array as Float32Array, mk: [number, number, number, number] = [0, 0, 0, 0]
     const base = Math.atan2(sun.x, sun.z)
     let n = 0
-    for (let tries = 0; tries < 120 && n < SHAFTS; tries++) {
+    for (let tries = 0; tries < 120 && n < this.beams; tries++) {
       const h = Math.sin((Math.floor(c.x / 12) * 73.1 + Math.floor(c.z / 12) * 19.7 + tries * 7.3) * 12.9898) * 43758.5453
       const r1 = h - Math.floor(h), r2 = (h * 7.13) % 1, r3 = (h * 3.71) % 1
-      const ang = base + (r1 - 0.5) * 1.6, dist = 12 + r2 * 58
+      const ang = base + (r1 - 0.5) * 1.6, dist = 10 + r2 * 75
       const x = c.x + Math.sin(ang) * dist, z = c.z + Math.cos(ang) * dist
       // (where there are trees about: the woods' mask, else only a few in the open)
       if (this.map.maskAt(x, z, mk)[3] < 0.25 && r3 > 0.25) continue
       a[n * 4] = x; a[n * 4 + 1] = this.map.height(x, z); a[n * 4 + 2] = z; a[n * 4 + 3] = r3
       n++
     }
-    for (let i = n; i < SHAFTS; i++) { a[i * 4] = 1e6; a[i * 4 + 1] = 0; a[i * 4 + 2] = 1e6; a[i * 4 + 3] = 0 }
+    for (let i = n; i < this.beams; i++) { a[i * 4] = 1e6; a[i * 4 + 1] = 0; a[i * 4 + 2] = 1e6; a[i * 4 + 3] = 0 }
     this.shaftAttr.needsUpdate = true
     this.v.set(0, 0, 0)
   }

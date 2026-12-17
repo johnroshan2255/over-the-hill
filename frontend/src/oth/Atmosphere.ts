@@ -1,6 +1,7 @@
 import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { gameParams } from '../settings'
+import { marshK } from './lakeland'
 
 /** THE CLOUD LAYER's cover (Cloud.ts, deckAmount): where a puff starts in the paint noise — higher, fewer and smaller
  *  puffs (0.86 till 2026-12-10, the user's frame of a thick white blanket: "less thick") */
@@ -19,15 +20,17 @@ const C = (r: number, g: number, b: number) => new GFX.Color(r, g, b)
 /** Keyframes by sun height (sin of the elevation): colours are linear, intensities scene-referred. Below the horizon
  *  the sky goes through dusk (−0.08 … −0.18) to NIGHT (deep blue, the moon lights the land). */
 const KEYS = [
-  { s: -0.38, sun: C(0.9, 0.38, 0.24), sunI: 0.0, zen: C(0.006, 0.011, 0.03), hor: C(0.02, 0.032, 0.07), glow: C(0.02, 0.025, 0.05), amb: 0.16 },
-  { s: -0.18, sun: C(0.9, 0.38, 0.24), sunI: 0.0, zen: C(0.07, 0.06, 0.15), hor: C(0.34, 0.16, 0.24), glow: C(0.4, 0.12, 0.12), amb: 0.45 },
-  { s: -0.08, sun: C(0.9, 0.38, 0.24), sunI: 0.0, zen: C(0.3, 0.24, 0.42), hor: C(1.05, 0.46, 0.5), glow: C(1.1, 0.35, 0.3), amb: 1.05 },
+  { s: -0.38, fogL: 0.0234, sun: C(0.9, 0.38, 0.24), sunI: 0.0, zen: C(0.006, 0.011, 0.03), hor: C(0.02, 0.032, 0.07), skyL: 0.0197, glow: C(0.02, 0.025, 0.05), amb: 0.16 },
+  { s: -0.18, fogL: 0.1472, sun: C(0.9, 0.38, 0.24), sunI: 0.0, zen: C(0.18, 0.049, 0.513), hor: C(0.149, 0.148, 0.31), skyL: 0.1228, glow: C(0.4, 0.12, 0.12), amb: 0.85 },
+  { s: -0.08, fogL: 0.4528, sun: C(0.9, 0.38, 0.24), sunI: 0.0, zen: C(0.53, 0.233, 0.353), hor: C(0.66, 0.236, 0.158), skyL: 0.3948, glow: C(1.1, 0.35, 0.3), amb: 1.3 },
   // (golden hour → sunset, after the user's OTH sunset: a pink-violet sky, a red-orange sun, thick pink haze, the land
   //  still lit warm — never black)
-  { s: 0.05, sun: C(1.0, 0.46, 0.28), sunI: 2.2, zen: C(0.42, 0.36, 0.58), hor: C(1.3, 0.62, 0.58), glow: C(1.6, 0.55, 0.35), amb: 1.35 },
-  { s: 0.22, sun: C(1.0, 0.66, 0.42), sunI: 2.6, zen: C(0.38, 0.5, 0.78), hor: C(1.12, 0.8, 0.74), glow: C(1.2, 0.66, 0.42), amb: 0.92 },
-  { s: 0.5, sun: C(1.0, 0.86, 0.7), sunI: 2.25, zen: C(0.4, 0.62, 0.88), hor: C(0.98, 0.88, 0.88), glow: C(0.95, 0.78, 0.6), amb: 0.8 },
-  { s: 1.0, sun: C(1.0, 0.95, 0.88), sunI: 2.3, zen: C(0.32, 0.52, 0.86), hor: C(0.82, 0.88, 0.95), glow: C(0.8, 0.78, 0.7), amb: 0.82 },
+  { s: 0.05, fogL: 0.6050, sun: C(1.0, 0.46, 0.28), sunI: 2.2, zen: C(0.79, 0.4, 0.37), hor: C(0.94, 0.35, 0.22), skyL: 0.5379, glow: C(1.6, 0.55, 0.35), amb: 1.35 },
+  { s: 0.22, fogL: 0.7046, sun: C(1.0, 0.66, 0.42), sunI: 2.6, zen: C(1.611, 1.577, 1.285), hor: C(1.568, 0.701, 0.366), skyL: 0.6364, glow: C(1.2, 0.66, 0.42), amb: 0.92 },
+  // (2026-12-17 — the user's Over the Hill frames, "first is the sky": a CLEAR BLUE by day, a light cyan-blue low down —
+  //  the noon horizon was a near-white grey)
+  { s: 0.5, fogL: 0.7281, sun: C(1.0, 0.86, 0.7), sunI: 2.25, zen: C(1.064, 1.858, 2.454), hor: C(0.955, 0.928, 0.888), skyL: 0.6604, glow: C(0.95, 0.78, 0.6), amb: 0.8 },
+  { s: 1.0, fogL: 0.6875, sun: C(1.0, 0.95, 0.88), sunI: 2.3, zen: C(1.07, 1.909, 2.541), hor: C(1.016, 0.98, 0.905), skyL: 0.6189, glow: C(0.8, 0.78, 0.7), amb: 0.82 },
 ]
 const MOON = C(0.55, 0.68, 1.0)
 /** A colour scaled up (its tint kept) to at least luminance min. */
@@ -88,6 +91,7 @@ export class Atmosphere {
     uNight: { value: 0 },
     /** The rock's extra sky fill (rockFill), × this (the look's: a fifth off). */
     uRockFill: { value: 1 },
+    uRockCool: { value: gameParams().get('rockfill') === 'cool' ? 1 : 0 },
     /** How much of the wrapped light's wrap is cut (shade): 0 as painted; the valley by day a share (VALLEY_LIGHT). */
     uWrapCut: { value: 0 },
     /** Headlights (Vehicle.lights): the left lamp (xyz) and on (w), the right lamp, the car's forward and up axes;
@@ -104,6 +108,8 @@ export class Atmosphere {
     /** WEATHER (`weather`, below): cloud cover 0 … 1, rain 0 … 1, how wet the land is 0 … 1, the wind (m/s, xz). */
     uCloud: { value: 0.25 },
     uRain: { value: 0 },
+    /** Greywater Marsh's fog: the camera's share in it, 0 … 1 (blendMarsh) */
+    uMarsh: { value: 0 },
     uWet: { value: 0 },
     uWind: { value: new GFX.Vector2(2.2, 0.9) },
     /** 1 without the post pass (Glow.ts): the sky paints the bloom's halo round the sun, the haze glows toward it. */
@@ -127,6 +133,11 @@ export class Atmosphere {
   private spell: 'clear' | 'cloudy' | 'rain' = 'clear'
   private spellLeft = 240
   private wseed = (Date.now() & 0xffff) | 1
+  /** THE WORLD'S WEATHER — the spells' or the server's: cloud, rain, wet. The uniforms are it, the marsh's own blended over
+   *  (update: Greywater Marsh — lakeland.ts marshK) */
+  private readonly w = { cloud: 0, rain: 0, wet: 0 }
+  /** how far the camera is in the marsh, 0 … 1 (its fog, its rain) */
+  marsh = 0
   /** (rain asked for by hand — K: it rains its shower's length, then the spells take the sky back; Infinity: pinned,
    *  `?weather=rain` — the harnesses') */
   private rainLeft = Infinity
@@ -216,10 +227,9 @@ export class Atmosphere {
     this.weather = s.weather
     this.spell = s.spell === 'auto' ? 'clear' : s.spell
     this.spellLeft = s.left
-    const u = this.uniforms
-    u.uCloud.value = s.cloud
-    u.uRain.value = s.rain
-    u.uWet.value = s.wet
+    this.w.cloud = s.cloud
+    this.w.rain = s.rain
+    this.w.wet = s.wet
     const d = ((s.hour - this.hour + 36) % 24) - 12
     const sw = this.sweep
     if (first || snap) { this.hour = s.hour; this.hourFix = 0; this.sweep = null }
@@ -236,7 +246,6 @@ export class Atmosphere {
   }
 
   private tickWeather(dt: number, clock = true): void {
-    const u = this.uniforms
     let kind = this.weather === 'auto' ? this.spell : this.weather
     // (`clock` false: settling — the spell's clock stands, or settling ran it 400 s on and a wait at camp could roll
     //  rain at once; followed: the server rolls the spells)
@@ -260,11 +269,26 @@ export class Atmosphere {
       this.rainLeft = Infinity
     }
     const cloudT = kind === 'rain' ? 0.95 : kind === 'cloudy' ? 0.62 : 0.22
-    const rainT = kind === 'rain' && u.uCloud.value > 0.75 ? 1 : 0
+    const rainT = kind === 'rain' && this.w.cloud > 0.75 ? 1 : 0
     const ease = (v: number, t: number, rate: number) => (v < t ? Math.min(t, v + dt * rate) : Math.max(t, v - dt * rate))
-    u.uCloud.value = ease(u.uCloud.value, cloudT, 1 / 60)
-    u.uRain.value = ease(u.uRain.value, rainT, 1 / 25)
-    u.uWet.value = ease(u.uWet.value, u.uRain.value > 0.3 ? 1 : 0, u.uRain.value > 0.3 ? 1 / 40 : 1 / 180)
+    this.w.cloud = ease(this.w.cloud, cloudT, 1 / 60)
+    this.w.rain = ease(this.w.rain, rainT, 1 / 25)
+    this.w.wet = ease(this.w.wet, this.w.rain > 0.3 ? 1 : 0, this.w.rain > 0.3 ? 1 / 40 : 1 / 180)
+  }
+
+  /** GREYWATER MARSH'S OWN AIR (2026-12-17 — the user: "thick fogs and rains often in this place"): inside it (marshK, eased
+   *  over its edge's 210 m) the sky always heavy, the ground always wet, and SHOWERS more than half the time — on the
+   *  world's clock (its hour, the server's in co-op: everyone in a room sees the same rain), each a few in-game hours; the
+   *  world's own weather where it's wetter. The fog: uMarsh (applyAtmos). ?marsh=0: none of it. */
+  private blendMarsh(cam: GFX.Vector3): void {
+    const u = this.uniforms, mk = MARSH_AIR ? marshK(cam.x, cam.z) : 0
+    this.marsh = mk
+    const h = this.hour, wave = Math.sin(h * 2.1 + 0.4) + 0.6 * Math.sin(h * 0.83 + 1.7)
+    const shower = GFX.MathUtils.smoothstep(wave, -0.45, -0.1)
+    u.uCloud.value = Math.max(this.w.cloud, mk * (0.82 + 0.15 * shower))
+    u.uRain.value = Math.max(this.w.rain, mk * shower)
+    u.uWet.value = Math.max(this.w.wet, mk * 0.9)
+    u.uMarsh.value = mk
   }
 
   /** Wait out the weather (a rest at a camp): a clear spell from now, settled at once. */
@@ -299,6 +323,7 @@ export class Atmosphere {
 
   update(cam: GFX.Vector3, t: number): void {
     const u = this.uniforms
+    this.blendMarsh(cam)
     u.uCamPos.value.copy(cam)
     u.uTime.value = t
     // the sun's path: east at 6, south (+z) at noon, west at 18, under the ground at night; 62° at its highest
@@ -346,34 +371,56 @@ export class Atmosphere {
       u.uSunDir.value.copy(sun).negate()
       if (u.uSunDir.value.y < 0.15) u.uSunDir.value.y = 0.15
       u.uSunDir.value.normalize()
-      u.uSunDisc.value.copy(MOON).multiplyScalar(0.16 * night)
+      u.uSunDisc.value.copy(MOON).multiplyScalar(0.1 * night)   // (2026-12-18 — the user: "make it real dark like Over the Hill": 0.16 → 0.1)
     }
     // sky fill: the sky's average (bluer than its horizon); ground bounce: warm by day, cool and dim by night
-    u.uAmbSky.value.copy(u.uSkyZenith.value).lerp(u.uSkyHorizon.value, 0.4).multiplyScalar(0.62 * amb)
-    u.uAmbSky.value.lerp(MOON.clone().multiplyScalar(0.07), night * 0.8)
+    u.uAmbSky.value.copy(u.uSkyZenith.value).lerp(u.uSkyHorizon.value, 0.4)
+    // (THE SKY BY THE HOUR — 2026-12-18, the user's Over the Hill frames: a pale bright cyan by day, cream-peach in the
+    //  late afternoon, rose at sunset, violet in the blue hour — the keys above fitted to them, measured (scratchpad
+    //  oursky.mjs). The land's fill takes the new sky's TINT but keeps the brightness it had (skyL: the keys' old
+    //  luminance): a brighter sky doesn't wash the land out)
+    { const l = 0.2126 * u.uAmbSky.value.r + 0.7152 * u.uAmbSky.value.g + 0.0722 * u.uAmbSky.value.b; u.uAmbSky.value.multiplyScalar((a.skyL + (b.skyL - a.skyL) * f) / Math.max(l, 1e-4)) }
+    u.uAmbSky.value.multiplyScalar(0.62 * amb)
+    u.uAmbSky.value.lerp(MOON.clone().multiplyScalar(0.045), night * 0.8)
     u.uAmbGround.value.setRGB(0.42, 0.34, 0.22).multiplyScalar(0.55 * amb + 0.12 * sunI).lerp(MOON.clone().multiplyScalar(0.025), night)
     // the LIGHT ON THE LAND keeps every colour true at every hour (the user: "when the time changes to evening, night,
     // morning, the terrain, grass and trees all change colour with it"): the sun's, the sky's and the bounce's light
     // lose most of their tint — a warm / cool hint is left, the brightness still follows the day; the SKY itself (its
     // colours, the sun's disc, the haze, the glint on the water) stays as vivid as the keyframes paint it
-    keepTint(u.uSunColor.value.copy(u.uSunDisc.value), 0.3)
-    keepTint(u.uAmbSky.value, 0.35)
+    // (2026-12-17 — the user's Over the Hill frames, "make proper lighting": their lit faces WARM, their shade a cool
+    //  BLUE — the sun keeps more of its warmth, the sky's fill more of its blue)
+    keepTint(u.uSunColor.value.copy(u.uSunDisc.value), 0.5)
+    keepTint(u.uAmbSky.value, 0.62)
     keepTint(u.uAmbGround.value, 0.5)
     // a floor on the sky's fill through dusk (the land darker than by day, its colours still its own) — but deep in
     // the night it gives way (2026-10-27, the user: "night needs more darkness, like in real life"): only the moon's
     // cold light is left, the land a dark silhouette against the sky, what the headlights paint is what you see
-    floorLum(u.uAmbSky.value, GFX.MathUtils.lerp(0.22, 0.022, night))
-    floorLum(u.uAmbGround.value, GFX.MathUtils.lerp(0.09, 0.006, night))
+    // (2026-12-18 — "real dark like Over the Hill": deep night's floor 0.022 → 0.009, the bounce's 0.006 → 0.0025 — the
+    //  land a silhouette under the stars, what the headlights and the lamps light is what you see)
+    floorLum(u.uAmbSky.value, GFX.MathUtils.lerp(0.22, 0.009, night))
+    floorLum(u.uAmbGround.value, GFX.MathUtils.lerp(0.09, 0.0025, night))
     // THE VALLEY'S SHADE (2026-11-06, the user: "the valley feels empty"): a hill's sunny and shaded sides were nearly
     // one value — the land read flat. By day the sky's fill and the bounce 16 % less, the sun 6 % more: the lit faces
     // keep their brightness (and the calibrated colours), the faces turned away fall a step darker
     const vday = VALLEY_LIGHT * GFX.MathUtils.smoothstep(s, 0.05, 0.3)
     // (the fill alone moved the frame ~1 %: the WRAP is what lights a slope turned away — 0.62 on the ground, so a face
     //  at right angles to the sun took 38 % of it. A third of the wrap cut: the hills' far sides a clear step darker)
-    u.uAmbSky.value.multiplyScalar(1 - 0.22 * vday)
-    u.uAmbGround.value.multiplyScalar(1 - 0.22 * vday)
-    u.uSunColor.value.multiplyScalar(1 + 0.08 * vday)
-    u.uWrapCut.value = 0.6 * vday
+    // THE SHADE AS THEIRS (2026-12-16 — the user's Over the Hill videos: their shade by day a light, cool step down —
+    // rock ~3/4 of its lit side, a tree's shadow on the grass still its colour; ours, at the sun ~9x the sky's fill, went
+    // black on a hill's shaded side): by day the sky's fill and the bounce ~2.2x, the sun a tenth less, no wrap cut.
+    // The night's untouched. ?shade=old: the valley's darker shade of 2026-11-06.
+    if (THEIR_SHADE) {
+      const dk = GFX.MathUtils.smoothstep(s, 0.02, 0.3)
+      u.uAmbSky.value.multiplyScalar(1 + 0.7 * dk)
+      u.uAmbGround.value.multiplyScalar(1 + 0.6 * dk)
+      u.uSunColor.value.multiplyScalar(1 - 0.1 * dk)
+      u.uWrapCut.value = 0
+    } else {
+      u.uAmbSky.value.multiplyScalar(1 - 0.22 * vday)
+      u.uAmbGround.value.multiplyScalar(1 - 0.22 * vday)
+      u.uSunColor.value.multiplyScalar(1 + 0.08 * vday)
+      u.uWrapCut.value = 0.6 * vday
+    }
     u.uRockFill.value = 1
     // (the look, round 3 — the user's Over the Hill frames: the rock a dark slate in its shade, never pale: its extra sky
     //  fill less — the light only, the rock's paint as it was)
@@ -382,6 +429,8 @@ export class Atmosphere {
     u.uRockFill.value *= 1 - 0.2 * LOOK
     // the HAZE's colour: the horizon leaning to the zenith, much of its tint kept — far ridges go blue-grey in layers
     keepTint(u.uFogColor.value.copy(u.uSkyHorizon.value).lerp(u.uSkyZenith.value, 0.42), 0.75)
+    // (… at the brightness it had before the sky by the hour — fogL: the new sky's TINT on the far land, never a white-out)
+    { const l = 0.2126 * u.uFogColor.value.r + 0.7152 * u.uFogColor.value.g + 0.0722 * u.uFogColor.value.b; u.uFogColor.value.multiplyScalar((a.fogL + (b.fogL - a.fogL) * f) / Math.max(l, 1e-4)) }
     // the MIST's colour: the horizon's brightness as a cool grey-white (dark at night, rosy-grey at dusk)
     keepTint(u.uMistColor.value.copy(u.uSkyHorizon.value).lerp(u.uSkyZenith.value, 0.2), 0.18).multiplyScalar(0.92)
     // THE LOOK'S HAZE (2026-11-13, the user's painted frames: "no fog, so we see far and it's empty — hide it with a
@@ -398,7 +447,11 @@ export class Atmosphere {
     // (and thinner seen from high over it — 2026-12-10, the user: "the white thick fog you see on top, less thick": from a
     //  tower or the air every ray grazes kilometres of the shallow layer and the whole valley floor went under; on the
     //  ground as it was, a third of it from ~260 m up)
-    { const lowSun = 1 - GFX.MathUtils.smoothstep(s, 0.12, 0.42), aloft = 1 - 0.65 * GFX.MathUtils.smoothstep(u.uCamPos.value.y - Math.min(this.mistFloorLow, this.mistFloor), 40, 260); u.uHazeLow.value.set(MIST_SIGMA * HAZE_K * lk * aloft * Math.min(1, Math.max(lowSun * (1 - 0.65 * night), 0.33 * night) + 0.4 * u.uRain.value), MIST_H, this.mistFloorLow) }   // (none by day: the shaders skip the layer — its two exps — on a uniform)
+    // THE MORNING FOG (2026-12-18 — the user: "in morning add fog, not volumetric"): the same ground mist, from ~04:30 to
+    // ~09:30 thicker (× 2.3) and deeper (× 1.4), held while the sun climbs, gone by 10 — the shaders' own height mist,
+    // no new pass and nothing a frame more (out of those hours the layer is skipped on its uniform as before). ?mfog=0
+    const mh = this.hour, morn = MORNING_FOG ? GFX.MathUtils.smoothstep(mh, 4.3, 5.6) * (1 - GFX.MathUtils.smoothstep(mh, 8.6, 10.0)) * (1 - 0.7 * u.uRain.value) : 0
+    { const lowSun = Math.max(1 - GFX.MathUtils.smoothstep(s, 0.12, 0.42), morn), aloft = 1 - 0.65 * GFX.MathUtils.smoothstep(u.uCamPos.value.y - Math.min(this.mistFloorLow, this.mistFloor), 40, 260); u.uHazeLow.value.set(MIST_SIGMA * HAZE_K * lk * aloft * Math.min(1, Math.max(lowSun * (1 - 0.65 * night), 0.33 * night) + 0.4 * u.uRain.value) * (1 + 1.3 * morn), MIST_H * (1 + 0.4 * morn), this.mistFloorLow) }   // (none by day: the shaders skip the layer — its two exps — on a uniform)
     if (lk > 0) {
       // (the far / cool haze: the old lavender pulled to the horizon's warmth — a peach-lilac, as the frames' far hills)
       const fl = 0.2126 * u.uFogColor.value.r + 0.7152 * u.uFogColor.value.g + 0.0722 * u.uFogColor.value.b
@@ -415,7 +468,11 @@ export class Atmosphere {
 /** The valley's clearer air and deeper shade (2026-11-06): 1 on; `?light=0` 0 — as before (the A/B). */
 /** The valley's fog density (`?fog=`: 1 the default, 0 none — the old clear air — 2 twice as thick). */
 const FOG_K = typeof location !== 'undefined' ? Number(urlParams().get('fog') ?? 1) : 1
+/** Greywater Marsh's own air — its fog, rain, wet ground (blendMarsh); ?marsh=0 none */
+const MARSH_AIR = typeof location === 'undefined' || urlParams().get('marsh') !== '0'
 const VALLEY_LIGHT = typeof location !== 'undefined' && urlParams().get('light') === '0' ? 0 : 1
+/** THE SHADE AS THEIRS (2026-12-16): a light, cool shade by day — ?shade=old the darker one (Atmosphere update). */
+const THEIR_SHADE = typeof location !== 'undefined' && urlParams().get('shade') === 'theirs'
 const QS = typeof location !== 'undefined' ? urlParams() : new URLSearchParams()
 /** THE LOOK (2026-11-13: the warm height haze here, the grade in gfx/material.ts, the vignette in Glow.ts): 1 on;
  *  `?look=0` the look before — the A/B. `?hz=` scales the haze's density (1 the default). */
@@ -433,6 +490,8 @@ const HAZE_K = Number(QS.get('hz') ?? 0.6)
 /** The height fog: density at the floor (1/m), the thin air's share above it, its height scale (m). */
 const HAZE_SIGMA = Number(QS.get('hzs') ?? 0.0015), HAZE_BASE = Number(QS.get('hzb') ?? 0.28), HAZE_H = Number(QS.get('hzh') ?? 130)
 /** The ground mist (uHazeLow): its density at the floor at its thickest (1/m: half gone ~85 m into it), its height scale (m). `?gm=` scales it (0: none — the A/B). */
+/** ?mfog=0: no morning fog (the A/B) */
+const MORNING_FOG = QS.get('mfog') !== '0'
 const MIST_SIGMA = 0.008 * Number(QS.get('gm') ?? 1), MIST_H = Number(QS.get('gmh') ?? 11)
 /** The far haze's tint (unit-ish luminance): a peach-lilac. */
 const HAZE_FAR = new GFX.Color(0.95, 0.93, 1.12)
@@ -467,6 +526,7 @@ uniform float uTime;
 uniform sampler2D uNoise;
 uniform float uNight;
 uniform float uRockFill;
+uniform float uRockCool;
 uniform float uWrapCut;
 uniform vec4 uHeadL;
 uniform vec3 uHeadR;
@@ -477,6 +537,7 @@ uniform vec4 uFire;
 uniform float uLamps;
 uniform float uCloud;
 uniform float uRain;
+uniform float uMarsh;
 uniform float uWet;
 uniform vec2 uWind;
 uniform float uGlow;
@@ -597,6 +658,8 @@ vec3 skyColor(vec3 d) {
   // (in the pass's cloud the sky is the mist, a touch brighter overhead where the sun comes through)
   // (no brighter overhead once it's thick: the far ridges, fogged to the mist's own colour, must not show against it)
   if (uMist > 0.001) c = mix(c, uMistColor * (1.0 + 0.12 * up * (1.0 - uMist)) + uSunGlow * 0.05 * pow(s, 3.0) * (1.0 - uNight), mistK());
+  // (the marsh's fog: blue-grey, the mist's brightness — fogAmountL)
+  if (uMarsh > 0.001) c = mix(c, uMistColor * vec3(0.8, 0.9, 1.0) * 0.92, uMarsh);
   return c;
 }
 
@@ -662,6 +725,11 @@ float fogAmountL(vec3 wpos, out float low) {
   // (2026-11-04 — the user: "the fog on the hill is okay but it hides the path": at its thickest 85 % gone at ~40 m, not
   //  10 — the road readable 30–40 m ahead, ~3 s at the pass's pace; the sky behind still all mist)
   if (uMist > 0.001) f = max(f, 1.0 - exp(-length(wpos - uCamPos) * 0.048 * MIST_K * uMist * uMist * uMist));
+  // GREYWATER MARSH'S FOG (2026-12-17 — the user's video: thick, low and blue-grey; ~60–120 m of sight, the user: 10 %
+  // less): from the camera in the marsh — lakeland.ts marshK, Atmosphere.blendMarsh; one exp a pixel, NO MARCHING (the
+  // user: "dont use volumetric fog, it will break low end"). Here, so every shader that hazes takes it (the bushes' own
+  // too); its colour fogColorK's. The sky's: Sky.ts.
+  if (uMarsh > 0.001) f = 1.0 - (1.0 - f) * (1.0 - (1.0 - exp(-max(length(wpos - uCamPos) - 8.0, 0.0) / 58.0)) * 0.875 * uMarsh);
   return f;
 }
 float fogAmount(vec3 wpos) { float low; return fogAmountL(wpos, low); }
@@ -771,6 +839,17 @@ vec3 ambient(vec3 N) {
 // lit 8 : 1 sun to shade went black): the sky's light again, strongest on the faces turned from the sun — the cool of
 // the shade. Rock only (the terrain's rock, the boulders); it follows the sky, so the nights stay dark.
 vec3 rockFill(vec3 albedo, vec3 N) { return albedo * uAmbSky * (0.45 + 0.8 * (1.0 - clamp(dot(N, uSunDir) * 1.5, 0.0, 1.0))) * uRockFill; }
+// THE ROCK'S SHADE AS THEIRS (2026-12-16 — the user's Over the Hill videos: their rock out of the sun a light blue-grey,
+// ~3/4 of its lit side (measured: lit 173 168 166, shade 116 130 143); ours went BLACK — the sun ~9x the sky's fill):
+// the fill stronger and cooler where the rock is turned from the sun OR in a hill's shadow (sun: the terrain's shadow,
+// 0 … 1). It follows the sky — the nights stay dark. uRockCool 0: rockFill as before (?rockfill=old).
+// (2026-12-17 — the user's frames: their rock in shade is a DEEP SLATE BLUE, lit a pale grey-lavender: the shade's fill
+//  on rock is the sky's blue, strong — the light, the rock's grey paint under it as it is)
+vec3 rockFillS(vec3 albedo, vec3 N, float sun) {
+  float away = max(1.0 - clamp(dot(N, uSunDir) * 1.5, 0.0, 1.0), (1.0 - sun) * uRockCool);
+  vec3 sky = uAmbSky * mix(vec3(1.0), vec3(0.26, 0.56, 1.3), uRockCool);
+  return albedo * sky * (0.45 + 0.8 * away) * uRockFill * (1.0 + 1.1 * uRockCool * away);
+}
 
 // GGX distribution (art-directed spec: rough ground, a soft wide sheen).
 float ggx(float NoH, float r) {

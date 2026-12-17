@@ -86,7 +86,7 @@ export class Vehicle {
   private readonly shadowBase: Float32Array
 
   constructor(private readonly map: MapData, private readonly physics: OthPhysics, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4) {
-    this.uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 },
+    this.uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uMatte: { value: CAR_MATTE }, uSunHere: { value: 1 },
       uCoat: this.coatU, uCoatColor: { value: this.coatColor }, uCarBase: this.baseU, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, ...this.rain.uniforms }
     // (the rain's drops on the cars: ULTRA on a PC — Drops.ts)
     dropsFor(tier)
@@ -1763,6 +1763,8 @@ function dualPair(m: GFX.Object3D, right: boolean, d: number, out: GFX.Matrix4[]
   out[1].multiplyMatrices(_dT.makeTranslation(-s * d, 0, 0), m.matrix)
 }
 
+/** (the painted-miniature paint — uMatte in the car shader; `?carmatte=0` the paint as before 2026-12-17) */
+export const CAR_MATTE = typeof location !== 'undefined' && urlParams().get('carmatte') === '0' ? 0 : 1
 export const GRAIN_OFF = typeof location !== 'undefined' && urlParams().get('grain') === '0'
 
 /** Paint per car on this map: the off-roader in rust red (the shelved G500 too), the shelved E30 in cream. */
@@ -1835,6 +1837,7 @@ uniform sampler2D uPaintMask;
 uniform sampler2D uNormalMap;
 #endif
 uniform vec3 uPaint;
+uniform float uMatte;
 uniform float uCoat;
 uniform vec3 uCoatColor;
 uniform float uCarBase;
@@ -1998,7 +2001,34 @@ void main() {
 #endif
   float lum = dot(albedo, vec3(0.3, 0.59, 0.11));
   float isWhite = step(2.95, uPaint.r + uPaint.g + uPaint.b);
-  albedo = mix(albedo, uPaint * (lum * 1.3 + 0.08), m * (1.0 - isWhite));
+  // THE PAINTED-MINIATURE PAINT (uMatte, 2026-12-17 — the user's references, chosen side by side in the game: "middle is
+  // good, make all cars look like it"): every car's paint matte, muted and a little darker, its sides darker than its top,
+  // fine dark speckle in clusters, its bare metal worn and streaked — each laid along the car's own faces, never
+  // stretched; no sun sheen, half the sky's glow, a softer rim. The models as they were. ?carmatte=0: the old paint
+  albedo = mix(albedo, uPaint * mix(lum * 1.3 + 0.08, lum * 1.12 + 0.03, uMatte), m * (1.0 - isWhite));
+  if (uMatte > 0.0) {
+    // (the car's own faces: each texture laid flat along them, never stretched)
+    vec3 fl = abs(normalize(cross(dFdx(vLocal), dFdy(vLocal)) + 1e-7));
+    vec2 puv = fl.x > max(fl.y, fl.z) ? vLocal.zy : fl.z > fl.y ? vLocal.xy : vLocal.xz;
+    // a faint dark-to-normal tone, soft
+    float tone = 0.1 * smoothstep(0.35, 0.8, texture(uNoise, puv * 0.45 + 0.21).r);
+    // SPECKLE: pin-sized chips and pits, two sizes (the cells' centres — A, Worley F1), in clusters
+    float cl = smoothstep(0.25, 0.65, texture(uNoise, puv * 0.9 + 0.43).g);
+    float s1 = 1.0 - smoothstep(0.075, 0.11, texture(uNoise, puv * 2.2 + 0.17).a);
+    float s2 = 1.0 - smoothstep(0.085, 0.125, texture(uNoise, puv * 4.6 + 0.71).a);
+    float dots = max(s1 * (0.3 + 0.7 * cl), s2 * cl);
+    float pm = uMatte * m * (1.0 - isWhite);
+    // (the paint muted — less saturated, a little darker — as theirs; its dots near black)
+    albedo = mix(albedo, mix(vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), albedo, 0.72) * 0.9, pm);
+    albedo *= 1.0 - pm * (tone + 0.72 * dots);
+    // BARE METAL and trim (not paint): pale and worn, streaked along its length, a few dark pits
+    float bare = uMatte * (1.0 - m);
+    float st = texture(uNoise, puv * 1.4 + 0.3).b;   // (B: the brush strokes, already long — laid at one scale, unstretched)
+    albedo = mix(albedo, albedo * (0.7 + 0.5 * st), bare);
+    albedo *= 1.0 - bare * 0.55 * s2 * cl;
+    // (the sides a little darker than the tops — the soft light of a painted model)
+    albedo *= mix(1.0, 0.84 + 0.16 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0), uMatte);
+  }
 #ifdef DAMAGE
   // A BURNT-OUT car (Damage.ts) is soot all over. A DENT is the car's own colour — the light falls on it another way,
   // nothing more (the first cut scraped the paint to steel there; the user, 2026-11-21: "the crashed and broken thing
@@ -2098,8 +2128,8 @@ void main() {
   if (paintK > 0.01) {
     vec3 H = normalize(uSunDir + V);
     float NoH = max(dot(N, H), 0.0), NoL = max(dot(N, uSunDir), 0.0);
-    vec3 sheen = uSunColor * sun * ggx(NoH, 0.9) * NoL * albedo * 0.35;
-    vec3 glow = albedo * ambient(N) * 0.45;
+    vec3 sheen = uSunColor * sun * ggx(NoH, 0.9) * NoL * albedo * 0.35 * (1.0 - uMatte);
+    vec3 glow = albedo * ambient(N) * mix(0.45, 0.2, uMatte);
     c += (sheen + glow) * paintK;
   }
 #endif
@@ -2107,7 +2137,7 @@ void main() {
   c += grainTop * 0.026 * (ambient(N) + uSunColor * sun * 0.6);
 #endif
   // a little painted rim light so the car reads against the field (soft: a matte surface's)
-  c += albedo * uSunColor * pow(1.0 - max(dot(N, V), 0.0), 3.0) * (0.08 + 0.06 * m) * sun;
+  c += albedo * uSunColor * pow(1.0 - max(dot(N, V), 0.0), 3.0) * (0.08 + 0.06 * m) * (1.0 - 0.6 * uMatte) * sun;
 #ifdef DROPS
   if (dr.z > 0.003) {
     vec3 Rd = reflect(-V, N);
@@ -2332,7 +2362,7 @@ export class RemoteCar {
   }
 
   constructor(private readonly map: MapData, private readonly atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4) {
-    this.uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 },
+    this.uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uMatte: { value: CAR_MATTE }, uSunHere: { value: 1 },
       uCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.55, 0.45, 0.33) }, uCarBase: { value: 0 }, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, ...this.rain.uniforms }
     const sg = new GFX.PlaneGeometry(1, 1, 8, 8).rotateX(-Math.PI / 2)
     this.shadow = new GFX.Mesh(sg, new GFX.ShaderMaterial({

@@ -77,9 +77,9 @@ export class Chart {
           if (w > 0) { const t = w * w * (3 - 2 * w), [fr, fg, fb] = farTint(map, x, z, h, Math.hypot(hx, hz) / (2 * cell)); r += (fr - r) * t; gg += (fg - gg) * t; b += (fb - b) * t }
         }
         const sh = Math.max(0.55, Math.min(1.25, 1 + (-hx - hz) * 0.06 * (6.4 / cell)))
-        let k = sh
-        if (m[2] <= 0.9 && Math.floor(h / 40) !== Math.floor(H[j * S + Math.min(S - 1, i + 1)] / 40)) k *= 0.9
-        if (m[2] <= 0.9 && Math.floor(h / 40) !== Math.floor(H[Math.min(S - 1, j + 1) * S + i] / 40)) k *= 0.9
+        let k = isWater(r, gg, b) ? 1 : sh   // (water flat: no hillshade or contours of the bed under it)
+        if (k !== 1 && m[2] <= 0.9 && Math.floor(h / 40) !== Math.floor(H[j * S + Math.min(S - 1, i + 1)] / 40)) k *= 0.9
+        if (k !== 1 && m[2] <= 0.9 && Math.floor(h / 40) !== Math.floor(H[Math.min(S - 1, j + 1) * S + i] / 40)) k *= 0.9
         // a warm paper tint over all
         const o = (j * S + i) * 4
         img.data[o] = Math.min(255, (r * k * 0.86 + 0.95 * 0.14) * 255)
@@ -112,8 +112,8 @@ export class Chart {
         const hx = H[j * S + Math.min(S - 1, i + 1)] - H[j * S + Math.max(0, i - 1)], hz = H[Math.min(S - 1, j + 1) * S + i] - H[Math.max(0, j - 1) * S + i]
         const slope = Math.hypot(hx, hz) / (2 * cell)
         const [r, gg, b] = farTint(map, x, z, h, slope)
-        let k = Math.max(0.55, Math.min(1.25, 1 + (-hx - hz) * 0.06 * (6.4 / cell)))
-        if (Math.floor(h / 80) !== Math.floor(H[j * S + Math.min(S - 1, i + 1)] / 80) || Math.floor(h / 80) !== Math.floor(H[Math.min(S - 1, j + 1) * S + i] / 80)) k *= 0.92
+        let k = isWater(r, gg, b) ? 1 : Math.max(0.55, Math.min(1.25, 1 + (-hx - hz) * 0.06 * (6.4 / cell)))
+        if (k !== 1 && (Math.floor(h / 80) !== Math.floor(H[j * S + Math.min(S - 1, i + 1)] / 80) || Math.floor(h / 80) !== Math.floor(H[Math.min(S - 1, j + 1) * S + i] / 80))) k *= 0.92
         const o = (j * S + i) * 4
         img.data[o] = Math.min(255, (r * k * 0.86 + 0.95 * 0.14) * 255)
         img.data[o + 1] = Math.min(255, (gg * k * 0.86 + 0.9 * 0.14) * 255)
@@ -143,13 +143,21 @@ function farTint(map: MapData, x: number, z: number, h: number, slope: number): 
   if (map.lakeAt(x, z) !== null) { r = 0.47; gg = 0.67; b = 0.79 }
   return wetTint(map, x, z, r, gg, b)
 }
-/** THE WETLANDS on the map (2026-12-12): their clay and their teal water as the ground draws them (MapData.wetAt). */
+/** (the chart's water colour — flat, never hillshaded) */
+const isWater = (r: number, g: number, b: number) => r === 0.47 && g === 0.67 && b === 0.79
+/** THE LAKES AND THE SEA on the map (2026-12-12 the wetlands; 2026-12-17 the lake country and the sea — lakeland.ts): the
+ *  WATER AS IT LIES (MapData.wetLevel: the lakes dug at load, the sea) in the lakes' blue, their gravel shore band grey
+ *  (wetAt's bank, as the ground paints it), the sea's beach sand. */
 function wetTint(map: MapData, x: number, z: number, r: number, g: number, b: number): [number, number, number] {
+  if (map.wetLevel(x, z, 0) !== null) return [0.47, 0.67, 0.79]
+  if (map.meta.sea && x > SEA_BOX[0]) {
+    const h = map.coarseHeight(x, z)
+    if (h < map.meta.sea.level + 2.2) { const c = 1 - Math.max(0, Math.min(1, (h - map.meta.sea.level - 1) / 1.2)); r += (0.8 - r) * c; g += (0.74 - g) * c; b += (0.58 - b) * c }
+  }
   const w = map.wetAt(x, z)
   if (w[1] <= 0) return [r, g, b]
-  const c = w[1] * (1 - w[0]) * 0.8
-  r += (0.6 - r) * c; g += (0.44 - g) * c; b += (0.34 - b) * c
-  r += (0.38 - r) * w[0]; g += (0.68 - g) * w[0]; b += (0.66 - b) * w[0]
+  const c = w[1] * (1 - w[0]) * 0.7
+  r += (0.56 - r) * c; g += (0.55 - g) * c; b += (0.5 - b) * c
   return [r, g, b]
 }
 
@@ -404,3 +412,4 @@ export function drawPlace(g: CanvasRenderingContext2D, l: Landmark, found: boole
   g.fillText(found ? ICON[l.kind] : '?', x, y + 0.5 * k)
 }
 
+import { SEA_BOX } from './lakeland'

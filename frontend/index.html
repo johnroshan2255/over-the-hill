@@ -181,6 +181,24 @@
       /* THE QUESTS (QuestLog.ts — Genshin's quest menu, the game's look) */
       .oth-quest { position: fixed; inset: 0; z-index: 12; display: none; place-items: center; background: rgba(6, 6, 8, .66); color: #f4efe6; font-family: 'Barlow Condensed', system-ui; }
       .oth-quest.on { display: grid; }
+      /* WHAT YOU OWN — B (oth/Owned.ts): a small list at the right, the HUD's look */
+      .oth-owned { position: fixed; right: 14px; top: 50%; transform: translateY(-50%); z-index: 12; display: none; width: min(380px, 48vw); max-height: 80vh; overflow: auto; background: rgba(12, 12, 14, .92); border-top: 4px solid #f2a93b; color: #f4efe6; font-family: 'Barlow Condensed', system-ui; pointer-events: auto; }
+      .oth-owned.on { display: block; }
+      .oth-owned header { display: flex; align-items: center; padding: 8px 10px 6px 12px; border-bottom: 1px solid rgba(244, 239, 230, .12); }
+      .oth-owned header b { flex: 1; font: 400 22px/1 'Anton', 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: .03em; }
+      .oth-owned .ow-x { width: 28px; height: 28px; border: 0; border-radius: 0; background: rgba(244, 239, 230, .1); color: #f4efe6; font: 700 14px system-ui; cursor: pointer; }
+      .oth-owned small { display: block; margin: 8px 12px 4px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: #f2a93b; }
+      .oth-owned .ow-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 12px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+      .oth-owned .ow-row i { width: 14px; font-style: normal; font-size: 13px; color: rgba(244, 239, 230, .45); }
+      .oth-owned .ow-row img { width: 96px; height: 54px; object-fit: cover; align-self: center; flex: none; background: rgba(244, 239, 230, .06); }
+      .oth-owned .ow-row b { flex: 1; font-size: 17px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+      .oth-owned .ow-row em { font-style: normal; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: rgba(244, 239, 230, .6); }
+      .oth-owned .ow-row.sel { background: #f2a93b; color: #111; }
+      .oth-owned .ow-row.sel i, .oth-owned .ow-row.sel em { color: rgba(17, 17, 17, .7); }
+      .oth-owned .ow-row.on em { color: #f2a93b; }
+      .oth-owned .ow-row.sel.on em { color: #111; }
+      .oth-owned .ow-row.off b { opacity: .5; }
+      .oth-owned footer { padding: 6px 12px 8px; margin-top: 4px; border-top: 1px solid rgba(244, 239, 230, .1); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: rgba(244, 239, 230, .45); }
       .oth-quest .q-box { display: flex; flex-direction: column; width: min(980px, 96vw); height: min(620px, 92vh); background: rgba(12, 12, 14, .96); border-top: 4px solid #f2a93b; }
       .oth-quest header { display: flex; align-items: baseline; gap: 14px; padding: 12px 16px 10px; border-bottom: 1px solid rgba(244, 239, 230, .12); }
       .oth-quest header b { font: 400 clamp(24px, 3.4vw, 34px)/1 'Anton', 'Barlow Condensed', sans-serif; text-transform: uppercase; letter-spacing: .03em; }

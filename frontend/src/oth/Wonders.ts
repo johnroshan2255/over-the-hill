@@ -122,15 +122,26 @@ export class Wonders {
     const places = gameParams().get('wonders') === '0' || map.play <= map.half + 100 ? [] : map.meta.outland?.places ?? []   // (?wonders=0: none — the A/B; the map shrunk to the valley: none)
     if (!places.some((p) => p.kind === 'worldtree' || p.kind === 'arch' || p.kind === 'view' || p.kind === 'pass')) return
     const b = new Builder(20261111), ranges: [number, number][] = []
+    // (THE LOOKOUTS ONE MESH A 2 KM TILE — 2026-12-17: the ways gave every open end a lookout, 88 of them each its own draw:
+    //  +59 draws from 400 m up, +1.65 ms a frame on a phone's CPU. Each is built in its tile's builder with the main
+    //  one's random state handed over and back — every lookout, and the World Tree after them, exactly as before)
+    const tiles = new Map<number, Builder>()
     for (const p of places) {
+      if (p.kind === 'view' || p.kind === 'pass') {
+        const k = (Math.floor(p.x / 2000) + 64) * 256 + Math.floor(p.z / 2000) + 64
+        let bt = tiles.get(k)
+        if (!bt) tiles.set(k, (bt = new Builder(1)))
+        bt.takeState(b); this.lookout(bt, p); b.takeState(bt)
+        continue
+      }
       const from = b.count
       if (p.kind === 'worldtree') this.worldTree(b, p)
       else if (p.kind === 'arch') this.gate(b, p)
-      else if (p.kind === 'view' || p.kind === 'pass') this.lookout(b, p)
       if (b.count > from) ranges.push([from, b.count])
     }
     this.mat = woodMaterial(atmos, shadow, tier, farGrid)
     this.parts = splitMeshes(b, ranges, this.mat, this.group)
+    for (const bt of tiles.values()) if (bt.count) this.parts.push(...splitMeshes(bt, [[0, bt.count]], this.mat, this.group))
   }
 
   /** The lakes' water (World.ts hands the valley's still-water material: Water.poolMaterial). */

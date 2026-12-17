@@ -17,6 +17,10 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   boxedge: ['valley', false, 672, -2015, 2.5, 0, -0.08], gorge: ['valley', false, -4520, -1600, 35, 2.35, -0.45], tarn: ['valley', false, 5430, -4020, 30, 2.356, -0.35], giant: ['valley', false, 2200, 250, 3, 2.3, 0.0], ring: ['valley', false, -330, -4190, 3, 0.4, -0.02],   // (the box's rim on a road; a gorge's walls — 2026-11-11)
   forest: ['valley', false, 260, 640, 2.2, 0.6, -0.05], fortGate: ['valley', false, 4160.0, -1155.3, 3, 0.0915, -0.12],   // (a Warden fort's gate from inside: the masonry, its camp, a watchtower — the look, 2026-11-13)
   lake: ['valley', false, -160, -1320, 3, -1.2, -0.04],
+  // (GREYWATER MARSH — 2026-12-17: from a car's height and from 40 m over it)
+  marsh: ['valley', false, 3900, 2600, 3, 0.8, -0.08], marshair: ['valley', false, 3700, 2400, 40, 0.8, -0.4],
+  // (THE WAYS — ways.ts, 2026-12-17: a pass from a car's height and from 60 m over it — '?ways=0' the A/B)
+  ghat: ['valley', false, 2850, -1890, 3, 0.8, -0.08], ghatair: ['valley', false, 2700, -2100, 60, 0.8, -0.4],
   // (THE HIRED PILOT — Pilot.ts, 2026-12-15: his chair and his plane on Stillwater Field from 14 m, and the same place looking away — '?pilot=1' the A/B)
   pilot: ['valley', false, 5263.9, -1604.9, 2.5, -0.349, -0.05], pilotb: ['valley', false, 5263.9, -1604.9, 2.5, 2.793, -0.05],
   // (THE WETLANDS — 2026-12-12, docs/PLAN_wetland.md: one in the valley from a car's height, one in the outland from 26 m up, the

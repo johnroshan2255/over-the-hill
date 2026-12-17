@@ -4,6 +4,7 @@ import { Crates } from './Crates'
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { gameplayStart, gameplayStop, happytime, initPlatform, inviteLink, loadingStop, platform } from '../platform'
 import { CAN, CHUTE_BUY, KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
+import { Owned } from './Owned'
 import { CHEAT_MONEY, cheatOf, PURSE_MAX, type Cheat } from './cheats'
 import { VEHICLES } from '../gameplay/vehicle/catalogue'
 import { FUEL, fillPrice } from '../gameplay/vehicle/fuel'
@@ -19,7 +20,7 @@ import { QuestLog } from './QuestLog'
 import { Tour } from './Tour'
 import { Tutorial } from './Tutorial'
 import { Menu } from '../ui/Menu'
-import { Garage, type GarageHost } from '../ui/Garage'
+import { carPicture, Garage, type GarageHost } from '../ui/Garage'
 import { GarageCam, restoreLight, studioLight } from './GarageSet'
 import { GarageRoom, TABLE } from './GarageRoom'
 import { bakeGently, loadVehicle, releaseVehicles, vehiclesKept } from '../assets/loadModels'
@@ -149,6 +150,9 @@ const status = document.getElementById('status')!
  *  (body.oth-behind). */
 const titleGate = (window as unknown as { __othGate?: Promise<void> }).__othGate ?? null
 let behindTitle = !!titleGate
+/** (PLAY / CONTINUE already pressed — the title's garage can't be opened now: its warm-up skipped, 2026-12-17, the load) */
+let gateOpened = false
+void titleGate?.then(() => { gateOpened = true })
 if (behindTitle) {
   const block = (e: Event) => { if (behindTitle) e.stopImmediatePropagation() }
   window.addEventListener('keydown', block, true)
@@ -377,7 +381,9 @@ async function boot() {
   const physics = await OthPhysics.create(world.map, world.rocks)
   performance.mark('oth:physics')
   physics.trees = world.trees
-  physics.addLandmarks(world.landmarks.colliders)
+  // (the places' boxes streamed round the car with the props' — OthPhysics.landmarksAsProps; ?lmstream=0 all fixed, as before)
+  if (gameParams().get('lmstream') === '0') physics.addLandmarks(world.landmarks.colliders)
+  else world.props.colliders.push(...OthPhysics.landmarksAsProps(world.landmarks.colliders))
   physics.addPropColliders(world.props.colliders)
   const car = new Vehicle(map, physics, atmos, shadow, tier, env.farGrid)
   // (each car's garage upgrades — docs/GARAGE.md: its sheet as fitted, every time it's built)
@@ -710,7 +716,7 @@ async function boot() {
     grounded: (): boolean => (flying ? plane.grounded : onFoot ? hero.isGrounded() : riding ? two.grounded() : car.grounded()),
   }
   // (B in solo play: building is co-op's — a world on the server holds the land)
-  addEventListener('keydown', (e: KeyboardEvent) => { if (DEV_TOOLS && e.code === 'KeyB' && !e.repeat && !coop && !pause && !document.querySelector('.oh-front')) toast('Building needs a co-op world — CO-OP on the title screen', 3500) })
+  addEventListener('keydown', (e: KeyboardEvent) => { if (DEV_TOOLS && e.code === 'KeyB' && e.shiftKey && !e.repeat && !coop && !pause && !document.querySelector('.oh-front')) toast('Building needs a co-op world — CO-OP on the title screen', 3500) })
   // CO-OP: the session (null: playing alone), and what we are this frame for it — Coop.ts
   let coop: Coop | null = null
   // THE GAME'S REPORT (net/report.ts → the server's /monitor): started at the title (or at play, without one)
@@ -5099,6 +5105,33 @@ async function boot() {
     e.preventDefault()
     setPaused(true)
   })
+  // WHAT YOU OWN — B (Owned.ts; 2026-12-17, the user): your cars and what you carry, a small list on the right. A car
+  // picked is the garage's pick (saved as the car driven, swapped behind a fade, brought to you if it's far); the kit and
+  // the can used as the wheel uses them, when the wheel would show them
+  const pickOwned = (id: string) => {
+    if (passenger) { toast('Get out of their car first'); return }
+    const st = loadSettings()
+    if (st.car !== id || st.ride !== 'car') { st.car = id as Settings['car']; st.ride = 'car'; saveSettings(st) }
+    void fadeAround(() => applyRide('car', id), 'Getting the car…')
+  }
+  const owned = new Owned({
+    may: () => !pause && !cut && !flying && !garage && !mapView.isOpen && !questLog.isOpen && !document.querySelector('.oh-front'),
+    cars: () => VEHICLES.filter((v) => owns(journal, v.id)).map((v) => {
+      const mine = car.id === v.id, inIt = mine && !onFoot && !riding && !passenger
+      return { key: v.id, label: v.name, note: inIt ? 'Driving' : mine ? 'Get in' : passenger ? '' : 'Take it', can: !inIt && !passenger, on: mine, img: carPicture(v.id, loadSettings().paints[v.id] ?? null), run: () => pickOwned(v.id) }
+    }),
+    items: () => {
+      const it = (id: string) => actionWheel?.item(id), ok = (id: string) => { const w = it(id); return !!w && (w.show?.() ?? true) }
+      const k = journal.kits ?? 0, c = journal.cans ?? 0, ch = journal.chutes ?? 0
+      return [
+        { key: 'kit', label: 'Repair kit', note: k ? `× ${k}${ok('kit') ? ' · use' : ''}` : 'None', can: k > 0 && ok('kit'), run: () => it('kit')?.run() },
+        { key: 'can', label: 'Petrol can', note: c ? `× ${c}${ok('can') ? ' · use' : ''}` : 'None', can: c > 0 && ok('can'), run: () => it('can')?.run() },
+        { key: 'chute', label: 'Parachute', note: ch ? `× ${ch} · for a jump` : 'None', can: false, run: () => {} },
+      ]
+    },
+    onOpen: () => releaseMouse(),
+    onClose: () => { if (!pause) lockMouse() },
+  })
   // THE ACTION WHEEL (Wheel.ts): top right beside full screen, Q on a keyboard — everything that isn't driving
   /** (the harness reads what it shows — wheelIds) */
   let actionWheel: ActionWheel | null = null
@@ -5111,7 +5144,8 @@ async function boot() {
     const keyboard = !document.body.classList.contains('touch')
     const wheel = actionWheel = new ActionWheel([
       { id: 'pause', label: 'Pause', icon: ICONS.pause, key: 'Esc', run: () => setPaused(true) },
-      { id: 'map', label: 'Map', icon: ICONS.map, key: 'Tab', run: () => mapView.toggle() },
+      { id: 'map', label: 'Map', icon: ICONS.map, key: 'M', run: () => mapView.toggle() },
+      { id: 'owned', label: 'Your cars & items', short: 'Owned', icon: ICONS.car, key: 'B', run: () => owned.toggle(), show: () => !flying && !cut },
       ...(radar ? [{ id: 'radar', label: 'Minimap', icon: ICONS.radar, key: 'N', run: toggleRadar, on: () => radarOn }] : []),
 
       { id: 'winch', label: () => winch.label(), icon: ICONS.winch, key: 'E', run: () => winch.button(), show: () => driving && !riding && !onFoot && !flying && !cut },
@@ -5142,10 +5176,10 @@ async function boot() {
       // (co-op's quick phrases — Say.ts: with others in, and the platform's chat not disabled)
       { id: 'say', label: 'Say', icon: ICONS.say, key: 'T', run: () => openSay(), show: () => canSay() },
       // (typed chat — a phone's keyboard comes up with the line)
-      { id: 'build', label: 'Build', icon: ICONS.flag, key: 'B', run: () => { if (coop) coop.build.toggle(); else toast('Building needs a co-op world — CO-OP on the title screen', 3500) }, on: () => !!coop?.build.on, show: () => DEV_TOOLS },
+      { id: 'build', label: 'Build', icon: ICONS.flag, key: 'Shift B', run: () => { if (coop) coop.build.toggle(); else toast('Building needs a co-op world — CO-OP on the title screen', 3500) }, on: () => !!coop?.build.on, show: () => DEV_TOOLS },
       { id: 'time', label: 'Time', icon: ICONS.time, key: 'G', run: press('KeyG'), show: () => DEV_TOOLS },
       { id: 'weather', label: 'Weather', icon: ICONS.weather, key: 'Shift G', run: press('KeyG', true), show: () => DEV_TOOLS },
-      { id: 'sound', label: () => (audio.muted ? 'Sound off' : 'Sound'), icon: () => (audio.muted ? ICONS.mute : ICONS.sound), key: 'M', run: press('KeyM') },
+      { id: 'sound', label: () => (audio.muted ? 'Sound off' : 'Sound'), icon: () => (audio.muted ? ICONS.mute : ICONS.sound), key: 'Shift M', run: press('KeyM', true) },
       // (the views — on every device: a phone has no V — 2026-11-05, the user)
       { id: 'view', label: () => (fpp ? 'Third person' : 'First person'), short: () => (fpp ? '3rd person' : '1st person'), icon: () => (fpp ? ICONS.tpp : ICONS.eye), key: 'V', run: press('KeyV'), show: () => driving },
       { id: 'freecam', label: () => (driving ? 'Free camera' : 'Back to play'), short: () => (driving ? 'Free cam' : 'Back'), icon: ICONS.camera, key: 'Shift V', run: press('KeyV', true), on: () => !driving, show: () => DEV_TOOLS || !driving },
@@ -5580,7 +5614,7 @@ async function boot() {
     // (the look's grade — gfx/material.ts othGrade: the valley's; the desert keeps its own calibrated colours)
     GFX.outputState.grade = LOOK * GRADE_K
     GFX.outputState.warm = 1 - atmos.uniforms.uNight.value
-    GFX.outputState.dim = 1 - GFX.MathUtils.smoothstep(atmos.sunY, -0.02, 0.16)   // (the night's darks lifted — gfx/material.ts othGrade)
+    GFX.outputState.dim = (1 - GFX.MathUtils.smoothstep(atmos.sunY, -0.02, 0.16)) * (1 - 0.75 * atmos.uniforms.uNight.value)   // (deep night: the lift mostly off — "real dark", 2026-12-18)   // (the night's darks lifted — gfx/material.ts othGrade)
     if (!garage?.light) rain.update()
     mapView.update(dt)
     // (not while a scene holds the camera — the reveal: hidden then, and its fog redrawn for nothing as the region opened)
@@ -5965,7 +5999,9 @@ async function boot() {
   // bit, then loads the original one"): behind the title, before the world's own warm-up, the menus' garage opened
   // unseen — the room, the chosen car on its turntable, drawn till nothing of it is compiling — and shut; then GARAGE on
   // the title opens on the room at once (pressed before this: ui/Menu.ts waits on a bar, never the picture)
-  if (titleGate) {
+  // (… unless PLAY was pressed already: the title is gone, its garage with it — ~0.4–1.6 s off a returning load; the
+  //  pause menu's garage warms its own when opened)
+  if (titleGate && !gateOpened) {
     loading(0.84, 'the garage')
     performance.mark('oth:stage-warm')
     await warmMenuStage()
@@ -5992,12 +6028,10 @@ async function boot() {
     const cover = (warmCover = Object.assign(document.createElement('div'), { className: 'oth-warm-cover' }))
     document.body.appendChild(cover)
     status.classList.add('over-cover')
-    if (warmUi && !mapView.isOpen) {
-      // (THE CHART PAINTED IN SLICES first — 2026-12-15, loadprofile.mjs: opened here it painted all at once, one
-      //  1.4 s task at a 4× slower CPU; 16 ms a task, the browser between them)
-      while (!chart.done) { chart.step(16); await nextTask() }
-      mapView.toggle()
-    }
+    // (THE CHART PAINTED IN SLICES — 2026-12-15, loadprofile.mjs: opened here it painted all at once, one 1.4 s task at a
+    //  4× slower CPU; 16 ms a task, the browser between them — and since 2026-12-17 ALONGSIDE the shaders' warm-up, not
+    //  before it: ~0.9 s of a returning load waited on it with the GPU idle)
+    const chartJob = warmUi && !mapView.isOpen ? (async () => { while (!chart.done) { chart.step(12); await nextTask() } mapView.toggle() })() : null
     if (warmUi) readouts.coins(journal.coins, 0)
     // (the symbols the toasts and the map use — ♜ ⚒ ◆ − · — none in the UI's font: the first one shown sent the
     //  browser looking through the system's fonts, ~100 ms)
@@ -6041,6 +6075,7 @@ async function boot() {
       }
       requestAnimationFrame(tick)
     })
+    await chartJob   // (the map's overlay warmed too — it opened when its chart was done)
     performance.mark('oth:warm-done')
     reports()
     loadingStop()

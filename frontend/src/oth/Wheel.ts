@@ -129,6 +129,8 @@ export class ActionWheel {
     this.build()
   }
   /** the items shown now (a harness reads their ids — menucheck.mjs, hanktest.mjs) */
+  /** one of its items, shown now or not (B's list, Owned.ts, uses the kit and the can as the wheel does) */
+  item(id: string): WheelItem | undefined { return this.items.find((it) => it.id === id) }
   list(): WheelItem[] { return (this.mode === 'weapons' && this.weapons ? this.weapons() : this.items).filter((it) => it.show?.() ?? true) }
 
   open(): void {
