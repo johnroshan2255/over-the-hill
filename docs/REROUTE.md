@@ -56,6 +56,9 @@ and normal."
   bank from the grade hold on an old steep road (no hold); the box's grid read clamped past its edge; the bends of the
   8 m search (relaxed); the Wardens' walls and the ways' lips across the new roads (taken off / faded); the routes on
   side slopes the 8 m grid can't bench (shut past 0.34); the outland's bed a node wide each side.
+- **The frame rate** (`drivetour.mjs SET=tracks`, every valley track driven at speed with the profiler, this laptop,
+  ULTRA): 62 tracks, 34.8 km at 40–65 km/h — p50 3.4–4.4 ms (~250–290 fps), p99 5.3–7.4 ms; 12 frames over 25 ms in 39
+  minutes (worst 45 ms), each the draw's and the scene walk's own (`d.draw`, `updateMatrixWorld`), none the roads'.
 - **Shots**: `roadg` (a golden road on a hillside in the gold country), the rocky grey road up Lookout Peak, the earth
   road by a stream near the user's saved spot (Fork Lookout).
 
