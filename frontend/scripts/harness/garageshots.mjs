@@ -6,7 +6,8 @@
 //   node scripts/harness/garageshots.mjs                 (all)          node scripts/harness/garageshots.mjs forty moto
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
-const OUT = new URL('../../src/assets/ui/cars/', import.meta.url)
+// (OUT=<folder>: written there instead — on the dev server a file written into src/ reloads the page mid-run; copy them in after)
+const OUT = process.env.OUT ? new URL('file://' + process.env.OUT.replace(/\/?$/, '/')) : new URL('../../src/assets/ui/cars/', import.meta.url)
 fs.mkdirSync(OUT, { recursive: true })
 const ALL = ['offroader', 'sierra', 'powerline', 'fortyfive', 'squarebody', 'bronc', 'scoutling', 'steppe', 'eightyeight', 'guardian', 'gelande', 'forty', 'seventy', 'lynx', 'wayfarer', 'wagon63', 'grandwagon', 'boar', 'woodbox', 'moto']
 const ids = process.argv.length > 2 ? process.argv.slice(2) : ALL
