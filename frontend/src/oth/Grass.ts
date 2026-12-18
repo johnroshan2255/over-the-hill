@@ -1266,7 +1266,12 @@ void main() {
   // (THE TUSSOCKS ROUND A BOULDER: within ~6 m of its footprint (a wider mip of it), in clumps ~2.5 m across from the
   //  noise — half as tall again to two and a half times, thickest nearest the stone; nothing a frame: the field's bake)
   float nearRock = inFp * smoothstep(0.004, 0.05, textureLod(uRocks, inUv, 2.2).r);
-  float rockTall = nearRock * (0.35 + 1.15 * smoothstep(0.4, 0.72, textureLod(uNoise, root * (1.0 / 2.6) + vec2(0.63, 0.21), 0.0).b)) * mix(0.6, 1.0, smoothstep(0.02, 0.2, textureLod(uRocks, inUv, 1.4).r));
+  // (… and SHORT, not gone, in the thin ring at a footprint's very edge (its faintest trace, ~0.5 m): a grass pocket's
+  //  smooth pebbles round its big stone show there (Rocks.pockets — 2026-12-18, the user: "put the small rock near the
+  //  big rock"); the tussocks start past it)
+  float foot0 = inFp * smoothstep(0.01, 0.12, textureLod(uRocks, inUv, 0.0).r);
+  approach = min(approach, mix(1.0, 0.35, foot0));
+  float rockTall = (1.0 - foot0) * nearRock * (0.35 + 1.15 * smoothstep(0.4, 0.72, textureLod(uNoise, root * (1.0 / 2.6) + vec2(0.63, 0.21), 0.0).b)) * mix(0.6, 1.0, smoothstep(0.02, 0.2, textureLod(uRocks, inUv, 1.4).r));
   approach = max(approach * (1.0 - smoothstep(0.1, 0.3, mud)), smoothstep(0.08, 0.25, mud) * 1.15); // (REEDS: the marsh's edge tall)
   approach = max(approach, tuft * 0.5); // (a tuft between the stones: short, but there)
   approach *= 1.0 - 0.72 * floorK; // (a court's grass short — onFloor)

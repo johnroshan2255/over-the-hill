@@ -29,6 +29,9 @@ const ROUND = 2
  *  looks like that"): broken, faceted, lumpy — after the round ones */
 const ROUGH = 6
 const ROUGH0 = VARIANTS + ROUND
+/** + their tiny ones' SMOOTH PEBBLES (2026-12-18, the user: "put the small rocks near the big rock, make them smooth") */
+const PEBBLE = 4
+const PEBBLE0 = ROUGH0 + ROUGH
 const CELL = 128
 /** The crags' cells (m): bigger than the stones' — they're drawn ~2.5 km out. */
 const CRAG_CELL = 256
@@ -90,8 +93,8 @@ export class Rocks {
     })
     const mat = mk(false)
     const all = (this.all = this.place())
-    for (let v = 0; v < ROUGH0 + ROUGH; v++) {
-      const geo = v < VARIANTS ? boulder(0x51ed + v * 977, v % 6) : v < ROUGH0 ? roundBoulder(0x7a3 + v * 131) : roughStone(0x3c1 + v * 613)
+    for (let v = 0; v < PEBBLE0 + PEBBLE; v++) {
+      const geo = v < VARIANTS ? boulder(0x51ed + v * 977, v % 6) : v < ROUGH0 ? roundBoulder(0x7a3 + v * 131) : v < PEBBLE0 ? roughStone(0x3c1 + v * 613) : roundBoulder(0x2b9 + v * 457, 2)
       // (the physics' hull)
       this.shapes.push(geo.attributes.position.array as Float32Array)
       const n = all.filter((r) => r.v === v && !r.crag).length + this.verge.filter((r) => r.v === v).length // (+ the verges', settled later)
@@ -218,12 +221,12 @@ export class Rocks {
   /** A rock's footprint (the grass keeps out of it; the trees and bushes are placed off it): a soft disc, its size. */
   private stampRock(fp: Uint8Array, r: Inst): void {
     const g = this.map.inner
-    // (a grass pocket's stone stands on a node (pockets): that node alone, 0.5 — the grass none under the stone, its
+    // (a grass pocket's stone stands on a node (pockets): that node alone, 0.65 (an apron ~0.8 m clear, short to ~1.5 m, for its pebbles) — the grass none under the stone, its
     //  tussocks round it (Grass.ts reads the mips), its tall blades right up to it)
     if (r.tiny) return
     if (r.pocket !== undefined) {
       const i = Math.round((r.x - g.origin) / g.step), j = Math.round((r.z - g.origin) / g.step)
-      if (i >= 0 && j >= 0 && i < g.n && j < g.n && fp[j * g.n + i] < 128) fp[j * g.n + i] = 128
+      if (i >= 0 && j >= 0 && i < g.n && j < g.n && fp[j * g.n + i] < 166) fp[j * g.n + i] = 166
       return
     }
     const rad = r.s * 0.5, i0 = Math.max(0, Math.floor((r.x - rad - g.origin) / g.step)), i1 = Math.min(g.n - 1, Math.ceil((r.x + rad - g.origin) / g.step))
@@ -412,26 +415,20 @@ export class Rocks {
         const y = (hc + lo) * 0.5 - 0.06
         out.push({ x: px, y, z: pz, s: size, sy: size, rot: rnd() * Math.PI * 2, tilt: (rnd() - 0.5) * 0.2, v: ROUGH0 + (v0 + i * (1 + Math.floor(rnd() * (ROUGH - 1)))) % ROUGH, ax: 0.8 + 0.4 * rnd(), az: 0.75 + 0.4 * rnd(), pocket: hgt + (hc - y) - 0.06 })
       }
-      // THE TINY ONES (any shape, sunk a little): 1–2 against a big one's foot, in the ring its footprint keeps bare;
-      //  the rest out on the pocket's bare RIM — from a big one outward to where the rock begins, ≤ 1.5 m on (the loose
-      //  stones a pocket gathers at its edge; in its metre-tall tussocks a 0.2 m stone is never seen)
+      // THE TINY ONES — SMOOTH PEBBLES gathered round the big ones' feet (2026-12-18, the user: "put the small rock
+      //  near the big rock, also make them smooth"): 4–7, from touching a big one to ~0.9 m off it, in the short apron
+      //  its footprint keeps (stampRock)
       const big = out.slice(first)
       if (!big.length) return
-      const foot = 1 + (rnd() < 0.5 ? 1 : 0), t = foot + 5 + Math.floor(rnd() * 5)
+      const t = 4 + Math.floor(rnd() * 4)
       for (let i = 0, made = 0; i < t * 4 && made < t; i++) {
-        const b = big[Math.floor(rnd() * big.length)], a = rnd() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a)
-        let d = b.s * 0.5 * Math.max(b.ax ?? 1, b.az ?? 1) + 0.05 + rnd() * 0.25
-        if (made >= foot) {
-          let e = b.s * 0.5 + 1
-          while (e < 14 && rock(b.x + ca * e, b.z + sa * e) < 0.55) e += 0.5
-          if (e >= 14) continue
-          d = e + rnd() * 2.5
-        }
-        const px = b.x + ca * d, pz = b.z + sa * d
-        if (!dry(px, pz) || big.some((o) => Math.hypot(o.x - px, o.z - pz) < o.s * 0.5)) continue
+        const b = big[Math.floor(rnd() * big.length)], a = rnd() * Math.PI * 2
+        const d = b.s * 0.5 * Math.max(b.ax ?? 1, b.az ?? 1) + 0.02 + rnd() * rnd() * 0.9
+        const px = b.x + Math.cos(a) * d, pz = b.z + Math.sin(a) * d
+        if (!dry(px, pz) || out.slice(first).some((o) => o !== b && Math.hypot(o.x - px, o.z - pz) < o.s * 0.55)) continue
         made++
-        const size = 0.3 + 0.4 * rnd(), hgt = 0.12 + 0.23 * rnd(), y = map.height(px, pz) - 0.04
-        out.push({ x: px, y, z: pz, s: size, sy: size, rot: rnd() * Math.PI * 2, tilt: (rnd() - 0.5) * 0.4, v: ROUGH0 + Math.floor(rnd() * ROUGH), ax: 0.75 + 0.5 * rnd(), az: 0.7 + 0.5 * rnd(), pocket: hgt + 0.04, tiny: true })
+        const size = 0.25 + 0.35 * rnd(), hgt = 0.1 + 0.2 * rnd(), y = map.height(px, pz) - 0.04
+        out.push({ x: px, y, z: pz, s: size, sy: size, rot: rnd() * Math.PI * 2, tilt: (rnd() - 0.5) * 0.4, v: PEBBLE0 + Math.floor(rnd() * PEBBLE), ax: 0.75 + 0.5 * rnd(), az: 0.7 + 0.5 * rnd(), pocket: hgt + 0.04, tiny: true })
       }
     }
     // (the user's own pocket, 2026-12-18: their car's spot by Fork Lookout — always given its stones)
