@@ -109,6 +109,9 @@ export interface VehicleDef {
   /** The car's own look (oth/Vehicle.ts): `smooth` — clean paint, none of the shared shader's grain; `glassTint` — how
    *  dark its windows are face-on (0.42 when unset; 1 = opaque). */
   smooth?: boolean
+  /** ITS OWN TEXTURE ALONE (2026-12-18 — the Tide): none of the shared shader's painted-miniature paint (Vehicle.ts uMatte:
+   *  its tone, speckle, the bare metal's streaks, the darker sides) — its look is its texture and its baked AO. */
+  ownLook?: boolean
   glassTint?: number
   /** Its engine's voice (oth/engineSynth VOICES) when it has none under its own id: 'v8' | 'i6' | 'i4' | 'd4'. */
   voice?: string
@@ -145,7 +148,7 @@ import { SPECS } from './specs'
 import tideUrl from '../../assets/models/vehicles/tide.glb?url'
 import tideSmallUrl from '../../assets/models/vehicles/tide.m.glb?url'
 /** the Tide's PC file's size (scripts/oth/tide.py logs it) — the download's progress */
-const TIDE_BYTES = 2741712
+const TIDE_BYTES = 2505524
 import CARS from './cars.json'
 import WRECKER from './wrecker.json'
 import g500Url from '../../assets/models/vehicles/mercedes_g500_4x4.lod0.glb?url'
@@ -209,9 +212,10 @@ export const VEHICLES: VehicleDef[] = [
     blurb: 'Short, square and tough: two doors, a bench in the back, steel wheels on big tyres. The mountain goat.',
     url: tideUrl, urlSmall: tideSmallUrl, length: 4.1665, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: TIDE_BYTES, dash: 'twin',
     // (its own texture only — no grain (`smooth`), no MUD layer: the shader finds mud by its colour, and on this
-    //  texture it found it where there was none; its look's shading the AO baked into it — scripts/oth/tide.py)
+    //  texture it found it where there was none; no painted-miniature paint (`ownLook`), no darker glass, no baked AO: its look its
+    //  texture alone — the user: "I want it to be like this, don't add anything else")
     smooth: true,
-    glassTint: 0.9,
+    ownLook: true,
     cabin: { hip: 1.029, roof: 2.057, behind: 0.5 },
     engine: { pitch: 0.8, gears: [0, 7, 14, 22, 31, 42, 70] },
     exhaust: [{ at: [-0.6, 0.5, 2.0], dir: [0, 0, 1] }],

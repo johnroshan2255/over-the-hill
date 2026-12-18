@@ -252,30 +252,33 @@ if PREVIEW:
 # BAKED AMBIENT OCCLUSION (2026-12-18 — the user: "use baked ambient occlusion"): Cycles' AO per corner into the vertex
 # colours, every part in place (the doors shut: their gaps dark), kept soft (the game's light does the rest) — the loader
 # multiplies them into each part's colour (the scene's `vertex_ao` extra). Nothing else: no dust, no grime, no mud.
-sc = bpy.context.scene
-sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = int(kw.get('AOS', 32))
-if sc.world is None: sc.world = bpy.data.worlds.new('ao')
-sc.world.light_settings.distance = 0.5
-sc.render.bake.target = 'VERTEX_COLORS'
-aod = [o for o in allp if o.type == 'MESH' and o.name != 'glass' and not o.name.startswith(('dial_', 'needle_'))]
-for o in aod:
-    if 'Col' not in o.data.color_attributes: o.data.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
-    o.data.color_attributes.active_color = o.data.color_attributes['Col']; o.data.color_attributes.render_color_index = o.data.color_attributes.find('Col')
-for o in aod:
-    bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
-    bpy.ops.object.bake(type='AO')
-for o in aod:
-    col = o.data.color_attributes['Col'].data
-    for c in col:
-        a = 0.5 + 0.5 * min(1.0, c.color[0] * 1.15) ** 1.3
-        c.color = (a, a, a, 1.0)
-for o in allp:                                                            # (the rest — glass, dials, needles — white)
-    if o in aod or o.type != 'MESH': continue
-    ca = o.data.color_attributes.get('Col') or o.data.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
-    for c in ca.data: c.color = (1, 1, 1, 1)
-    o.data.color_attributes.active_color = ca
-sc['vertex_ao'] = 1
-print('TIDE baked AO on', len(aod), 'parts')
+# (OFF since the same evening — the user: "I want it to be like this, don't add anything else; the ambient occlusion,
+#  remove it": its own texture alone. AO=1 bakes it again.)
+if kw.get('AO') == '1':
+    sc = bpy.context.scene
+    sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = int(kw.get('AOS', 32))
+    if sc.world is None: sc.world = bpy.data.worlds.new('ao')
+    sc.world.light_settings.distance = 0.5
+    sc.render.bake.target = 'VERTEX_COLORS'
+    aod = [o for o in allp if o.type == 'MESH' and o.name != 'glass' and not o.name.startswith(('dial_', 'needle_'))]
+    for o in aod:
+        if 'Col' not in o.data.color_attributes: o.data.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
+        o.data.color_attributes.active_color = o.data.color_attributes['Col']; o.data.color_attributes.render_color_index = o.data.color_attributes.find('Col')
+    for o in aod:
+        bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+        bpy.ops.object.bake(type='AO')
+    for o in aod:
+        col = o.data.color_attributes['Col'].data
+        for c in col:
+            a = 0.5 + 0.5 * min(1.0, c.color[0] * 1.15) ** 1.3
+            c.color = (a, a, a, 1.0)
+    for o in allp:                                                            # (the rest — glass, dials, needles — white)
+        if o in aod or o.type != 'MESH': continue
+        ca = o.data.color_attributes.get('Col') or o.data.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
+        for c in ca.data: c.color = (1, 1, 1, 1)
+        o.data.color_attributes.active_color = ca
+    sc['vertex_ao'] = 1
+    print('TIDE baked AO on', len(aod), 'parts')
 sys.path.insert(0, HERE)
 from assetkit import patch_gltf_vertex_colors
 patch_gltf_vertex_colors()

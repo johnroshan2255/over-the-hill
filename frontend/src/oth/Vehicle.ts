@@ -605,6 +605,8 @@ export class Vehicle {
     // (MIST_K: the crossing's cloud takes less of the car than of the land — Atmosphere.ts)
     // (a car's own look — catalogue `smooth` / `glassTint`: the off-roader's clean paint, no grain; its darker glass)
     const look = vehicleDef(truck.id)
+    // (`ownLook` — its own texture alone: none of the painted-miniature paint's tone, speckle and streaks — the Tide)
+    this.uniforms.uMatte.value = look.ownLook ? 0 : CAR_MATTE
     const defines: Record<string, string> = { OTH_SPEC: '', MIST_K: '0.45', ...(GRAIN_OFF || look.smooth ? { NO_GRAIN: '' } : {}) }
     const glassDef: Record<string, string> = look.glassTint ? { GLASS_A: look.glassTint.toFixed(2) } : {}
     if (truck.map) defines.USE_MAP_OTH = ''
@@ -2402,6 +2404,8 @@ export class RemoteCar {
     ;(u.uPaint.value as GFX.Color).set(paint)
     // (a car's own look — catalogue `smooth` / `glassTint`: the off-roader's clean paint, no grain; its darker glass)
     const look = vehicleDef(truck.id)
+    // (`ownLook` — its own texture alone: none of the painted-miniature paint's tone, speckle and streaks — the Tide)
+    this.uniforms.uMatte.value = look.ownLook ? 0 : CAR_MATTE
     const defines: Record<string, string> = { OTH_SPEC: '', MIST_K: '0.45', ...(GRAIN_OFF || look.smooth ? { NO_GRAIN: '' } : {}) }
     const glassDef: Record<string, string> = look.glassTint ? { GLASS_A: look.glassTint.toFixed(2) } : {}
     if (truck.map) defines.USE_MAP_OTH = ''
