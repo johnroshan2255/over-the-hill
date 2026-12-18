@@ -53,7 +53,10 @@ export interface Inst { x: number; y: number; z: number; s: number; sy: number; 
   nar?: boolean
   /** a stone in a GRASS POCKET in the rock (pockets): its height over the ground asked, m — its `sy` set from its
    *  shape's top once the shapes are made (the constructor) */
-  pocket?: number }
+  pocket?: number
+  /** a pocket's TINY stone (0.1–0.3 m): no collider (Physics — a wheel rolls over it), no footprint (the grass grows
+   *  over it) */
+  tiny?: boolean }
 
 export class Rocks {
   readonly group = new GFX.Group()
@@ -217,6 +220,7 @@ export class Rocks {
     const g = this.map.inner
     // (a grass pocket's stone stands on a node (pockets): that node alone, 0.5 — the grass none under the stone, its
     //  tussocks round it (Grass.ts reads the mips), its tall blades right up to it)
+    if (r.tiny) return
     if (r.pocket !== undefined) {
       const i = Math.round((r.x - g.origin) / g.step), j = Math.round((r.z - g.origin) / g.step)
       if (i >= 0 && j >= 0 && i < g.n && j < g.n && fp[j * g.n + i] < 128) fp[j * g.n + i] = 128
@@ -386,7 +390,9 @@ export class Rocks {
     const stones = (x: number, z: number, seed: number) => {
       let h = seed
       const rnd = () => ((h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
-      const n = rnd() < 0.55 ? 1 : 2
+      // (2026-12-18, the user: "put tiny rocks + 1 big rock or 2 big rocks": one or two BIG stones — 0.6–0.9 m, half the
+      //  car at the most — and 3–6 TINY ones scattered round them)
+      const n = rnd() < 0.5 ? 1 : 2, first = out.length
       // (never two of one shape in a pocket — the user: "don't make them all the same shape"; each its own
       //  proportions across and its own height as well)
       const v0 = Math.floor(rnd() * ROUGH)
@@ -398,13 +404,34 @@ export class Rocks {
         const G = map.inner, px = G.origin + Math.round((x + Math.cos(a) * d - G.origin) / G.step) * G.step, pz = G.origin + Math.round((z + Math.sin(a) * d - G.origin) / G.step) * G.step
         if (out.some((o) => Math.hypot(o.x - px, o.z - pz) < 1.5)) continue
         if (!dry(px, pz) || rock(px, pz) > 0.5) continue
-        const size = 1.0 + 0.7 * rnd(), hgt = 0.45 + 0.4 * rnd(), r = size * 0.5
+        const size = 1.3 + 0.7 * rnd(), hgt = 0.6 + 0.3 * rnd(), r = size * 0.5
         const hc = map.height(px, pz), lo = Math.min(map.height(px - r, pz), map.height(px + r, pz), map.height(px, pz - r), map.height(px, pz + r), hc)
         // (not on the steepest of a pocket's sides: a stone there is half buried uphill or hangs downhill)
         if ((hc - lo) / r > 0.6) continue
         // (bedded between its low side and its middle: its downhill foot in the ground, its top `hgt` over the middle)
         const y = (hc + lo) * 0.5 - 0.06
         out.push({ x: px, y, z: pz, s: size, sy: size, rot: rnd() * Math.PI * 2, tilt: (rnd() - 0.5) * 0.2, v: ROUGH0 + (v0 + i * (1 + Math.floor(rnd() * (ROUGH - 1)))) % ROUGH, ax: 0.8 + 0.4 * rnd(), az: 0.75 + 0.4 * rnd(), pocket: hgt + (hc - y) - 0.06 })
+      }
+      // THE TINY ONES (any shape, sunk a little): 1–2 against a big one's foot, in the ring its footprint keeps bare;
+      //  the rest out on the pocket's bare RIM — from a big one outward to where the rock begins, ≤ 1.5 m on (the loose
+      //  stones a pocket gathers at its edge; in its metre-tall tussocks a 0.2 m stone is never seen)
+      const big = out.slice(first)
+      if (!big.length) return
+      const foot = 1 + (rnd() < 0.5 ? 1 : 0), t = foot + 5 + Math.floor(rnd() * 5)
+      for (let i = 0, made = 0; i < t * 4 && made < t; i++) {
+        const b = big[Math.floor(rnd() * big.length)], a = rnd() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a)
+        let d = b.s * 0.5 * Math.max(b.ax ?? 1, b.az ?? 1) + 0.05 + rnd() * 0.25
+        if (made >= foot) {
+          let e = b.s * 0.5 + 1
+          while (e < 14 && rock(b.x + ca * e, b.z + sa * e) < 0.55) e += 0.5
+          if (e >= 14) continue
+          d = e + rnd() * 2.5
+        }
+        const px = b.x + ca * d, pz = b.z + sa * d
+        if (!dry(px, pz) || big.some((o) => Math.hypot(o.x - px, o.z - pz) < o.s * 0.5)) continue
+        made++
+        const size = 0.3 + 0.4 * rnd(), hgt = 0.12 + 0.23 * rnd(), y = map.height(px, pz) - 0.04
+        out.push({ x: px, y, z: pz, s: size, sy: size, rot: rnd() * Math.PI * 2, tilt: (rnd() - 0.5) * 0.4, v: ROUGH0 + Math.floor(rnd() * ROUGH), ax: 0.75 + 0.5 * rnd(), az: 0.7 + 0.5 * rnd(), pocket: hgt + 0.04, tiny: true })
       }
     }
     // (the user's own pocket, 2026-12-18: their car's spot by Fork Lookout — always given its stones)

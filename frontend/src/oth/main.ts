@@ -6848,7 +6848,7 @@ async function boot() {
     rockNear: (x: number, z: number, r: number) => world.rocks.biggestNear(x, z, r),
     // (the grass pockets' stones — Rocks.pockets: where, how big, their top over the ground)
     pocketStat: () => world.rocks.pocketStat,
-    pocketStones: () => world.rocks.all.filter((r) => r.pocket !== undefined).map((r) => ({ x: r.x, z: r.z, s: r.s, v: r.v, y: r.y, sy: r.sy, ask: r.pocket, top: r.y + r.sy * Math.max(...Array.from(world.rocks.shapes[r.v]).filter((_, k) => k % 3 === 1)) - map.height(r.x, r.z) })),
+    pocketStones: () => world.rocks.all.filter((r) => r.pocket !== undefined).map((r) => ({ x: r.x, z: r.z, s: r.s, v: r.v, tiny: !!r.tiny, y: r.y, sy: r.sy, ask: r.pocket, top: r.y + r.sy * Math.max(...Array.from(world.rocks.shapes[r.v]).filter((_, k) => k % 3 === 1)) - map.height(r.x, r.z) })),
     treeNear: (x: number, z: number, r: number, species: number, minH: number) => world.trees.nearest(x, z, r, species, minH),
     /** The densest broadleaf grove within r of (x, z) (≥ n trees of species ≥ 3 within 25 m of its centre). */
     grove: (x: number, z: number, r: number, n: number) => {

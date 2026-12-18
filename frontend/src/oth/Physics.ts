@@ -365,6 +365,7 @@ export class OthPhysics {
     const all = this.rockSet.all
     this.around(this.rockGrid!, x, z, ROCK_REACH + this.rockPad, (i) => {
       if (this.rocks.has(i)) return
+      if (all[i].tiny) return   // (a grass pocket's tiny stone: no collider — a wheel rolls over it, Rocks.pockets)
       const r = all[i], d = (r.x - x) ** 2 + (r.z - z) ** 2, R = this.rockReach(i)
       if (d <= R * R) q(0, i, r.x, r.z, d)
     })
