@@ -410,7 +410,7 @@ export class Character {
   private look = 0
   /** SEATED in a car (2026-11-05: the driver seen through the windows, and in first person): the car's root, where
    *  the character's feet-origin sits in car space, and where the hands go on the rim (car space) — null: free. */
-  private seat: { car: GFX.Object3D; at: GFX.Vector3; hands: () => [GFX.Vector3, GFX.Vector3] | null } | null = null
+  private seat: { car: GFX.Object3D; at: GFX.Vector3; hands: () => [GFX.Vector3, GFX.Vector3] | null; floor?: number } | null = null
   /** ON A BIKE (2026-11-05: the skinned character rides — the segment rider cracked at the hips and the wrists): the
    *  bike's root and its rider targets (Bike.riderT, bike space), and its thrown rider's body in a crash. */
   private ride: { root: GFX.Object3D; t: { hip: number[]; lean: number; grips: number[][]; ankles: number[][] }; bail: () => { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number } | null } | null = null
@@ -1180,6 +1180,22 @@ export class Character {
       }
       this.fk(this.lt, this.lr, true)
     }
+    // THE FEET ON THE CAR'S FLOOR (seated, 2026-12-18 — the Tide's high floor: the seated clip's toes 22 cm through it, a
+    // shoe out under the sill): where the car says its floor is (catalogue `floor`, car space), each foot lifted till its
+    // sole is on it — the knee bends up, the foot keeps its turn; never pushed down
+    const fl = this.seat?.floor
+    if (fl !== undefined) {
+      const fy = fl - this.seat!.at.y
+      for (let i = 0; i < 2; i++) {
+        const u = this.legsIdx[i][0], l = this.legsIdx[i][1], f = this.legsIdx[i][2], toe = B[i ? 'RightToeBase' : 'LeftToeBase']
+        const A = this.wpos(f, this.v3()), sole = Math.min(A[1] - 0.075, toe !== undefined ? this.wpos(toe, this.v3())[1] - 0.035 : Infinity)
+        const lift = fy - sole
+        if (lift <= 0.002) continue
+        const T = this.v3(); T[0] = A[0]; T[1] = A[1] + lift; T[2] = A[2]
+        this.twoBone(u, l, f, T, true)
+      }
+      this.fk(this.lt, this.lr, true)
+    }
     // A WEAPON HELD (handIK → grip): each wrist put where it holds it, its elbow where it's told, the hand turned to it
     const g = this.grip
     g.lOn = g.rOn = g.lqOn = g.rqOn = false
@@ -1268,11 +1284,11 @@ export class Character {
 
   /** In the DRIVER'S SEAT: the seated clip, the hips put on `hips` (car space), the hands on the rim (`hands`, car space,
    *  turning with the wheel). Moved with the car each frame. */
-  sitIn(car: GFX.Object3D, hips: GFX.Vector3, hands: () => [GFX.Vector3, GFX.Vector3] | null): void {
+  sitIn(car: GFX.Object3D, hips: GFX.Vector3, hands: () => [GFX.Vector3, GFX.Vector3] | null, floor?: number): void {
     if (this.body) { this.physics.pw.world.removeRigidBody(this.body); this.body = null; this.col = null }
     this.ride = null
     const h = this.hipsAt('sit_drive', 0)
-    this.seat = { car, at: new GFX.Vector3(hips.x - h[0], hips.y - h[1], hips.z - h[2]), hands }
+    this.seat = { car, at: new GFX.Vector3(hips.x - h[0], hips.y - h[1], hips.z - h[2]), hands, floor }
     this.state = 'seated'
     this.control = false
     this.speed = 0

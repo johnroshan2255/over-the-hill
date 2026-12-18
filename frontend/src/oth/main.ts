@@ -631,7 +631,7 @@ async function boot() {
     // (his hips in the SEAT: the kit's cars say where — `seatHip`: their wheel sits lower than the seat was once measured
     //  from; else under the hub, as it was)
     const hipY = vehicleDef(car.id).seatHip ?? (rim ? rim.hub.y - 0.36 : 0)
-    return rim ? new GFX.Vector3(rim.hub.x, Math.min(hipY, car.roofY - 0.92), rim.hub.z + 0.5) : d ? d.seat.clone() : null
+    return rim ? new GFX.Vector3(rim.hub.x, Math.min(hipY, car.roofY - 0.92), rim.hub.z + (vehicleDef(car.id).seatBehind ?? 0.5)) : d ? d.seat.clone() : null
   }
   const seatDriver = () => {
     const hips = seatHips()
@@ -650,7 +650,7 @@ async function boot() {
       const gr = car.shiftGrip
       if (gr && gr.k > 0.001) { const k = gr.k * gr.k * (3 - 2 * gr.k); hands[1].lerp(shiftHand.copy(gr.pos).setY(gr.pos.y + 0.02), k) }
       return hands
-    })
+    }, vehicleDef(car.id).floor)
     seatedIn = car.id
   }
   const placeDoorCam = (dt: number) => {
@@ -6377,7 +6377,7 @@ async function boot() {
           // (his driver at the wheel, posed after the car)
           const dr = filmDrivers[i]
           if (dr?.loaded) {
-            if (!dr.sittingIn(f.root)) { const pl = f.driverPlace(); if (pl) dr.sitIn(f.root, pl.hips, pl.hands) }
+            if (!dr.sittingIn(f.root)) { const pl = f.driverPlace(); if (pl) dr.sitIn(f.root, pl.hips, pl.hands, pl.floor) }
             if (dr.seated) { f.root.updateMatrixWorld(true); dr.update(dt) }
           }
         },
@@ -6390,7 +6390,7 @@ async function boot() {
       // (which is drawn — and the driver with it: in the film's car while it shows, back in the real one after)
       show: (on, real) => {
         filmCarOn = on; filmReal = real
-        if (on && filmSeat !== 1) { const pl = rc.driverPlace(); if (pl) { hero.sitIn(rc.root, pl.hips, pl.hands); filmSeat = 1 } }
+        if (on && filmSeat !== 1) { const pl = rc.driverPlace(); if (pl) { hero.sitIn(rc.root, pl.hips, pl.hands, pl.floor); filmSeat = 1 } }
         else if (!on && filmSeat === 1) { filmSeat = 0; seatDriver() }
       },
       // (FROM THE DRIVER'S EYES — as play's first person: his head's place under the roof lining, the view tipped down

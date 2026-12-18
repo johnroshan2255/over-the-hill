@@ -232,6 +232,26 @@ for key, objs in sorted(groups.items()):
     w['rim'] = 0.55; wheels.append(w)
 TYRE_R = max(v.co.z for v in wheels[0].data.vertices)
 
+# ------------------------------------------------------------------------------------------------ THE SCALE
+# (2026-12-18 — the user: "the car is small for the human … he sits behind the seat, his leg showing outside; make the
+#  car's size suitable for a human — don't make the human small"): × SCALE, the size its own file says it was made for
+#  (the scene's `sizeMul`, 1.096): a body 1.81 m wide, a Defender 90's. Every part, every pivot, hinge and knob with it.
+S = float(kw.get('SCALE', 1.096))
+# THE DRIVER'S SEAT, measured (before the scale; scaled below): the cushion's top under the hips, the back's front face
+cabo = bpy.data.objects['cab_interior']
+cush = [v.co for v in cabo.data.vertices if -0.56 < v.co.x < -0.28 and -0.2 < v.co.y < 0.15 and 0.8 < v.co.z < 0.97]
+back = [v.co for v in cabo.data.vertices if -0.56 < v.co.x < -0.28 and -0.4 < v.co.y < -0.15 and 1.0 < v.co.z < 1.35]
+SEAT_TOP, BACK_Y = max(v.z for v in cush), max(v.y for v in back)
+HIP_Y0, HIP_Z0 = SEAT_TOP + 0.06, BACK_Y + 0.14                          # (the hip joint over the cushion, ahead of the back)
+SW = bpy.data.objects['steering_wheel']; swv = [v.co for v in SW.data.vertices]
+HUB_Y0 = (min(v.y for v in swv) + max(v.y for v in swv)) / 2
+for o in [o for o in bpy.data.objects if o.type == 'MESH']:
+    o.data.transform(Matrix.Scale(S, 4)); o.location = o.location * S
+    for k in ('hinge', 'pivot', 'knob'):
+        if k in o: o[k] = [round(c * S, 5) for c in o[k]]
+for g_ in gauges: g_['r'] = round(g_['r'] * S, 4)
+TYRE_R *= S
+
 # ------------------------------------------------------------------------------------------------ the numbers, the files
 allp = [body, glass] + [parts[n] for n in names if n in bpy.data.objects] + movers + wheels
 allp = [o for o in bpy.data.objects if o.type == 'MESH' and not o.name.endswith('_pane')]
@@ -240,10 +260,8 @@ lo, hi = V(1e9, 1e9, 1e9), V(-1e9, -1e9, -1e9)
 for o in [body, bpy.data.objects['door_FL'], bpy.data.objects['door_FR']] + wheels:
     for v in o.data.vertices:
         w_ = o.matrix_world @ v.co; lo = Vector(map(min, lo, w_)); hi = Vector(map(max, hi, w_))
-cab = bpy.data.objects['cab_interior']
-seat = [v.co for v in cab.data.vertices if -0.58 < v.co.x < -0.26 and -0.2 < v.co.y < 0.15 and 0.8 < v.co.z < 0.97]   # (the driver's cushion)
-hip = max(v.z for v in seat) + 0.06
-nums = dict(length=round(hi.y - lo.y, 4), hip=round(hip, 3), roofInner=round(hi.z - 0.08, 3), tyre=round(TYRE_R, 3),
+hip = HIP_Y0 * S
+nums = dict(length=round(hi.y - lo.y, 4), hip=round(hip, 3), seatHip=round(HIP_Y0 * S, 3), seatBehind=round((HUB_Y0 - HIP_Z0) * S, 3), roofInner=round(hi.z - 0.08, 3), tyre=round(TYRE_R, 3),
             wheelPos=[gl(w.location) for w in wheels], gauges=gauges, hinges={n: list(bpy.data.objects[n]['hinge']) for n in ('door_FL', 'door_FR')}, pivots={o.name: list(o['pivot']) for o in movers})
 print('TIDE', nums)
 if PREVIEW:

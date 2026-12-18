@@ -2343,18 +2343,19 @@ export class RemoteCar {
   /** (co-op — another player at the wheel, Remotes.ts) THE DRIVER as ours sits (main.ts `seatDriver`): the hips from
    *  the steering wheel (behind and under its hub — the catalogue's `seatHip`), the hands at ten to two on its rim,
    *  turned as its front wheels are (14 : 1); a car without a wheel model: the door's seat, the hands on the knees. */
-  driverPlace(): { hips: GFX.Vector3; hands: () => [GFX.Vector3, GFX.Vector3] | null } | null {
+  driverPlace(): { hips: GFX.Vector3; hands: () => [GFX.Vector3, GFX.Vector3] | null; floor?: number } | null {
     const m = this.model
     if (!m) return null
     if (!m.steeringWheel) { const s = this.driverSeat; return s ? { hips: s.hips, hands: () => null } : null }
     const hub = new GFX.Vector3(...m.steeringPivot), a = new GFX.Vector3(...m.steeringAxis).normalize(), r = m.steeringRadius
     if (!m.body.boundingBox) m.body.computeBoundingBox()
     const roof = m.body.boundingBox!.max.y
-    const hips = new GFX.Vector3(hub.x, Math.min(vehicleDef(this.id).seatHip ?? hub.y - 0.36, roof - 0.92), hub.z + 0.5)
+    const hips = new GFX.Vector3(hub.x, Math.min(vehicleDef(this.id).seatHip ?? hub.y - 0.36, roof - 0.92), hub.z + (vehicleDef(this.id).seatBehind ?? 0.5))
     const up = new GFX.Vector3(0, 1, 0).addScaledVector(a, -a.y).normalize(), right = new GFX.Vector3().crossVectors(a, up).normalize()
     const hands: [GFX.Vector3, GFX.Vector3] = [new GFX.Vector3(), new GFX.Vector3()]
     return {
       hips,
+      floor: vehicleDef(this.id).floor,
       hands: () => {
         const turn = Math.max(-1.4, Math.min(1.4, this.steer * 14))
         ;[150, 30].forEach((deg, i) => { const t = (deg * Math.PI) / 180 - turn; hands[i].copy(hub).addScaledVector(right, Math.cos(t) * r).addScaledVector(up, Math.sin(t) * r) })

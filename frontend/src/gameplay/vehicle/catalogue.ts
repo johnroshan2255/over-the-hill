@@ -100,6 +100,12 @@ export interface VehicleDef {
   /** The driver's hips' height in the seat (m, car space) where it isn't the steering hub's − 0.36: the kit's cars,
    *  whose wheel sits lower than their seat was measured from. */
   seatHip?: number
+  /** How far the driver's hips sit behind the steering wheel's hub (m) where it isn't 0.5 — the Tide's short cab: 0.5
+   *  put him behind its seat, his legs out of the door (2026-12-18). */
+  seatBehind?: number
+  /** The cabin's FLOOR under the driver's feet (m, car space) where the seated clip's feet would go through it: they're
+   *  lifted onto it (Character.ts) — the Tide's, high as a Defender's. */
+  floor?: number
   /** Paint mask for a WHITE (unsaturated) textured body: the bright neutral texels take the paint (buildPaintMap
    *  otherwise picks the body's dominant saturated hue). */
   whitePaint?: boolean
@@ -148,7 +154,7 @@ import { SPECS } from './specs'
 import tideUrl from '../../assets/models/vehicles/tide.glb?url'
 import tideSmallUrl from '../../assets/models/vehicles/tide.m.glb?url'
 /** the Tide's PC file's size (scripts/oth/tide.py logs it) — the download's progress */
-const TIDE_BYTES = 2505524
+const TIDE_BYTES = 2505444
 import CARS from './cars.json'
 import WRECKER from './wrecker.json'
 import g500Url from '../../assets/models/vehicles/mercedes_g500_4x4.lod0.glb?url'
@@ -210,21 +216,28 @@ export const VEHICLES: VehicleDef[] = [
     maker: GAME_NAME,
     year: '—',
     blurb: 'Short, square and tough: two doors, a bench in the back, steel wheels on big tyres. The mountain goat.',
-    url: tideUrl, urlSmall: tideSmallUrl, length: 4.1665, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: TIDE_BYTES, dash: 'twin',
+    url: tideUrl, urlSmall: tideSmallUrl, length: 4.5665, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: TIDE_BYTES, dash: 'twin',
     // (its own texture only — no grain (`smooth`), no MUD layer: the shader finds mud by its colour, and on this
     //  texture it found it where there was none; no painted-miniature paint (`ownLook`), no darker glass, no baked AO: its look its
     //  texture alone — the user: "I want it to be like this, don't add anything else")
     smooth: true,
     ownLook: true,
-    cabin: { hip: 1.029, roof: 2.057, behind: 0.5 },
+    // (× 1.096 — the size its file was made for: the user, "the car is small for the human … make it suitable, don't make
+    //  the human small"; the driver in ITS seat: the cushion's top + 6 cm, × 1.096; 0.3 behind the hub, his back to its backrest — not 0.5)
+    cabin: { hip: 1.128, roof: 2.262, behind: 0.3 },
+    seatHip: 1.128,
+    seatBehind: 0.3,
+    floor: 0.793,
     engine: { pitch: 0.8, gears: [0, 7, 14, 22, 31, 42, 70] },
-    exhaust: [{ at: [-0.6, 0.5, 2.0], dir: [0, 0, 1] }],
+    // (THE SMOKE FROM ITS OWN TAILPIPE — the user: "not every car has the same silencer position": the model's pipe, low
+    //  under the back bumper on the right, its tip at (0.77, 0.57, 2.06) × 1.096)
+    exhaust: [{ at: [0.844, 0.625, 2.27], dir: [0, 0, 1] }],
     stock: { power: 310, force: 18, boost: 2.0, grip: 2.8, suspension: 44, tyre: 1, mass: 3000, paint: '#3e5d36' },
     paintName: 'Tide Green', paintNote: 'its own colour',
     gauges: [
-      { k: 0, kind: 'speed', r: 0.07, max: 160, unit: 'kmh', a0: 3.927, sweep: -4.7124, face: 'black', red: 0 },
-      { k: 1, kind: 'rpm', r: 0.04, max: 6000, unit: '', a0: 3.927, sweep: -4.7124, face: 'black', red: 5000 },
-      { k: 2, kind: 'fuel', r: 0.04, max: 1, unit: '', a0: 2.618, sweep: -2.0944, face: 'black', red: 0 },
+      { k: 0, kind: 'speed', r: 0.0767, max: 160, unit: 'kmh', a0: 3.927, sweep: -4.7124, face: 'black', red: 0 },
+      { k: 1, kind: 'rpm', r: 0.0438, max: 6000, unit: '', a0: 3.927, sweep: -4.7124, face: 'black', red: 5000 },
+      { k: 2, kind: 'fuel', r: 0.0438, max: 1, unit: '', a0: 2.618, sweep: -2.0944, face: 'black', red: 0 },
     ],
     spec: SPECS.offroader,
   },

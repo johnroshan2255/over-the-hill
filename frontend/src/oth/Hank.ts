@@ -158,7 +158,7 @@ class HankDraw {
     const w = this.walker, rc = this.rc
     if (!w?.loaded || !rc) return
     const pl = rc.driverPlace()
-    if (pl) { w.sitIn(rc.root, pl.hips, pl.hands); this.seatedIn = true }
+    if (pl) { w.sitIn(rc.root, pl.hips, pl.hands, pl.floor); this.seatedIn = true }
   }
   /** Out by the driver's door: the clip, then `then` where he stands. */
   protected climbOut(then: (at: { x: number; z: number; heading: number }) => void): void {
