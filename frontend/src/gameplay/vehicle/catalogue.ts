@@ -140,8 +140,12 @@ export interface VehicleDef {
 import { GAME_NAME } from '../../platform'
 import type { VehicleSpec } from './drivetrain/spec'
 import { SPECS } from './specs'
-import offroaderUrl from '../../assets/models/vehicles/offroader.glb?url'
-import offroaderSmallUrl from '../../assets/models/vehicles/offroader.m.glb?url'
+// import offroaderUrl from '../../assets/models/vehicles/offroader.glb?url'   (the off-roader, commented below)
+// import offroaderSmallUrl from '../../assets/models/vehicles/offroader.m.glb?url'
+import tideUrl from '../../assets/models/vehicles/tide.glb?url'
+import tideSmallUrl from '../../assets/models/vehicles/tide.m.glb?url'
+/** the Tide's PC file's size (scripts/oth/tide.py logs it) — the download's progress */
+const TIDE_BYTES = 2505524
 import CARS from './cars.json'
 import WRECKER from './wrecker.json'
 import g500Url from '../../assets/models/vehicles/mercedes_g500_4x4.lod0.glb?url'
@@ -190,6 +194,37 @@ const KIT: VehicleDef[] = KIT_ROWS.map(([id, name, year, voice, pitch, blurb]) =
 })
 
 export const VEHICLES: VehicleDef[] = [
+  // THE TIDE 4×4 AS THE MAIN CAR (2026-12-18 — the user: "comment the initial car, instead use this as the initial car,
+  // a new style car … I need to check if this new style looks good"): the bought-in model rigged in Blender
+  // (scripts/oth/tide.py → tide.glb / tide.m.glb: turned, mirrored to a left-hand drive, its two doors cut out on
+  // hinges, its own cabin, wheel, pedals, levers and wipers on their pivots, its three dials the game's). The same slot
+  // (`offroader`: saves, the garage, co-op unchanged) and the same machine (SPECS.offroader); every number its model's.
+  // Its texture keeps its own green: the garage's paint doesn't take on it yet (no `CarPaint` panels). The off-roader's
+  // entry kept below, commented, to go back.
+  {
+    id: 'offroader',
+    name: 'Tide 4×4',
+    maker: GAME_NAME,
+    year: '—',
+    blurb: 'Short, square and tough: two doors, a bench in the back, steel wheels on big tyres. The mountain goat.',
+    url: tideUrl, urlSmall: tideSmallUrl, length: 4.1665, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: TIDE_BYTES, dash: 'twin',
+    smooth: true,
+    mud: true,
+    glassTint: 0.9,
+    cabin: { hip: 1.029, roof: 2.057, behind: 0.5 },
+    engine: { pitch: 0.8, gears: [0, 7, 14, 22, 31, 42, 70] },
+    exhaust: [{ at: [-0.6, 0.5, 2.0], dir: [0, 0, 1] }],
+    stock: { power: 310, force: 18, boost: 2.0, grip: 2.8, suspension: 44, tyre: 1, mass: 3000, paint: '#3e5d36' },
+    paintName: 'Tide Green', paintNote: 'its own colour',
+    gauges: [
+      { k: 0, kind: 'speed', r: 0.07, max: 160, unit: 'kmh', a0: 3.927, sweep: -4.7124, face: 'black', red: 0 },
+      { k: 1, kind: 'rpm', r: 0.04, max: 6000, unit: '', a0: 3.927, sweep: -4.7124, face: 'black', red: 5000 },
+      { k: 2, kind: 'fuel', r: 0.04, max: 1, unit: '', a0: 2.618, sweep: -2.0944, face: 'black', red: 0 },
+    ],
+    spec: SPECS.offroader,
+  },
+  /* THE OFF-ROADER, the main car until 2026-12-18 (scripts/oth/offroader.py → offroader.glb) — to go back, swap this
+     entry for the Tide's above:
   {
     // THE OFF-ROADER (2026-11-10, the user: "use the off-roader as main"): our own model, in the game's stylised look
     // (scripts/oth/offroader.py → offroader.glb, after docs/reference/offroad_truck_target.png) — a hollow cabin with
@@ -222,6 +257,7 @@ export const VEHICLES: VehicleDef[] = [
     gauges: [{ k: 0, kind: 'speed', r: 0.047, max: 200, unit: 'kmh', a0: 3.927, sweep: -4.7124, face: 'black', red: 0 }, { k: 1, kind: 'rpm', r: 0.047, max: 7000, unit: '', a0: 3.927, sweep: -4.7124, face: 'black', red: 6000 }],
     spec: SPECS.offroader,
   },
+  */
   ...KIT,
 ]
 
