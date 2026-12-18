@@ -495,3 +495,29 @@ dark leafy heart inside; lit and hazed per vertex (level in cost with the tree b
 (`?grove=0`): six spring pools between the roots beside The Root Spring (`mapPrep.grovePools` — dug at load), and at
 night fireflies over the glade and the water, gold motes rising round the trunk, each pool's water lit from within
 (`Grove.ts` — two additive draws, none by day); the place's own music (`GroveScore.ts`). All of it in docs/REST.md.
+
+## 2026-12-19 — THE GREY BANK (one place, from the user's picture)
+
+The user's picture: a jeep on a dirt track under a wall of big grey low-poly boulders, half sunk in golden grass, the bank's
+grass rolling over their tops. ONE such place, on the valley's main track ~1 km east of the knoll's start, where it bends
+round the foot of a golden bank above the river (the faces' line from (−203, −1031) to (−222, −1102), 80 m).
+
+- `src/oth/bluff.ts` — the layout, pure: the faces' line (the track's points 611–631 moved 5.2 m to the bank's side),
+  the wall's 21 blocks (a front row 2.2–4.3 m of face showing, sunk 42 %, overlapping into one wall; a row of taller
+  blocks stepping up behind on most of it), the bushes and stones. Re-route the roads and its `ROAD` is to be measured again.
+- `mapPrep.bluffGround` (after `isleGround`) — the bank behind the faces RAISED: just under the front row's top at its
+  face, over its back edge (the turf swallows it), up to the back row's tops, eased back into the bank by ~30 m; where no
+  block stands (the ends, a gap) it rises over 5 m, never a face the paint takes for rock. The place's mask gold, no
+  painted rock.
+- `Rocks.ts` — `facetBlock`: a chamfered block hulled, FLAT-shaded (crease 9°), fitted to the unit box; six shapes,
+  `FACET0` after the pebbles, in the grid as every rock (culling, near-only hull colliders, the footprint — an oblong
+  `bluff` one — the grass's tussocks round them). Their material `OTH_CRAG` + `OTH_FACET`: the crags' grass caps on what
+  faces up, MATTE (roughness 0.95, spec 0.02), no crumpled relief, a light grey with a sky fill so a face turned from the
+  sun is never black. The stones and pebbles at its foot the same shapes, small. Every other stone on its ground taken off.
+- `World.ts` — its bushes at the foot and along the rim.
+- `?bluff=0` — none of it (the A/B).
+
+Checked: `scripts/harness/bluffdrive.mjs` — a car at full throttle square at the wall at four points: each stops clean,
+its middle 2.1–3.5 m short of the faces' line (its nose at the rock), none climbs or flips, the worst step 1.7 ms. Its
+cost (`abq.mjs "|bluff=0" bluff,bluffair,spawn 4`, ULTRA 1080p): at it −0.14 ms (the wall hides the land behind it),
+from 40 m over it +0.02 (noise), at the start 0.00. The look on ULTRA and LOW alike. `events.mjs --check` up to date.

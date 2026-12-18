@@ -17,6 +17,7 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   boxedge: ['valley', false, 672, -2015, 2.5, 0, -0.08], gorge: ['valley', false, -4520, -1600, 35, 2.35, -0.45], tarn: ['valley', false, 5430, -4020, 30, 2.356, -0.35], giant: ['valley', false, 2200, 250, 3, 2.3, 0.0], ring: ['valley', false, -330, -4190, 3, 0.4, -0.02],   // (the box's rim on a road; a gorge's walls — 2026-11-11)
   forest: ['valley', false, 260, 640, 2.2, 0.6, -0.05], fortGate: ['valley', false, 4160.0, -1155.3, 3, 0.0915, -0.12],   // (a Warden fort's gate from inside: the masonry, its camp, a watchtower — the look, 2026-11-13)
   lake: ['valley', false, -160, -1320, 3, -1.2, -0.04],
+  bluff: ['valley', false, -188, -1040, 2, 0.386, -0.02], bluffair: ['valley', false, -170, -1062, 40, 1.44, -0.9],   // (THE GREY BANK — bluff.ts, 2026-12-19: from the track, its wall ahead on the left; from over it)
   // (the light shafts — Glow.ts, 2026-12-18: the open gold hillside by Fork Lookout, the user's save, looking INTO a low sun
   //  (yaw 'sun': turned to it in the page) — run with HOUR=17.5; '?shafts=0' / '?shafts=old' the A/B)
   sunhill: ['valley', false, -647, -227, 12, 'sun', -0.12], sunwood: ['valley', false, 260, 640, 2.2, 'sun', -0.05],

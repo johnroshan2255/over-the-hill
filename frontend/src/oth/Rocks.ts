@@ -14,6 +14,7 @@ import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { OBARE_T } from './Terrain'
 import { slideStones } from './slides'
 import { roadPlaces } from './narrows'
+import { at as bluffAt, bluffRocks, bluffStones, frame as bluffFrame, FACETS, LEN as BLUFF_LEN, SINK as BLUFF_SINK } from './bluff'
 
 /**
  * ROCKS — Over-the-Hill boulders: chunky low-poly blocks (the convex hull of a few points on a squashed, boxy blob:
@@ -32,6 +33,10 @@ const ROUGH0 = VARIANTS + ROUND
 /** + their tiny ones' SMOOTH PEBBLES (2026-12-18, the user: "put the small rocks near the big rock, make them smooth") */
 const PEBBLE = 4
 const PEBBLE0 = ROUGH0 + ROUGH
+/** + THE GREY BANK's FACETED BLOCKS (bluff.ts — 2026-12-19): big low-poly rocks, flat facets, sharp edges */
+const FACET0 = PEBBLE0 + PEBBLE
+/** Is the grey bank on? (`?bluff=0`: none of it — the A/B) */
+const BLUFF_ON = gameParams().get('bluff') !== '0'
 const CELL = 128
 /** The crags' cells (m): bigger than the stones' — they're drawn ~2.5 km out. */
 const CRAG_CELL = 256
@@ -59,7 +64,9 @@ export interface Inst { x: number; y: number; z: number; s: number; sy: number; 
   pocket?: number
   /** a pocket's TINY stone (0.1–0.3 m): no collider (Physics — a wheel rolls over it), no footprint (the grass grows
    *  over it) */
-  tiny?: boolean }
+  tiny?: boolean
+  /** a block of THE GREY BANK's wall (bluff.ts): its footprint its own oblong, not a disc */
+  bluff?: boolean }
 
 export class Rocks {
   readonly group = new GFX.Group()
@@ -84,21 +91,23 @@ export class Rocks {
   constructor(private readonly map: MapData, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4) {
     this.reach = tier.rockReach * LOOK_REACH   // (under the look's haze: Atmosphere LOOK_REACH)
     this.near = tier.rockNear
-    const mk = (crag: boolean) => new GFX.ShaderMaterial({
+    const mk = (crag: boolean, facet = false) => new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, ...(crag ? { uCragSnow: { value: new GFX.Vector4(map.meta.outland?.snow?.x ?? 0, map.meta.outland?.snow?.z ?? 0, map.meta.outland?.snow?.r ?? 0, map.meta.outland?.snow?.line ?? 1e5) } } : {}) },
-      defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...(crag ? { OTH_CRAG: '' } : {}) },
+      defines: { ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...(crag ? { OTH_CRAG: '' } : {}), ...(facet ? { OTH_FACET: '' } : {}) },
       vertexShader: VERT,
       fragmentShader: FRAG,
     })
     const mat = mk(false)
     const all = (this.all = this.place())
-    for (let v = 0; v < PEBBLE0 + PEBBLE; v++) {
-      const geo = v < VARIANTS ? boulder(0x51ed + v * 977, v % 6) : v < ROUGH0 ? roundBoulder(0x7a3 + v * 131) : v < PEBBLE0 ? roughStone(0x3c1 + v * 613) : roundBoulder(0x2b9 + v * 457, 2)
+    // (the grey bank's blocks: the crags' grass caps on what faces up, matte, no crumpled relief — their facets are the detail)
+    const facetMat = mk(true, true)
+    for (let v = 0; v < FACET0 + FACETS; v++) {
+      const geo = v < VARIANTS ? boulder(0x51ed + v * 977, v % 6) : v < ROUGH0 ? roundBoulder(0x7a3 + v * 131) : v < PEBBLE0 ? roughStone(0x3c1 + v * 613) : v < FACET0 ? roundBoulder(0x2b9 + v * 457, 2) : facetBlock(0xfa7 + v * 389, v - FACET0)
       // (the physics' hull)
       this.shapes.push(geo.attributes.position.array as Float32Array)
       const n = all.filter((r) => r.v === v && !r.crag).length + this.verge.filter((r) => r.v === v).length // (+ the verges', settled later)
-      const mesh = new GFX.InstancedMesh(geo, mat, Math.max(1, n))
+      const mesh = new GFX.InstancedMesh(geo, v >= FACET0 ? facetMat : mat, Math.max(1, n))
       mesh.count = 0
       mesh.frustumCulled = false
       mesh.instanceMatrix.setUsage(GFX.DynamicDrawUsage)
@@ -224,6 +233,22 @@ export class Rocks {
     // (a grass pocket's stone stands on a node (pockets): that node alone, 0.65 (an apron ~0.8 m clear, short to ~1.5 m, for its pebbles) — the grass none under the stone, its
     //  tussocks round it (Grass.ts reads the mips), its tall blades right up to it)
     if (r.tiny) return
+    // (a block of the grey bank: its own oblong — its length along, its depth across, the soft edge 0.8 m — the grass up to
+    //  its foot, the tussocks round it (Grass.ts))
+    if (r.bluff) {
+      const hl = r.s * 0.5, hd = r.s * 0.9 * (r.az ?? 1) * 0.5, c = Math.cos(r.rot), sn = Math.sin(r.rot), R = Math.hypot(hl, hd) + 1
+      const a0 = Math.max(0, Math.floor((r.x - R - g.origin) / g.step)), a1 = Math.min(g.n - 1, Math.ceil((r.x + R - g.origin) / g.step))
+      const b0 = Math.max(0, Math.floor((r.z - R - g.origin) / g.step)), b1 = Math.min(g.n - 1, Math.ceil((r.z + R - g.origin) / g.step))
+      for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) {
+        const dx = g.origin + i * g.step - r.x, dz = g.origin + j * g.step - r.z
+        // (its local x along (cos rot, −sin rot), z across (sin rot, cos rot) — matrixOf's turn)
+        const lx = dx * c - dz * sn, lz = dx * sn + dz * c
+        const o = Math.max(Math.abs(lx) - hl, Math.abs(lz) - hd)
+        const v = Math.round(255 * Math.min(1, Math.max(0, (0.2 - o) / 0.8)))
+        if (v > fp[j * g.n + i]) fp[j * g.n + i] = v
+      }
+      return
+    }
     if (r.pocket !== undefined) {
       const i = Math.round((r.x - g.origin) / g.step), j = Math.round((r.z - g.origin) / g.step)
       if (i >= 0 && j >= 0 && i < g.n && j < g.n && fp[j * g.n + i] < 166) fp[j * g.n + i] = 166
@@ -983,7 +1008,34 @@ export class Rocks {
     // (… the verge's list too — 2026-12-08, trackdrive.mjs SET=outland: the box's track stones stood in the roads the
     //  loader joins to dead ends (roadjoin.ts), the car stopped dead or rolled against them)
     if (map.roadHalf > 1) this.verge = this.verge.filter((r) => r.crag || map.roadEdge(r.x, r.z) > r.s * 0.55 + 0.4)
-    return map.roadHalf > 1 ? out.filter((r) => r.crag || map.roadEdge(r.x, r.z) > r.s * 0.55 + 0.4) : out   // (the crags: their own corners asked — block())
+    const res = map.roadHalf > 1 ? out.filter((r) => r.crag || map.roadEdge(r.x, r.z) > r.s * 0.55 + 0.4) : out   // (the crags: their own corners asked — block())
+    // THE GREY BANK (bluff.ts): every other stone on its ground taken off, its own blocks, stones and pebbles added — last
+    if (!BLUFF_ON || map.meta.id !== 'valley') return res
+    const onIt = (r: Inst) => { const f = bluffFrame(r.x, r.z); return f.s > -16 && f.s < BLUFF_LEN + 16 && f.d > -14 && f.d < 34 }
+    this.verge = this.verge.filter((r) => !onIt(r))
+    return [...res.filter((r) => !onIt(r)), ...this.bluff()]
+  }
+
+  /** THE GREY BANK's rocks (bluff.ts): the wall's blocks — each its face's foot the lowest ground just before it, SINK of it
+   *  under the ground, its face h over it; the stones (a collider each) and the pebbles (none — tiny) at its foot. */
+  private bluff(): Inst[] {
+    const map = this.map, out: Inst[] = []
+    for (const b of bluffRocks()) {
+      // (the ground at its foot: just before its face, the track's side — the bank behind it is raised to its top: mapPrep)
+      let foot = Infinity
+      for (let t = -0.5; t <= 0.5; t += 0.25) { const [x, z] = bluffAt(b.s + t * b.l, b.d - b.dp * 0.5 - 0.6); foot = Math.min(foot, map.height(x, z)) }
+      const T = b.h / (1 - BLUFF_SINK), [x, z] = bluffAt(b.s, b.d), f = bluffFrame(x, z)
+      out.push({ x, y: foot + b.h - T * 0.5, z, s: b.l, sy: T, ax: 1, az: b.dp / (b.l * 0.9), rot: Math.atan2(-f.tz, f.tx) + b.turn, tilt: b.tilt, v: FACET0 + b.v, bluff: true })
+    }
+    let k = 0
+    for (const [s, d, size, tiny] of bluffStones()) {
+      const [x, z] = bluffAt(s, d), y = map.height(x, z), rot = (k * 2.399) % 6.283
+      // (the wall's own faceted shapes, small: one look, the picture's light grey)
+      if (tiny) out.push({ x, y: y - 0.12 * size, z, s: size * 1.2, sy: size * (0.6 + 0.3 * ((k * 0.618) % 1)), az: 0.9 + 0.3 * ((k * 0.382) % 1), rot, tilt: 0.15, v: FACET0 + (k % FACETS), tiny: true })
+      else out.push({ x, y: y + 0.15 * size, z, s: size * 1.5, sy: size * 1.2, az: 0.8, rot, tilt: 0.12, v: FACET0 + (k % FACETS) })
+      k++
+    }
+    return out
   }
 
   /** Terrain occlusion (main.ts sets it): cells behind the hills are skipped. */
@@ -1108,6 +1160,44 @@ export class Rocks {
     this.count = 0
     for (const m of [...this.meshes, ...this.cragMeshes, ...this.farMeshes]) { m.instanceMatrix.needsUpdate = true; this.count += m.count }
   }
+}
+
+/**
+ * THE GREY BANK's FACETED BLOCK (bluff.ts — 2026-12-19, the user's picture: "low-poly boulders … sharp faceted
+ * silhouettes … soft, matte shading"): a block of its own proportions, every corner cut by a chamfer of its own (bigger
+ * on top: the picture's rounded shoulders), a dozen more points pushed out of its sides and top so its big faces break
+ * into a few planes — hulled, FLAT-shaded (a facet one light; a crease at 9°), fitted to the unit box exactly (x, y, z
+ * ±0.5: its length, height and depth are its instance's). Its bottom flat, deep in the ground.
+ */
+function facetBlock(seed: number, kind: number): GFX.BufferGeometry {
+  let s = seed >>> 0
+  const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
+  const pts: GFX.Vector3[] = []
+  const lean = kind % 3 === 1 ? 0.08 + 0.06 * rnd() : 0, taper = 0.8 + 0.12 * rnd()
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+    const k = sy > 0 ? taper * (0.92 + 0.08 * rnd()) : 1
+    const cx = sx * 0.5 * k * (0.88 + 0.12 * rnd()) + (sy > 0 ? lean : 0), cy = sy * 0.5 * (0.9 + 0.1 * rnd()), cz = sz * 0.5 * k * (0.88 + 0.12 * rnd())
+    const c = sy > 0 ? 0.13 + 0.14 * rnd() : 0.06 + 0.06 * rnd()
+    pts.push(new GFX.Vector3(cx - sx * c, cy, cz), new GFX.Vector3(cx, cy - sy * c * 1.3, cz), new GFX.Vector3(cx, cy, cz - sz * c))
+  }
+  // (facet breaks: points pushed out of the four sides and the top)
+  for (let i = 0; i < 12; i++) {
+    const side = i % 5, u = (rnd() - 0.5) * 0.7, w = (rnd() - 0.5) * 0.7, out = 0.5 * (1.0 + 0.05 * rnd())
+    const y = side === 4 ? out * 0.98 : w * 0.8 + 0.1
+    const p = side === 0 ? [out, y, u] : side === 1 ? [-out, y, u] : side === 2 ? [u, y, out] : side === 3 ? [u, y, -out] : [u * 0.8, y, w * 0.8]
+    const k = side === 4 ? taper : 1 - (1 - taper) * Math.max(0, y / 0.5)
+    pts.push(new GFX.Vector3(p[0] * (side < 2 ? k : 1), p[1], p[2] * (side >= 2 && side < 4 ? k : 1)))
+  }
+  let g: GFX.BufferGeometry = new ConvexGeometry(pts)
+  // (fitted to the unit box: its length, height and depth are the instance's own)
+  g.computeBoundingBox()
+  const b = g.boundingBox!, sz = new GFX.Vector3(), ctr = new GFX.Vector3()
+  b.getSize(sz); b.getCenter(ctr)
+  g.translate(-ctr.x, -ctr.y, -ctr.z)
+  g.scale(1 / sz.x, 1 / sz.y, 1 / sz.z)
+  g = toCreasedNormals(g, Math.PI * 0.05)
+  g.deleteAttribute('uv')
+  return g
 }
 
 /**
@@ -1271,7 +1361,7 @@ void main() {
   // light grey, each face a touch different, the tops lighter, a soft darkening into the ground (where the relief
   // shows the faces are one plain grey: the relief is their detail)
   float paintK = 1.0;
-#if defined(OTH_ROCK_RELIEF) && !defined(OTH_ROCK_SMOOTH)
+#if defined(OTH_ROCK_RELIEF) && !defined(OTH_ROCK_SMOOTH) && !defined(OTH_FACET)
   paintK = 1.0 - reliefShow(max(length(dFdx(vWorld)), length(dFdy(vWorld))));
 #endif
   // (THE GROUND'S OWN ROCK GREY — 2026-12-17, the user: "big smooth different shaped rock must have the same rocky texture
@@ -1279,6 +1369,10 @@ void main() {
   //  darkening into the ground is the light's, ao below)
   vec3 albedo = mix(vec3(0.066, 0.07, 0.084), vec3(0.13, 0.136, 0.15), 0.86 - 0.06 * (1.0 - clamp(N.y, 0.0, 1.0)));
   float ao = mix(0.6, 1.0, smoothstep(0.0, 0.5, vUp));
+#ifdef OTH_FACET
+  // (THE GREY BANK's blocks: the picture's light grey, a touch lighter on what faces up)
+  albedo = mix(vec3(0.15, 0.155, 0.168), vec3(0.22, 0.226, 0.24), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+#endif
 #ifdef OTH_CRAG
   // GRASS CAPS (2026-11-12, docs/NEXT_outland.md §2 — the references' cliffs wear grass on every top; ours were grey
   // blocks): what faces UP on a crag is turf — the hillside's own gold, green where the paint's slow noise says (as the
@@ -1302,7 +1396,7 @@ void main() {
 #endif
   // HIGH / ULTRA on PCs: the crumpled 3D relief over every face (the light only: the colour above is the face's own)
   float cav = 1.0;
-#if defined(OTH_ROCK_RELIEF) && !defined(OTH_ROCK_SMOOTH)
+#if defined(OTH_ROCK_RELIEF) && !defined(OTH_ROCK_SMOOTH) && !defined(OTH_FACET)
   N = rockRelief(vWorld, N, 1.0, dFdx(vWorld), dFdy(vWorld), cav);
 #endif
 #ifdef OTH_ROCK_SMOOTH
@@ -1310,8 +1404,16 @@ void main() {
   albedo *= gRockFleck;
 #endif
   float sun = sunVisibility(vWorld.xz);
+#ifdef OTH_FACET
+  // (THE GREY BANK's blocks: MATTE — rough, the least gloss; each facet one flat light)
+  vec3 c = shade(albedo, N, V, 0.95, 0.02, ao * cav, sun, 0.05);
+#else
   vec3 c = shade(albedo, N, V, 0.75, 0.04, ao * cav, sun, 0.05);
+#endif
   c += rockFillS(albedo, N, sun) * ao;
+#ifdef OTH_FACET
+  c += albedo * uAmbSky * 0.5 * ao;   // (its flat faces turned from the sun a light grey, never black: one flat light a facet)
+#endif
   c += headlight(albedo, N, vWorld);
   gl_FragColor = vec4(applyAtmos(c, vWorld), 1.0);
   #include <tonemapping_fragment>

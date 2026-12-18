@@ -8,6 +8,7 @@ import { type Atmosphere, LOOK } from './Atmosphere'
 import { Birds } from './Birds'
 import { Bridges, coplanarSettled } from './Bridges'
 import { Bushes, placeBushes } from './Bushes'
+import { at as bluffAt, bluffBushes } from './bluff'
 import { Falls } from './Falls'
 import { Glow } from './Glow'
 import { Grass } from './Grass'
@@ -198,6 +199,8 @@ export class World {
     await sliced('placing trees', placeTrees(map, rocks, treeData, late ? 'box' : 'all'))
     const bushData: number[] = []
     await sliced('placing bushes', placeBushes(map, rocks, bushData, late ? 'box' : 'all'))
+    // (THE GREY BANK's bushes — bluff.ts: at its wall's foot and along its rim; ?bluff=0 none)
+    if (id === 'valley' && gameParams().get('bluff') !== '0') for (const [bs, bd, size, kind] of bluffBushes()) { const [x, z] = bluffAt(bs, bd); bushData.push(x, map.height(x, z) - 0.12 * size, z, size, (bs * 2.399) % 6.283, kind, (bs * 0.618) % 1) }
     // THE SMALL THINGS (Places.ts picks where, seeded) — from the trees' places alone (the same as ever),
     // then THE NEW PLACES (Sites.ts — 2026-11-06) clear of all of it; the trees, bushes and stones on the new
     // places' ground taken out before the trees and bushes are built

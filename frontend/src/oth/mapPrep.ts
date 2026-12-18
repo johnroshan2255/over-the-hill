@@ -18,6 +18,7 @@ import { SHOPS } from './shopDefs'
 import { PUMPS } from './pumpDefs'
 import AIRSTRIPS from './airstrips.json'
 import { OCROP_LO } from './ocrop'
+import { bluffBox, bluffRocks, at as bluffAt, frame as bluffFrame, LEN as BLUFF_LEN } from './bluff'
 import { keep, kept, keyOf, warmKept, type KeptPrep } from './prepCache'
 import { TECH, TECH_SHAPE, techK } from './technical'
 import { setTechPonds, techPond, LAKES_SHAPE, SEA_BOX, SEA_LEVEL, TERRACES, TERRACE_EASE, TERRACE_R, lakeBasin, marshK, terraceK, lakeZone, seaDist, seaGround } from './lakeland'
@@ -854,6 +855,74 @@ function lipKeep(lines: [number, number][][], hw: number): (x: number, z: number
     return sm(hw + 2, hw + 9, d)
   }
 }
+/**
+ * THE GREY BANK's GROUND (bluff.ts — 2026-12-19, the user: "deeply embedded into the terrain so the ground smoothly wraps
+ * around and flows over the top edges of the rocks … the terrain surface covering upward-facing ledges"): behind the
+ * wall's faces (d > 0) the bank RAISED to 0.3 m under the front row's tops — the rocks' backs and the most of their tops
+ * in it, the turf rolling up to their edges — held 7 m back, then eased into the bank as it was by 26 m; its two ends
+ * tapered over 14 m; only ever raised. Toward the track (d < 0) the ground as it was: the faces stand clear of it, sunk
+ * at their feet (Rocks). The place's MASK: the grass gold (dry) and no painted rock, from the track to 30 m up the bank.
+ * The box's 2 m grid.
+ */
+function bluffGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array): void {
+  const g = meta.inner, n = g.n, k = 65535 / g.range
+  const hAt = (x: number, z: number) => {
+    const fx = Math.min(n - 1.001, Math.max(0, (x - g.origin) / g.step)), fz = Math.min(n - 1.001, Math.max(0, (z - g.origin) / g.step)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = j * n + i
+    return (innerH[a] * (1 - u) + innerH[a + 1] * u) * (1 - v) + (innerH[a + n] * (1 - u) + innerH[a + n + 1] * u) * v
+  }
+  // the front row's tops along the line, every half metre: each block's foot the lowest of the ground just before its face
+  const top = new Float32Array(Math.ceil(BLUFF_LEN * 2) + 1).fill(-1e9)
+  const cover = new Uint8Array(top.length)   // (a block's face standing there: the bank's rise behind it hidden)
+  for (const r of bluffRocks()) {
+    if (r.row !== 0) continue
+    let foot = Infinity
+    for (let t = -0.5; t <= 0.5; t += 0.25) { const [x, z] = bluffAt(r.s + t * r.l, -0.6); foot = Math.min(foot, hAt(x, z)) }
+    for (let q = Math.max(0, Math.floor((r.s - r.l * 0.45) * 2)); q <= Math.min(top.length - 1, Math.ceil((r.s + r.l * 0.45) * 2)); q++) { top[q] = Math.max(top[q], foot + r.h); cover[q] = 1 }
+  }
+  // (a gap's half metres: the blocks either side's lower)
+  for (let q = 0; q < top.length; q++) if (top[q] < -1e8) { let a = q, b = q; while (a > 0 && top[a] < -1e8) a--; while (b < top.length - 1 && top[b] < -1e8) b++; top[q] = Math.min(top[a] > -1e8 ? top[a] : top[b], top[b] > -1e8 ? top[b] : top[a]) }
+  const topAt = (s: number) => top[Math.max(0, Math.min(top.length - 1, Math.round(s * 2)))]
+  // (the row behind: its tops over the front's bank, where it stands — the bank behind it up to them too)
+  const back = new Float32Array(top.length).fill(0)
+  for (const r of bluffRocks()) if (r.row === 1) for (let q = Math.max(0, Math.floor((r.s - r.l * 0.45) * 2)); q <= Math.min(top.length - 1, Math.ceil((r.s + r.l * 0.45) * 2)); q++) back[q] = Math.max(back[q], r.h)
+  const backAt = (s: number) => { let m = 0; for (let t = -6; t <= 6; t++) { const q = Math.round(s * 2) + t; if (q >= 0 && q < back.length) m = Math.max(m, back[q] * (1 - Math.abs(t) / 7)) } return m }
+  const ss = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+  const [x0, z0, x1, z1] = bluffBox(48)
+  const i0 = Math.max(0, Math.floor((x0 - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((x1 - g.origin) / g.step))
+  const j0 = Math.max(0, Math.floor((z0 - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((z1 - g.origin) / g.step))
+  let raised = 0
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const x = g.origin + i * g.step, z = g.origin + j * g.step, f = bluffFrame(x, z)
+    if (f.d <= 0 || f.d > 34 || f.s < -14 || f.s > BLUFF_LEN + 14) continue
+    const e = ss(-14, 0, f.s) * (1 - ss(BLUFF_LEN, BLUFF_LEN + 14, f.s)), q = j * n + i, h0 = innerH[q]
+    // (over the front row: just under its top edge at its face, OVER its back edge — the turf swallowing it — then the
+    //  row behind's tops, then back to the bank as it was)
+    const T0 = topAt(f.s), B = backAt(f.s)
+    const T = T0 - 0.35 + 0.5 * ss(1.2, 3.5, f.d) + (B > 0 ? (B - 0.25) * ss(7, 10.5, f.d) : 0)
+    const tgt = T + (h0 - T) * ss(B > 0 ? 13.5 : 7, B > 0 ? 32 : 26, f.d)
+    // (… and up from the faces' line over its first metre: the line itself the ground as it was)
+    // (where no block stands — the ends, a gap — over 5 m: never a face the paint takes for rock)
+    const y = h0 + Math.max(0, tgt - h0) * e * ss(0, cover[Math.max(0, Math.min(top.length - 1, Math.round(f.s * 2)))] ? 1.2 : 5, f.d)
+    if (y <= h0 + 0.005) continue
+    innerRaw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k)))
+    innerH[q] = innerRaw[q] / k + g.min
+    raised++
+  }
+  // THE MASK: gold, no painted rock — from the track's far side to 30 m up the bank, eased out over 10 m more
+  const M = meta.mask
+  const a0 = Math.max(0, Math.floor((x0 - M.origin) / M.step)), a1 = Math.min(M.n - 1, Math.ceil((x1 - M.origin) / M.step))
+  const b0 = Math.max(0, Math.floor((z0 - M.origin) / M.step)), b1 = Math.min(M.n - 1, Math.ceil((z1 - M.origin) / M.step))
+  for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) {
+    const f = bluffFrame(M.origin + i * M.step, M.origin + j * M.step)
+    const w = ss(-16, -9, f.d) * (1 - ss(30, 40, f.d)) * ss(-24, -10, f.s) * (1 - ss(BLUFF_LEN + 10, BLUFF_LEN + 24, f.s))
+    if (w <= 0) continue
+    const o = (j * M.n + i) * 4
+    mask[o] = Math.round(mask[o] * (1 - w))
+    mask[o + 1] = Math.max(mask[o + 1], Math.round(250 * w))
+  }
+  void raised
+}
+
 function knollPad(meta: MapMeta, [cx, cz, r, edge]: [number, number, number, number], innerRaw: Uint16Array, innerH: Float32Array): void {
   const g = meta.inner, n = g.n, k = 65535 / g.range, R = r + edge
   const i0 = Math.max(0, Math.floor((cx - R - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((cx + R - g.origin) / g.step))
@@ -3023,7 +3092,7 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { ways?: boolean; whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; wet?: boolean; wetriver?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; sea?: boolean; terraces?: boolean; tech?: boolean; towerramp?: boolean; reroute?: boolean; roll?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { ways?: boolean; whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; wet?: boolean; wetriver?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; bluff?: boolean; sea?: boolean; terraces?: boolean; tech?: boolean; towerramp?: boolean; reroute?: boolean; roll?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
   const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
   if (useKept) warmKept()
   const metaText = await (await fetch(`${base}/meta.json`)).text()
@@ -3145,6 +3214,9 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   startGround(meta, innerRaw, innerH, mask, o.mounds !== false, o.crown !== false)   // (?mounds=0: the start's shore without its mounds — the A/B; ?knollpad=0: the knoll's crown as it was)
   // (the island in the lake — isle.ts: its ground, roads, mask and broken bridge; after the start's road, before the water's beds)
   if (o.isle !== false) isleGround(meta, innerRaw, innerH, mask)   // (?isle=0: the lake as it was — the A/B)
+  // (THE GREY BANK — bluff.ts: the bank behind its wall raised to the rocks' tops, its grass gold; before the outcrops, which
+  //  its mask keeps off it)
+  if (o.bluff !== false && meta.id === 'valley') bluffGround(meta, innerRaw, innerH, mask)   // (?bluff=0 the A/B)
   // (the rock patches' own shape — after the start and the island, before the water's beds and the normals)
   if (o.outcrops !== false) rockOutcrops(meta, innerRaw, innerH, mask, fields, o.crown !== false)
   if (o.towerramp !== false) for (const [tx, tz] of TOWER_RAMPS) towerRamp(meta, tx, tz, innerRaw, innerH, mask)   // (?towerramp=0 the A/B)
