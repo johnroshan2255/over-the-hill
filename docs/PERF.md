@@ -1177,13 +1177,23 @@ production build, a fresh profile then the same one again, PLAY pressed the mome
 | this Mac, headless | a first visit | a returning one |
 |---|---|---|
 | before, CPU ×1 | 12.6 s | 5.6 s |
+| after, CPU ×1 | 10.4 s | 4.3–4.6 s |
 | before, CPU ×4 | 24.7 s | 17.6 s |
-| after, CPU ×4 | 21.4 s | 13.9 s |
+| after, CPU ×4 | 18.3 s | 13.0 s |
+| after, CPU ×4, a phone's screen, 4G (9 Mbit/s) | 41.7 s | 13.5 s |
+
+(CPU ×4 slows the page's main thread only — Chrome's throttle leaves the workers at full speed: a real phone's first
+visit prepares the map ~3–4 × slower than these rows show.)
 
 - **Fixed**: `World.build`'s cull of the Wardens' old walls off the re-routed roads tested every piece against every
   solid taken off (a day old — the reroute): 1.3 s of the main thread in one task, 5.1 s at CPU ×4. The solids in a
   32 m grid, a piece asks its own cell's: under 40 ms, the same pieces gone. The stretch between the plans and the
   trees is timed piece by piece since (`world wardens cull`, `dry around`, `wetland water`, `sea`, `trees open` …).
+- **Fixed, round 2** (each the same bits out — the preparation's every array hashed before and after,
+  `scripts/harness/_prepprof.mjs HASH=`): the map's first preparation 7.7 → 6.35 s on this Mac — the ways' atlas
+  (`ways.ts cutOf`: `Math.hypot`'s own sum written out, the ways' starts as flags — 2.05 → 0.95 s) and `techK` (surely
+  outside without the root, −0.26 s); the main thread — `Wardens`' constructor (each kind asked every piece, each piece
+  searched the kinds: 0.28 s, by two maps), `ocrop.ts ledgeW` (its segments flat, 8 × quicker in a site).
 - **Where the rest goes** (a returning visit, CPU ×4, ~14 s): ~2 s before the first world step (the boot, the map
   from its cache); the world's steps on the main thread ~5 s (marsh trees 1.0, clutter 0.75, places 0.63, wonders 0.5,
   wardens plan 0.47, landmarks 0.43, sites 0.41 …); the hero and the warm-up's shader links ~3 s. A FIRST visit adds

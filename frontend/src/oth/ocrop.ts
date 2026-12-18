@@ -80,15 +80,21 @@ const L3 = cell()
 const sstep = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
 /** The site at (x, z) (its index, −1 none) and its weights — LW.disc (the site's), LW.road (1 clear of its roads). */
 export const LW = { site: -1, disc: 0, road: 1 }
+const SEGF: Float64Array[] = []
 export function ledgeW(x: number, z: number): typeof LW {
   LW.site = -1; LW.disc = 0; LW.road = 1
   for (let s = 0; s < LEDGES.length; s++) {
     const S = LEDGES[s], dx = x - S.x, dz = z - S.z, d2 = dx * dx + dz * dz
     if (d2 >= S.r * S.r) continue
+    // (its roads' segments flat in one array, Math.hypot's own sum written out — the same bits: 2026-12-18, the load —
+    //  every height read in a site walked its 40 segments by an iterator and the built-in, 0.35 s of the main thread)
     let rd = 1e9
-    for (const [ax, az, bx, bz] of S.seg) {
-      const ux = bx - ax, uz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz)))
-      rd = Math.min(rd, Math.hypot(x - ax - ux * t, z - az - uz * t))
+    const G = (SEGF[s] ??= Float64Array.from(S.seg.flat()))
+    for (let k = 0; k < G.length; k += 4) {
+      const ax = G[k], az = G[k + 1], ux = G[k + 2] - ax, uz = G[k + 3] - az, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz)))
+      const ex = Math.abs(x - ax - ux * t), ez = Math.abs(z - az - uz * t), em = ex > ez ? ex : ez
+      const d = em > 0 ? Math.sqrt((ex / em) * (ex / em) + (ez / em) * (ez / em)) * em : 0
+      if (d < rd) rd = d
     }
     LW.site = s; LW.disc = 1 - sstep(S.r * 0.6, S.r, Math.sqrt(d2)); LW.road = sstep(LEDGE_HW + 1.5, LEDGE_HW + 7, rd)
     return LW

@@ -2211,8 +2211,13 @@ export class Wardens {
     this.reachK = (tier.rockReach / 900) * (tier.weakGpu ? 0.7 : 1) * LOOK_REACH   // (a weak GPU — the phones: nearer)
     const mat = woodMaterial(atmos, shadow, tier, farGrid)
     if (gameParams().get('wregions') !== '0') plan.regions.forEach(([x, z, r], k) => { if (r > 0) (mat.uniforms[`uRegion${k}`].value as GFX.Vector4).set(x, z, r, 1) })   // (?wregions=0: one stone everywhere — the A/B)
+    // (each kind's pieces counted once, and a kind's number by a map — 2026-12-18, the load: every kind asked every piece,
+    //  and every piece searched the kinds' list: 0.28 s of the main thread, over a second on a phone)
+    const kindN = new Map<string, number>(), kindI = new Map<string, number>()
+    KINDS.forEach((k, i) => { if (!kindI.has(k)) kindI.set(k, i) })   // (the first, as indexOf)
+    for (const p of P) kindN.set(p.k, (kindN.get(p.k) ?? 0) + 1)
     KINDS.forEach((k, ki) => {
-      const n = P.filter((p) => p.k === (k === 'crystalDark' ? 'crystal' : k)).length
+      const n = kindN.get(k === 'crystalDark' ? 'crystal' : k) ?? 0
       const b = new Builder(0x3a7d + ki * 977)
       KIT[k].build(b)
       const mesh = new GFX.InstancedMesh(b.geometry(), mat, Math.max(1, n))
@@ -2232,7 +2237,7 @@ export class Wardens {
       //  it, MEDIUM ~60 %, LOW and the phones ~35 %; a dropped piece is never drawn (size 0: under the small-feature cut))
       if (DETAIL.has(p.k) && !p.always && ((Math.imul(i + 1, 2654435761) >>> 0) / 4294967296) >= detailKeep(tier)) this.size[i] = 0
       if (p.site !== undefined) this.siteOf[i] = p.site
-      this.kindOf[i] = KINDS.indexOf(p.k)
+      this.kindOf[i] = kindI.get(p.k) ?? -1
       const k = this.key(Math.floor(p.x / CELL), Math.floor(p.z / CELL))
       let c = this.cells.get(k)
       if (!c) this.cells.set(k, (c = { idx: [], y0: Infinity, y1: -Infinity, big: 0 }))

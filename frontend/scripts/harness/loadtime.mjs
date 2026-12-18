@@ -41,6 +41,7 @@ for (let visit = 1; visit <= Number(process.env.VISITS || 2); visit++) {
   const r = await p.evaluate(() => ({
     marks: performance.getEntriesByType('mark').filter((m) => /^oth:/.test(m.name)).map((m) => `${m.name.slice(4)} ${(m.startTime / 1000).toFixed(2)}`).join(' | '),
     lt: window.__lt,
+    prep: Object.entries(window.__oth?.world?.map?.prepMs ?? {}).filter(([, v]) => typeof v === 'number' && v > 80).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${Math.round(v)}`).join(', '),
     meas: performance.getEntriesByType('measure').filter((m) => m.duration > 40).sort((a, b) => a.startTime - b.startTime).map((m) => `${m.name} ${Math.round(m.duration)}@${(m.startTime / 1000).toFixed(1)}`).join(', '),
     res: performance.getEntriesByType('resource').filter((e) => e.duration > 400).sort((a, b) => b.duration - a.duration).slice(0, 8).map((e) => `${e.name.split('/').pop().slice(0, 28)} ${Math.round(e.duration)}@${(e.startTime / 1000).toFixed(1)}`).join(', '),
   }))
@@ -52,6 +53,8 @@ for (let visit = 1; visit <= Number(process.env.VISITS || 2); visit++) {
   console.log(`   marks: ${r.marks}`)
   console.log(`   measures > 40 ms: ${r.meas}`)
   console.log(`   slow fetches: ${r.res}`)
+  if (r.prep) console.log(`   the map's preparation (its worker), steps > 80 ms: ${r.prep}`)
+  await new Promise((q) => setTimeout(q, 4000))   // (the kept preparation written before the browser shuts — else the next visit prepares again)
   await b.close()
 }
 fs.rmSync(dir, { recursive: true, force: true })

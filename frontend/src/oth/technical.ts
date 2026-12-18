@@ -30,7 +30,11 @@ const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max
 export function techK(x: number, z: number): { k: number; i: number } {
   let k = 0, w = -1
   for (let i = 0; i < TECH.length; i++) {
-    const [cx, cz, r] = TECH[i], d = Math.hypot(x - cx, z - cz)
+    // (surely outside — a millimetre to spare — without the root: the map's preparation asks this of every grid cell,
+    //  0.26 s of it — 2026-12-18, the load; the same answer)
+    const T = TECH[i], cx = T[0], cz = T[1], r = T[2], dx = x - cx, dz = z - cz
+    if (dx * dx + dz * dz > (r + 0.001) * (r + 0.001)) continue
+    const d = Math.hypot(dx, dz)
     if (d >= r) continue
     const kk = 1 - sm(r - TECH_EASE, r, d)
     if (kk > k) { k = kk; w = i }

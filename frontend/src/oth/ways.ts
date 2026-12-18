@@ -100,7 +100,11 @@ function cutOf(x: number, z: number, g: number, segs: Int32Array, ns: number): t
     for (let q = 0; q < ns; q++) {
       const i = segs[q], ax = P[(i - 1) * 8], az = P[(i - 1) * 8 + 1]
       const bx = P[i * 8], bz = P[i * 8 + 1], ux = bx - ax, uz = bz - az, ll = ux * ux + uz * uz
-      const t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / ll)), dd = Math.hypot(x - ax - ux * t, z - az - uz * t)
+      // (Math.hypot's own sum written out — each part over the larger, the root times it: the same bits, without the
+      //  call — 2026-12-18, the load: the atlas's bake asks this of every texel for every segment near its tile, and the
+      //  built-in was 1.2 s of the map's first preparation, more on a phone)
+      const t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / ll)), ex = Math.abs(x - ax - ux * t), ez = Math.abs(z - az - uz * t), em = ex > ez ? ex : ez
+      const dd = em > 0 ? Math.sqrt((ex / em) * (ex / em) + (ez / em) * (ez / em)) * em : 0
       if (dd > P[i * 8 + 7] + REACH + 30) continue   // (far: neither a leg nor a leg's neighbour that matters)
       if (n < SMAX) { SI[n] = i; SDD[n] = dd; ST[n] = t; SB[n] = (ux * (z - az) - uz * (x - ax)) / Math.sqrt(ll); n++ }
     }
@@ -112,8 +116,8 @@ function cutOf(x: number, z: number, g: number, segs: Int32Array, ns: number): t
     const i = SI[j], dd = SDD[j], HW = P[i * 8 + 7]
     if (dd > HW + REACH) continue
     // (a leg: a segment nearer than both its neighbours — one not listed counts as far; the same way's only)
-    if (j > 0 && SI[j - 1] === i - 1 && !STARTSET.has(i - 1) && SDD[j - 1] < dd) continue
-    if (j + 1 < n && SI[j + 1] === i + 1 && !STARTSET.has(i + 1) && SDD[j + 1] <= dd) continue
+    if (j > 0 && SI[j - 1] === i - 1 && !START[i - 1] && SDD[j - 1] < dd) continue
+    if (j + 1 < n && SI[j + 1] === i + 1 && !START[i + 1] && SDD[j + 1] <= dd) continue
     leg(i, ST[j], SB[j], dd, g)
     if (DBG) DBG.push([i, +dd.toFixed(2), +LEG.w.toFixed(3), +LEG.y.toFixed(2)])
     const q = sstep(HW + REACH, HW + REACH - 8, dd) / Math.max(dd - HW, 0.05) ** 3   // (on a road its own surface, exactly: the other leg’s pull < 0.01 %)
@@ -128,6 +132,9 @@ const SMAX = 4096, SI = new Int32Array(SMAX), SDD = new Float64Array(SMAX), ST =
 /** (a way's first point index: no segment ends there — STARTSET.has(i): segment i + 1 begins a new way) */
 const STARTSET = new Set<number>()
 { let o = 0; for (const w of WAYS) { STARTSET.add(o); o += w.pts.length } }
+/** (the same as flags, a point each — cutOf asks it twice a segment a texel) */
+const START = new Uint8Array(WAYS.reduce((n, w) => n + w.pts.length, 0) + 2)
+for (const o of STARTSET) START[o] = 1
 const LEG = { w: 0, y: 0 }
 let DBG: number[][] | null = null
 /** (dev: the legs at (x, z) — [segment, distance, w, y]) */
