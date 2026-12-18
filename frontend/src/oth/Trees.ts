@@ -685,6 +685,22 @@ const TRIM = gameParams().get('trim') !== '0'
 /** `?grasstrees=0`: no grass-coloured spruces (the A/B). */
 const GRASS_TREES = gameParams().get('grasstrees') !== '0'
 const TCOL = gameParams().get('tcol') !== 'old'
+/** THE SPRUCE'S GREEN AS THEIRS IN DAYLIGHT (2026-12-18 — the user, of Over the Hill's meadow frame: "make our green tree
+ *  colour like theirs"): off that frame, darkest to lightest, their spruce is a WARM, soft green — 40 54 32 · 45 67 41 ·
+ *  45 83 55 · 65 99 60 · 90 133 74 (hue 98–136°, saturation 39–46 %) — ours was a cold saturated teal — 16 48 31 ·
+ *  24 56 38 · 25 64 43 · 27 72 49 · 32 98 67 (hue 146–152°, 57–67 %): almost no red in it. (The frames of 2026-12-17
+ *  were of their dusk, where it IS a blue-green: the light's, not the needles'.) The needles' two colours × SPRUCE_K —
+ *  the red up, a little blue: 37 58 31 · 45 72 39 · 51 82 44 · 56 92 50 · 72 122 66 (hue 107–114°, 46 %); folded into
+ *  the constants, so nothing a frame; the impostors bake from the same; the grass-coloured spruces' multiplier divided
+ *  by it, so they stay the meadow's. `?tgreen=old`: as it was; `?tgreenk=r,g,b`: another. */
+const SPRUCE_K = gameParams().get('tgreen') === 'old' ? [1, 1, 1] : (gameParams().get('tgreenk') ?? '5.0,1.8,1.15').split(',').map(Number)
+/** THE GOLDEN LARCH AS THEIRS (2026-12-18 — the user: "make it same"): off their lake-shore frame in daylight their golden
+ *  conifer is a SOFT gold — 170 129 49 in its shade · 231 174 69 · 252 205 89 at its tips (saturation 57–71 %) — ours
+ *  the same hue and brightness but a pure orange — 161 95 2 · 234 152 1 · 253 188 21 (92–100 %: no blue in it at all).
+ *  Its two golds × LARCH_C — the blue in, the green up a little: 151 104 40 · 227 168 63 · 251 207 92 (63–74 %); folded
+ *  into the constants, the impostors bake from the same. `?tlarch=old`: as it was; `?tlarchk=r,g,b`: another. */
+const LARCH_C = gameParams().get('tlarch') === 'old' ? [1, 1, 1] : (gameParams().get('tlarchk') ?? '1,1.27,19').split(',').map(Number)
+const SK = (v: number[]) => `vec3(${v.map((x) => x.toFixed(4)).join(', ')})`
 const TREE_LIT = (c: string, N: string) => !TCOL ? '' : /* glsl */ `
   { float nl = dot(${N}, uSunDir);
     ${c} *= mix(1.0, mix(0.8, 1.1, smoothstep(-0.2, 0.8, nl)) * mix(0.9, 1.0, vSun), (1.0 - uNight) * smoothstep(0.0, 0.12, uSunDir.y)); }`
@@ -697,7 +713,7 @@ const RIM = (c: string, ao: string) => !TRIM ? '' : /* glsl */ `if (uSunDir.y < 
 /** The species' colours (spruce, larch, snag trunk), a little different per tree (j = −0.5…0.5). */
 const GRASS_TREE_GLSL = /* glsl */ `
 vec3 grassTree(float species, float seed) {
-  return species < 0.5 && fract(seed * 3.17 + 0.41) < 0.3 ? vec3(9.0, 1.03, 0.78) : vec3(1.0);   // (× the spruce mid green: the meadow GROUND on the screen, 95 100 47 — the user: "make it ground colour")
+  return species < 0.5 && fract(seed * 3.17 + 0.41) < 0.3 ? ${SK([9.0 / SPRUCE_K[0], 1.03 / SPRUCE_K[1], 0.78 / SPRUCE_K[2]])} : vec3(1.0);   // (× the spruce mid green: the meadow GROUND on the screen, 95 100 47 — the user: "make it ground colour")
 }
 `
 const SPECIES_GLSL = /* glsl */ `
@@ -775,10 +791,10 @@ vec3 treeAlbedo(float species, float fol, float j) {
   //  still green)
   //  (× PLANT_VALUE, paint.ts: the leaves and needles a touch darker; the bark above keeps its own)
   // (2026-11-07, the user: "a darker green to the trees, not the grass" — the spruce ~28 % deeper, the same hue)
-  if (species < 0.5) return ${TCOL ? 'mix(vec3(0.004, 0.055, 0.022), vec3(0.012, 0.21, 0.08), 0.5 + j * 0.35)' : 'mix(vec3(0.022, 0.062, 0.03), vec3(0.078, 0.215, 0.088), 0.5 + j * 0.35)'} * PLANT_VALUE;
+  if (species < 0.5) return ${TCOL ? `mix(${SK([0.004, 0.055, 0.022].map((x, i) => x * SPRUCE_K[i]))}, ${SK([0.012, 0.21, 0.08].map((x, i) => x * SPRUCE_K[i]))}, 0.5 + j * 0.35)` : 'mix(vec3(0.022, 0.062, 0.03), vec3(0.078, 0.215, 0.088), 0.5 + j * 0.35)'} * PLANT_VALUE;
   // (the look, round 5: the larch a deeper orange-gold with its tones further apart, the birch a touch deeper — in the
   //  golden hour the pure yellows sat in the tone map's shoulder, flat bright cones)
-  if (species < 1.5) return ${TCOL ? 'mix(vec3(0.44, 0.18, 0.003), vec3(0.8, 0.42, 0.008), 0.5 + j * 0.8) * LARCH_K' : LOOK ? 'mix(vec3(0.4, 0.19, 0.03), vec3(0.8, 0.5, 0.085), 0.5 + j * 0.9)' : 'mix(vec3(0.6, 0.33, 0.04), vec3(0.95, 0.66, 0.12), 0.55 + j * 0.4)'} * PLANT_VALUE;
+  if (species < 1.5) return ${TCOL ? `mix(${SK([0.44, 0.18, 0.003].map((x, i) => x * LARCH_C[i]))}, ${SK([0.8, 0.42, 0.008].map((x, i) => x * LARCH_C[i]))}, 0.5 + j * 0.8) * LARCH_K` : LOOK ? 'mix(vec3(0.4, 0.19, 0.03), vec3(0.8, 0.5, 0.085), 0.5 + j * 0.9)' : 'mix(vec3(0.6, 0.33, 0.04), vec3(0.95, 0.66, 0.12), 0.55 + j * 0.4)'} * PLANT_VALUE;
   // (2026-11-06, in the valley's colours: the aspen ORANGE to gold, a deep red-orange only at one end of its range —
   //  the near-pure red was the strongest colour in the valley; the birch a clean gold, not a mustard)
   if (species < 3.5) return ${TCOL ? 'mix(vec3(0.46, 0.19, 0.003), vec3(0.78, 0.4, 0.008), 0.5 + j * 0.8)' : LOOK ? 'mix(vec3(0.58, 0.33, 0.045), vec3(0.86, 0.6, 0.1), 0.5 + j * 0.8)' : 'mix(vec3(0.7, 0.42, 0.05), vec3(0.92, 0.67, 0.11), 0.5 + j * 0.8)'} * PLANT_VALUE;

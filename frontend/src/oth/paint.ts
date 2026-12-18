@@ -24,6 +24,10 @@ export const PLANT_VALUE_GLSL = /* glsl */ `const float PLANT_VALUE = ${PLANT_VA
  *  it is OTH's deeper honey-orange (≈ 15 % darker on screen, like the greens). */
 const GOLD_VALUE = 0.76   // (2026-12-17: 0.66 → 0.76, with the straw more orange — their warm orange-gold fields)
 
+/** `?goldk=r,g,b`: the golden fields' straw × this (a trial against Over the Hill's frames — 1,1,1 as it is). */
+const GOLD_K = typeof location === 'undefined' ? [1, 1, 1] : (urlParams().get('goldk') ?? '1,1,1').split(',').map(Number)
+const GOLD_K_GLSL = GOLD_K.every((x) => x === 1) ? '' : ` * vec3(${GOLD_K.map((x) => x.toFixed(4)).join(', ')})`
+
 /** `?fieldpaint=0`: the meadows without their painted clumps (the A/B — groundPaint). */
 const NO_FIELDPAINT = typeof location !== 'undefined' && urlParams().get('fieldpaint') === '0'
 
@@ -147,11 +151,11 @@ vec3 grassPaint(float dry, Paint p) {
 #ifdef EVEN_FIELD
   float dl = clamp(d * 0.72 + 0.1, 0.0, 1.0);
   vec3 olive = vec3(0.145, 0.178, 0.048) * PLANT_VALUE;
-  vec3 strawL = mix(vec3(0.5, 0.33, 0.12), vec3(0.6, 0.43, 0.19), 0.5 + (p.big.g - 0.5) * 0.6) * PLANT_VALUE * GOLD_VALUE * 0.86;
+  vec3 strawL = mix(vec3(0.5, 0.33, 0.12), vec3(0.6, 0.43, 0.19), 0.5 + (p.big.g - 0.5) * 0.6) * PLANT_VALUE * GOLD_VALUE * 0.86${GOLD_K_GLSL};
 #else
   float dl = clamp(d * 0.72 + 0.1 + (p.mid.r - 0.5) * 0.7 + (p.fine.r - 0.5) * 0.28 + (p.grain.r - 0.5) * 0.18, 0.0, 1.0);
   vec3 olive = mix(vec3(0.1, 0.155, 0.04), vec3(0.19, 0.2, 0.055), p.fine.g) * PLANT_VALUE;
-  vec3 strawL = mix(vec3(0.5, 0.33, 0.12), vec3(0.6, 0.43, 0.19), 0.5 + (p.big.g - 0.5) * 0.6 + (p.fine.r - 0.5) * 0.5) * PLANT_VALUE * GOLD_VALUE * 0.86;
+  vec3 strawL = mix(vec3(0.5, 0.33, 0.12), vec3(0.6, 0.43, 0.19), 0.5 + (p.big.g - 0.5) * 0.6 + (p.fine.r - 0.5) * 0.5) * PLANT_VALUE * GOLD_VALUE * 0.86${GOLD_K_GLSL};
 #endif
   vec3 c = mix(green, olive, smoothstep(0.2, 0.46, dl));
   return mix(c, strawL, smoothstep(0.44, 0.74, dl));
