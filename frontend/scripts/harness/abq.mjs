@@ -20,6 +20,7 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   // (the light shafts — Glow.ts, 2026-12-18: the open gold hillside by Fork Lookout, the user's save, looking INTO a low sun
   //  (yaw 'sun': turned to it in the page) — run with HOUR=17.5; '?shafts=0' / '?shafts=old' the A/B)
   sunhill: ['valley', false, -647, -227, 12, 'sun', -0.12], sunwood: ['valley', false, 260, 640, 2.2, 'sun', -0.05],
+  sungap: ['valley', false, -700, -300, 2.5, 'sun', 0.0], sungap2: ['valley', false, -500, -250, 2.5, 'sun', 0.0],
   // (GREYWATER MARSH — 2026-12-17: from a car's height and from 40 m over it)
   marsh: ['valley', false, 3900, 2600, 3, 0.8, -0.08], marshair: ['valley', false, 3700, 2400, 40, 0.8, -0.4],
   // (THE WAYS — ways.ts, 2026-12-17: a pass from a car's height and from 60 m over it — '?ways=0' the A/B)

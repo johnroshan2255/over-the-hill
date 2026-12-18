@@ -41,6 +41,10 @@ export interface Settings {
   /** THE RAIN ON THE CAR (oth/Drops.ts): the drops on its glass and its shell. 'auto': at ULTRA on a PC and a high-end
    *  phone; 'on' / 'off': wherever / nowhere. (The mud's wash is every device's, whatever this says.) */
   rain: 'auto' | 'on' | 'off'
+  /** GOD RAYS (oth/Glow.ts — 2026-12-18, the user: the beams 'too heavy … not even real god rays'): 'real' beams only
+   *  where the sun's baked shade (the hills', the trees') shows light breaking through, 'soft' the even beams among the
+   *  trees, 'off' none — the sun's glow stays with each. Live, no restart. */
+  godRays: 'real' | 'soft' | 'off'
   sound: boolean
   /** THE ANNOUNCER (oth/Audio.ts say): the voice calling an event's count — three, two, one, GO — and how it went. */
   announcer: 'male' | 'female' | 'off'
@@ -77,6 +81,7 @@ export const DEFAULTS: Settings = {
   fpsCap: 'off',
   fpsOverlay: false,
   rain: 'auto',
+  godRays: 'real',
   sound: true,
   announcer: 'male',
   bot: false,
@@ -101,6 +106,7 @@ export function loadSettings(): Settings {
     if (!s.paints || typeof s.paints !== 'object') s.paints = {}
     if (s.companion !== 'friend' && (s.companion !== 'enemy' || !WEAPONS_ON)) s.companion = 'off' // (no fights: features.ts)
     if (s.rain !== 'on' && s.rain !== 'off') s.rain = 'auto'
+    if (s.godRays !== 'soft' && s.godRays !== 'off') s.godRays = 'real'
     // (the GRAPHICS kept as set — 2026-12-10: an old 'auto' resolution is 100 %, the game no longer lowering it by itself)
     if (!['100', '90', '75', '67', '50'].includes(s.resolution)) s.resolution = '100'
     if (!['auto', 'off', '2', '4'].includes(s.antialias)) s.antialias = 'auto'

@@ -2,6 +2,7 @@ import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK } from './Atmosphere'
 import type { MapData } from './MapData'
+import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 
 /**
  * THE GLOW WITHOUT A POST PASS (2026-10-27, the user: "remove the post-processing, even on the laptop — but give the
@@ -26,8 +27,26 @@ const SHAFTS = 40
 //  at ~40 % (their colour × 0.085, was 0.21), and out in the open — no trees for the light to come through — about a
 //  third as many (the woods' mask < 0.25: 8 % of the 120 tries kept, ~10 beams — was 25 %, ~30 of the 40).
 //  `?shafts=old` as they were, `?shafts=0` none)
+// THE SETTING (2026-12-18 — the user: "not even real god rays … do all here based on a setting, and make sure it does not
+//  cost more"; SETTINGS › GRAPHICS › God rays, settings.ts `godRays`):
+//   REAL  a beam only where the sun's light really breaks through — the shade the game already has (TerrainShadow: the
+//         hills' at 4 m, the forests' at 2 m) read on the CPU to place it (lit ground beside shaded ground: a gap in the
+//         crowns, a ridge's shadow edge), and in its vertex shader, column by column across it, so its streaks are the
+//         gaps themselves; nothing in an open field lit all over, nothing in a wood shaded all over. Same one instanced
+//         draw, fewer beams drawn.
+//   SOFT  the beams among the trees as before (dimmed above).
+//   OFF   none; the sun's glare stays in every mode.
+//  `?shafts=real|soft|0|old` forces one (old: SOFT at its old strength and count).
 const SHAFT_Q = urlParams().get('shafts'), SHAFT_OLD = SHAFT_Q === 'old'
 const SHAFT_K = SHAFT_OLD ? 0.21 : 0.085, OPEN_KEEP = SHAFT_OLD ? 0.25 : 0.08
+const REAL_K = 0.11
+export type GodRays = 'real' | 'soft' | 'off'
+let MODE: GodRays = SHAFT_Q === '0' ? 'off' : SHAFT_Q === 'soft' || SHAFT_OLD ? 'soft' : 'real'
+/** SETTINGS › GRAPHICS › God rays (main.ts — at the start and live); a `?shafts=` in the address wins. */
+export function setGodRays(m: GodRays): void { if (SHAFT_Q === null) MODE = m }
+const frac = (v: number) => v - Math.floor(v)
+/** The across-columns of a beam card (REAL reads the shade at each). */
+const COLS = 8
 
 /** The page's vignette, shared by the worlds alive (counted). */
 let vignette: HTMLDivElement | null = null
@@ -43,6 +62,8 @@ export class Glow {
   private readonly vignette: GFX.Mesh
   private readonly lastPlace = new GFX.Vector3(1e9, 0, 0)
   private vis = 1
+  private placedMode: GodRays | null = null
+  private readonly placedSun = new GFX.Vector3()
   private near = 1
   private readonly v = new GFX.Vector3()
   private readonly dir = new GFX.Vector3()
@@ -54,7 +75,7 @@ export class Glow {
   dispose(): void { if (this.overlay && --vignettes === 0) this.overlay.remove() }
 
   /** beams: the light shafts drawn (ULTRA 40; HIGH 32, MEDIUM / LOW / a phone 20 — World.ts) */
-  constructor(private readonly map: MapData, private readonly atmos: Atmosphere, private readonly beams = SHAFTS) {
+  constructor(private readonly map: MapData, private readonly atmos: Atmosphere, private readonly beams = SHAFTS, private readonly shadow: TerrainShadow | null = null, farGrid: GFX.Vector4 | null = null) {
     const u = atmos.uniforms
     // THE SUN GLARE
     this.glareMat = new GFX.ShaderMaterial({
@@ -93,33 +114,47 @@ export class Glow {
     this.glare = new GFX.Mesh(new GFX.PlaneGeometry(2, 2), this.glareMat)
     this.glare.frustumCulled = false
     this.glare.renderOrder = 900
-    // THE LIGHT SHAFTS: a unit card (x across −1 … 1, y along 0 … 1), instanced: centre xyz + seed
-    const g = new GFX.InstancedBufferGeometry()
-    g.setAttribute('position', new GFX.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3))
-    g.setIndex([0, 1, 2, 0, 2, 3])
+    // THE LIGHT SHAFTS: a unit card (x across −1 … 1, y along 0 … 1) in COLS columns, instanced: centre xyz + seed
+    const g = new GFX.InstancedBufferGeometry(), pos: number[] = [], idx: number[] = []
+    for (let i = 0; i <= COLS; i++) { const x = -1 + (2 * i) / COLS; pos.push(x, 0, 0, x, 1, 0) }
+    for (let i = 0; i < COLS; i++) { const a = i * 2; idx.push(a, a + 2, a + 3, a, a + 3, a + 1) }
+    g.setAttribute('position', new GFX.Float32BufferAttribute(pos, 3))
+    g.setIndex(idx)
     this.shaftAttr = new GFX.InstancedBufferAttribute(new Float32Array(SHAFTS * 4), 4).setUsage(GFX.DynamicDrawUsage)
     g.setAttribute('aC', this.shaftAttr)
     g.instanceCount = this.beams
     this.shaftMat = new GFX.ShaderMaterial({
-      uniforms: { uSunDir: u.uSunDir, uCamPos: u.uCamPos, uColor: { value: new GFX.Color() }, uK: { value: 0 }, uTime: u.uTime },
+      uniforms: {
+        uSunDir: u.uSunDir, uCamPos: u.uCamPos, uColor: { value: new GFX.Color() }, uK: { value: 0 }, uTime: u.uTime, uReal: { value: 0 },
+        ...(shadow ? shadow.uniforms : { uShBox: { value: null }, uShWorld: { value: null }, uShBoxGrid: { value: new GFX.Vector4() }, uShOn: { value: 0 }, uTreeSh: { value: null }, uTreeShGrid: { value: new GFX.Vector4() }, uTreeShOn: { value: 0 } }),
+        uFarGrid: { value: farGrid ?? new GFX.Vector4(2, 1, 0, 0) },
+      },
       vertexShader: /* glsl */ `
         attribute vec4 aC;
         uniform vec3 uSunDir;
         uniform vec3 uCamPos;
         uniform float uTime;
+        uniform float uReal;
+        uniform vec4 uFarGrid;
+        ${SHADOW_GLSL}
         varying vec2 vUv;
         varying float vA;
         varying float vS;
+        varying float vLit;
         void main() {
           vS = aC.w;
           // the beam runs down along the sunlight from 22 m up; it turns about that axis to face the camera
           vec3 ax = -uSunDir;
-          float L = 34.0 + aC.w * 18.0, w = 1.6 + aC.w * 2.8;
+          // (REAL: thinner — a shaft through a gap in the crowns, not a slab)
+          float L = 34.0 + aC.w * 18.0, w = uReal > 0.5 ? 0.9 + aC.w * 1.4 : 1.6 + aC.w * 2.8;
           vec3 top = aC.xyz - ax * L * 0.55;
           vec3 mid = top + ax * L * 0.5;
           vec3 side = normalize(cross(ax, normalize(uCamPos - mid))) * w;
           vec3 p = top + ax * L * position.y + side * position.x;
           vUv = vec2(position.x, position.y);
+          // (REAL: the light at the foot of this column of the beam — the ground it falls on, lit or in shade)
+          vLit = 1.0;
+          if (uReal > 0.5) vLit = sunVisibility(aC.xz + side.xz * position.x);
           float d = length(mid - uCamPos);
           // (gone near the lens and far off; a slow breathing per beam)
           vA = smoothstep(4.0, 12.0, d) * (1.0 - smoothstep(70.0, 100.0, d)) * (0.65 + 0.35 * sin(uTime * 0.35 + aC.w * 40.0));
@@ -128,13 +163,17 @@ export class Glow {
       fragmentShader: /* glsl */ `
         uniform vec3 uColor;
         uniform float uK;
+        uniform float uReal;
         varying vec2 vUv;
         varying float vA;
         varying float vS;
+        varying float vLit;
         void main() {
           float across = 1.0 - smoothstep(0.0, 1.0, abs(vUv.x));
-          // RAYS, not a haze: a few thin streaks across the beam (light through the gaps in the leaves), each beam its own
-          across *= 0.5 + 0.9 * pow(0.5 + 0.5 * sin(vUv.x * 6.0 + vS * 40.0 + vUv.y * 1.5), 2.0);
+          // RAYS, not a haze: SOFT a few thin streaks across the beam, each beam its own; REAL the light the ground under
+          // each column gets — the gaps themselves
+          if (uReal > 0.5) across *= vLit * vLit;
+          else across *= 0.5 + 0.9 * pow(0.5 + 0.5 * sin(vUv.x * 6.0 + vS * 40.0 + vUv.y * 1.5), 2.0);
           float along = smoothstep(0.0, 0.25, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
           gl_FragColor = vec4(uColor * across * across * along * vA * uK, 1.0);
         }`,
@@ -208,11 +247,17 @@ export class Glow {
     }
     // SHAFTS: a low sun ahead, clear sky, day
     const sk = day * clear * facing * (1 - GFX.MathUtils.smoothstep(sun.y, 0.18, 0.45)) * (0.4 + 0.6 * this.vis)
-    this.shafts.visible = sk > 0.01 && SHAFT_Q !== '0'
+    const real = MODE === 'real' && !!this.shadow
+    this.shafts.visible = sk > 0.01 && MODE !== 'off'
     if (this.shafts.visible) {
       this.shaftMat.uniforms.uK.value = sk
-      ;(this.shaftMat.uniforms.uColor.value as GFX.Color).copy(u.uSunDisc.value).multiplyScalar(SHAFT_K)
-      if (this.lastPlace.distanceToSquared(c) > 144) { this.lastPlace.copy(c); this.place(c, sun) }
+      this.shaftMat.uniforms.uReal.value = real ? 1 : 0
+      ;(this.shaftMat.uniforms.uColor.value as GFX.Color).copy(u.uSunDisc.value).multiplyScalar(real ? REAL_K : SHAFT_K)
+      // (re-placed every 12 m, a new mode, or the sun moved ~1° — REAL's shade is baked for the sun as it is)
+      if (this.lastPlace.distanceToSquared(c) > 144 || this.placedMode !== MODE || this.placedSun.dot(sun) < 0.99985) {
+        this.lastPlace.copy(c); this.placedMode = MODE; this.placedSun.copy(sun)
+        if (real) this.placeReal(c, sun); else this.place(c, sun)
+      }
     }
   }
 
@@ -223,7 +268,9 @@ export class Glow {
     let n = 0
     for (let tries = 0; tries < 120 && n < this.beams; tries++) {
       const h = Math.sin((Math.floor(c.x / 12) * 73.1 + Math.floor(c.z / 12) * 19.7 + tries * 7.3) * 12.9898) * 43758.5453
-      const r1 = h - Math.floor(h), r2 = (h * 7.13) % 1, r3 = (h * 3.71) % 1
+      // (each in 0 … 1: `% 1` of a negative h was negative — half the tries then passed the open-ground test below
+      //  whatever OPEN_KEEP said, and the beams stood all over the open fields — 2026-12-18)
+      const r1 = frac(h), r2 = frac(h * 7.13), r3 = frac(h * 3.71)
       const ang = base + (r1 - 0.5) * 1.6, dist = 10 + r2 * 75
       const x = c.x + Math.sin(ang) * dist, z = c.z + Math.cos(ang) * dist
       // (where there are trees about: the woods' mask, else only a few in the open)
@@ -234,5 +281,45 @@ export class Glow {
     for (let i = n; i < this.beams; i++) { a[i * 4] = 1e6; a[i * 4 + 1] = 0; a[i * 4 + 2] = 1e6; a[i * 4 + 3] = 0 }
     this.shaftAttr.needsUpdate = true
     this.v.set(0, 0, 0)
+  }
+
+  /** REAL: the beams where the light breaks through — a GAP: lit ground (≥ 0.6) with shade (≤ 0.35) on BOTH sides
+   *  across the beam, 3–5 m out, read from the bakes the ground itself is drawn with (`lit`); none where it's all one or
+   *  the other, none along a ridge's shadow edge (a slab of glow, not a shaft). */
+  private placeReal(c: GFX.Vector3, sun: GFX.Vector3): void {
+    const a = this.shaftAttr.array as Float32Array
+    const base = Math.atan2(sun.x, sun.z), hl = Math.hypot(sun.x, sun.z) || 1, px = -sun.z / hl, pz = sun.x / hl
+    let n = 0
+    for (let tries = 0; tries < 600 && n < this.beams; tries++) {
+      const h = Math.sin((Math.floor(c.x / 12) * 73.1 + Math.floor(c.z / 12) * 19.7 + tries * 7.3) * 12.9898) * 43758.5453
+      const r1 = frac(h), r2 = frac(h * 7.13), r3 = frac(h * 3.71)
+      const ang = base + (r1 - 0.5) * 1.6, dist = 10 + r2 * 75
+      const x = c.x + Math.sin(ang) * dist, z = c.z + Math.cos(ang) * dist
+      if (this.lit(x, z) < 0.6) continue
+      const o = 3 + r3 * 2, sa = this.lit(x + px * o, z + pz * o), sb = this.lit(x - px * o, z - pz * o)
+      if (Math.max(sa, sb) > 0.35) continue
+      a[n * 4] = x; a[n * 4 + 1] = this.map.height(x, z); a[n * 4 + 2] = z; a[n * 4 + 3] = r3
+      n++
+    }
+    for (let i = n; i < this.beams; i++) { a[i * 4] = 1e6; a[i * 4 + 1] = 0; a[i * 4 + 2] = 1e6; a[i * 4 + 3] = 0 }
+    this.shaftAttr.needsUpdate = true
+  }
+
+  /** The sun's light on the ground at (x, z), 0 … 1 — the shaders' `sunVisibility` read on the CPU from the same bakes
+   *  (TerrainShadow's textures keep their bytes): the hills' (the box at 4 m, the world at 16 m) × the forests' (2 m). */
+  private lit(x: number, z: number): number {
+    const t = this.shadow!.uniforms, at = (tex: GFX.Texture | null, n: number, fx: number, fz: number) => {
+      const d = (tex as unknown as { image?: { data?: Uint8Array } } | null)?.image?.data
+      if (!d) return 1
+      const i = Math.min(n - 1, Math.max(0, Math.round(fx))), j = Math.min(n - 1, Math.max(0, Math.round(fz)))
+      return d[j * n + i] / 255
+    }
+    const bg = t.uShBoxGrid.value, e = -bg.z - bg.y, fg = this.shaftMat.uniforms.uFarGrid.value as GFX.Vector4
+    let v = Math.abs(x) < e && Math.abs(z) < e
+      ? at(t.uShBox.value, bg.x, (x - bg.z) / bg.y, (z - bg.z) / bg.y)
+      : at(t.uShWorld.value, 1025, ((x - fg.z) / (fg.y * (fg.x - 1))) * 1024, ((z - fg.z) / (fg.y * (fg.x - 1))) * 1024)
+    const tg = t.uTreeShGrid.value
+    if (v > 0 && Math.abs(x) < -tg.z && Math.abs(z) < -tg.z) v *= at(t.uTreeSh.value, tg.x, (x - tg.z) / tg.y, (z - tg.z) / tg.y)
+    return v
   }
 }

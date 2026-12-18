@@ -120,6 +120,7 @@ import { aimLodEye, lodEye } from './LodEye'
 import { DRIVE, type Ev, type SkySet, type WireWeapon } from '../net/wire'
 import { Builder } from './Bridges'
 import { START_SPOTS } from './start'
+import { setGodRays } from './Glow'
 import { coplanarLog } from '../assets/loadModels'
 import { DEV_TOOLS, GFX_API, urlParams } from '../devtools'
 
@@ -197,6 +198,7 @@ async function boot() {
   let coopWorld = coopRequested()
   let saved = continueRequested() && !coopWorld ? loadProgress() : null
   const settingsAtLoad = loadSettings()
+  setGodRays(settingsAtLoad.godRays)   // (SETTINGS › GRAPHICS › God rays — Glow.ts; live after: applySettings)
   if (!behindTitle) requestContinue(false)
   // (the one world since 2026-11-18 — the desert removed, the user: "delete the desert and the path to desert"; a
   //  journey saved there starts again in the valley)
@@ -5095,6 +5097,7 @@ async function boot() {
       if (st.companion !== 'off' && (coop || coopWorld)) toast('The companion is for solo play — not in a co-op world', 3500)
       else if (!url.has('companion')) setCompanion(companionKind(st.companion))
     } else if (key === 'bot') { if (st.bot) { if (coop) startBot(); else toast('The bot joins in a co-op world — CO-OP on the title screen', 3500) } else stopBot() }
+    else if (key === 'godRays') setGodRays(st.godRays)
     else if (key === 'quality' || key === 'antialias' || key === 'api' || key === 'damage' || key === 'rain') restartPending = true
   }
   // MOUSE LOOK (mouseLook.ts): the lock lost to Esc pauses — the browser keeps that Esc, the keydown below never sees it

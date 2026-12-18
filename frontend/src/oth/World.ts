@@ -350,7 +350,7 @@ export class World {
     if (airstrips) { airstrips.horizon = horizon; grass.setStrips(STRIPS.map((s) => ({ ...s, kind: LOOK_GRASS[s.look] }))) }
     const bridges = await step('bridges', () => new Bridges(map, atmos, shadow, tier, env.farGrid))
     // without the post pass: the bloom and the god rays painted forward (Glow.ts)
-    const glow = tier.bloom ? null : await step('glow', () => new Glow(map, atmos, tier.name === 'ultra' && !isMobileDevice() ? 40 : tier.name === 'high' && !isMobileDevice() ? 32 : 20))
+    const glow = tier.bloom ? null : await step('glow', () => new Glow(map, atmos, tier.name === 'ultra' && !isMobileDevice() ? 40 : tier.name === 'high' && !isMobileDevice() ? 32 : 20, shadow, env.farGrid))
     atmos.uniforms.uGlow.value = glow ? 1 : 0
     // (the verges' stones join the rocks now, clear of the trees, the things and the new places: Rocks.settleVerge)
     // (… and the Wardens' ground beyond the box: the outland's outcrops and verge stones — Rocks.ts — are verge stones)
