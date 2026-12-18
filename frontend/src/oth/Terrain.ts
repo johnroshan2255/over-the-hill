@@ -372,8 +372,9 @@ function tcut(): Record<string, string> {
  *  (the A/B); ?fartint=0 the grain alone. */
 function farFieldDefines(): Record<string, string> {
   const q = gameParams()
-  if (q.get('farcan') === '0') return {}
-  return { OTH_FARCAN: '', FAR_TINT: q.get('fartint') === '0' ? 'vec3(1.0)' : 'vec3(0.88, 0.91, 0.79)' }
+  const rr: Record<string, string> = q.get('rockroad') === '1' ? { OTH_ROCKROAD: '' } : {}   // (paint.ts: a road painted over rock as before)
+  if (q.get('farcan') === '0') return rr
+  return { ...rr, OTH_FARCAN: '', FAR_TINT: q.get('fartint') === '0' ? 'vec3(1.0)' : 'vec3(0.88, 0.91, 0.79)' }
 }
 
 /** Height lookup shared by the terrain and the grass vertex shaders (needs uHIn/uHFar, uInGrid/uFarGrid, scales). */

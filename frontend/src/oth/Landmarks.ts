@@ -571,10 +571,9 @@ const KINDS: Partial<Record<Landmark['kind'], (b: Builder, l: Landmark, col: Col
     b.setSurf(SURF.wood)
   },
 
-  /** VIEWPOINT: a stone cairn, a bench looking out over the drop, a signpost and a short log rail at the edge. */
+  /** VIEWPOINT: a bench looking out over the drop, a signpost and a short log rail at the edge (its stacked-slab cairn
+   *  gone — 2026-12-18, the user: "remove these from the game"). */
   view(b, l, col, map) {
-    for (let i = 0; i < 4; i++) box(b, -2.2 + (i % 2) * 0.1, 0.22 + i * 0.36, -1.2, 0.62 - i * 0.12, 0.18, 0.55 - i * 0.1, shade(STONE, 0.85 + 0.1 * (i % 2)))
-    col(-2.2, 0.75, -1.2, 0.65, 0.75, 0.6)
     // THE BENCH ON ITS OWN GROUND (2026-12-14 — at the place's centre height it was half buried where the land rises
     // to the edge: Eagle Point's seat 0.14 m under the ground): the highest of the ground under its feet and before it
     const cr = Math.cos(l.rot), sr = Math.sin(l.rot), gl = (lx: number, lz: number) => map.height(l.x + lx * cr + lz * sr, l.z - lx * sr + lz * cr) - l.y

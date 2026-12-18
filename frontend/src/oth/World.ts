@@ -325,8 +325,9 @@ export class World {
     { const ps = map.meta.paths; if (ps) rocks.removeWithin(ps.lines.flatMap((L, i) => (ps.kind[i] === 'alley' ? L.map(([x, z]) => [x, z, 2.6] as [number, number, number]) : []))) }
     // (and the small things on it: pebbles, logs, stumps — never a sign, a camp's)
     placed.props = placed.props.filter((p) => !['stones', 'log', 'stump', 'logs'].includes(p.kind) || open(p.x, p.z))
-    // (… and the outland's cairns — Places.ts, the outland as the valley: one in a ruin's ground taken off)
-    placed.props = placed.props.filter((p) => p.kind !== 'cairn' || (Math.abs(p.x) < map.half && Math.abs(p.z) < map.half) || open(p.x, p.z))
+    // (THE CAIRNS GONE — 2026-12-18, the user, of the stacked slabs at a trail's high point: "remove these from the
+    //  game"; Places still picks their spots — nothing else placed moves — and none is drawn or solid)
+    placed.props = placed.props.filter((p) => p.kind !== 'cairn')
     // (the look, 2026-11-13 — the user: "remove those from the game": the meadows' small RUINS, a lone stone chimney among
     //  low walls, read as a tall box standing in a field)
     if (LOOK) placed.props = placed.props.filter((p) => p.kind !== 'ruin')

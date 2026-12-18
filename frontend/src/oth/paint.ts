@@ -346,6 +346,13 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   // (2026-11-13, the roads' audit: a track along a cliff's foot painted its earth up the wall — the earth is by distance in
   //  plan; a face steeper than ~55° is the cliff's, not the road's)
   g.trail *= 1.0 - smoothstep(0.42, 0.62, steep);
+  // (NO ROAD PAINTED ON ROCK — 2026-12-18, the user: "we need the road but not like a clear path, show it in the map; on
+  //  rock we don't need a road": where the land is rock the way is still graded, on the map and the GPS, but the rock's
+  //  own colour and relief run over it — no pale band; it fades in where the rock gives way, by the same slow noise as
+  //  the roads' kinds below, never a line. ?rockroad=1 as it was)
+#ifndef OTH_ROCKROAD
+  g.trail *= 1.0 - smoothstep(0.3, 0.48, m.r + (p.big.g - 0.5) * 0.22);
+#endif
   float rut = (1.0 - smoothstep(0.15, 0.45, abs(trail - 0.85))) * near; // (a car's wheels ±0.85 m off the middle)
   float speck = mix(1.0, 0.94 + 0.12 * p.micro.g, near);
   // (the track's pale dots — the pebbles, the stones, the gravel below — about an eighth of what they were: 2026-11-13,
