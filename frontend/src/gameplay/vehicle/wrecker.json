@@ -1,7 +1,7 @@
 {
  "base": "Ford F-350 Regular Cab DRW (1992\u201396), cab & chassis, 137 in WB, light-duty self-loading wrecker body (Holmes 440 / Vulcan 810 class)",
- "bytes": 3168896,
- "bytesSmall": 3056596,
+ "bytes": 3302588,
+ "bytesSmall": 3118692,
  "dualOffset": 0.1225,
  "dualRear": true,
  "exhaust": [
@@ -79,7 +79,7 @@
  ],
  "half": {
   "x": 1.215,
-  "y": 0.955,
+  "y": 0.944,
   "z": 2.853
  },
  "hip": 1.016,
@@ -88,7 +88,7 @@
   1.306,
   -0.82
  ],
- "length": 5.7069,
+ "length": 5.7062,
  "name": "Wrecker",
  "paint": "#e2961c",
  "paintName": "Wrecker Amber",
@@ -513,7 +513,7 @@
   }
  },
  "roofInner": 1.896,
- "triangles": 60225,
+ "triangles": 51369,
  "wheelPos": [
   [
    -0.85,

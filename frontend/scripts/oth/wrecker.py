@@ -68,7 +68,6 @@ P['cockpit'] = dict(dash='pad', gauges=[G('fuel', -0.15, 0.022, 0.021, a0=200, s
                                         G('rpm', 0.035, 0, 0.044, max=6000, red=4600), G('oil', 0.115, 0.022, 0.02), G('volt', 0.115, -0.022, 0.02)],
                     wheel=dict(r=0.195, rim=0.018, spokes=(10, 170, 250, 290), spoke_w=0.045, boss=0.075), transfer=[dict(x=0.05, y=0.0, len=0.3, back=0.06)])
 P.update(paint=(226, 150, 28), paint_name='Wrecker Amber', paint_note='the tow fleets’ yellow-orange, as the reference picture')
-P.update(bend_tail=0.0, bend_from=P['cab_rear'] - 0.03)        # (the soft form — carkit: the cab's; the deck and the rig on it stay square)
 
 AY = P['wheelbase'] / 2; R = P['tyre_r']; TW = P['tyre_w']
 CABR, REAR, ROOF, SILL, BELT = P['cab_rear'], P['rear'], P['roof'], P['sill'], P['belt']

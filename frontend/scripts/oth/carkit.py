@@ -7,7 +7,7 @@
 #   Blender space: x right, +y FORWARD, z up; the origin on the ground at the wheelbase's centre. Metres.
 import os, math
 import bpy, bmesh
-from mathutils import Vector, Matrix, noise
+from mathutils import Vector, Matrix
 from assetkit import FRONTEND, reset, new_bm, tube, apply_mods
 
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
@@ -46,18 +46,12 @@ def prism(bm, pts, x0, x1, m):
     fs = [bm.faces.new(a), bm.faces.new(list(reversed(b)))] + [bm.faces.new((a[i], b[i], b[(i + 1) % n], a[(i + 1) % n])) for i in range(n)]
     for f in fs: f.material_index = m
 
-def chamfer(pts, c, n=3):
-    """Each corner of a closed outline (3D points) cut by c — and, THE SOFT CARS (2026-12-18, the user: "soft / hand
-    sculpted"), ROUNDED: a window's corners are arcs (n + 1 points), not cuts; a hairline c stays the straight cut (2
-    points) — ring() takes outlines of either kind, corner for corner."""
-    out = []; N = len(pts)
-    for i in range(N):
-        p, a, b = Vector(pts[i]), Vector(pts[i - 1]), Vector(pts[(i + 1) % N])
-        da, db = a - p, b - p
-        if c < 0.012: out += [p + da.normalized() * c, p + db.normalized() * c]; continue
-        t = min(c * 1.9, da.length * 0.45, db.length * 0.45)
-        A, B = p + da.normalized() * t, p + db.normalized() * t
-        out += [A * (1 - q) ** 2 + p * (2 * q * (1 - q)) + B * q ** 2 for q in (k / n for k in range(n + 1))]
+def chamfer(pts, c):
+    """Each corner of a closed outline (3D points) cut by c."""
+    out = []; n = len(pts)
+    for i in range(n):
+        p, a, b = Vector(pts[i]), Vector(pts[i - 1]), Vector(pts[(i + 1) % n])
+        out += [p + (a - p).normalized() * c, p + (b - p).normalized() * c]
     return out
 
 def slab(bm, pts, nrm, t0, t1, m):
@@ -84,7 +78,7 @@ def lathe(bm, prof, S, m, away=None, toward=None):
             else: ref = Vector(toward) - c
             if f.normal.dot(ref) < 0: f.normal_flip()
 
-def finish(bm, name, bev=0.0, seg=2, sharp=50, recalc=True):
+def finish(bm, name, bev=0.0, seg=2, sharp=40, recalc=True):
     if recalc: bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     for m in MATS: me.materials.append(m)
@@ -92,47 +86,9 @@ def finish(bm, name, bev=0.0, seg=2, sharp=50, recalc=True):
     if bev:
         md = o.modifiers.new('bev', 'BEVEL'); md.width = bev; md.segments = seg; md.limit_method = 'ANGLE'; md.angle_limit = math.radians(30)
         apply_mods(o)
-        # (a clamped bevel leaves points on top of each other: an n-gon with them triangulates across its own hollow)
-        b2 = bmesh.new(); b2.from_mesh(o.data); bmesh.ops.remove_doubles(b2, verts=b2.verts[:], dist=0.0005); b2.to_mesh(o.data); b2.free()
     for p in o.data.polygons: p.use_smooth = True
     o.data.set_sharp_from_angle(angle=math.radians(sharp))
     return o
-
-
-# ------------------------------------------------------------------------------------------------ THE SOFT FORM
-# (2026-12-18 — the user, of a trial car made this way, scripts/oth/soft_ronin.py: "I do like your design … convert all
-#  of our existing cars to look like the new model"): what the kit's flat panels lacked — COMPOUND CURVES. The panels are
-#  cut on a grid, then the whole body is bent by one smooth field (`build`'s `field`): the flanks barrelled, the roof
-#  and the bonnet crowned, the nose and the tail rounded in plan, a hand's small unevenness; its edges rounder and
-#  in more steps, its windows' corners arcs, pressed ribs along the flanks, the bonnet and the roof; the normals
-#  weighted by the faces' areas, so a flat stays flat and the rounding carries the light.
-def sstep(a, b, x):
-    t = max(0.0, min(1.0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
-
-def gridcut(o, step=0.24, area=0.045):
-    """Corners for the bend to move: the big faces cut by planes every `step`."""
-    bm = bmesh.new(); bm.from_mesh(o.data)
-    for ax in range(3):
-        lo, hi = min(v.co[ax] for v in bm.verts), max(v.co[ax] for v in bm.verts)
-        n = Vector((0, 0, 0)); n[ax] = 1; k = math.floor(lo / step) + 1
-        while k * step + 0.0171 < hi:
-            c = Vector((0, 0, 0)); c[ax] = k * step + 0.0171
-            big = [f for f in bm.faces if f.calc_area() > area]
-            geom = list({e for f in big for e in f.edges}) + list({v for f in big for v in f.verts}) + big
-            if geom: bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=c, plane_no=n)
-            k += 1
-    bm.to_mesh(o.data); bm.free()
-
-def bend(objs, field):
-    for o in objs:
-        gridcut(o)
-        for v in o.data.vertices: v.co = field(v.co)
-
-def soft_normals(objs):
-    """Each corner's normal weighted by its faces' areas (the sharp edges kept)."""
-    for o in objs:
-        md = o.modifiers.new('wn', 'WEIGHTED_NORMAL'); md.keep_sharp = True; md.weight = 60
-        apply_mods(o)
 
 def join(name, objs):
     bpy.ops.object.select_all(action='DESELECT')
@@ -148,53 +104,23 @@ def panel(bm, pts, n_in, th, m_out, m_in=None):
     bm.faces.new(a).material_index = m_out; bm.faces.new(list(reversed(b))).material_index = m_in
     for i in range(n): bm.faces.new((a[i], b[i], b[(i + 1) % n], a[(i + 1) % n])).material_index = m_out
 
-def ring(bm, outer, inner, n_in, th, m_out, m_in=None, m_rev=None, corners=4):
-    """A panel with a WINDOW in it: the outline `outer` round the opening `inner` — corner for corner (`corners` of
-    them), each with its own number of points (a cut: 2, an arc: more — chamfer)."""
-    n_in = Vector(n_in).normalized(); m_in = m_out if m_in is None else m_in
-    ko, ki = len(outer) // corners, len(inner) // corners
+def ring(bm, outer, inner, n_in, th, m_out, m_in=None, m_rev=None):
+    """A panel with a WINDOW in it: the outline `outer` round the opening `inner` (as many points, corner for corner)."""
+    n_in = Vector(n_in).normalized(); m_in = m_out if m_in is None else m_in; n = len(outer)
     oa = [bm.verts.new(Vector(q)) for q in outer]; ia = [bm.verts.new(Vector(q)) for q in inner]
     ob = [bm.verts.new(Vector(q) + n_in * th) for q in outer]; ib = [bm.verts.new(Vector(q) + n_in * th) for q in inner]
-    for c in range(corners):
-        d = (c + 1) % corners
-        O, I = list(range(c * ko, c * ko + ko)), list(range(c * ki, c * ki + ki))
-        # the corner's piece (the outline's cut to the opening's arc), then the straight run to the next corner
-        if ko + ki > 2:
-            bm.faces.new([oa[k] for k in O] + [ia[k] for k in reversed(I)]).material_index = m_out
-            bm.faces.new([ob[k] for k in reversed(O)] + [ib[k] for k in I]).material_index = m_in
-        bm.faces.new((oa[O[-1]], oa[d * ko], ia[d * ki], ia[I[-1]])).material_index = m_out
-        bm.faces.new((ob[d * ko], ob[O[-1]], ib[I[-1]], ib[d * ki])).material_index = m_in
-    for i in range(len(outer)):
-        j = (i + 1) % len(outer); bm.faces.new((oa[j], oa[i], ob[i], ob[j])).material_index = m_out
-    for i in range(len(inner)):
-        j = (i + 1) % len(inner); bm.faces.new((ia[i], ia[j], ib[j], ib[i])).material_index = m_out if m_rev is None else m_rev
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((oa[i], oa[j], ia[j], ia[i])).material_index = m_out
+        bm.faces.new((ob[j], ob[i], ib[i], ib[j])).material_index = m_in
+        bm.faces.new((oa[j], oa[i], ob[i], ob[j])).material_index = m_out
+        bm.faces.new((ia[i], ia[j], ib[j], ib[i])).material_index = m_out if m_rev is None else m_rev
 
 def sheet(bm, pts, m, out):
     """One face (a pane of glass, a lining), looking toward `out`."""
     f = bm.faces.new([bm.verts.new(Vector(q)) for q in pts]); f.material_index = m; f.normal_update()
     if f.normal.dot(Vector(out)) < 0: f.normal_flip()
 
-
-def lugs(bs, R, W, m):
-    """THE SOFT CARS' TREAD (2026-12-18 — the trial car's, the user: "we need the exact design style"): FEW, BIG blocks —
-    fifteen a side, staggered: each a shoulder lug that starts on the tread, turns over the shoulder and runs down the
-    sidewall (one L-shaped block, narrower at its top), and a block on the centre line between them."""
-    k, h, N = R / 0.345, W / 2, 15
-    def block(prof, hw, rad, tan, sd):
-        a = [X * (sd * x) + rad * r - tan * hw * (0.8 if r > R - 0.025 * k else 1) for x, r in prof]
-        b = [X * (sd * x) + rad * r + tan * hw * (0.8 if r > R - 0.025 * k else 1) for x, r in prof]
-        va, vb = [bs.verts.new(q) for q in a], [bs.verts.new(q) for q in b]
-        bs.faces.new(va).material_index = m; bs.faces.new(vb[::-1]).material_index = m
-        for i in range(len(prof)):
-            j = (i + 1) % len(prof); bs.faces.new((va[j], va[i], vb[i], vb[j])).material_index = m
-    for sd in (-1, 1):
-        for i in range(N):
-            a = (i + (0.5 if sd > 0 else 0)) / N * 2 * math.pi
-            rad, tan = V(0, math.cos(a), math.sin(a)), V(0, -math.sin(a), math.cos(a))
-            block([(0.33 * h, R - 0.034), (0.33 * h, R), (0.86 * h, R), (h + 0.01, R - 0.022 * k), (h + 0.01, R - 0.072 * k), (h - 0.012, R - 0.072 * k)], 0.034 * k, rad, tan, sd)
-            a += 0.25 / N * 2 * math.pi
-            rad, tan = V(0, math.cos(a), math.sin(a)), V(0, -math.sin(a), math.cos(a))
-            block([(-0.2 * h, R - 0.03), (-0.2 * h, R - 0.001), (0.28 * h, R - 0.001), (0.28 * h, R - 0.03)], 0.027 * k, rad, tan, sd)
 
 def make_wheel(name, s):
     """A chunky lugged tyre (staggered tread blocks, shoulder blocks down the sidewall) on a five-spoke rim — at its
@@ -206,7 +132,20 @@ def make_wheel(name, s):
             (-W / 2 + 0.075, R - 0.014), (0, R - 0.012), (W / 2 - 0.075, R - 0.014), (W / 2 - 0.03, R - 0.03), (W / 2 + 0.006, R - 0.075),
             (W / 2 + 0.012, RI + 0.09), (W / 2 - 0.004, RI + 0.03), (W / 2 - 0.035, RI)]
     lathe(bm, prof, 40, TYRE, away=(0, (R + RI) / 2))
-    lugs(bs, R, W, TYRE)
+    N = min(26, int(2 * math.pi * (R - 0.085) / 0.072))        # (a small wheel: fewer lugs — 26 round it ran into one another, their faces in one plane)
+    for sd in (-1, 1):
+        for i in range(N):
+            a = (i + (0.5 if sd > 0 else 0)) / N * 2 * math.pi
+            rad, tan = V(0, math.cos(a), math.sin(a)), V(0, -math.sin(a), math.cos(a))
+            # the tread block (a little skewed: the chevron), then the shoulder block down the sidewall
+            sk = tan * 0.02 * sd
+            c0, c1 = rad * (R - 0.012), rad * (R - 0.03)
+            hexa(bs, [c0 + X * sd * 0.012 - tan * 0.036 - rad * 0.03, c0 + X * sd * 0.012 + tan * 0.036 - rad * 0.03,
+                      c1 + X * sd * (W / 2 - 0.02) + tan * 0.04 + sk - rad * 0.03, c1 + X * sd * (W / 2 - 0.02) - tan * 0.04 + sk - rad * 0.03,
+                      c0 + X * sd * 0.02 - tan * 0.03 + rad * 0.012, c0 + X * sd * 0.02 + tan * 0.03 + rad * 0.012,
+                      c1 + X * sd * (W / 2 - 0.035) + tan * 0.034 + sk + rad * 0.012, c1 + X * sd * (W / 2 - 0.035) - tan * 0.034 + sk + rad * 0.012], TYRE)
+            cs = rad * (R - 0.085) + X * sd * (W / 2 - 0.014) + sk
+            bx(bs, cs, (0.02, 0.034, 0.05), TYRE, X, tan, rad)
     # the rim: its lip, the barrel down to a closed back, five thick spokes, the hub and its cap
     xo = s * (W / 2 - 0.03)
     lathe(bm, [(s * (W / 2 - 0.045), RI + 0.012), (xo + s * 0.012, RI + 0.008), (xo + s * 0.012, RI - 0.022), (xo, RI - 0.03), (xo - s * 0.045, RI - 0.07), (xo - s * 0.02, 0.14), (xo + s * 0.004, 0.085), (xo + s * 0.01, 0.0)], 30, RIM, toward=V(s * 3, 0, 0))
@@ -242,7 +181,7 @@ def materials(P):
     reset()
     c = P.get('colours', {})
     MATS[:] = [mat('CarPaint', (0.75, 0.75, 0.75), 0.7), mat('trim', srgb(*c.get('trim', (62, 63, 66))), 0.8), mat('glass', srgb(148, 146, 158), 0.45),
-               mat('rim', srgb(*c.get('rim', (176, 172, 162))), 0.6), mat('tyre', srgb(31, 31, 33), 0.9), mat('glows', srgb(176, 40, 30), 0.4),
+               mat('rim', srgb(*c.get('rim', (176, 172, 162))), 0.6), mat('tyre', srgb(52, 53, 55), 0.9), mat('glows', srgb(176, 40, 30), 0.4),
                mat('Under', srgb(54, 56, 58), 0.9), mat('marker', srgb(170, 170, 166), 0.5), mat('interior', srgb(196, 190, 176), 0.9),
                mat('seat', srgb(*c.get('seat', (150, 120, 92))), 0.85), mat('dash', srgb(58, 58, 60), 0.85), mat('lamp_lens', srgb(242, 242, 236), 0.3),
                mat('dialface', srgb(200, 198, 190), 0.5), mat('steel', srgb(*c.get('steel', (150, 152, 154))), 0.45), mat('plate', srgb(232, 232, 226), 0.6),
@@ -279,11 +218,9 @@ def build(P, out, log=print):
     parts, cab, cabx, doors, movers = [], [], [], [], []
     AEX = g('arch_shape', 0.62)                 # the arches: 1 a round arc (the 50s), 0.62 a rounded square, 0.4 nearly square
     SOFT = g('soft', 1.0)                       # how rounded its edges are (the 50s' pressings: 2; an 80s box: 1)
-    SB = SOFT ** 0.7; SEG = 3 if SOFT < 1.6 else 4   # (the soft cars: every edge rounder than the kit's first ones, in more steps)
-    global WHEEL, STAINS
-    STAINS = g('stains', False)
+    global WHEEL
     WHEEL = g('wheel', 'steel')
-    def arch(yc, grow=0.0, n=17):
+    def arch(yc, grow=0.0, n=11):
         """The wheel arch's outline at axle yc, front foot → over the top → back foot: a rounded square (the real ones')."""
         out = []
         for i in range(n):
@@ -348,7 +285,7 @@ def build(P, out, log=print):
         panel(bm, [V(-IN, REAR, SILL), V(IN, REAR, SILL), V(IN, REAR, BEDZ), V(-IN, REAR, BEDZ)], (0, 1, 0), TH, PAINT)             # the tailgate
         bx(bm, V(0, (BED_F - TH + REAR + TH) / 2, BEDF - 0.017), (IN, (BED_F - TH - REAR - TH) / 2 - 0.002, 0.017), PAINT)   # (its underside clear of the arches' liners)
     tuck(bm)
-    parts.append(finish(bm, 'shell', 0.036 * SB, SEG))
+    parts.append(finish(bm, 'shell', 0.016 * SOFT, 2 if SOFT < 1.6 else 3))
     bm, _ = new_bm()
     FL = g('flares', False)
     for sx in (-1, 1):                                                                                       # the back arches' dark liners (a wagon's tubs)
@@ -375,7 +312,7 @@ def build(P, out, log=print):
     xs, yf, yr = side_x(TOPZ), apy(TOPZ), rear_y(TOPZ)
     hexa(bm, [V(-xs, yr, TOPZ), V(xs, yr, TOPZ), V(xs, yf, TOPZ), V(-xs, yf, TOPZ),
               V(-ROOF_HW, RT + 0.02, ROOF), V(ROOF_HW, RT + 0.02, ROOF), V(ROOF_HW, WS_TOP, ROOF), V(-ROOF_HW, WS_TOP, ROOF)], g('roof_mat', PAINT))
-    parts.append(finish(bm, 'roof', 0.048 * SB, 4))
+    parts.append(finish(bm, 'roof', 0.03 * SOFT, 2 if SOFT < 1.6 else 3))
     # the frames round the windscreen, the back window and (a wagon) the side windows behind the doors; their panes
     TOPM = g('top_mat', PAINT)
     wn = V(0, ROOF - BELT, COWL - WS_TOP).normalized()
@@ -394,7 +331,7 @@ def build(P, out, log=print):
         o = chamfer(spts(sx, [(SIDE_END, BELT), (RB, BELT), (rear_y(TOPZ), TOPZ), (SIDE_END, TOPZ)]), 0.006)
         if sidew: ring(bm, o, chamfer(spts(sx, sidew), 0.05), -SN(sx), 0.04, TOPM, INNER, TRIM)
         else: panel(bm, o, -SN(sx), 0.04, TOPM, INNER)
-    parts.append(finish(bm, 'frames', 0.016, 2))
+    parts.append(finish(bm, 'frames', 0.01, 1))
     bm, _ = new_bm()
     sheet(bm, [q - wn * GLASS_IN for q in W_SCREEN], GLASS, wn)
     sheet(bm, [q - rn * GLASS_IN for q in W_BACK], GLASS, rn)
@@ -409,33 +346,10 @@ def build(P, out, log=print):
     a, b = (HWC - 0.04, HWC - 0.02) if WD else (0.66 * HW, 0.72 * HW)
     hexa(bm, [V(-a, y0, hz(y0) - 0.03), V(a, y0, hz(y0) - 0.03), V(b, y1, hz(y1) - 0.03), V(-b, y1, hz(y1) - 0.03),
               V(-a * CRW + 0.02, y0 - 0.02, hz(y0) + CR), V(a * CRW - 0.02, y0 - 0.02, hz(y0) + CR), V(b * CRW - 0.02, y1, hz(y1) + CR * 0.85), V(-b * CRW + 0.02, y1, hz(y1) + CR * 0.85)], PAINT)
-    parts.append(finish(bm, 'bonnet', 0.024 * SB, SEG))
+    parts.append(finish(bm, 'bonnet', 0.014 * SOFT, 2 if SOFT < 1.6 else 3))
 
     # the two-tone: a band of the second colour along the side (round the arches)
     TT0, TT1 = g('band', (None, None))
-    # PRESSED RIBS (the soft cars): a swage under the belt the length of the car (parallel to the bonnet's line on the
-    # wings), two low on each door, two along the bonnet, three along the roof — none over a band, a waist rail or wood
-    RIBS = g('ribs', not g('wood')); SWZ = BELT - 0.075
-    clear = lambda z: TT0 is None or not (TT0 - 0.02 < z < TT1 + 0.02)
-    SWAGE = RIBS and not g('waist') and clear(SWZ)
-    def rib(bm, sx, ya, yb, za, zb=None, m=PAINT):
-        if ya - yb > 0.12: bar(bm, V(sx * HW, ya, za), V(sx * HW, yb, za if zb is None else zb), 0.024, 0.028, m)
-    bm, _ = new_bm()
-    for sx in (-1, 1):
-        if SWAGE:
-            if not WD: rib(bm, sx, FRONT - 0.16, DF + 0.035, hz(FRONT - 0.16) - 0.075, SWZ)
-            if WAGON: rib(bm, sx, SIDE_END - 0.035, REAR + 0.1, SWZ)
-            else:
-                rib(bm, sx, SIDE_END - 0.03, CABR + 0.03, SWZ)
-                if clear(min(SWZ, BEDZ - 0.07)): rib(bm, sx, BED_F - 0.04, REAR + 0.1, min(SWZ, BEDZ - 0.07))
-        if RIBS and g('spare') != 'bonnet' and CRW >= 0.75:
-            zt = lambda y: hz(y) + CR * (0.85 + 0.15 * (y - y1) / (y0 - y1))
-            xr = sx * 0.42 * a * CRW
-            bar(bm, V(xr, y0 - 0.16, zt(y0 - 0.16)), V(xr, y1 + 0.12, zt(y1 + 0.12)), 0.075, 0.022, PAINT)
-    if RIBS and not g('canvas') and WS_TOP - RT > 0.9:
-        for k in (-0.46, 0.0, 0.46): bar(bm, V(k * ROOF_HW, WS_TOP - 0.2, ROOF), V(k * ROOF_HW, RT + 0.22, ROOF), 0.085, 0.02, g('roof_mat', PAINT))
-    if bm.faces: parts.append(finish(bm, 'ribs', 0.009, 2))
-    else: bm.free()
     BW = 0.024                                  # (the band's thickness: half of it — 12 mm — stands off the panel; thinner fights it for depth on a phone)
     def band(bm, sx, ya, yb, x):
         if TT0 is None: return
@@ -466,21 +380,17 @@ def build(P, out, log=print):
         nu = SN(sx)
         wpts = chamfer(spts(sx, [(fa(WZ0) - (0.06 if front else 0.09), WZ0), (yb + 0.09, WZ0), (yb + 0.09, WZ1), (fa(WZ1) - (0.06 if front else 0.09), WZ1)]), 0.05)
         ring(bm, chamfer(spts(sx, [(fa(BELT), BELT), (yb, BELT), (yb, TOPZ), (fa(TOPZ), TOPZ)]), 0.006), wpts, -nu, 0.04, TOPM if g('top_doors') else PAINT, INNER, TRIM)
-        objs = [finish(bm, name, 0.016, 2)]
+        objs = [finish(bm, name, 0.01, 1)]
         bm, _ = new_bm()
         bx(bm, V(sx * (HW + 0.016), yb + 0.14, HZ), (0.014, 0.06, 0.022), STEEL)                              # the handle
         band(bm, sx, ya - 0.004, yb + 0.004, sx * (HW + 0.002))
-        if SWAGE: rib(bm, sx, ya - 0.07, yb + 0.035, SWZ)
-        if RIBS:
-            for z in (S0 + 0.2, S0 + 0.26, S0 + 0.32):
-                if clear(z) and z - 0.02 > CREASE: rib(bm, sx, ya - 0.13, yb + 0.15, z)
         for z in (S0 + 0.3, BELT - 0.12): bx(bm, V(sx * (HW + 0.008), ya - 0.03, z), (0.01, 0.022, 0.035), TRIM)   # the hinges
         bx(bm, V(sx * (HW - TH - 0.035), (ya + yb) / 2, BELT - 0.3), (0.035, (ya - yb) / 2 - 0.14, 0.03), DASH)     # the armrest
         if front:
             my = apy(BELT) - 0.2                                                                            # the mirror: an arm, a flat head
             bar(bm, V(sx * (HW - 0.01), my, BELT + 0.04), V(sx * (HW + 0.17), my + 0.02, BELT + 0.08), 0.025, 0.025, STEEL)
             bx(bm, V(sx * (HW + 0.2), my + 0.02, BELT + 0.13), (0.05, 0.012, 0.085), STEEL)
-        objs.append(finish(bm, name + '_trim', 0.007, 2))
+        objs.append(finish(bm, name + '_trim', 0.005, 1))
         bm, _ = new_bm()
         sheet(bm, [q - nu * GLASS_IN for q in wpts], GLASS, nu)
         objs.append(finish(bm, name + '_pane', 0.0, recalc=False))
@@ -518,14 +428,14 @@ def build(P, out, log=print):
         uvb = bm.loops.layers.uv.verify(); by_ = FRONT + 0.2; bz = g('bumper_z', SILL + 0.16)
         for sx in (-1, 1): tube(bm, uvb, [V(sx * 0.4 * HW, by_, bz), V(sx * 0.4 * HW, by_, FEND_F + 0.02)], [(0.026, 0.026)] * 2, TRIM, 8)
         tube(bm, uvb, [V(-0.4 * HW, by_, FEND_F + 0.02), V(0.4 * HW, by_, FEND_F + 0.02)], [(0.026, 0.026)] * 2, TRIM, 8)
-    parts.append(finish(bm, 'trim', 0.006, 2))
+    parts.append(finish(bm, 'trim', 0.004, 1))
     # the tail lamps: tall, red over a pale foot, at the tail's corners
     TLZ = BELT - 0.02 if WAGON else BEDZ
     bm, _ = new_bm()
     for sx in (-1, 1):
         bx(bm, V(sx * (HW - 0.09), REAR - 0.012, TLZ - 0.2), (0.06, 0.019, 0.12), GLOW)
         bx(bm, V(sx * (HW - 0.09), REAR - 0.012, TLZ - 0.37), (0.06, 0.019, 0.04), MARK)
-    parts.append(finish(bm, 'lights_tail_glows', 0.012, 2))
+    parts.append(finish(bm, 'lights_tail_glows', 0.006, 1))
 
     # ---------------------------------------------------------------------------------------------- the cabin
     # (THE WHEEL 7 cm LOWER — 2026-11-16: its hub stood over the dash's top, the dials behind it; now the hub is under the
@@ -672,7 +582,7 @@ def build(P, out, log=print):
         else: bx(bm, V(sx * (HW - 0.14), FRONT - 0.2, FEND_F - WD + 0.03), (0.07, 0.045, 0.03), AMBER)          # … or on the wing's top
     BZ = g('bumper_z', SILL + 0.16)
     bx(bm, V(0, FRONT + 0.2, BZ + 0.01), (0.16, 0.008, 0.05), PLATE); bx(bm, V(0, REAR - 0.165, BZ + 0.01), (0.16, 0.008, 0.05), PLATE)
-    parts.append(finish(bm, 'nose', 0.012, 2))
+    parts.append(finish(bm, 'nose', 0.004, 1))
     # THE SPARE: a REAL wheel (the same tyre and rim as the four it stands in for — make_wheel), on the back or flat on
     # the bonnet. Its own object until the shading is baked (it would shadow the panel behind it into one dark patch).
     spares = []
@@ -693,77 +603,35 @@ def build(P, out, log=print):
     for y, d in ((FRONT + 0.11, 1), (REAR - 0.08, -1)):
         hexa(bm, [V(-HW - 0.03, y - d * 0.14, BZ - 0.09), V(HW + 0.03, y - d * 0.14, BZ - 0.09), V(HW - 0.08, y + d * 0.09, BZ - 0.09), V(-HW + 0.08, y + d * 0.09, BZ - 0.09),
                   V(-HW - 0.03, y - d * 0.14, BZ + 0.09), V(HW + 0.03, y - d * 0.14, BZ + 0.09), V(HW - 0.08, y + d * 0.08, BZ + 0.09), V(-HW + 0.08, y + d * 0.08, BZ + 0.09)], BM)
-    parts.append(finish(bm, 'bumpers', 0.036, 3))
+    parts.append(finish(bm, 'bumpers', 0.02, 2))
 
     # ---------------------------------------------------------------------------------- underneath (as the real one)
-    # (2026-12-18, the user: "make sure the axle looks real as well, the old model's axles don't look real"): what
-    # belongs to the FRAME stays in the body — the rails and cross-members, the engine's sump, the gearbox and the
-    # transfer case, the prop shafts, the exhaust and its silencer (inboard of the springs, up over the back axle),
-    # the tank, the springs' hangers, the dampers' rods; each LIVE AXLE is its own part (`axle_F`, `axle_R`): the
-    # game carries it with its two wheels, up, down and tilted (assets/loadModels.ts `axles`, oth/Vehicle.ts).
     bm, uvl = new_bm()
     FZ = SILL - 0.12                                                                                        # the frame's rails
     bx(bm, V(0, AY, (R + ARCH) / 2 + 0.05), (0.412, min(AB + 0.02, FRONT - AY - 0.012), (ARCH - R) / 2), UNDER)                         # the front wells' inner wall
     for sx in (-1, 1): bx(bm, V(sx * 0.42, (FRONT + REAR) / 2, FZ), (0.04, (FRONT - REAR) / 2 - 0.12, 0.07), UNDER)
     for y in (FRONT - 0.3, 0.0, -AY + 0.6, REAR + 0.3): bx(bm, V(0, y, FZ), (0.42, 0.04, 0.05), UNDER)
-    EY = min(AY + 0.12, FRONT - 0.45)
-    bx(bm, V(0, EY, FZ), (0.17, 0.26, 0.11), UNDER)                                                          # the sump
-    tube(bm, uvl, [V(0, EY - 0.27, FZ + 0.05), V(0, EY - 0.42, FZ + 0.04), V(0, EY - 0.47, FZ + 0.03), V(0, 0.2, FZ + 0.02)], [(0.2, 0.19), (0.2, 0.19), (0.11, 0.12), (0.09, 0.1)], UNDER, 12)   # the bellhousing, the gearbox
-    TC = V(0.07, 0.02, FZ - 0.01)
-    bx(bm, TC, (0.15, 0.17, 0.1), UNDER)                                                                     # the transfer case
-    EZ = FZ - 0.125
-    tube(bm, uvl, [V(-0.24, EY - 0.1, FZ + 0.02), V(-0.3, EY - 0.45, EZ), V(-0.3, 0.1, EZ)], [(0.03, 0.03)] * 3, STEEL, 10)             # the exhaust: down from the engine
-    tube(bm, uvl, [V(-0.3, 0.1, EZ), V(-0.3, 0.05, EZ), V(-0.3, -0.45, EZ), V(-0.3, -0.5, EZ)], [(0.03, 0.03), (0.1, 0.07), (0.1, 0.07), (0.03, 0.03)], STEEL, 12)   # its silencer
-    tube(bm, uvl, [V(-0.3, -0.5, EZ), V(-0.3, -AY + 0.3, EZ), V(-0.3, -AY + 0.12, R + 0.125), V(-0.3, -AY - 0.12, R + 0.125), V(-0.36, -AY - 0.32, EZ), V(-0.55, REAR + 0.3, EZ), V(-0.62, REAR - 0.05, EZ)],
-         [(0.03, 0.03)] * 7, STEEL, 10)                                                                      # … up over the axle, out by the tail
-    bx(bm, V(0.28, -0.3, FZ - 0.02), (0.17, 0.4, 0.1), UNDER)                                                # the tank
-    def shaft(p0, p1):
-        d = p1 - p0
-        tube(bm, uvl, [p0, p0 + d * 0.07, p0 + d * 0.09, p0 + d * 0.91, p0 + d * 0.93, p1], [(0.042, 0.042)] * 2 + [(0.028, 0.028)] * 2 + [(0.042, 0.042)] * 2, STEEL, 10)   # a prop shaft, a joint at each end
-    axles = []
-    for nm, yc, off, kind in (('axle_F', AY, 0.22, g('front_susp', 'leaf')), ('axle_R', -AY, 0.0, g('rear_susp', 'leaf'))):
-        pin = -math.copysign(1.0, yc)                                                                        # the pinion looks toward the transfer case
-        c = V(off, yc, R); xe = TRK - TW / 2 - 0.035
-        shaft(TC + V(off * 0.3, -pin * 0.17, 0), c + Y * pin * 0.25)
-        ba, uva = new_bm()
-        # the housing: tubes out to the hubs from the round banjo of the differential; its domed cover; the pinion's nose
-        tube(ba, uva, [V(-xe, yc, R), V(off - 0.25, yc, R), V(off - 0.17, yc, R), V(off - 0.1, yc, R), V(off + 0.1, yc, R), V(off + 0.17, yc, R), V(off + 0.25, yc, R), V(xe, yc, R)],
-             [(0.042,) * 2, (0.05,) * 2, (0.095,) * 2, (0.14,) * 2, (0.14,) * 2, (0.095,) * 2, (0.05,) * 2, (0.042,) * 2], UNDER, 12)
-        tube(ba, uva, [c - Y * pin * 0.09, c - Y * pin * 0.155, c - Y * pin * 0.185], [(0.125,) * 2, (0.1,) * 2, (0.04,) * 2], UNDER, 12)
-        tube(ba, uva, [c + Y * pin * 0.09, c + Y * pin * 0.19, c + Y * pin * 0.235, c + Y * pin * 0.26], [(0.09,) * 2, (0.06,) * 2, (0.045,) * 2, (0.055,) * 2], UNDER, 10)
+    tube(bm, uvl, [V(-0.5, 0.2, FZ - 0.1), V(-0.5, REAR + 0.3, FZ - 0.1), V(-0.62, REAR - 0.05, FZ - 0.1)], [(0.04, 0.04)] * 3, STEEL, 10)   # the exhaust
+    bx(bm, V(0.25, -0.3, FZ - 0.02), (0.2, 0.4, 0.1), UNDER)                                                 # the tank
+    for yc, off, kind in ((AY, 0.22, g('front_susp', 'leaf')), (-AY, 0.0, g('rear_susp', 'leaf'))):
+        tube(bm, uvl, [V(-TRK + 0.14, yc, R), V(TRK - 0.14, yc, R)], [(0.05, 0.05)] * 2, UNDER, 10)          # the axle
+        tube(bm, uvl, [V(off - 0.13, yc, R), V(off - 0.07, yc, R), V(off + 0.07, yc, R), V(off + 0.13, yc, R)], [(0.07, 0.07), (0.14, 0.14), (0.14, 0.14), (0.07, 0.07)], UNDER, 10)
+        tube(bm, uvl, [V(off, yc - math.copysign(0.14, yc), R), V(0.08, 0, FZ - 0.05)], [(0.03, 0.03)] * 2, UNDER, 8)   # the prop shaft
         for sx in (-1, 1):
-            if yc > 0:
-                # a front axle: the steering knuckle's ball at each end, the track rod behind it on its arms
-                tube(ba, uva, [V(sx * (xe - 0.1), yc, R), V(sx * (xe - 0.07), yc, R), V(sx * (xe - 0.02), yc, R), V(sx * (xe + 0.01), yc, R)], [(0.045,) * 2, (0.085,) * 2, (0.085,) * 2, (0.05,) * 2], STEEL, 12)
-                bar(ba, V(sx * (xe - 0.03), yc, R - 0.03), V(sx * (xe - 0.03), yc + pin * 0.14, R - 0.115), 0.022, 0.022, UNDER, X)
-            else:
-                # a back axle: the brake's back plate and its drum, in the hollow of the wheel
-                DRR = max(0.09, RI - 0.05)
-                tube(ba, uva, [V(sx * (xe - 0.012), yc, R), V(sx * xe, yc, R), V(sx * (xe + 0.002), yc, R), V(sx * (xe + 0.07), yc, R)], [(DRR + 0.012,) * 2, (DRR + 0.012,) * 2, (DRR,) * 2, (DRR - 0.01,) * 2], UNDER, 16)
             cx = sx * 0.5
             if kind == 'leaf':
-                # a LEAF pack over the axle: four leaves, each shorter, arched from the hanger to the shackle; the plate
-                # and the U-bolts that hold it to the axle
+                # a LEAF pack: four leaves, each shorter, arched from the front hanger to the shackle
                 for k in range(4):
                     hl = 0.62 - 0.12 * k; n = 8
                     path = [V(cx, yc + hl * (2 * i / n - 1), R + 0.075 + 0.012 * k + 0.09 * (abs(2 * i / n - 1) ** 2) * (1 if k == 0 else (hl / 0.62) ** 2)) for i in range(n + 1)]
-                    for i in range(n): bar(ba, path[i], path[i + 1], 0.06, 0.01, STEEL, Z, ext=0.004)
-                bx(ba, V(cx, yc, R - 0.052), (0.05, 0.065, 0.008), STEEL)
-                for ex in (-0.04, 0.04):
-                    for ey in (-0.05, 0.05): bar(ba, V(cx + ex, yc + ey, R - 0.05), V(cx + ex, yc + ey, R + 0.135), 0.012, 0.012, STEEL, Y)
-                for e in (-1, 1): bar(bm, V(cx, yc + e * 0.62, R + 0.13), V(cx, yc + e * 0.62, FZ - 0.02), 0.03, 0.045, UNDER, Y)   # (the frame's) hanger / shackle
+                    for i in range(n): bar(bm, path[i], path[i + 1], 0.06, 0.01, STEEL, Z, ext=0.004)
+                for e in (-1, 1): bar(bm, V(cx, yc + e * 0.62, R + 0.165), V(cx, yc + e * 0.62, FZ - 0.02), 0.03, 0.03, UNDER, Y)   # hanger / shackle
             else:
                 n = 55
                 path = [V(cx + math.cos(i / 10 * 2 * math.pi) * 0.07, yc + math.sin(i / 10 * 2 * math.pi) * 0.07, R + 0.07 + (FZ - R - 0.07) * i / n) for i in range(n + 1)]
-                tube(ba, uva, path, [(0.016, 0.016)] * len(path), STEEL, 6)
-                tube(ba, uva, [V(cx, yc, R + 0.03), V(cx, yc, R + 0.075)], [(0.085, 0.085)] * 2, UNDER, 10)                             # the spring's seat
-                bar(ba, V(cx, yc, R), V(cx, yc + pin * 0.55, R + 0.06), 0.04, 0.05, UNDER, Z)                                            # a radius arm, toward the frame
-            # the damper: its body on the axle, its rod up to the frame (the body slides on it)
+                tube(bm, uvl, path, [(0.016, 0.016)] * len(path), STEEL, 6)
             dy = yc - math.copysign(0.22, yc)
-            tube(ba, uva, [V(cx, dy, R + 0.01), V(cx - sx * 0.035, dy, R + 0.01 + (FZ + 0.1 - R) * 0.6)], [(0.028, 0.028)] * 2, TRIM, 8)
-            tube(bm, uvl, [V(cx - sx * 0.03, dy, R + (FZ + 0.1 - R) * 0.45), V(cx - sx * 0.06, dy, FZ + 0.1)], [(0.013, 0.013)] * 2, STEEL, 6)
-        if yc > 0: tube(ba, uva, [V(-xe + 0.03, yc + pin * 0.14, R - 0.115), V(xe - 0.03, yc + pin * 0.14, R - 0.115)], [(0.013, 0.013)] * 2, STEEL, 8)   # the track rod
-        axles.append(finish(ba, nm, 0.0))
+            tube(bm, uvl, [V(cx, dy, R + 0.02), V(cx - sx * 0.06, dy, FZ + 0.1)], [(0.026, 0.026)] * 2, TRIM, 8)   # the damper
     parts.append(finish(bm, 'under', 0.0))
     body = join('body', parts)
 
@@ -869,19 +737,7 @@ def build(P, out, log=print):
     wheels = []
     for name, sx, yc in (('wheel_FL', -1, AY), ('wheel_FR', 1, AY), ('wheel_RL', -1, -AY), ('wheel_RR', 1, -AY)):
         w = make_wheel(name, sx); w.location = (sx * TRK, yc, R); w['rim'] = round(RI / R, 3); wheels.append(w)
-    allp = [body, cabin, steer] + cabx + dials + movers + doors + wheels + axles
-    # THE SOFT FORM (above): the body and its doors, every panel bent by the one field
-    BEND = g('bend', 1.0); NT = FEND_F - WD
-    def field(p):
-        x, y, z = p; sg = 1.0 if x >= 0 else -1.0; ax = abs(x)
-        if y < g('bend_from', -1e9): return Vector(p)                                                                                    # (the wrecker: its deck and rig stay square)
-        if SILL < z < BELT: x += sg * 0.012 * BEND * math.sin(math.pi * (z - SILL) / (BELT - SILL)) * sstep(0.72 * HW, 0.93 * HW, ax)   # the flanks barrelled
-        x *= 1 - 0.025 * BEND * max(sstep(FRONT - 0.3, FRONT, y), g('bend_tail', 1.0) * sstep(REAR + 0.3, REAR, y))                                          # the nose and the tail rounded in plan
-        z2 = z + 0.026 * BEND * (1 - min(1.0, ax / ROOF_HW) ** 2) * sstep(ROOF - 0.11, ROOF - 0.02, z)                                   # the roof crowned
-        # (no drop of the wings' edges, no unevenness — the user, of the review's pictures: "the bonnet and some parts are a bit
-        #  bent, the side of the bonnet": the softness is the edges' rounding, the panels stay true)
-        return Vector((x, y, z2))
-    bend([body] + doors, field)
+    allp = [body, cabin, steer] + cabx + dials + movers + doors + wheels
     bpy.context.view_layer.update()
     def bounds(objs):
         lo, hi = Vector((1e9,) * 3), Vector((-1e9,) * 3)
@@ -890,8 +746,7 @@ def build(P, out, log=print):
                 w = o.matrix_world @ v.co; lo = Vector(map(min, lo, w)); hi = Vector(map(max, hi, w))
         return lo, hi
     lo, hi = bounds([body] + doors + wheels + spares); blo, bhi = bounds([body] + doors + spares)
-    weather([body] + doors, wheels + spares + axles, SILL, log, late=spares)
-    soft_normals(allp + spares)
+    weather([body] + doors, wheels + spares, SILL, log, late=spares)
     if spares: join('body', [body] + spares)
     # THE PAINTED TEXTURE over the paint's panels (chips, scratches, rust, mud), then the two files: the PC's (2048²) and
     # the phones' (1024²)
@@ -985,7 +840,6 @@ def weather(bodies, wheels, sill, log=print, grid=0.28, late=()):
     log('weathered: AO + dust in the vertex colours')
 
 
-STAINS = False      # (the chips, scratches, rust and thrown mud of the first kit — a car's `stains=True`, or carkit.STAINS)
 def paint_texture(objs, paint_mat, sill, path, size=2048, log=print):
     """THE PAINTED TEXTURE (2026-11-10, the user: "paint our off-roader" — what Over the Hill's cars have and flat colours
     don't): one image over the PAINT's panels — the paint itself pale and near-neutral, a little uneven (the game's
@@ -1048,10 +902,6 @@ def paint_texture(objs, paint_mat, sill, path, size=2048, log=print):
     c = N.new('ShaderNodeCombineColor')
     for k in range(3): L.new(tone.outputs[0], c.inputs[k])
     col = c.outputs[0]
-    # (THE SOFT CARS, 2026-12-18: under the stains — kept as they were, the user: "don't forget the texture of the
-    #  existing cars, that stain like things and colors" — the creases hold a little shade and the rounded edges catch
-    #  a little light)
-    col = mix(mul(ramp(geo.outputs['Pointiness'], 0.47, 0.40), 0.4), col, srgb(176, 176, 182))
     # fine scratches along the car, a dulling film in patches
     col = mix(mul(ramp(noise(9.0, 4.0, (5.0, 0.35, 5.0)), 0.66, 0.7), 0.55), col, srgb(176, 176, 178))
     # chips to bare metal along the edges, breaking up
@@ -1064,24 +914,6 @@ def paint_texture(objs, paint_mat, sill, path, size=2048, log=print):
     # mud thrown up the flanks: thick at the sills, speckled higher, gone by ~half a metre
     mud = ramp(add(ramp(xyz.outputs['Z'], sill + 0.42, sill - 0.1), mul(add(noise(9.0, 8.0), -0.5), 1.5)), 0.6, 0.78)
     col = mix(mul(mud, 0.92), col, mix(noise(40.0, 2.0), srgb(104, 84, 56), srgb(132, 110, 78)))
-    if not STAINS:
-        # THE SOFT CARS' PAINT (2026-12-18 — the user: "softness is one issue, the other is the colour and texture that
-        # we need to match": Over the Hill's paint — flat matte colour, a brush's soft unevenness, a little
-        # light on the rounded edges and shade in the creases; no speckle of chips, no long scratches, no rust). Pale and near-neutral as before: the game's paint takes its colour's brightness from it.
-        tone = N.new('ShaderNodeMapRange'); tone.inputs['To Min'].default_value = srgb(224, 224, 224)[0]; tone.inputs['To Max'].default_value = srgb(244, 244, 244)[0]
-        L.new(noise(1.3, 2.0), tone.inputs['Value'])
-        c = N.new('ShaderNodeCombineColor')
-        for k in range(3): L.new(tone.outputs[0], c.inputs[k])
-        col = c.outputs[0]
-        col = mix(mul(ramp(noise(5.0, 3.0), 0.44, 0.64), 0.22), col, srgb(214, 215, 218))                # the brush's mottle
-        col = mix(mul(ramp(geo.outputs['Pointiness'], 0.47, 0.42), 0.3), col, srgb(186, 186, 192))        # shade in the creases
-        col = mix(mul(ramp(geo.outputs['Pointiness'], 0.54, 0.62), 0.6), col, srgb(255, 255, 255))        # light on the edges
-        # … and USED, NOT A TOY (the user that day: "don't make it look cartoonish"): a few faint scuffs along its
-        # length, the odd small chip on an edge, the road's mud thrown up the sills and thinning out a hand up
-        col = mix(mul(ramp(noise(9.0, 4.0, (5.0, 0.35, 5.0)), 0.68, 0.72), 0.2), col, srgb(190, 190, 192))
-        col = mix(mul(mul(ramp(geo.outputs['Pointiness'], 0.57, 0.66), ramp(noise(26.0, 3.0), 0.56, 0.64)), 0.45), col, srgb(140, 140, 144))
-        dust = ramp(add(ramp(xyz.outputs['Z'], sill + 0.3, sill - 0.1), mul(add(noise(9.0, 8.0), -0.5), 1.3)), 0.62, 0.82)
-        col = mix(mul(dust, 0.75), col, mix(noise(40.0, 2.0), srgb(108, 88, 60), srgb(136, 114, 82)))
     em = N.new('ShaderNodeEmission'); L.new(col, em.inputs['Color'])
     L.new(em.outputs[0], out.inputs['Surface'])
     for m in bpy.data.materials:                                                                     # (every material: where the bake writes)

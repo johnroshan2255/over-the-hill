@@ -224,13 +224,10 @@ for k_ in CARS: CARS[k_].update(cockpit=COCKPIT[k_], paint=PAINT[k_][0], paint_n
 def log(*a): print('[cars]', *a, flush=True)
 JS = os.path.join(FRONTEND, 'src', 'gameplay', 'vehicle', 'cars.json')
 data = json.load(open(JS)) if os.path.exists(JS) else {}
-for f in (kw['MERGE'].split(',') if kw.get('MERGE') else []): data.update(json.load(open(f)))
-for name in ([] if kw.get('MERGE') else CARS if kw.get('CAR', 'all') == 'all' else kw['CAR'].split(',')):
+for name in (CARS if kw.get('CAR', 'all') == 'all' else kw['CAR'].split(',')):
     out = os.path.join(FRONTEND, 'src', 'assets', 'models', 'vehicles', f'{name}.glb')
     parts, info = carkit.build(CARS[name], out, log)
     data[name] = info
     if kw.get('PREVIEW'): carkit.look(parts, kw['PREVIEW'], name)
-# (PART=<file>: several builds at once — each writes its own cars' numbers there, merged after: scripts/oth/cars.py -- MERGE=a,b,c)
-if kw.get('PART'): JS = kw['PART']; data = {k: data[k] for k in kw['CAR'].split(',')}
 json.dump(data, open(JS, 'w'), indent=1, sort_keys=True)
 log('wrote', JS)

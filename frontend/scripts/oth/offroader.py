@@ -59,7 +59,7 @@ PAINT, TRIM, GLASS, RIM, TYRE, _GL, GLOW, UNDER, MARK, INNER, SEAT, DASH, LENS, 
 # (names the loader reads — assets/loadModels.ts: CarPaint takes the paint; 'glass' is drawn as the windows; 'interior'
 #  the linings, darkened; 'lamp_lens' (pale, facing forward) and 'glows' (red, facing back) are where it finds the head
 #  and tail lamps — opaque here: a 'glas…' name would be drawn as window glass.)
-GAME = {0: (0.75, 0.75, 0.75), 1: srgb(62, 63, 66), 3: srgb(176, 172, 162), 4: srgb(31, 31, 33), 7: srgb(54, 56, 58)}   # as EXPORTED (the look above is the target's render): the paint's panels pale — the game's paint takes its brightness from them; the trim, the tyres, the underside lifted off black (the game's light is harder)
+GAME = {0: (0.75, 0.75, 0.75), 1: srgb(62, 63, 66), 3: srgb(176, 172, 162), 4: srgb(52, 53, 55), 7: srgb(54, 56, 58)}   # as EXPORTED (the look above is the target's render): the paint's panels pale — the game's paint takes its brightness from them; the trim, the tyres, the underside lifted off black (the game's light is harder)
 PAINT_GAME = GAME[0]             # the paint's panels as exported: pale — the game's paint takes its brightness from them
 
 # ------------------------------------------------------------------------------------------------- the builders
@@ -120,10 +120,7 @@ def lathe(bm, prof, S, m, away=None, toward=None):
             else: ref = Vector(toward) - c
             if f.normal.dot(ref) < 0: f.normal_flip()
 
-import carkit
-chamfer = carkit.chamfer            # (THE SOFT CARS, 2026-12-18: the windows' corners arcs — the kit's)
-def finish(bm, name, bev=0.0, seg=2, sharp=50, recalc=True):
-    bev *= 1.8; seg += 1            # (… and every edge rounder, in more steps)
+def finish(bm, name, bev=0.0, seg=2, sharp=40, recalc=True):
     if recalc: bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     for m in MATS: me.materials.append(m)
@@ -131,7 +128,6 @@ def finish(bm, name, bev=0.0, seg=2, sharp=50, recalc=True):
     if bev:
         md = o.modifiers.new('bev', 'BEVEL'); md.width = bev; md.segments = seg; md.limit_method = 'ANGLE'; md.angle_limit = math.radians(30)
         apply_mods(o)
-        b2 = bmesh.new(); b2.from_mesh(o.data); bmesh.ops.remove_doubles(b2, verts=b2.verts[:], dist=0.0005); b2.to_mesh(o.data); b2.free()
     for p in o.data.polygons: p.use_smooth = True
     o.data.set_sharp_from_angle(angle=math.radians(sharp))
     return o
@@ -177,7 +173,6 @@ def ring(bm, outer, inner, n_in, th, m_out, m_in=None, m_rev=None):
         bm.faces.new((oa[j], oa[i], ob[i], ob[j])).material_index = m_out
         bm.faces.new((ia[i], ia[j], ib[j], ib[i])).material_index = m_out if m_rev is None else m_rev
 
-ring = carkit.ring
 def sheet(bm, pts, m, out):
     """One face (a pane of glass, a lining), looking toward `out`."""
     f = bm.faces.new([bm.verts.new(Vector(q)) for q in pts]); f.material_index = m; f.normal_update()
@@ -490,51 +485,22 @@ for d in doors: d['hinge'] = gl(Tp(d['hinge_pre'])); del d['hinge_pre']
 # ====================================================================== underneath: chassis, axles, springs, dampers
 bm, uvl = new_bm()
 bx(bm, V(0, AY, (0.62 + ARCH) / 2), (0.372, AB + 0.02, (ARCH - 0.62) / 2 + 0.01), UNDER)              # the front wells' inner wall (the back ones: the tubs)
+tube(bm, uvl, [V(-0.45, REAR + 0.5, 0.6), V(-0.45, REAR - 0.1, 0.6)], [(0.04, 0.04)] * 2, STEEL, 10)   # the tailpipe
 for sx in (-1, 1): bx(bm, V(sx * 0.33, -0.02, 0.56), (0.05, 1.85, 0.07), UNDER)                      # the ladder's rails
-for y in (FRONT - 0.35, 0.55, -0.55, REAR + 0.3): bx(bm, V(0, y, 0.56), (0.33, 0.04, 0.05), UNDER)   # its cross-members
-FZ = 0.56
-bx(bm, V(0, AY + 0.1, FZ + 0.02), (0.18, 0.27, 0.11), UNDER)                                         # the sump
-tube(bm, uvl, [V(0, AY - 0.18, FZ + 0.07), V(0, AY - 0.36, FZ + 0.06), V(0, AY - 0.42, FZ + 0.05), V(0, 0.22, FZ + 0.04)], [(0.21, 0.2), (0.21, 0.2), (0.12, 0.13), (0.1, 0.11)], UNDER, 12)   # the bellhousing, the gearbox
-TC = V(0.07, 0.03, FZ + 0.01)
-bx(bm, TC, (0.16, 0.18, 0.11), UNDER)                                                                # the transfer case
-EZ = FZ - 0.11
-tube(bm, uvl, [V(-0.24, AY, FZ + 0.03), V(-0.45, AY - 0.5, EZ), V(-0.45, 0.2, EZ)], [(0.035, 0.035)] * 3, STEEL, 10)                          # the exhaust
-tube(bm, uvl, [V(-0.45, 0.2, EZ), V(-0.45, 0.15, EZ), V(-0.45, -0.4, EZ), V(-0.45, -0.45, EZ)], [(0.035, 0.035), (0.1, 0.075), (0.1, 0.075), (0.035, 0.035)], STEEL, 12)   # its silencer
-tube(bm, uvl, [V(-0.45, -0.45, EZ), V(-0.45, -AY + 0.32, EZ), V(-0.45, -AY + 0.14, R + 0.14), V(-0.45, -AY - 0.14, R + 0.14), V(-0.45, -AY - 0.34, 0.6), V(-0.45, REAR - 0.1, 0.6)], [(0.035, 0.035)] * 4 + [(0.04, 0.04)] * 2, STEEL, 10)
-bx(bm, V(0.25, -0.45, FZ - 0.01), (0.2, 0.42, 0.1), UNDER)                                           # the tank
-def shaft(p0, p1):
-    d = p1 - p0
-    tube(bm, uvl, [p0, p0 + d * 0.07, p0 + d * 0.09, p0 + d * 0.91, p0 + d * 0.93, p1], [(0.045, 0.045)] * 2 + [(0.03, 0.03)] * 2 + [(0.045, 0.045)] * 2, STEEL, 10)
-# THE LIVE AXLES (`axle_F`, `axle_R` — the game carries each with its two wheels: loadModels.ts `axles`): the housing and
-# the differential's banjo, its cover, the pinion's nose, the knuckles / the drums, the coils, the dampers' bodies, the
-# radius arms and the track rod
-axles = []
-for nm, yc, off in (('axle_F', AY, 0.2), ('axle_R', -AY, -0.05)):
-    pin = -math.copysign(1.0, yc); c = V(off, yc, R); xe = TRK - TW / 2 - 0.04
-    shaft(TC + V(0, -pin * 0.18, 0), c + Y * pin * 0.27)
-    ba, uva = new_bm()
-    tube(ba, uva, [V(-xe, yc, R), V(off - 0.27, yc, R), V(off - 0.18, yc, R), V(off - 0.1, yc, R), V(off + 0.1, yc, R), V(off + 0.18, yc, R), V(off + 0.27, yc, R), V(xe, yc, R)],
-         [(0.048,) * 2, (0.056,) * 2, (0.1,) * 2, (0.15,) * 2, (0.15,) * 2, (0.1,) * 2, (0.056,) * 2, (0.048,) * 2], UNDER, 12)
-    tube(ba, uva, [c - Y * pin * 0.1, c - Y * pin * 0.17, c - Y * pin * 0.2], [(0.135,) * 2, (0.105,) * 2, (0.04,) * 2], UNDER, 12)
-    tube(ba, uva, [c + Y * pin * 0.1, c + Y * pin * 0.2, c + Y * pin * 0.25, c + Y * pin * 0.275], [(0.095,) * 2, (0.065,) * 2, (0.048,) * 2, (0.058,) * 2], UNDER, 10)
+for yc, off in ((AY, 0.2), (-AY, -0.05)):
+    tube(bm, uvl, [V(-TRK + 0.12, yc, R), V(TRK - 0.12, yc, R)], [(0.055, 0.055)] * 2, UNDER, 10)  # the axle
+    tube(bm, uvl, [V(off - 0.13, yc, R), V(off - 0.07, yc, R), V(off + 0.07, yc, R), V(off + 0.13, yc, R)], [(0.07, 0.07), (0.15, 0.15), (0.15, 0.15), (0.07, 0.07)], UNDER, 10)
+    tube(bm, uvl, [V(off, yc - math.copysign(0.14, yc), R), V(0.05, 0, 0.58)], [(0.035, 0.035)] * 2, UNDER, 8)   # the prop shaft
     for sx in (-1, 1):
-        if yc > 0:
-            tube(ba, uva, [V(sx * (xe - 0.1), yc, R), V(sx * (xe - 0.07), yc, R), V(sx * (xe - 0.02), yc, R), V(sx * (xe + 0.01), yc, R)], [(0.05,) * 2, (0.09,) * 2, (0.09,) * 2, (0.055,) * 2], STEEL, 12)
-            bar(ba, V(sx * (xe - 0.03), yc, R - 0.03), V(sx * (xe - 0.03), yc + pin * 0.15, R - 0.12), 0.024, 0.024, UNDER, X)
-        else:
-            tube(ba, uva, [V(sx * (xe - 0.012), yc, R), V(sx * xe, yc, R), V(sx * (xe + 0.002), yc, R), V(sx * (xe + 0.07), yc, R)], [(RI - 0.035,) * 2, (RI - 0.035,) * 2, (RI - 0.05,) * 2, (RI - 0.06,) * 2], UNDER, 16)
-        # the coil: a helix from the axle's perch toward the well's roof; the damper's body beside it, its rod the frame's
+        # the coil: a helix from the axle's perch to the well's roof; the damper beside it
         cx, turns, r0, zb, zt = sx * 0.47, 5.5, 0.07, R + 0.07, ARCH - 0.02
         n = int(turns * 10)
         path = [V(cx + math.cos(i / 10 * 2 * math.pi) * r0, yc + math.sin(i / 10 * 2 * math.pi) * r0, zb + (zt - zb) * i / n) for i in range(n + 1)]
-        tube(ba, uva, path, [(0.017, 0.017)] * len(path), STEEL, 6)
-        tube(ba, uva, [V(cx, yc, zb - 0.03), V(cx, yc, zb + 0.02)], [(0.095, 0.095)] * 2, UNDER, 10)
+        tube(bm, uvl, path, [(0.017, 0.017)] * len(path), STEEL, 6)
+        tube(bm, uvl, [V(cx, yc, zb - 0.03), V(cx, yc, zb + 0.02)], [(0.095, 0.095)] * 2, UNDER, 10)
         dy = yc - math.copysign(0.2, yc)
-        tube(ba, uva, [V(cx, dy, R + 0.02), V(cx, dy, R + 0.02 + (ARCH - R) * 0.6)], [(0.03, 0.03)] * 2, TRIM, 8)
-        tube(bm, uvl, [V(cx, dy, R + (ARCH - R) * 0.45), V(cx, dy, ARCH - 0.02)], [(0.014, 0.014)] * 2, STEEL, 6)
-        tube(ba, uva, [V(cx - sx * 0.1, yc, R), V(sx * 0.36, yc - math.copysign(0.72, yc), R + 0.07)], [(0.03, 0.03)] * 2, UNDER, 6)   # the radius arm
-    if yc > 0: tube(ba, uva, [V(-xe + 0.03, yc + pin * 0.15, R - 0.12), V(xe - 0.03, yc + pin * 0.15, R - 0.12)], [(0.014, 0.014)] * 2, STEEL, 8)   # the track rod
-    axles.append(finish(ba, nm, 0.0))
+        tube(bm, uvl, [V(cx, dy, R + 0.02), V(cx, dy, ARCH - 0.02)], [(0.028, 0.028)] * 2, TRIM, 8)
+        tube(bm, uvl, [V(cx - sx * 0.1, yc, R), V(sx * 0.33, yc - math.copysign(0.75, yc), 0.58)], [(0.03, 0.03)] * 2, UNDER, 6)   # the radius arm
 parts.append(finish(bm, 'under', 0.0))
 
 body = join('body', parts)
@@ -632,7 +598,20 @@ def make_wheel(name, s):
             (-W / 2 + 0.075, R - 0.014), (0, R - 0.012), (W / 2 - 0.075, R - 0.014), (W / 2 - 0.03, R - 0.03), (W / 2 + 0.006, R - 0.075),
             (W / 2 + 0.012, RI + 0.09), (W / 2 - 0.004, RI + 0.03), (W / 2 - 0.035, RI)]
     lathe(bm, prof, 40, TYRE, away=(0, (R + RI) / 2))
-    carkit.lugs(bs, R, W, TYRE)
+    N = 26
+    for sd in (-1, 1):
+        for i in range(N):
+            a = (i + (0.5 if sd > 0 else 0)) / N * 2 * math.pi
+            rad, tan = V(0, math.cos(a), math.sin(a)), V(0, -math.sin(a), math.cos(a))
+            # the tread block (a little skewed: the chevron), then the shoulder block down the sidewall
+            sk = tan * 0.02 * sd
+            c0, c1 = rad * (R - 0.012), rad * (R - 0.03)
+            hexa(bs, [c0 + X * sd * 0.012 - tan * 0.036 - rad * 0.03, c0 + X * sd * 0.012 + tan * 0.036 - rad * 0.03,
+                      c1 + X * sd * (W / 2 - 0.02) + tan * 0.04 + sk - rad * 0.03, c1 + X * sd * (W / 2 - 0.02) - tan * 0.04 + sk - rad * 0.03,
+                      c0 + X * sd * 0.02 - tan * 0.03 + rad * 0.012, c0 + X * sd * 0.02 + tan * 0.03 + rad * 0.012,
+                      c1 + X * sd * (W / 2 - 0.035) + tan * 0.034 + sk + rad * 0.012, c1 + X * sd * (W / 2 - 0.035) - tan * 0.034 + sk + rad * 0.012], TYRE)
+            cs = rad * (R - 0.085) + X * sd * (W / 2 - 0.014) + sk
+            bx(bs, cs, (0.02, 0.034, 0.05), TYRE, X, tan, rad)
     # the rim: its lip, the barrel down to a closed back, five thick spokes, the hub and its cap
     xo = s * (W / 2 - 0.03)
     lathe(bm, [(s * (W / 2 - 0.045), RI + 0.012), (xo + s * 0.012, RI + 0.008), (xo + s * 0.012, RI - 0.022), (xo, RI - 0.03), (xo - s * 0.045, RI - 0.07), (xo - s * 0.02, 0.14), (xo + s * 0.004, 0.085), (xo + s * 0.01, 0.0)], 30, RIM, toward=V(s * 3, 0, 0))
@@ -653,18 +632,7 @@ for name, sx, yc in (('wheel_FL', -1, AY), ('wheel_FR', 1, AY), ('wheel_RL', -1,
 # shading is baked (carkit.weather: it would shadow the door behind it into one dark patch), then part of the body.
 spare = make_wheel('spare', 1)
 spare.data.transform(Matrix.Translation((0.18 * K, REAR - TW / 2 - 0.03, 1.3 * K + LIFT)) @ Matrix.Rotation(-math.pi / 2, 4, 'Z'))
-allp = [body, cabin, steer] + dials + movers + doors + wheels + axles
-# THE SOFT FORM (carkit, 2026-12-18): the body and its doors bent by one field — the flanks barrelled, the roof crowned,
-# the nose and the tail rounded in plan, a hand's unevenness
-from mathutils import noise as _noise
-_S0, _B0, _RF = SILL * K + LIFT, BELT * K + LIFT, ROOF * K + LIFT
-def field(p):
-    x, y, z = p; sg = 1.0 if x >= 0 else -1.0; ax = abs(x); HWk = HW * K
-    if _S0 < z < _B0: x += sg * 0.012 * math.sin(math.pi * (z - _S0) / (_B0 - _S0)) * carkit.sstep(0.72 * HWk, 0.93 * HWk, ax)
-    x *= 1 - 0.025 * max(carkit.sstep(FRONT - 0.3, FRONT, y), carkit.sstep(REAR + 0.3, REAR, y))
-    z2 = z + 0.026 * (1 - min(1.0, ax / (ROOF_HW * K)) ** 2) * carkit.sstep(_RF - 0.11, _RF - 0.02, z)
-    return Vector((x, y, z2))
-carkit.bend([body] + doors, field)
+allp = [body, cabin, steer] + dials + movers + doors + wheels
 tot = 0
 for o in allp + [spare]:
     o.data.calc_loop_triangles(); tot += len(o.data.loop_triangles); log(f'{o.name}: {len(o.data.loop_triangles)} triangles')
@@ -689,7 +657,8 @@ if EXPORT:
     look = {}
     for i, c in GAME.items():
         pb = MATS[i].node_tree.nodes['Principled BSDF'].inputs['Base Color']; look[i] = tuple(pb.default_value); pb.default_value = (*c, 1)
-    carkit.weather([body] + doors, wheels + [spare] + axles, SILL * K + LIFT, log, late=[spare]); carkit.soft_normals(allp + [spare]); carkit.join('body', [body, spare])         # (soft shadow where parts meet + road dust, in the vertex colours)
+    import carkit
+    carkit.weather([body] + doors, wheels + [spare], SILL * K + LIFT, log, late=[spare]); carkit.join('body', [body, spare])         # (soft shadow where parts meet + road dust, in the vertex colours)
     # THE PAINTED TEXTURE over the paint's panels: chips, scratches, rust, mud (carkit.paint_texture)
     carkit.paint_texture([body] + doors, MATS[PAINT], SILL * K + LIFT, os.path.join(os.path.dirname(os.path.abspath(__file__)), '.cache', 'bake', 'offroader_paint.png'), 2048, log)
     bpy.ops.object.select_all(action='DESELECT')
