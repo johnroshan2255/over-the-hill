@@ -358,9 +358,16 @@ colours and the painted stains as they were:
   knuckles and track rod, the back's drums, leaf packs with their plates and U-bolts or coils, the dampers' bodies. The
   game carries each with its two wheels — at their middle, tilted as one rises and the other falls
   (`loadModels.ts axles`, `Vehicle.ts`; another player's car: at rest). A model without them (g500, e30) is as before.
+- **the paint** (`carkit.paint_texture`, later that day — the user: "softness is one issue, the other is the colour and
+  texture that we need to match … don't make it look cartoonish"): Over the Hill's — flat matte colour with a brush's
+  soft mottle, light on the rounded edges, shade in the creases; no speckle of chips, no long scratches, no rust; a
+  few faint scuffs, the odd edge chip and the road's mud low on the sills so it reads as used, not a toy. The first
+  kit's chips / scratches / rust / thrown mud are a switch: a car's `stains=True` (`carkit.STAINS`). The edges and the
+  bend a step rounder than the first pass (shell 36 mm, flanks 18 mm, roof 34 mm). Pictures of all 20:
+  `frontend/softcars/review/` (`soft_preview.py`; not committed).
 - **checked**: `insideout.mjs` 0 on all 20, `zfight.mjs` fewer pairs than before (the Forty 1 766 → 1 299),
   `axleshot.mjs` (new: every car, the axles on their wheels to 1e-16 over 3 s of driving, no page error),
   `lampshot.mjs` (every lamp from its own lens faces), `carshot.mjs` (a two-door and a four-door: doors, wipers,
   cabin), `npm test`, `tsc`, a production build through `prodcheck.mjs`.
-- **the cost**: a kit car 29.6 k → 40.6 k triangles on average, its file 1.89 → 2.12 MB (before gzip); +2 draws a car
+- **the cost**: a kit car 29.6 k → 40.6 k triangles on average, its file 1.89 → 2.08 MB (before gzip); +2 draws a car
   (the axles). NOT yet measured a frame per tier (`abq.mjs`) nor on the phone — owed.

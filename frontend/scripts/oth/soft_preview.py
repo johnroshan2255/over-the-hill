@@ -38,6 +38,8 @@ if os.environ.get('PAINT'):
                 nt.links.new(lk[0].from_socket, mx.inputs[6]); mx.inputs[7].default_value = (*rgb, 1); nt.links.new(mx.outputs[2], bs.inputs['Base Color'])
             else: bs.inputs['Base Color'].default_value = (*rgb, 1)
 for m in bpy.data.materials:
+    if m.name.startswith('glass') and m.use_nodes:
+        for l in list(m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].links): m.node_tree.links.remove(l)      # (the game's windows: dark — its vertex colours off)
     if m.name.startswith('glass') and m.use_nodes: m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.03, 0.04, 0.06, 1); m.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = 0.15
 F = -1 if os.environ.get('FWD') == 'y' else 1
 K = float(os.environ.get('K', 1))

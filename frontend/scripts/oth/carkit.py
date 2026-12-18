@@ -280,7 +280,8 @@ def build(P, out, log=print):
     AEX = g('arch_shape', 0.62)                 # the arches: 1 a round arc (the 50s), 0.62 a rounded square, 0.4 nearly square
     SOFT = g('soft', 1.0)                       # how rounded its edges are (the 50s' pressings: 2; an 80s box: 1)
     SB = SOFT ** 0.7; SEG = 3 if SOFT < 1.6 else 4   # (the soft cars: every edge rounder than the kit's first ones, in more steps)
-    global WHEEL
+    global WHEEL, STAINS
+    STAINS = g('stains', False)
     WHEEL = g('wheel', 'steel')
     def arch(yc, grow=0.0, n=17):
         """The wheel arch's outline at axle yc, front foot → over the top → back foot: a rounded square (the real ones')."""
@@ -347,7 +348,7 @@ def build(P, out, log=print):
         panel(bm, [V(-IN, REAR, SILL), V(IN, REAR, SILL), V(IN, REAR, BEDZ), V(-IN, REAR, BEDZ)], (0, 1, 0), TH, PAINT)             # the tailgate
         bx(bm, V(0, (BED_F - TH + REAR + TH) / 2, BEDF - 0.017), (IN, (BED_F - TH - REAR - TH) / 2 - 0.002, 0.017), PAINT)   # (its underside clear of the arches' liners)
     tuck(bm)
-    parts.append(finish(bm, 'shell', 0.032 * SB, SEG))
+    parts.append(finish(bm, 'shell', 0.036 * SB, SEG))
     bm, _ = new_bm()
     FL = g('flares', False)
     for sx in (-1, 1):                                                                                       # the back arches' dark liners (a wagon's tubs)
@@ -374,7 +375,7 @@ def build(P, out, log=print):
     xs, yf, yr = side_x(TOPZ), apy(TOPZ), rear_y(TOPZ)
     hexa(bm, [V(-xs, yr, TOPZ), V(xs, yr, TOPZ), V(xs, yf, TOPZ), V(-xs, yf, TOPZ),
               V(-ROOF_HW, RT + 0.02, ROOF), V(ROOF_HW, RT + 0.02, ROOF), V(ROOF_HW, WS_TOP, ROOF), V(-ROOF_HW, WS_TOP, ROOF)], g('roof_mat', PAINT))
-    parts.append(finish(bm, 'roof', 0.042 * SB, 4))
+    parts.append(finish(bm, 'roof', 0.048 * SB, 4))
     # the frames round the windscreen, the back window and (a wagon) the side windows behind the doors; their panes
     TOPM = g('top_mat', PAINT)
     wn = V(0, ROOF - BELT, COWL - WS_TOP).normalized()
@@ -393,7 +394,7 @@ def build(P, out, log=print):
         o = chamfer(spts(sx, [(SIDE_END, BELT), (RB, BELT), (rear_y(TOPZ), TOPZ), (SIDE_END, TOPZ)]), 0.006)
         if sidew: ring(bm, o, chamfer(spts(sx, sidew), 0.05), -SN(sx), 0.04, TOPM, INNER, TRIM)
         else: panel(bm, o, -SN(sx), 0.04, TOPM, INNER)
-    parts.append(finish(bm, 'frames', 0.012, 2))
+    parts.append(finish(bm, 'frames', 0.016, 2))
     bm, _ = new_bm()
     sheet(bm, [q - wn * GLASS_IN for q in W_SCREEN], GLASS, wn)
     sheet(bm, [q - rn * GLASS_IN for q in W_BACK], GLASS, rn)
@@ -408,7 +409,7 @@ def build(P, out, log=print):
     a, b = (HWC - 0.04, HWC - 0.02) if WD else (0.66 * HW, 0.72 * HW)
     hexa(bm, [V(-a, y0, hz(y0) - 0.03), V(a, y0, hz(y0) - 0.03), V(b, y1, hz(y1) - 0.03), V(-b, y1, hz(y1) - 0.03),
               V(-a * CRW + 0.02, y0 - 0.02, hz(y0) + CR), V(a * CRW - 0.02, y0 - 0.02, hz(y0) + CR), V(b * CRW - 0.02, y1, hz(y1) + CR * 0.85), V(-b * CRW + 0.02, y1, hz(y1) + CR * 0.85)], PAINT)
-    parts.append(finish(bm, 'bonnet', 0.03 * SB, SEG))
+    parts.append(finish(bm, 'bonnet', 0.034 * SB, SEG))
 
     # the two-tone: a band of the second colour along the side (round the arches)
     TT0, TT1 = g('band', (None, None))
@@ -465,7 +466,7 @@ def build(P, out, log=print):
         nu = SN(sx)
         wpts = chamfer(spts(sx, [(fa(WZ0) - (0.06 if front else 0.09), WZ0), (yb + 0.09, WZ0), (yb + 0.09, WZ1), (fa(WZ1) - (0.06 if front else 0.09), WZ1)]), 0.05)
         ring(bm, chamfer(spts(sx, [(fa(BELT), BELT), (yb, BELT), (yb, TOPZ), (fa(TOPZ), TOPZ)]), 0.006), wpts, -nu, 0.04, TOPM if g('top_doors') else PAINT, INNER, TRIM)
-        objs = [finish(bm, name, 0.014, 2)]
+        objs = [finish(bm, name, 0.016, 2)]
         bm, _ = new_bm()
         bx(bm, V(sx * (HW + 0.016), yb + 0.14, HZ), (0.014, 0.06, 0.022), STEEL)                              # the handle
         band(bm, sx, ya - 0.004, yb + 0.004, sx * (HW + 0.002))
@@ -671,7 +672,7 @@ def build(P, out, log=print):
         else: bx(bm, V(sx * (HW - 0.14), FRONT - 0.2, FEND_F - WD + 0.03), (0.07, 0.045, 0.03), AMBER)          # … or on the wing's top
     BZ = g('bumper_z', SILL + 0.16)
     bx(bm, V(0, FRONT + 0.2, BZ + 0.01), (0.16, 0.008, 0.05), PLATE); bx(bm, V(0, REAR - 0.165, BZ + 0.01), (0.16, 0.008, 0.05), PLATE)
-    parts.append(finish(bm, 'nose', 0.008, 2))
+    parts.append(finish(bm, 'nose', 0.012, 2))
     # THE SPARE: a REAL wheel (the same tyre and rim as the four it stands in for — make_wheel), on the back or flat on
     # the bonnet. Its own object until the shading is baked (it would shadow the panel behind it into one dark patch).
     spares = []
@@ -692,7 +693,7 @@ def build(P, out, log=print):
     for y, d in ((FRONT + 0.11, 1), (REAR - 0.08, -1)):
         hexa(bm, [V(-HW - 0.03, y - d * 0.14, BZ - 0.09), V(HW + 0.03, y - d * 0.14, BZ - 0.09), V(HW - 0.08, y + d * 0.09, BZ - 0.09), V(-HW + 0.08, y + d * 0.09, BZ - 0.09),
                   V(-HW - 0.03, y - d * 0.14, BZ + 0.09), V(HW + 0.03, y - d * 0.14, BZ + 0.09), V(HW - 0.08, y + d * 0.08, BZ + 0.09), V(-HW + 0.08, y + d * 0.08, BZ + 0.09)], BM)
-    parts.append(finish(bm, 'bumpers', 0.032, 3))
+    parts.append(finish(bm, 'bumpers', 0.036, 3))
 
     # ---------------------------------------------------------------------------------- underneath (as the real one)
     # (2026-12-18, the user: "make sure the axle looks real as well, the old model's axles don't look real"): what
@@ -874,11 +875,11 @@ def build(P, out, log=print):
     def field(p):
         x, y, z = p; sg = 1.0 if x >= 0 else -1.0; ax = abs(x)
         if y < g('bend_from', -1e9): return Vector(p)                                                                                    # (the wrecker: its deck and rig stay square)
-        if SILL < z < BELT: x += sg * 0.012 * BEND * math.sin(math.pi * (z - SILL) / (BELT - SILL)) * sstep(0.72 * HW, 0.93 * HW, ax)   # the flanks barrelled
-        x *= 1 - 0.055 * BEND * max(sstep(FRONT - 0.24, FRONT, y), g('bend_tail', 1.0) * sstep(REAR + 0.24, REAR, y))                                          # the nose and the tail rounded in plan
-        z2 = z + 0.026 * BEND * (1 - min(1.0, ax / ROOF_HW) ** 2) * sstep(ROOF - 0.11, ROOF - 0.02, z)                                   # the roof crowned
-        z2 -= 0.02 * BEND * min(1.0, ax / HW) ** 2 * sstep(NT - 0.12, NT - 0.03, z) * sstep(COWL + 0.02, COWL + 0.2, y) * (1 - sstep(BELT + 0.02, BELT + 0.1, z))   # the bonnet and the wings
-        n = noise.noise_vector(Vector((x, y, z)) * 1.9) * 0.0024                                                                         # a hand's unevenness
+        if SILL < z < BELT: x += sg * 0.018 * BEND * math.sin(math.pi * (z - SILL) / (BELT - SILL)) * sstep(0.72 * HW, 0.93 * HW, ax)   # the flanks barrelled
+        x *= 1 - 0.065 * BEND * max(sstep(FRONT - 0.3, FRONT, y), g('bend_tail', 1.0) * sstep(REAR + 0.3, REAR, y))                                          # the nose and the tail rounded in plan
+        z2 = z + 0.034 * BEND * (1 - min(1.0, ax / ROOF_HW) ** 2) * sstep(ROOF - 0.11, ROOF - 0.02, z)                                   # the roof crowned
+        z2 -= 0.025 * BEND * min(1.0, ax / HW) ** 2 * sstep(NT - 0.12, NT - 0.03, z) * sstep(COWL + 0.02, COWL + 0.2, y) * (1 - sstep(BELT + 0.02, BELT + 0.1, z))   # the bonnet and the wings
+        n = noise.noise_vector(Vector((x, y, z)) * 1.9) * 0.0028                                                                         # a hand's unevenness
         return Vector((x + n.x, y + n.y, z2 + n.z))
     bend([body] + doors, field)
     bpy.context.view_layer.update()
@@ -984,6 +985,7 @@ def weather(bodies, wheels, sill, log=print, grid=0.28, late=()):
     log('weathered: AO + dust in the vertex colours')
 
 
+STAINS = False      # (the chips, scratches, rust and thrown mud of the first kit — a car's `stains=True`, or carkit.STAINS)
 def paint_texture(objs, paint_mat, sill, path, size=2048, log=print):
     """THE PAINTED TEXTURE (2026-11-10, the user: "paint our off-roader" — what Over the Hill's cars have and flat colours
     don't): one image over the PAINT's panels — the paint itself pale and near-neutral, a little uneven (the game's
@@ -1062,6 +1064,24 @@ def paint_texture(objs, paint_mat, sill, path, size=2048, log=print):
     # mud thrown up the flanks: thick at the sills, speckled higher, gone by ~half a metre
     mud = ramp(add(ramp(xyz.outputs['Z'], sill + 0.42, sill - 0.1), mul(add(noise(9.0, 8.0), -0.5), 1.5)), 0.6, 0.78)
     col = mix(mul(mud, 0.92), col, mix(noise(40.0, 2.0), srgb(104, 84, 56), srgb(132, 110, 78)))
+    if not STAINS:
+        # THE SOFT CARS' PAINT (2026-12-18 — the user: "softness is one issue, the other is the colour and texture that
+        # we need to match": Over the Hill's paint — flat matte colour, a brush's soft unevenness, a little
+        # light on the rounded edges and shade in the creases; no speckle of chips, no long scratches, no rust). Pale and near-neutral as before: the game's paint takes its colour's brightness from it.
+        tone = N.new('ShaderNodeMapRange'); tone.inputs['To Min'].default_value = srgb(224, 224, 224)[0]; tone.inputs['To Max'].default_value = srgb(244, 244, 244)[0]
+        L.new(noise(1.3, 2.0), tone.inputs['Value'])
+        c = N.new('ShaderNodeCombineColor')
+        for k in range(3): L.new(tone.outputs[0], c.inputs[k])
+        col = c.outputs[0]
+        col = mix(mul(ramp(noise(5.0, 3.0), 0.44, 0.64), 0.22), col, srgb(214, 215, 218))                # the brush's mottle
+        col = mix(mul(ramp(geo.outputs['Pointiness'], 0.47, 0.42), 0.3), col, srgb(186, 186, 192))        # shade in the creases
+        col = mix(mul(ramp(geo.outputs['Pointiness'], 0.54, 0.62), 0.6), col, srgb(255, 255, 255))        # light on the edges
+        # … and USED, NOT A TOY (the user that day: "don't make it look cartoonish"): a few faint scuffs along its
+        # length, the odd small chip on an edge, the road's mud thrown up the sills and thinning out a hand up
+        col = mix(mul(ramp(noise(9.0, 4.0, (5.0, 0.35, 5.0)), 0.68, 0.72), 0.2), col, srgb(190, 190, 192))
+        col = mix(mul(mul(ramp(geo.outputs['Pointiness'], 0.57, 0.66), ramp(noise(26.0, 3.0), 0.56, 0.64)), 0.45), col, srgb(140, 140, 144))
+        dust = ramp(add(ramp(xyz.outputs['Z'], sill + 0.3, sill - 0.1), mul(add(noise(9.0, 8.0), -0.5), 1.3)), 0.62, 0.82)
+        col = mix(mul(dust, 0.75), col, mix(noise(40.0, 2.0), srgb(108, 88, 60), srgb(136, 114, 82)))
     em = N.new('ShaderNodeEmission'); L.new(col, em.inputs['Color'])
     L.new(em.outputs[0], out.inputs['Surface'])
     for m in bpy.data.materials:                                                                     # (every material: where the bake writes)

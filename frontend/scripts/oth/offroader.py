@@ -123,7 +123,7 @@ def lathe(bm, prof, S, m, away=None, toward=None):
 import carkit
 chamfer = carkit.chamfer            # (THE SOFT CARS, 2026-12-18: the windows' corners arcs — the kit's)
 def finish(bm, name, bev=0.0, seg=2, sharp=50, recalc=True):
-    bev *= 1.6; seg += 1            # (… and every edge rounder, in more steps)
+    bev *= 1.8; seg += 1            # (… and every edge rounder, in more steps)
     if recalc: bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
     for m in MATS: me.materials.append(m)
@@ -660,9 +660,9 @@ from mathutils import noise as _noise
 _S0, _B0, _RF = SILL * K + LIFT, BELT * K + LIFT, ROOF * K + LIFT
 def field(p):
     x, y, z = p; sg = 1.0 if x >= 0 else -1.0; ax = abs(x); HWk = HW * K
-    if _S0 < z < _B0: x += sg * 0.012 * math.sin(math.pi * (z - _S0) / (_B0 - _S0)) * carkit.sstep(0.72 * HWk, 0.93 * HWk, ax)
-    x *= 1 - 0.05 * max(carkit.sstep(FRONT - 0.24, FRONT, y), carkit.sstep(REAR + 0.24, REAR, y))
-    z2 = z + 0.026 * (1 - min(1.0, ax / (ROOF_HW * K)) ** 2) * carkit.sstep(_RF - 0.11, _RF - 0.02, z)
+    if _S0 < z < _B0: x += sg * 0.018 * math.sin(math.pi * (z - _S0) / (_B0 - _S0)) * carkit.sstep(0.72 * HWk, 0.93 * HWk, ax)
+    x *= 1 - 0.06 * max(carkit.sstep(FRONT - 0.3, FRONT, y), carkit.sstep(REAR + 0.3, REAR, y))
+    z2 = z + 0.034 * (1 - min(1.0, ax / (ROOF_HW * K)) ** 2) * carkit.sstep(_RF - 0.11, _RF - 0.02, z)
     n = _noise.noise_vector(Vector((x, y, z)) * 1.9) * 0.0024
     return Vector((x + n.x, y + n.y, z2 + n.z))
 carkit.bend([body] + doors, field)

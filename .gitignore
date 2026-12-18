@@ -35,3 +35,6 @@ docs/ref
 
 # the CrazyGames upload is committed (release/crazygames/) — but not its combined zip: over GitHub's 100 MB
 release/**/beyond-the-ridge-crazygames.zip
+
+# the cars' review pictures (soft_preview.py renders — made again any time)
+frontend/softcars/review
