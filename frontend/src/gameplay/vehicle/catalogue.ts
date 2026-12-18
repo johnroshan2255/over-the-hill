@@ -154,7 +154,7 @@ import { SPECS } from './specs'
 import tideUrl from '../../assets/models/vehicles/tide.glb?url'
 import tideSmallUrl from '../../assets/models/vehicles/tide.m.glb?url'
 /** the Tide's PC file's size (scripts/oth/tide.py logs it) — the download's progress */
-const TIDE_BYTES = 2505444
+const TIDE_BYTES = 2509304
 import CARS from './cars.json'
 import WRECKER from './wrecker.json'
 import g500Url from '../../assets/models/vehicles/mercedes_g500_4x4.lod0.glb?url'

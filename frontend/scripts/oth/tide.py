@@ -252,6 +252,15 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH']:
 for g_ in gauges: g_['r'] = round(g_['r'] * S, 4)
 TYRE_R *= S
 
+# ------------------------------------------------------------------------------------------------ THE ROUNDED SHELL
+# (2026-12-19 — the user: "the side and boxy parts soft, like border-radius"; their example dune-38.glb): the file's
+# outer skin of butted slabs replaced by rounded solid blocks drawn to its measures — scripts/oth/tide_shell.py. SHELL=0:
+# the file's own skin.
+if kw.get('SHELL', '0') == '1':                            # (off: the user dropped the rounded shell, 2026-12-19)
+    sys.path.insert(0, HERE)
+    import tide_shell
+    tide_shell.build(S, DY0 * S, DY1 * S, DZ0 * S, DZ1 * S, BELT * S, DYT * S, log=lambda *a: print('TIDE', *a))
+
 # ------------------------------------------------------------------------------------------------ ROUNDED
 # (2026-12-19 — the user: "make this car a bit rounded, now all sides are boxy"): the shell's hard edges — the body's
 # and the doors' (never the cabin, the wheels, the glass) — bevelled ROUND=<m> (8 cm; 0 none) in 3 steps — the long edges where two
@@ -317,6 +326,42 @@ if kw.get('SOFT') == '1':
         bpy.ops.object.modifier_apply(modifier='soft')
     bpy.data.objects.remove(SRC)
     print('TIDE soft normals on', len(soft), 'parts')
+
+# ------------------------------------------------------------------------------------------------ THE LAMPS' LENSES
+# (2026-12-19 — the user: "fix the headlight and brake: exactly at its position and exactly its shape, the light as
+# the original"): the game draws a car's light ON ITS OWN LENS FACES, found by name (loadModels `lensKind`) — the file
+# names none, so it had no lamps (its beams from the nose's corners, no glow). Its lenses, measured off its faces: the
+# HEAD LAMPS the round cream glass (r ≈ 0.092, in a chrome bezel) at x ±0.626, 1.077 up, on the grille's face; the BRAKE LIGHTS the round
+# red lenses (r ≈ 0.055) at x ±0.81, 1.262 up, on the back (the lower red and pale squares are the tail and reversing
+# lamps). Those faces — by place, facing out, the lens's own colour — split off as `head_lamp_L|R`, `brake_light_L|R`.
+img_ = next(n.image for n in body.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE'); IW, IH = img_.size; IPX = img_.pixels[:]
+def texel_(uv):
+    x = int((uv[0] % 1.0) * (IW - 1)); y = int((uv[1] % 1.0) * (IH - 1)); i = (y * IW + x) * 4
+    return Vector((IPX[i], IPX[i + 1], IPX[i + 2]))
+# (the head lamp's glass the domed cream disc and its rounded rim — r < 0.095; the duller ring round it is its chrome bezel)
+LENS = [('head_lamp', 1, 1.077, 0.626, 0.095, Vector((1.0, 0.96, 0.84)), 0.6), ('brake_light', -1, 1.262, 0.81, 0.065, Vector((0.72, 0.18, 0.23)), 0.7)]
+lb = bmesh.new(); lb.from_mesh(body.data); lb.faces.ensure_lookup_table(); uvl_ = lb.loops.layers.uv.active
+taken = {}
+for name, fwd, zc, xc, rad, ref, ny in LENS:
+    for sx, side in ((-1, 'L'), (1, 'R')):
+        sel = []
+        for f in lb.faces:
+            c = f.calc_center_median()
+            if f.normal.y * fwd < ny or c.y * fwd < 1.9: continue
+            if math.hypot(c.x - sx * xc, c.z - zc) > rad: continue
+            col = sum((texel_(l[uvl_].uv) for l in f.loops), Vector()) / len(f.loops)
+            if (col - ref).length < 0.18: sel.append(f.index)
+        assert len(sel) >= 6, (name, side, len(sel))
+        taken[f'{name}_{side}'] = sel
+lb.free()
+for nm, sel in taken.items():
+    me = body.data.copy(); o = bpy.data.objects.new(nm, me); bpy.context.scene.collection.objects.link(o); o.matrix_world = body.matrix_world
+    b2 = bmesh.new(); b2.from_mesh(me); b2.faces.ensure_lookup_table(); keep = set(sel)
+    bmesh.ops.delete(b2, geom=[f for f in b2.faces if f.index not in keep], context='FACES'); b2.to_mesh(me); b2.free()
+    vs = [v.co for v in me.vertices]
+    print('TIDE lens', nm, len(me.polygons), 'faces', [round(min(v[i] for v in vs), 3) for i in range(3)], [round(max(v[i] for v in vs), 3) for i in range(3)])
+b3 = bmesh.new(); b3.from_mesh(body.data); b3.faces.ensure_lookup_table(); gone_ = {i for s in taken.values() for i in s}
+bmesh.ops.delete(b3, geom=[f for f in b3.faces if f.index in gone_], context='FACES'); b3.to_mesh(body.data); b3.free()
 
 # ------------------------------------------------------------------------------------------------ the numbers, the files
 allp = [body, glass] + [parts[n] for n in names if n in bpy.data.objects] + movers + wheels
