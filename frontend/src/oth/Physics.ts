@@ -27,6 +27,7 @@ const TILE_REACH = 2 // tiles each side of the car's tile (5 × 5 of 128 m = 640
 /** The outland's tiles: their side (m: the box's tile's, and on its grid) and their cells a side. */
 const FAR_TILE = 256, FAR_CELLS = 64
 const ROCK_REACH = 160
+const POCKET_REACH = 40
 const TRUNK_REACH = 70
 const PROP_REACH = 70
 /** a thing goes only this much past its reach (hysteresis) */
@@ -342,7 +343,9 @@ export class OthPhysics {
     }
     if (this.rockGrid) { const all = this.rockSet.all; this.around(this.rockGrid, x, z, r, (i) => { const k = all[i]; if (Math.abs(k.x - x) < r && Math.abs(k.z - z) < r) rocks.push(k.x, k.z) }) }
   }
-  private rockReach(i: number): number { return ROCK_REACH + this.rockSet.all[i].s * 0.5 }
+  // (a GRASS POCKET'S STONE — Rocks.pockets, 2026-12-18, the user: "only load the collider when it's needed": a
+  //  half-metre stone is built 40 m out, not 160 — URGENT still builds it at once within 30 m)
+  private rockReach(i: number): number { const r = this.rockSet.all[i]; return (r.pocket !== undefined ? POCKET_REACH : ROCK_REACH) + r.s * 0.5 }
   /** a prop's box in plan: its half diagonal (m) */
   private propExt(i: number): number { const b = this.props[i]; return Math.hypot(b.hx, b.hz) }
 

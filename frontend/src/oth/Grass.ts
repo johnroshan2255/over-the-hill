@@ -1260,6 +1260,9 @@ void main() {
   // (… only at the stone's very edge now — 2026-12-18, the user: "wherever we have rocks put bigger grass clumps near it":
   //  a few metres out the TUSSOCKS, fieldTall below)
   approach = min(approach, 1.0 - inFp * smoothstep(0.3, 0.75, textureLod(uRocks, inUv, 1.0).r));
+  // (… and a SHORT SKIRT at a stone's foot, ~1 m out — 2026-12-18, the grass pockets' half-metre stones (Rocks.pockets)
+  //  stood lost in the tussocks: the stone shows, the tall clumps a metre or more off it)
+  approach = min(approach, 1.0 - inFp * 0.7 * smoothstep(0.04, 0.3, textureLod(uRocks, inUv, 0.6).r));
   // (THE TUSSOCKS ROUND A BOULDER: within ~6 m of its footprint (a wider mip of it), in clumps ~2.5 m across from the
   //  noise — half as tall again to two and a half times, thickest nearest the stone; nothing a frame: the field's bake)
   float nearRock = inFp * smoothstep(0.004, 0.05, textureLod(uRocks, inUv, 2.2).r);

@@ -6846,6 +6846,9 @@ async function boot() {
     stats: () => ({ fps: 1000 / frameMs, cpuMs, draws: renderer.info.render.calls, tris: renderer.info.render.triangles, patches: world.terrain.patches, blades: world.grass.blades, rocks: world.rocks.count, trees: world.trees.drawn.slice(), bushes: world.bushes.drawn.slice(), culled: { terrainPatches: world.terrain.occluded, treeTiles: world.trees.occluded, rocks: { ...world.rocks.culled }, horizonBuilds: world.horizon.builds }, pos: camera.position.toArray().map((v) => +v.toFixed(1)), ground: +map.height(camera.position.x, camera.position.z).toFixed(1) }),
     height: (x: number, z: number) => map.height(x, z),
     rockNear: (x: number, z: number, r: number) => world.rocks.biggestNear(x, z, r),
+    // (the grass pockets' stones — Rocks.pockets: where, how big, their top over the ground)
+    pocketStat: () => world.rocks.pocketStat,
+    pocketStones: () => world.rocks.all.filter((r) => r.pocket !== undefined).map((r) => ({ x: r.x, z: r.z, s: r.s, v: r.v, y: r.y, sy: r.sy, ask: r.pocket, top: r.y + r.sy * Math.max(...Array.from(world.rocks.shapes[r.v]).filter((_, k) => k % 3 === 1)) - map.height(r.x, r.z) })),
     treeNear: (x: number, z: number, r: number, species: number, minH: number) => world.trees.nearest(x, z, r, species, minH),
     /** The densest broadleaf grove within r of (x, z) (≥ n trees of species ≥ 3 within 25 m of its centre). */
     grove: (x: number, z: number, r: number, n: number) => {

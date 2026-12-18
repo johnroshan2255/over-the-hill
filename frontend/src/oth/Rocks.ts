@@ -46,7 +46,10 @@ export interface Inst { x: number; y: number; z: number; s: number; sy: number; 
   /** (the outland's crags and ledges: drawn on their own pass, farther — and ground to the wheels) */
   crag?: boolean
   /** a stone of THE NARROWS (place): kept by settleVerge unless a trunk stands deep inside it — the trees behind it */
-  nar?: boolean }
+  nar?: boolean
+  /** a stone in a GRASS POCKET in the rock (pockets): its height over the ground asked, m — its `sy` set from its
+   *  shape's top once the shapes are made (the constructor) */
+  pocket?: number }
 
 export class Rocks {
   readonly group = new GFX.Group()
@@ -99,6 +102,14 @@ export class Rocks {
         this.farMeshes.push(far)
         this.group.add(far)
       }
+    }
+    // (the grass pockets' stones: as tall as asked over the ground — their shape's own top, × sy)
+    for (const r of all) if (r.pocket !== undefined) {
+      const P = this.shapes[r.v]
+      let top = 0.05
+      for (let k = 1; k < P.length; k += 3) top = Math.max(top, P[k])
+      // (`pocket`: its top over its own y — its height over the ground's middle plus how deep that is under it)
+      r.sy = r.pocket / top
     }
     // (the rocks' stamps go on in `stampFootprint`, a slice a frame — World.build)
     const g = map.inner, fp = new Uint8Array(g.n * g.n)
@@ -200,7 +211,9 @@ export class Rocks {
   /** A rock's footprint (the grass keeps out of it; the trees and bushes are placed off it): a soft disc, its size. */
   private stampRock(fp: Uint8Array, r: Inst): void {
     const g = this.map.inner
-    const rad = r.s * 0.5, i0 = Math.max(0, Math.floor((r.x - rad - g.origin) / g.step)), i1 = Math.min(g.n - 1, Math.ceil((r.x + rad - g.origin) / g.step))
+    // (a grass pocket's stone, ~1.4 m, falls between the 2 m grid's nodes: stamped 1.1 m out at the least, so the grass
+    //  knows it's there — its short skirt and its tussocks, Grass.ts)
+    const rad = r.pocket !== undefined ? Math.max(1.1, r.s * 0.5) : r.s * 0.5, i0 = Math.max(0, Math.floor((r.x - rad - g.origin) / g.step)), i1 = Math.min(g.n - 1, Math.ceil((r.x + rad - g.origin) / g.step))
     const j0 = Math.max(0, Math.floor((r.z - rad - g.origin) / g.step)), j1 = Math.min(g.n - 1, Math.ceil((r.z + rad - g.origin) / g.step))
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const d = Math.hypot(g.origin + i * g.step - r.x, g.origin + j * g.step - r.z) / rad
@@ -348,6 +361,62 @@ export class Rocks {
   }
 
   /** Deterministic placement from the map's height + mask. */
+  /** The grass pockets' scan at load: its ms, the pockets found, the stones (the test hook — main.ts pocketStones). */
+  pocketStat = { ms: 0, pockets: 0, stones: 0 }
+  /** The grass pockets' stones (place, above). */
+  private pockets(dry: (x: number, z: number) => boolean): Inst[] {
+    const t0 = performance.now(), map = this.map, half = map.half - 60, mk: [number, number, number, number] = [0, 0, 0, 0], out: Inst[] = []
+    const rock = (x: number, z: number) => map.placeMask(x, z, mk)[0]
+    // (≥ need of the 8 points r out on the rock — given up at the first miss too many: the scan's cost at load)
+    const CS = [1, 0.7071, 0, -0.7071, -1, -0.7071, 0, 0.7071], SN = [0, 0.7071, 1, 0.7071, 0, -0.7071, -1, -0.7071]
+    const ringOk = (x: number, z: number, r: number, need: number) => { let miss = 0; for (let k = 0; k < 8; k++) if (rock(x + CS[k] * r, z + SN[k] * r) <= 0.55 && ++miss > 8 - need) return false; return true }
+    const ring = (x: number, z: number, r: number) => { let n = 0; for (let k = 0; k < 8; k++) if (rock(x + CS[k] * r, z + SN[k] * r) > 0.55) n++; return n }
+    const pocketAt = (x: number, z: number) => rock(x, z) < 0.35 && ringOk(x, z, 16, 5) && ringOk(x, z, 8, 5)
+    // (the pocket's middle: the grassiest of a 3 × 3 at 4 m round where it was found)
+    const middle = (x: number, z: number): [number, number] => { let bx = x, bz = z, br = rock(x, z); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const r = rock(x + i * 4, z + j * 4); if (r < br) { br = r; bx = x + i * 4; bz = z + j * 4 } } return [bx, bz] }
+    const stones = (x: number, z: number, seed: number) => {
+      let h = seed
+      const rnd = () => ((h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
+      const n = rnd() < 0.55 ? 1 : 2
+      // (never two of one shape in a pocket — the user: "don't make them all the same shape"; each its own
+      //  proportions across and its own height as well)
+      const v0 = Math.floor(rnd() * VARIANTS)
+      for (let i = 0; i < n; i++) {
+        const a = rnd() * Math.PI * 2, d = i === 0 ? rnd() * 2.5 : 2.5 + rnd() * 2.5
+        const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d
+        if (!dry(px, pz) || rock(px, pz) > 0.5) continue
+        const size = 1.0 + 0.7 * rnd(), hgt = 0.45 + 0.4 * rnd(), r = size * 0.5
+        const hc = map.height(px, pz), lo = Math.min(map.height(px - r, pz), map.height(px + r, pz), map.height(px, pz - r), map.height(px, pz + r), hc)
+        // (not on the steepest of a pocket's sides: a stone there is half buried uphill or hangs downhill)
+        if ((hc - lo) / r > 0.6) continue
+        // (bedded between its low side and its middle: its downhill foot in the ground, its top `hgt` over the middle)
+        const y = (hc + lo) * 0.5 - 0.06
+        out.push({ x: px, y, z: pz, s: size, sy: size, rot: rnd() * Math.PI * 2, tilt: (rnd() - 0.5) * 0.2, v: (v0 + i * (1 + Math.floor(rnd() * (VARIANTS - 1)))) % VARIANTS, ax: 0.8 + 0.4 * rnd(), az: 0.75 + 0.4 * rnd(), pocket: hgt + (hc - y) - 0.06 })
+      }
+    }
+    // (the user's own pocket, 2026-12-18: their car's spot by Fork Lookout — always given its stones)
+    const MINE: [number, number] = [-1269.8, -402.3]
+    let mine: [number, number] | null = null
+    for (let i = -7; i <= 7; i++) for (let j = -7; j <= 7; j++) {
+      const x = MINE[0] + i * 4, z = MINE[1] + j * 4
+      if (rock(x, z) < 0.35 && ring(x, z, 8) >= 5 && (!mine || Math.hypot(x - MINE[0], z - MINE[1]) < Math.hypot(mine[0] - MINE[0], mine[1] - MINE[1]))) mine = [x, z]
+    }
+    if (mine) stones(...middle(...mine), cellSeed(Math.round(mine[0]), Math.round(mine[1]), 61))
+    const C = 14
+    for (let gz = -half; gz < half; gz += C) for (let gx = -half; gx < half; gx += C) {
+      const i = Math.round(gx / C), j = Math.round(gz / C), hh = cellSeed(i, j, 59)
+      if ((hh & 1023) > 340) continue   // (one in three — before any read of the ground: the scan's cost a third)
+      const x = gx + C * 0.5, z = gz + C * 0.5
+      if (mine && Math.hypot(x - mine[0], z - mine[1]) < 30) continue
+      if (!pocketAt(x, z)) continue
+      this.pocketStat.pockets++
+      stones(...middle(x, z), hh)
+    }
+    this.pocketStat.ms = performance.now() - t0
+    this.pocketStat.stones = out.length
+    return out
+  }
+
   private place(): Inst[] {
     const out: Inst[] = []
     const map = this.map, half = map.half - 40
@@ -860,6 +929,15 @@ export class Rocks {
       }
     }
     this.verge = out.splice(v0)
+    // STONES IN THE GRASS POCKETS (2026-12-18 — the user, on a rocky hillside by Fork Lookout: "places like this, a
+    //  small basin and grass, put 1 or 2 rocks, small — max height half of our car; not in all the basin places, just
+    //  randomly; near the rock the grass twice the size; and one at my location"): a pocket is grass (the mask's rock
+    //  < 0.35) with rock all round it — ≥ 6 of 8 points 8 m out and ≥ 6 of 8 at 16 m on the rock (> 0.55); scanned on a
+    //  20 m grid, the pocket's middle found 4 m by 4 m; about one in three given 1–2 stones of 0.45–0.85 m (a car is
+    //  ~1.8 m), 1.0–1.7 m across, a few metres apart near its middle. The grass round them is the boulders' TUSSOCKS
+    //  (Grass.ts: ~6 m round a footprint, 1.35–2.5× as tall in clumps). Their own hash, after every other draw: no other
+    //  stone moves. `?pockets=0`: none, the A/B.
+    if (gameParams().get('pockets') !== '0') out.push(...this.pockets(dry))
     // (… and none in a NARROW WAY — paths.ts: a stone or a crag standing in one is taken off, after every draw)
     if (map.meta.paths?.lines.length) { const clear = (r: Inst) => map.pathEdge(r.x, r.z) > r.s * 0.55 + (r.crag ? 1.5 : 0.4); this.verge = this.verge.filter(clear); let w = 0; for (const r of out) if (clear(r)) out[w++] = r; out.length = w }
     // (the outland's roads run a little way into the box, to its own tracks — scripts/oth/wilds.py: a stone of the
