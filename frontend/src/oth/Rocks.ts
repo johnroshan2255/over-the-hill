@@ -25,6 +25,10 @@ import { roadPlaces } from './narrows'
 const VARIANTS = 12 // (2026-11-04: was 6 — the user: "the small rocks are all the same shape")
 /** + the ROUNDED shapes (after the 6 blocks): the scenery's boulder walls (meta.scenery). */
 const ROUND = 2
+/** + the grass pockets' ROUGH stones (Rocks.pockets — 2026-12-18, the user: "why does it look a perfect shape, no rock
+ *  looks like that"): broken, faceted, lumpy — after the round ones */
+const ROUGH = 6
+const ROUGH0 = VARIANTS + ROUND
 const CELL = 128
 /** The crags' cells (m): bigger than the stones' — they're drawn ~2.5 km out. */
 const CRAG_CELL = 256
@@ -83,8 +87,8 @@ export class Rocks {
     })
     const mat = mk(false)
     const all = (this.all = this.place())
-    for (let v = 0; v < VARIANTS + ROUND; v++) {
-      const geo = v < VARIANTS ? boulder(0x51ed + v * 977, v % 6) : roundBoulder(0x7a3 + v * 131)
+    for (let v = 0; v < ROUGH0 + ROUGH; v++) {
+      const geo = v < VARIANTS ? boulder(0x51ed + v * 977, v % 6) : v < ROUGH0 ? roundBoulder(0x7a3 + v * 131) : roughStone(0x3c1 + v * 613)
       // (the physics' hull)
       this.shapes.push(geo.attributes.position.array as Float32Array)
       const n = all.filter((r) => r.v === v && !r.crag).length + this.verge.filter((r) => r.v === v).length // (+ the verges', settled later)
@@ -94,7 +98,7 @@ export class Rocks {
       mesh.instanceMatrix.setUsage(GFX.DynamicDrawUsage)
       this.meshes.push(mesh)
       this.group.add(mesh)
-      if (v >= VARIANTS) {
+      if (v >= VARIANTS && v < ROUGH0) {
         const far = new GFX.InstancedMesh(roundBoulder(0x7a3 + v * 131, 1), mat, Math.max(1, n))
         far.count = 0
         far.frustumCulled = false
@@ -211,9 +215,14 @@ export class Rocks {
   /** A rock's footprint (the grass keeps out of it; the trees and bushes are placed off it): a soft disc, its size. */
   private stampRock(fp: Uint8Array, r: Inst): void {
     const g = this.map.inner
-    // (a grass pocket's stone, ~1.4 m, falls between the 2 m grid's nodes: stamped 1.1 m out at the least, so the grass
-    //  knows it's there — its short skirt and its tussocks, Grass.ts)
-    const rad = r.pocket !== undefined ? Math.max(1.1, r.s * 0.5) : r.s * 0.5, i0 = Math.max(0, Math.floor((r.x - rad - g.origin) / g.step)), i1 = Math.min(g.n - 1, Math.ceil((r.x + rad - g.origin) / g.step))
+    // (a grass pocket's stone stands on a node (pockets): that node alone, 0.5 — the grass none under the stone, its
+    //  tussocks round it (Grass.ts reads the mips), its tall blades right up to it)
+    if (r.pocket !== undefined) {
+      const i = Math.round((r.x - g.origin) / g.step), j = Math.round((r.z - g.origin) / g.step)
+      if (i >= 0 && j >= 0 && i < g.n && j < g.n && fp[j * g.n + i] < 128) fp[j * g.n + i] = 128
+      return
+    }
+    const rad = r.s * 0.5, i0 = Math.max(0, Math.floor((r.x - rad - g.origin) / g.step)), i1 = Math.min(g.n - 1, Math.ceil((r.x + rad - g.origin) / g.step))
     const j0 = Math.max(0, Math.floor((r.z - rad - g.origin) / g.step)), j1 = Math.min(g.n - 1, Math.ceil((r.z + rad - g.origin) / g.step))
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const d = Math.hypot(g.origin + i * g.step - r.x, g.origin + j * g.step - r.z) / rad
@@ -380,10 +389,14 @@ export class Rocks {
       const n = rnd() < 0.55 ? 1 : 2
       // (never two of one shape in a pocket — the user: "don't make them all the same shape"; each its own
       //  proportions across and its own height as well)
-      const v0 = Math.floor(rnd() * VARIANTS)
+      const v0 = Math.floor(rnd() * ROUGH)
       for (let i = 0; i < n; i++) {
         const a = rnd() * Math.PI * 2, d = i === 0 ? rnd() * 2.5 : 2.5 + rnd() * 2.5
-        const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d
+        // (on a node of the box's 2 m grid: its footprint stamp (stampRock) then sits on the stone itself — off the
+        //  nodes, the stamp that made the grass know of it cleared a bare ring ~2 m round it — the user: "where is the
+        //  grass? it has no grass")
+        const G = map.inner, px = G.origin + Math.round((x + Math.cos(a) * d - G.origin) / G.step) * G.step, pz = G.origin + Math.round((z + Math.sin(a) * d - G.origin) / G.step) * G.step
+        if (out.some((o) => Math.hypot(o.x - px, o.z - pz) < 1.5)) continue
         if (!dry(px, pz) || rock(px, pz) > 0.5) continue
         const size = 1.0 + 0.7 * rnd(), hgt = 0.45 + 0.4 * rnd(), r = size * 0.5
         const hc = map.height(px, pz), lo = Math.min(map.height(px - r, pz), map.height(px + r, pz), map.height(px, pz - r), map.height(px, pz + r), hc)
@@ -391,7 +404,7 @@ export class Rocks {
         if ((hc - lo) / r > 0.6) continue
         // (bedded between its low side and its middle: its downhill foot in the ground, its top `hgt` over the middle)
         const y = (hc + lo) * 0.5 - 0.06
-        out.push({ x: px, y, z: pz, s: size, sy: size, rot: rnd() * Math.PI * 2, tilt: (rnd() - 0.5) * 0.2, v: (v0 + i * (1 + Math.floor(rnd() * (VARIANTS - 1)))) % VARIANTS, ax: 0.8 + 0.4 * rnd(), az: 0.75 + 0.4 * rnd(), pocket: hgt + (hc - y) - 0.06 })
+        out.push({ x: px, y, z: pz, s: size, sy: size, rot: rnd() * Math.PI * 2, tilt: (rnd() - 0.5) * 0.2, v: ROUGH0 + (v0 + i * (1 + Math.floor(rnd() * (ROUGH - 1)))) % ROUGH, ax: 0.8 + 0.4 * rnd(), az: 0.75 + 0.4 * rnd(), pocket: hgt + (hc - y) - 0.06 })
       }
     }
     // (the user's own pocket, 2026-12-18: their car's spot by Fork Lookout — always given its stones)
@@ -1032,7 +1045,7 @@ export class Rocks {
         if (d2 > R * R) continue
         if (r.sy * r.sy < minRatio * minRatio * away2) { this.culled.small++; continue }
         // (a rounded boulder past rockNear: its coarse shape — the fog softens it there)
-        const mesh = r.v >= VARIANTS && d2 > near2 ? this.farMeshes[r.v - VARIANTS] : this.meshes[r.v]
+        const mesh = r.v >= VARIANTS && r.v < ROUGH0 && d2 > near2 ? this.farMeshes[r.v - VARIANTS] : this.meshes[r.v]
         this.q.setFromEuler(this.e.set(r.tilt, r.rot, r.tilt * 0.6))
         this.m.compose(this.p.set(r.x, r.y, r.z), this.q, this.sc.set(r.s * (r.ax ?? 1), r.sy, r.s * (r.az ?? 0.9)))
         mesh.setMatrixAt(mesh.count++, this.m)
@@ -1071,6 +1084,34 @@ export class Rocks {
     this.count = 0
     for (const m of [...this.meshes, ...this.cragMeshes, ...this.farMeshes]) { m.instanceMatrix.needsUpdate = true; this.count += m.count }
   }
+}
+
+/**
+ * A ROUGH stone (unit size: x ±0.5) — the grass pockets' (2026-12-18): the hull of a lumpy cloud of points (a stone's
+ * broken faces, no two alike), a few corners chipped off flat, its foot flattened into the ground; creased at 28° so the
+ * facets read as fractures, not a pebble's smooth skin.
+ */
+function roughStone(seed: number): GFX.BufferGeometry {
+  let s = seed >>> 0
+  const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
+  const ey = 0.3 + 0.16 * rnd(), ez = 0.34 + 0.14 * rnd(), lean = (rnd() - 0.5) * 0.3
+  const cuts = Array.from({ length: 3 + Math.floor(rnd() * 3) }, () => {
+    const a = rnd() * Math.PI * 2, b = 0.25 + rnd() * 1.1
+    return { n: new GFX.Vector3(Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)), c: 0.3 + 0.12 * rnd() }
+  })
+  const pts: GFX.Vector3[] = []
+  const n = 26 + Math.floor(rnd() * 14)
+  for (let i = 0; i < n; i++) {
+    const u = rnd() * Math.PI * 2, w = 2 * rnd() - 1, q = Math.sqrt(1 - w * w), k = 0.72 + 0.3 * rnd()
+    const p = new GFX.Vector3(0.5 * q * Math.cos(u) * k, ey * w * k, ez * q * Math.sin(u) * k)
+    if (p.y > 0) p.x += lean * p.y                                  // (leaning over)
+    for (const c of cuts) { const d = p.dot(c.n) - c.c; if (d > 0) p.addScaledVector(c.n, -d) }   // (a corner broken off)
+    p.y = Math.max(p.y, -ey * 0.45)                                 // (the foot flat, in the ground)
+    pts.push(new GFX.Vector3(p.x, p.y + ey * 0.2, p.z))
+  }
+  const g = toCreasedNormals(new ConvexGeometry(pts), Math.PI * 0.155)
+  g.deleteAttribute('uv')
+  return g
 }
 
 /**

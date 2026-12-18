@@ -1234,7 +1234,10 @@ void main() {
   grow *= 1.0 - inFp * smoothstep(-0.02, 0.06, under);
   vec2 inUv = ((root - uInGrid.z) / uInGrid.y + 0.5) / uInGrid.x;
   float growBase = grow;
-  grow *= 1.0 - inFp * smoothstep(0.0, 0.3, textureLod(uRocks, inUv, 0.0).r); // (none at a boulder's foot)
+  // (none at a boulder's foot — from 0.15 of its stamp, not its faintest trace: a grass pocket's stone (Rocks.pockets),
+  //  one node of the 2 m grid, had a bare ring ~1.5 m round it, read bilinear — 2026-12-18, the user: "where is the
+  //  grass?"; a boulder's own stamp rises 0 → 1 over its last 30 %: its edge moves in ~5 %)
+  grow *= 1.0 - inFp * smoothstep(0.15, 0.35, textureLod(uRocks, inUv, 0.0).r);
   // GRASS BETWEEN THE STONES (2026-11-08, the user: "in between the rocks some random 1 or 2 grass — a more natural
   // feel"): on a place's paving (Landmarks keeps the field off it) a tuft comes up here and there — in about one in 5
   // patches of 0.6 m (more toward the paving's edge), only where the root is in a JOINT (the paving's texture, square
@@ -1260,9 +1263,6 @@ void main() {
   // (… only at the stone's very edge now — 2026-12-18, the user: "wherever we have rocks put bigger grass clumps near it":
   //  a few metres out the TUSSOCKS, fieldTall below)
   approach = min(approach, 1.0 - inFp * smoothstep(0.3, 0.75, textureLod(uRocks, inUv, 1.0).r));
-  // (… and a SHORT SKIRT at a stone's foot, ~1 m out — 2026-12-18, the grass pockets' half-metre stones (Rocks.pockets)
-  //  stood lost in the tussocks: the stone shows, the tall clumps a metre or more off it)
-  approach = min(approach, 1.0 - inFp * 0.7 * smoothstep(0.04, 0.3, textureLod(uRocks, inUv, 0.6).r));
   // (THE TUSSOCKS ROUND A BOULDER: within ~6 m of its footprint (a wider mip of it), in clumps ~2.5 m across from the
   //  noise — half as tall again to two and a half times, thickest nearest the stone; nothing a frame: the field's bake)
   float nearRock = inFp * smoothstep(0.004, 0.05, textureLod(uRocks, inUv, 2.2).r);
