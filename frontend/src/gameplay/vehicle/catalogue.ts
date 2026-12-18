@@ -155,6 +155,10 @@ import tideUrl from '../../assets/models/vehicles/tide.glb?url'
 import tideSmallUrl from '../../assets/models/vehicles/tide.m.glb?url'
 /** the Tide's PC file's size (scripts/oth/tide.py logs it) — the download's progress */
 const TIDE_BYTES = 2509304
+import duneUrl from '../../assets/models/vehicles/dune.glb?url'
+import duneSmallUrl from '../../assets/models/vehicles/dune.m.glb?url'
+/** the Dune's PC file's size (scripts/oth/dune.py logs it) */
+const DUNE_BYTES = 2519380
 import CARS from './cars.json'
 import WRECKER from './wrecker.json'
 import g500Url from '../../assets/models/vehicles/mercedes_g500_4x4.lod0.glb?url'
@@ -240,6 +244,41 @@ export const VEHICLES: VehicleDef[] = [
       { k: 2, kind: 'fuel', r: 0.0438, max: 1, unit: '', a0: 2.618, sweep: -2.0944, face: 'black', red: 0 },
     ],
     spec: SPECS.offroader,
+  },
+  // THE DUNE (2026-12-19 — the user: "add one new car model in the game … for the phone and every device; its lights
+  // matching, everything the other cars have — wiper, silencer position and all; the car's size in ratio with the
+  // human"): the bought-in dune-38 rigged in Blender (scripts/oth/dune.py → dune.glb / dune.m.glb: turned, its FOUR
+  // doors on hinges with their panes, its own cabin, wheel, pedals, floor shift and the wipers hung from the
+  // windscreen's top on their pivots, its three dials the game's, its lamps on their own lenses). Its own look as the
+  // Tide's (its texture alone). In the garage.
+  {
+    id: 'dune',
+    name: 'Dune',
+    maker: GAME_NAME,
+    year: '1941',
+    blurb: 'A round-nosed four-door on tall mud tyres: a flathead six, four gears and a low range. Room for five.',
+    url: duneUrl, urlSmall: duneSmallUrl, length: 4.3477, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: DUNE_BYTES, dash: 'twin',
+    smooth: true,
+    ownLook: true,
+    voice: 'i6',
+    // (× 1.10 — the file's own 1.04 left 0.88 m of roof over the driver's hips, the game's man needs 0.92; the front
+    //  bench moved 20 cm back in Blender — in the file it sat 21 cm behind the hub; the hips 6 cm over its cushion,
+    //  0.34 behind the hub, his feet on its floor)
+    cabin: { hip: 1.007, roof: 1.94, behind: 0.344 },
+    seatHip: 1.007,
+    seatBehind: 0.344,
+    floor: 0.726,
+    engine: { pitch: 0.8, gears: [0, 7.85, 15.7, 23.5, 70] },
+    // (THE SMOKE FROM ITS OWN TAILPIPE: the grey ring under the back on the LEFT, its tip at (−0.50, 0.656, 1.967) × 1.10)
+    exhaust: [{ at: [-0.55, 0.722, 2.164], dir: [0, 0, 1] }],
+    stock: { power: SPECS.dune.power.peakPower, force: Math.min(22, 8 + SPECS.dune.mass.kerb / 300), boost: 2.0, grip: 2.4, suspension: 40, tyre: 1, mass: SPECS.dune.mass.kerb, paint: '#94805e' },
+    paintName: 'Dune Sand', paintNote: 'its own colour',
+    gauges: [
+      { k: 0, kind: 'speed', r: 0.0781, max: 140, unit: 'kmh', a0: 3.927, sweep: -4.7124, face: 'black', red: 0 },
+      { k: 1, kind: 'rpm', r: 0.0484, max: 5000, unit: '', a0: 3.927, sweep: -4.7124, face: 'black', red: 4000 },
+      { k: 2, kind: 'fuel', r: 0.0484, max: 1, unit: '', a0: 2.618, sweep: -2.0944, face: 'black', red: 0 },
+    ],
+    spec: SPECS.dune,
   },
   /* THE OFF-ROADER, the main car until 2026-12-18 (scripts/oth/offroader.py → offroader.glb) — to go back, swap this
      entry for the Tide's above:
