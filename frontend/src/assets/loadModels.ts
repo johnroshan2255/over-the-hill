@@ -110,6 +110,11 @@ export interface TruckModel {
    *  in hub space of the LEFT wheel — the right side is it turned 180° (calipers at 12 o'clock: symmetric). null =
    *  the model has none. Vertex-coloured; drawn hub + steer + suspension, never spinning (Car). */
   brakes: { front: GFX.BufferGeometry | null; rear: GFX.BufferGeometry | null }
+  /** THE LIVE AXLES (2026-12-18 — the user: "make sure the axle looks real"; carkit's `axle_F` / `axle_R`: the housing,
+   *  the differential, the hubs' ends, the springs' packs or coils, the dampers' bodies, the track rod), each about
+   *  the middle of its two hubs: carried with its wheels — up, down and tilted (oth/Vehicle.ts). null = none (the
+   *  models not of the kit: theirs stay in the body). */
+  axles: { front: GFX.BufferGeometry | null; rear: GFX.BufferGeometry | null }
   /** Rim radius / tyre radius of the wheel (glTF extra `rim` on `wheel_*`; scripts/blender/vehicle_realism.py) —
    *  where the rubber starts for the tyre-deformation shader (`tyreW` attribute on the wheel, 0 everywhere else). */
   rim: number
@@ -914,6 +919,7 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
   // Brake hardware (`caliper_<FL|FR|RL|RR>`, scripts/blender/vehicle_brakes.py): kept out of the body and of the
   // wheel search (a drum is round and near the ground); the left corners become the per-axle geometry.
   const brakeParts = new Map<string, GFX.BufferGeometry[]>()
+  const axleParts = new Map<string, GFX.BufferGeometry[]>()
   // Tow hooks (`hook_F` / `hook_R`, vehicle_hooks.py): kept out of the body and its collider — the game takes them off.
   const hookParts = new Map<'F' | 'R', { geo: GFX.BufferGeometry; eye: GFX.Vector3; fairlead: GFX.Vector3 }>()
   // THE RIG (a wrecker's `wr_*` parts with a `rig` extra): kept out of the body, its collider and its measured length
@@ -965,6 +971,13 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
       const g = paintGeometry(m.geo, color, !!mm, 0, true)
       if (!mm) flat.push(g)
       brakeParts.set(brakeKey, [...(brakeParts.get(brakeKey) ?? []), g])
+      continue
+    }
+    const axleKey = /axle_(F|R)\b/i.exec(m.name)?.[1].toUpperCase()
+    if (axleKey) {
+      const g = paintGeometry(m.geo, color, !!mm, 0, true)
+      if (!mm) flat.push(g)
+      axleParts.set(axleKey, [...(axleParts.get(axleKey) ?? []), g])
       continue
     }
     if (typeof m.extras.rim === 'number') rim = m.extras.rim as number
@@ -1119,6 +1132,7 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
   for (const d of doorGeo) { await breath(); d.body.applyMatrix4(norm); d.glass?.applyMatrix4(norm); d.hinge.applyMatrix4(norm) }
   await breath()
   const brakeGeo = new Map([...brakeParts.entries()].map(([k, parts]) => [k, mergeGeometries(parts, false)!.applyMatrix4(norm)]))
+  const axleGeo = new Map([...axleParts.entries()].map(([k, parts]) => [k, mergeGeometries(parts, false)!.applyMatrix4(norm)]))
   for (const h of hookParts.values()) (h.geo.applyMatrix4(norm), h.eye.applyMatrix4(norm), h.fairlead.applyMatrix4(norm))
   // Ground = wheel bottoms; origin = wheelbase centre.
   const groundY = Math.min(...wheels.map((w) => w.c.y - w.r))
@@ -1170,6 +1184,7 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
   dials?.computeBoundingSphere()
   for (const w of wheels) (w.c.applyMatrix4(shift), w.geo.applyMatrix4(shift))
   for (const g of brakeGeo.values()) g.applyMatrix4(shift)
+  for (const g of axleGeo.values()) g.applyMatrix4(shift)
   const hook = (key: 'F' | 'R'): TowHook | null => {
     const h = hookParts.get(key)
     if (!h) return null
@@ -1239,6 +1254,15 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
   }
   const brakes = { front: hubBrake('FL', wheelPos[0]), rear: hubBrake('RL', wheelPos[2]) }
   for (const [k, g] of brakeGeo) if (k !== 'FL' && k !== 'RL') g.dispose()
+  // The live axles, each about the middle of its two hubs.
+  const midAxle = (key: string, a: [number, number, number], b: [number, number, number]): GFX.BufferGeometry | null => {
+    const g = axleGeo.get(key)
+    if (!g) return null
+    g.translate(-(a[0] + b[0]) / 2, -(a[1] + b[1]) / 2, -(a[2] + b[2]) / 2)
+    g.computeBoundingSphere()
+    return g
+  }
+  const axles = { front: midAxle('F', wheelPos[0], wheelPos[1]), rear: midAxle('R', wheelPos[2], wheelPos[3]) }
   // TYRE WEIGHT per vertex (the deformation shader flattens and bulges only the rubber): 0 inside the rim, rising
   // over the bead to 1 on the sidewall and tread. Every other geometry on the car program gets 0 (§6: a program's
   // attributes must exist on all of its geometries).
@@ -1252,7 +1276,7 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
     wheel.setAttribute('tyreW', new GFX.BufferAttribute(tw, 1))
   }
   await breath()
-  for (const g of [body, steeringWheel, brakes.front, brakes.rear, ...doors.map((d) => d.body)]) if (g) zeroTyre(g)
+  for (const g of [body, steeringWheel, brakes.front, brakes.rear, axles.front, axles.rear, ...doors.map((d) => d.body)]) if (g) zeroTyre(g)
   await breath()
   for (const g of [body, wheel, glass, steeringWheel]) if (g) (g.computeBoundingBox(), g.computeBoundingSphere())
   const bb = body.boundingBox!.clone()
@@ -1316,6 +1340,7 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
     neutralUv,
     neutralColor: neutral.color,
     brakes,
+    axles,
     rim,
     cabin,
     dials,

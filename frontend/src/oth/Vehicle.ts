@@ -60,6 +60,7 @@ export class Vehicle {
   id = ''
   private readonly wheels: GFX.Object3D[] = []
   private wheelMesh: GFX.InstancedMesh | null = null
+  private axles: { k: number; m: GFX.Mesh }[] = []
   private readonly prevP = new GFX.Vector3()
   private readonly curP = new GFX.Vector3()
   private readonly prevQ = new GFX.Quaternion()
@@ -724,6 +725,9 @@ export class Vehicle {
     this.wheelMesh.instanceMatrix.setUsage(GFX.DynamicDrawUsage)
     this.root.add(this.wheelMesh)
     for (let k = 0; k < 4; k++) this.wheels.push(new GFX.Object3D()) // (each wheel's pose: update() → the instances)
+    // THE LIVE AXLES (loadModels `axles`): each carried by its two wheels — update()
+    this.axles = []
+    for (const [k, geo] of [[0, truck.axles.front], [2, truck.axles.rear]] as const) if (geo) { const m = partMesh(geo); this.root.add(m); this.axles.push({ k, m }) }
     // THE RIG (a wrecker's boom, wheel lift, drum, lockers, beacons — Rig.ts): posed by its owner (Wrecker.ts)
     this.rig?.dispose()
     this.rig = truck.rig.length ? new Rig(truck.rig, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: true }))) : null
@@ -1332,6 +1336,12 @@ export class Vehicle {
       if (this.dual && k >= 2) { dualPair(m, right, this.dual, this.dualM); this.wheelMesh!.setMatrixAt(k, this.dualM[0]); this.wheelMesh!.setMatrixAt(k + 2, this.dualM[1]) }
     })
     this.wheelMesh!.instanceMatrix.needsUpdate = true
+    // the live axles: between their two wheels, tilted as one rises and the other falls
+    for (const ax of this.axles) {
+      const L = tr.wheelPos[ax.k], R = tr.wheelPos[ax.k + 1], yl = w[ax.k].lift, yr = w[ax.k + 1].lift
+      ax.m.position.set((L[0] + R[0]) / 2, (L[1] + R[1]) / 2 + (yl + yr) / 2, (L[2] + R[2]) / 2)
+      ax.m.rotation.set(0, 0, Math.atan2(yr - yl, R[0] - L[0]))
+    }
     // the contact shadow: its grid laid on the ground under the body (world-space vertices, turned with the car)
     const sp = this.shadow.geometry.attributes.position as GFX.BufferAttribute
     const a = sp.array as Float32Array, base = this.shadowBase
@@ -2251,6 +2261,7 @@ export class RemoteCar {
   id = ''
   private readonly uniforms: Record<string, GFX.IUniform>
   private wheelMesh: GFX.InstancedMesh | null = null
+  private axles: { k: number; m: GFX.Mesh }[] = []
   /** Its model (its sizes: the winch's points — Winch.ts). */
   model: TruckModel | null = null
   /** Its doors (a passenger getting in or out — Seats.ts). */
@@ -2451,6 +2462,15 @@ export class RemoteCar {
     this.lamps = new CarLamps(truck)
     this.shell = { body: bodyGeo, glass: glassGeo }
     this.root.add(this.wheelMesh, this.lamps.mesh)
+    // (its live axles — loadModels `axles`: at rest between the hubs, as its wheels are drawn)
+    this.axles = []
+    for (const [k, geo] of [[0, truck.axles.front], [2, truck.axles.rear]] as const) if (geo) {
+      const m = new GFX.Mesh(geo, own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(geo) })))
+      m.frustumCulled = false
+      const L = truck.wheelPos[k], R = truck.wheelPos[k + 1]
+      m.position.set((L[0] + R[0]) / 2, (L[1] + R[1]) / 2, (L[2] + R[2]) / 2)
+      this.root.add(m); this.axles.push({ k, m })
+    }
     this.wheelPivot = null
     if (truck.steeringWheel) {
       const g = (this.wheelPivot = new GFX.Group())
