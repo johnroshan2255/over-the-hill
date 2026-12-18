@@ -252,6 +252,40 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH']:
 for g_ in gauges: g_['r'] = round(g_['r'] * S, 4)
 TYRE_R *= S
 
+# ------------------------------------------------------------------------------------------------ ROUNDED
+# (2026-12-19 — the user: "make this car a bit rounded, now all sides are boxy"): the shell's hard edges — the body's
+# and the doors' (never the cabin, the wheels, the glass) — bevelled ROUND=<m> (8 cm; 0 none) in 3 steps — the long edges where two
+# faces meet at more than 40° —, clamped where pieces are small; smooth on the rounding only, the panels flat.
+RND = float(kw.get('ROUND', 0.08))
+if RND > 0:
+    for o in [body, bpy.data.objects['door_FL'], bpy.data.objects['door_FR']]:
+        # (welded first: the file's corners are split — each face its own vertices at a hard edge, which a bevel
+        #  sees as open borders and leaves square; the UVs stay the loops')
+        bw = bmesh.new(); bw.from_mesh(o.data); bmesh.ops.remove_doubles(bw, verts=bw.verts, dist=0.0006)
+        # (only the bodywork's LONG edges — the panels' corners, the roof's, the bonnet's, the wings': ≥ 12 cm, the faces
+        #  meeting at > 40°; the trim, grille, lamps and handles as they were — what kept it from doubling in size)
+        bwt = bw.edges.layers.float.get('bevel_weight_edge') or bw.edges.layers.float.new('bevel_weight_edge')
+        k = 0
+        for e in bw.edges:
+            if len(e.link_faces) == 2 and e.calc_length() >= 0.12 and e.calc_face_angle(0) > math.radians(40): e[bwt] = 1.0; k += 1
+            elif len(e.link_faces) != 2 or e.calc_face_angle(0) > math.radians(30): e.smooth = False   # (the rest's hard edges kept hard)
+        bw.to_mesh(o.data); bw.free()
+        m = o.modifiers.new('round', 'BEVEL')
+        m.width = RND; m.segments = 3; m.limit_method = 'WEIGHT'
+        m.use_clamp_overlap = True; m.miter_outer = 'MITER_ARC'; m.profile = 0.5
+        bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+        bpy.ops.object.modifier_apply(modifier='round')
+        # (the bevel's new faces turned as their neighbours: a weld where the file's skins met left some wound inward —
+        #  drawn one-sided, a hole in the side)
+        bw = bmesh.new(); bw.from_mesh(o.data); bmesh.ops.recalc_face_normals(bw, faces=bw.faces); bw.to_mesh(o.data); bw.free()
+        # (shaded smooth only on the ROUNDING — the bevel's thin strips, ~RND/3 across; every panel flat as it was, or its
+        #  light smeared across it in streaks)
+        for p in o.data.polygons:
+            vs = [o.data.vertices[i].co for i in p.vertices]
+            longest = max((vs[i] - vs[i - 1]).length for i in range(len(vs)))
+            p.use_smooth = longest > 0 and p.area / longest < RND * 0.45
+        print('TIDE rounded', o.name, k, 'edges,', len(o.data.polygons), 'faces')
+
 # ------------------------------------------------------------------------------------------------ the numbers, the files
 allp = [body, glass] + [parts[n] for n in names if n in bpy.data.objects] + movers + wheels
 allp = [o for o in bpy.data.objects if o.type == 'MESH' and not o.name.endswith('_pane')]
