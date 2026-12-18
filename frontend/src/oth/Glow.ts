@@ -22,6 +22,12 @@ import type { MapData } from './MapData'
 // (2026-12-17 — the user: "we need our old god rays": 28 → 40 beams, ~2.6× as bright, longer and wider — they had faded
 //  to nothing under the new light; still one instanced draw of 40 additive quads)
 const SHAFTS = 40
+// (2026-12-18 — the user, on the open gold hills by Fork Lookout: "too heavy … actually it's not god rays": the beams
+//  at ~40 % (their colour × 0.085, was 0.21), and out in the open — no trees for the light to come through — about a
+//  third as many (the woods' mask < 0.25: 8 % of the 120 tries kept, ~10 beams — was 25 %, ~30 of the 40).
+//  `?shafts=old` as they were, `?shafts=0` none)
+const SHAFT_Q = urlParams().get('shafts'), SHAFT_OLD = SHAFT_Q === 'old'
+const SHAFT_K = SHAFT_OLD ? 0.21 : 0.085, OPEN_KEEP = SHAFT_OLD ? 0.25 : 0.08
 
 /** The page's vignette, shared by the worlds alive (counted). */
 let vignette: HTMLDivElement | null = null
@@ -202,10 +208,10 @@ export class Glow {
     }
     // SHAFTS: a low sun ahead, clear sky, day
     const sk = day * clear * facing * (1 - GFX.MathUtils.smoothstep(sun.y, 0.18, 0.45)) * (0.4 + 0.6 * this.vis)
-    this.shafts.visible = sk > 0.01
+    this.shafts.visible = sk > 0.01 && SHAFT_Q !== '0'
     if (this.shafts.visible) {
       this.shaftMat.uniforms.uK.value = sk
-      ;(this.shaftMat.uniforms.uColor.value as GFX.Color).copy(u.uSunDisc.value).multiplyScalar(0.21)
+      ;(this.shaftMat.uniforms.uColor.value as GFX.Color).copy(u.uSunDisc.value).multiplyScalar(SHAFT_K)
       if (this.lastPlace.distanceToSquared(c) > 144) { this.lastPlace.copy(c); this.place(c, sun) }
     }
   }
@@ -221,7 +227,7 @@ export class Glow {
       const ang = base + (r1 - 0.5) * 1.6, dist = 10 + r2 * 75
       const x = c.x + Math.sin(ang) * dist, z = c.z + Math.cos(ang) * dist
       // (where there are trees about: the woods' mask, else only a few in the open)
-      if (this.map.maskAt(x, z, mk)[3] < 0.25 && r3 > 0.25) continue
+      if (this.map.maskAt(x, z, mk)[3] < 0.25 && r3 > OPEN_KEEP) continue
       a[n * 4] = x; a[n * 4 + 1] = this.map.height(x, z); a[n * 4 + 2] = z; a[n * 4 + 3] = r3
       n++
     }

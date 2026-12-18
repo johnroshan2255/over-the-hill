@@ -17,6 +17,9 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   boxedge: ['valley', false, 672, -2015, 2.5, 0, -0.08], gorge: ['valley', false, -4520, -1600, 35, 2.35, -0.45], tarn: ['valley', false, 5430, -4020, 30, 2.356, -0.35], giant: ['valley', false, 2200, 250, 3, 2.3, 0.0], ring: ['valley', false, -330, -4190, 3, 0.4, -0.02],   // (the box's rim on a road; a gorge's walls — 2026-11-11)
   forest: ['valley', false, 260, 640, 2.2, 0.6, -0.05], fortGate: ['valley', false, 4160.0, -1155.3, 3, 0.0915, -0.12],   // (a Warden fort's gate from inside: the masonry, its camp, a watchtower — the look, 2026-11-13)
   lake: ['valley', false, -160, -1320, 3, -1.2, -0.04],
+  // (the light shafts — Glow.ts, 2026-12-18: the open gold hillside by Fork Lookout, the user's save, looking INTO a low sun
+  //  (yaw 'sun': turned to it in the page) — run with HOUR=17.5; '?shafts=0' / '?shafts=old' the A/B)
+  sunhill: ['valley', false, -647, -227, 12, 'sun', -0.12], sunwood: ['valley', false, 260, 640, 2.2, 'sun', -0.05],
   // (GREYWATER MARSH — 2026-12-17: from a car's height and from 40 m over it)
   marsh: ['valley', false, 3900, 2600, 3, 0.8, -0.08], marshair: ['valley', false, 3700, 2400, 40, 0.8, -0.4],
   // (THE WAYS — ways.ts, 2026-12-17: a pass from a car's height and from 60 m over it — '?ways=0' the A/B)
@@ -58,12 +61,12 @@ for (const view of views) {
     const port = new URLSearchParams(q).get('port') || process.env.PORT || 5200
     // (a variant "@5211&…": that port's server — another checkout, e.g. the last commit's ground beside this one's)
     const at = /^@(\d+)&?/.exec(q), qq = at ? q.slice(at[0].length) : q
-    await p.goto(`${at ? `http://localhost:${at[1]}` : process.env.BASE ?? `http://localhost:${port}`}/?tier=${tier}&hour=12&dpr=fixed&time=0&weather=clear&world=${v[0]}&sound=0&save=0${api}${qq ? `&${qq}` : ''}`, { waitUntil: 'load' })
+    await p.goto(`${at ? `http://localhost:${at[1]}` : process.env.BASE ?? `http://localhost:${port}`}/?tier=${tier}&hour=${process.env.HOUR || 12}&dpr=fixed&time=0&weather=clear&world=${v[0]}&sound=0&save=0${api}${qq ? `&${qq}` : ''}`, { waitUntil: 'load' })
     await p.bringToFront() // (a page in a background tab draws no frames: the game never gets ready)
     await p.waitForFunction(() => window.__oth?.ready && window.__oth.car?.sim, { timeout: 180000, polling: 250 })
     // (the outland's woods placed after the start — World.outlandJob: measured with them)
     await p.waitForFunction(() => window.__oth.outlandPlaced !== false, { timeout: 300000, polling: 250 })
-    await p.evaluate((v) => { const o = window.__oth; if (v[1]) o.drive(true); else o.view(v[2], v[3], v[4], v[5], v[6]) }, v)
+    await p.evaluate((v) => { const o = window.__oth; if (v[1]) o.drive(true); else { let yaw = v[5]; if (yaw === 'sun') { const [sx, , sz] = o.sunDir(); yaw = Math.atan2(-sx, -sz) } o.view(v[2], v[3], v[4], yaw, v[6]) } }, v)
     // (a variant's hide=a+b: those parts of the world not drawn — what they cost; trees.2: only the part's 3rd child)
     const hide = new URLSearchParams(q).get('hide')
     if (hide) await p.evaluate((h) => { const parts = window.__oth.parts(); for (const k of h.split('+')) { const [n, i] = k.split('.'); const o = parts[n]; if (!o) continue; if (i === undefined) o.visible = false; else if (o.children[+i]) o.children[+i].visible = false } }, hide)
@@ -84,6 +87,11 @@ for (const view of views) {
     const m = med(res[i])
     console.log(`${view.padEnd(6)} ${(q || '(base)').padEnd(34)} ${m.toFixed(3)} ms ${String(Math.round(1000 / m)).padStart(5)} fps  ${i ? `${m - base >= 0 ? '+' : ''}${(m - base).toFixed(3)}` : '      '}   [${res[i].map((x) => x.toFixed(2)).join(' ')}]`)
   })
+  // (SHOT=dir: each variant's frame saved there — <view>_<variant>.png — to see what was measured)
+  if (process.env.SHOT) for (let i = 0; i < pages.length; i++) {
+    await pages[i].bringToFront(); await new Promise((res) => setTimeout(res, 800))
+    await pages[i].screenshot({ path: `${process.env.SHOT}/${view}_${(variants[i] || 'base').replace(/[^\w.-]+/g, '_')}.png` })
+  }
   for (const p of pages) await p.close()
 }
 await b.close()
