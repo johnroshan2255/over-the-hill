@@ -35,9 +35,10 @@ and normal."
 4. **The old roads' walls** — the Wardens' recorded walls, kerbs and rubble that lined the old roads: any solid of the
    plan that now crosses or stands on a road (any way: tracks, roads, paths), and every piece inside it, taken off
    (`World.ts`; 735 solids on roads → 100, the rest towers and bridge ends where the roads end).
-4b. **The ways' lips kept off the other roads** (`ways.ts setLipKeep`, `mapPrep.ts lipKeep`): a shelf road's or a
-   district lane's 2.2 m lip ran across a track that now crosses it (by the Old Sawmill); at the bake its lip fades out
-   within hw + 2 … 9 m of any road that isn't a way.
+4b. **The ways yield to the other roads** (`ways.ts setLipKeep`, `mapPrep.ts lipKeep`): a shelf road's or a district
+   lane's 2.2 m lip ran across a track that now crosses it (by the Old Sawmill), and where a way is built over a road its
+   own narrow flat at its own height sat on the road's graded bed; at the bake a way's lip, roughness and whole cut fade
+   out within hw + 2 … 9 m of any road that isn't a way — the road's bed rules there.
 5. **ROADS BY THE PLACE** (`paint.ts`): a GOLDEN road (warm sandy earth) through the dry gold country, a ROCKY one (cool
    grey gravel, stones bedded thick) where the land is rock, the tan earth elsewhere — by the land and a slow noise, never
    a line; baked with the ground (nothing a frame).
@@ -47,14 +48,14 @@ and normal."
 - **Where the roads run** (the dumped ground, every road point): on a hillside (side slope > 0.06) 79 % → 90 %, on
   dead-flat ground (< 0.03) 11 % → 5 %, mean side slope 0.19 → 0.22.
 - **Driven** (`trackdrive.mjs`, the bot on every line at speed, the game's own physics — flips, stalls, off the line):
-  the valley's 67 tracks 14 problems, the old branch's 14; the outland's 97 roads (the file's 69, their joins and the
-  sea's cuts) 27 at the last run, the old branch 6 on its 69 — most of the new ones where a WAY (ways.ts — a district
-  lane or a ghat road, added 2026-12-17, not on the old branch) is built over a road: its own surface, rough and leaning
-  by design, 20–58 m over the ground at (4190, 1060); not the re-route's.
+  the valley's 67 tracks 13 problems, the old branch's 14; the outland's 71 roads (the file's 69, their joins and the
+  sea's cuts — the ways after them are rough by design) 27 at the last run, the old branch 6 on its 69 (no ways, no sea,
+  no districts then); a third of them on one coast stretch where a way is built 20–58 m over the ground (4135–4214,
+  1010–1110), the rest single spots — OPEN: the next to look at.
 - **What was found and fixed on the way**: the bed stepping up to 2 m where two lines meet (the nearest's height → a
   blend); a mound between a road on a cliff's top and one at its foot (the blend kept to samples within 3 m); a 60 m
   bank from the grade hold on an old steep road (no hold); the box's grid read clamped past its edge; the bends of the
-  8 m search (relaxed); the Wardens' walls and the ways' lips across the new roads (taken off / faded); the routes on
+  8 m search (relaxed); the ways yielding to the roads; the Wardens' walls and the ways' lips across the new roads (taken off / faded); the routes on
   side slopes the 8 m grid can't bench (shut past 0.34); the outland's bed a node wide each side.
 - **The frame rate** (`drivetour.mjs SET=tracks`, every valley track driven at speed with the profiler, this laptop,
   ULTRA): 62 tracks, 34.8 km at 40–65 km/h — p50 3.4–4.4 ms (~250–290 fps), p99 5.3–7.4 ms; 12 frames over 25 ms in 39

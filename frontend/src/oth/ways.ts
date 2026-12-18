@@ -67,8 +67,8 @@ for (let c = 0; c < CH.length; c++) {
 /** The way at (x, z): its weight (0 off it) and its surface's height there — CUT.w, CUT.y; CUT.k: its index. */
 export const CUT = { w: 0, y: 0, k: -1 }
 /** THE LIPS KEPT OFF THE OTHER ROADS (2026-12-18 — the roads re-routed, scripts/oth/reroute.mjs: a way's 2.2 m lip ran
- *  across a track that now crosses it — trackdrive's flips by the Old Sawmill): set for a bake, 0 … 1 at (x, z) — the lip
- *  gone by a road that isn't a way. Null: every lip whole. */
+ *  across a track that now crosses it — trackdrive's flips by the Old Sawmill): set for a bake, 0 … 1 at (x, z) — the lip —
+ *  and the way's whole cut — gone by a road that isn't a way. Null: every lip whole. */
 let LIPF: ((x: number, z: number) => number) | null = null, LIPN = 1
 export function setLipKeep(f: ((x: number, z: number) => number) | null): void { LIPF = f }
 /** (g: the ground's height there as it was — a high cut or fill eased over more: ≤ ~48°, never a wall of 2 m teeth) */
@@ -154,7 +154,9 @@ function leg(bi: number, bt: number, bd: number, dd: number, g: number): void {
   else if (bd * lip < 0) { const e = e2 - HW; t = yc - lean * HW + LIP_H * k * sstep(0, 4.5, e); wl = 1 - sstep(5, 5 + ext, e) * k - bankK(HW, HW + ext, e2) * (1 - k) }
   // (the bank up from the road's very edge — eased OUT, not in: a smoothstep's flat foot read as more road)
   else wl = 1 - bankK(HW, HW + ext, e2)
-  LEG.w = Math.max(0, wl) * we; LEG.y = t
+  // (… and where a road that isn't a way runs, the way yields to its graded bed whole — 2026-12-18: its own narrow flat
+  //  at its own height over the road's bed, its banks across it — trackdrive SET=outland's flips under the ways)
+  LEG.w = Math.max(0, wl) * we * LIPN; LEG.y = t
 }
 /** Whether a way reaches into x0 … x1, z0 … z1. */
 export function wayNear(x0: number, z0: number, x1: number, z1: number): boolean {

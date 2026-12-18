@@ -2289,8 +2289,9 @@ export function sculptLowlands(meta: MapMeta, raw: Uint16Array): number {
     if (w <= 0.01) continue
     const d = rd.get(q)
     // (the rolls up to the road's shoulder — 2026-12-18, the user: "the roads are on flat terrain, not the side of a bumpy
-    //  hill": a 14 m flat band each side, eased over 30 m more, held every road in a level strip; now 6 m, eased over 16)
-    if (d !== undefined) { if (d < 6) continue; w *= sm(6, 22, d) }
+    //  hill": a 14 m flat band each side, eased over 30 m more, held every road in a level strip; now 10 m, eased over 20 —
+    //  6 m let the rolls tilt a bed the 8 m grid can't hold level: trackdrive SET=outland)
+    if (d !== undefined) { if (d < 10) continue; w *= sm(10, 30, d) }
     w *= sm(half + 150, half + 320, m) * (1 - sm(play - 280, play - 140, m))
     for (const [kx, kz, kr] of kh.get(Math.floor(x / 256) * 4096 + Math.floor(z / 256)) ?? []) { w *= sm(kr, kr + 55, Math.hypot(x - kx, z - kz)); if (w <= 0.01) break }
     if (w <= 0.01) continue
