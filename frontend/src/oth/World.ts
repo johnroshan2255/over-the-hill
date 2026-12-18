@@ -221,6 +221,9 @@ export class World {
     const wplan = await step('wardens plan', () => planWardens(map, rocks, wrec))
     // (GREYWATER MARSH — 2026-12-17, the user: "remove the stones from that place … broken stone walls": the roads' walls,
     //  their rubble and creepers, kept out of the marsh — lakeland.ts marshK; their solids with them)
+    // (what stands between the plans and the trees, timed piece by piece — loadtime.mjs: `world …` measures)
+    let tSeg = performance.now()
+    const seg = (label: string) => { performance.measure('world ' + label, { start: tSeg }); tSeg = performance.now() }
     { const WALLS = new Set(['drywall', 'drywall2', 'creeper', 'kerb', 'kerb2', 'rubble', 'block', 'stone'])
       const gone = wplan.pieces.filter((p) => WALLS.has(p.k) && marshK(p.x, p.z) > 0)
       if (gone.length) {
@@ -241,12 +244,29 @@ export class World {
         const dx = x - c.x, dz = z - c.z, co = Math.cos(c.rot), si = Math.sin(c.rot), u = dx * co - dz * si, v = dx * si + dz * co
         return Math.abs(u) < c.hx + 0.6 && Math.abs(v) < c.hz + 0.6
       }
+      seg('wardens marsh')
       const gone = wplan.cols.filter((c) => c.hx * c.hz < 40 && onWay(c))
+      seg('wardens on a way')
       if (gone.length) {
         const G = new Set(gone)
         wplan.cols = wplan.cols.filter((c) => !G.has(c))
-        wplan.pieces = wplan.pieces.filter((p) => !gone.some((c) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < (Math.max(c.hx, c.hz) + 1) ** 2 && inside(c, p.x, p.z)))
+        // (the solids taken off, in a 32 m grid — each in every cell its reach touches —, so a piece asks its own cell's
+        //  and not every one of them: 2026-12-18, the load — every piece against every solid was 1.3 s of it, 5 s on a
+        //  phone; the same pieces go)
+        const CELL = 32, grid = new Map<number, typeof gone>()
+        for (const c of gone) {
+          const r = Math.max(c.hx, c.hz) + 1
+          for (let i = Math.floor((c.x - r) / CELL); i <= Math.floor((c.x + r) / CELL); i++) for (let j = Math.floor((c.z - r) / CELL); j <= Math.floor((c.z + r) / CELL); j++) {
+            const h = i * 65536 + j, l = grid.get(h)
+            if (l) l.push(c); else grid.set(h, [c])
+          }
+        }
+        wplan.pieces = wplan.pieces.filter((p) => {
+          const l = grid.get(Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL))
+          return !l || !l.some((c) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < (Math.max(c.hx, c.hz) + 1) ** 2 && inside(c, p.x, p.z))
+        })
       }
+      seg('wardens off the ways')
     }
     // (… and NOTHING OF THEIRS IN THE SEA — 2026-12-18: the recorded plan's sites, walls and solids whose ground went under
     //  the sea, gone with them; mapPrep took the sites themselves off the map)
@@ -257,11 +277,15 @@ export class World {
       wplan.keep = wplan.keep.filter(([x, z]) => dry(x, z))
       wplan.sites = wplan.sites.filter((l) => dry(l.x, l.z))
     }
+    seg('wardens cull')
     // (THE WETLANDS dried round what was placed after them — the camps, the new sites, the Wardens' — MapData.dryAround)
     map.dryAround([...placed.camps.map((c) => [c.x, c.z, c.r + 8] as const), ...plan.sites.map((s) => [s.x, s.z, s.r + 8] as const), ...plan.keep, ...wplan.keep])
     // (… and then THE WETLANDS' WATER laid in their pools — Water.addWetland: what dryAround left of it)
+    seg('dry around')
     water.addWetland(map)
+    seg('wetland water')
     water.addSea(map)   // (THE SEA — lakeland.ts: one sheet, its coast the ground's)
+    seg('sea')
     const wk = new Map<number, [number, number, number][]>()
     for (const k of wplan.keep) { const h = Math.floor(k[0] / 64) * 4096 + Math.floor(k[1] / 64); const l = wk.get(h); if (l) l.push(k); else wk.set(h, [k]) }
     const wardenOpen = (x: number, z: number) => {
@@ -288,12 +312,15 @@ export class World {
     //  placing, which draws on as ever — 2026-12-12)
     const open = (x: number, z: number) => placeOpen(x, z) && wardenOpen(x, z) && map.pathEdge(x, z) > 1.2 && !map.drowned(x, z)
     const keepEvery = (a: ArrayLike<number>, stride: number) => { const o: number[] = []; for (let i = 0; i < a.length; i += stride) if (open(a[i], a[i + 2])) for (let k = 0; k < stride; k++) o.push(a[i + k]); return new Float32Array(o) }
+    seg('open grids')
     rocks.removeWithin(plan.keep)
     rocks.removeWithin(wplan.keep)
+    seg('rocks within')
     // (the stones in a wetland's water — not the crags: they stand out of it)
     rocks.removeIf((r) => !r.crag && map.wetAt(r.x, r.z)[0] > 0.4)
     // (… and every stone in GREYWATER MARSH — the user: "remove the stones from that place")
     rocks.removeIf((r) => marshK(r.x, r.z) > 0.15)
+    seg('rocks wet')
     // (the alleys came after the stones: a stone in one taken out)
     { const ps = map.meta.paths; if (ps) rocks.removeWithin(ps.lines.flatMap((L, i) => (ps.kind[i] === 'alley' ? L.map(([x, z]) => [x, z, 2.6] as [number, number, number]) : []))) }
     // (and the small things on it: pebbles, logs, stumps — never a sign, a camp's)
@@ -303,7 +330,9 @@ export class World {
     // (the look, 2026-11-13 — the user: "remove those from the game": the meadows' small RUINS, a lone stone chimney among
     //  low walls, read as a tall box standing in a field)
     if (LOOK) placed.props = placed.props.filter((p) => p.kind !== 'ruin')
+    seg('props open')
     const dressed = { trees: keepEvery(treeAll, TREE_STRIDE), bushes: keepEvery(bushData, 7) }
+    seg('trees open')
     // (the placement's own lists let go — 2026-11-18, the memory: this scope lives on (closures made below are kept), and
     //  with it every tree's eight numbers a second time, 12.9 MB)
     treeAll = new Float32Array(0); treeData.length = 0; bushData.length = 0

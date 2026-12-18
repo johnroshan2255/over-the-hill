@@ -59,7 +59,7 @@ PAINT, TRIM, GLASS, RIM, TYRE, _GL, GLOW, UNDER, MARK, INNER, SEAT, DASH, LENS, 
 # (names the loader reads — assets/loadModels.ts: CarPaint takes the paint; 'glass' is drawn as the windows; 'interior'
 #  the linings, darkened; 'lamp_lens' (pale, facing forward) and 'glows' (red, facing back) are where it finds the head
 #  and tail lamps — opaque here: a 'glas…' name would be drawn as window glass.)
-GAME = {0: (0.75, 0.75, 0.75), 1: srgb(62, 63, 66), 3: srgb(176, 172, 162), 4: srgb(52, 53, 55), 7: srgb(54, 56, 58)}   # as EXPORTED (the look above is the target's render): the paint's panels pale — the game's paint takes its brightness from them; the trim, the tyres, the underside lifted off black (the game's light is harder)
+GAME = {0: (0.75, 0.75, 0.75), 1: srgb(62, 63, 66), 3: srgb(176, 172, 162), 4: srgb(31, 31, 33), 7: srgb(54, 56, 58)}   # as EXPORTED (the look above is the target's render): the paint's panels pale — the game's paint takes its brightness from them; the trim, the tyres, the underside lifted off black (the game's light is harder)
 PAINT_GAME = GAME[0]             # the paint's panels as exported: pale — the game's paint takes its brightness from them
 
 # ------------------------------------------------------------------------------------------------- the builders
@@ -660,11 +660,10 @@ from mathutils import noise as _noise
 _S0, _B0, _RF = SILL * K + LIFT, BELT * K + LIFT, ROOF * K + LIFT
 def field(p):
     x, y, z = p; sg = 1.0 if x >= 0 else -1.0; ax = abs(x); HWk = HW * K
-    if _S0 < z < _B0: x += sg * 0.018 * math.sin(math.pi * (z - _S0) / (_B0 - _S0)) * carkit.sstep(0.72 * HWk, 0.93 * HWk, ax)
-    x *= 1 - 0.06 * max(carkit.sstep(FRONT - 0.3, FRONT, y), carkit.sstep(REAR + 0.3, REAR, y))
-    z2 = z + 0.034 * (1 - min(1.0, ax / (ROOF_HW * K)) ** 2) * carkit.sstep(_RF - 0.11, _RF - 0.02, z)
-    n = _noise.noise_vector(Vector((x, y, z)) * 1.9) * 0.0024
-    return Vector((x + n.x, y + n.y, z2 + n.z))
+    if _S0 < z < _B0: x += sg * 0.012 * math.sin(math.pi * (z - _S0) / (_B0 - _S0)) * carkit.sstep(0.72 * HWk, 0.93 * HWk, ax)
+    x *= 1 - 0.025 * max(carkit.sstep(FRONT - 0.3, FRONT, y), carkit.sstep(REAR + 0.3, REAR, y))
+    z2 = z + 0.026 * (1 - min(1.0, ax / (ROOF_HW * K)) ** 2) * carkit.sstep(_RF - 0.11, _RF - 0.02, z)
+    return Vector((x, y, z2))
 carkit.bend([body] + doors, field)
 tot = 0
 for o in allp + [spare]:

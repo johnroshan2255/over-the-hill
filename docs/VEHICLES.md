@@ -362,8 +362,10 @@ colours and the painted stains as they were:
   texture that we need to match … don't make it look cartoonish"): Over the Hill's — flat matte colour with a brush's
   soft mottle, light on the rounded edges, shade in the creases; no speckle of chips, no long scratches, no rust; a
   few faint scuffs, the odd edge chip and the road's mud low on the sills so it reads as used, not a toy. The first
-  kit's chips / scratches / rust / thrown mud are a switch: a car's `stains=True` (`carkit.STAINS`). The edges and the
-  bend a step rounder than the first pass (shell 36 mm, flanks 18 mm, roof 34 mm). Pictures of all 20:
+  kit's chips / scratches / rust / thrown mud are a switch: a car's `stains=True` (`carkit.STAINS`). After the user's review of the pictures
+  ("the bonnet and some parts are a bit bent, the side of the bonnet … tyres a bit blacker"): THE PANELS STAY TRUE —
+  no drop of the wings' edges, no unevenness, the nose's rounding in plan slight (2.5 %), flanks 12 mm, roof 26 mm;
+  the softness is the edges' rounding (shell 36 mm, bonnet 24 mm); the tyres srgb 31 31 33 (were 52 53 55). Pictures of all 20:
   `frontend/softcars/review/` (`soft_preview.py`; not committed).
 - **checked**: `insideout.mjs` 0 on all 20, `zfight.mjs` fewer pairs than before (the Forty 1 766 → 1 299),
   `axleshot.mjs` (new: every car, the axles on their wheels to 1e-16 over 3 s of driving, no page error),

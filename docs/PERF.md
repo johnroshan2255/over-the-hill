@@ -1164,3 +1164,33 @@ the above off against on — spawn / lake / hill within the A/B's tab-to-tab spr
 variants each way in turn). The pictures the same (`shot.mjs`, spawn and a lake view). WebGPU untouched (the WebGL2
 paths only; `asyncDraws` there as before). Seen on the way, older: WebGL2 logs "INVALID_OPERATION: drawElementsInstanced:
 no buffer is bound to enabled attribute" (+ vertexAttribPointer) a few times at load, with all of this off too.
+
+
+## 2026-12-18 — the load as a player gets it (`loadtime.mjs`)
+
+The user: "make sure the initial load — continue, new game or co-op — is under 5 seconds on a phone, a laptop, every
+device; use workers." NOT REACHED — measured, and the first step taken. `scripts/harness/loadtime.mjs`: a plain
+production build, a fresh profile then the same one again, PLAY pressed the moment the menu is up, the time to
+`oth:shown`, the main thread's long tasks, the game's marks and `world …` measures (`CPU=4` a phone's stand-in,
+`NET=4g`, `PHONE=1`).
+
+| this Mac, headless | a first visit | a returning one |
+|---|---|---|
+| before, CPU ×1 | 12.6 s | 5.6 s |
+| before, CPU ×4 | 24.7 s | 17.6 s |
+| after, CPU ×4 | 21.4 s | 13.9 s |
+
+- **Fixed**: `World.build`'s cull of the Wardens' old walls off the re-routed roads tested every piece against every
+  solid taken off (a day old — the reroute): 1.3 s of the main thread in one task, 5.1 s at CPU ×4. The solids in a
+  32 m grid, a piece asks its own cell's: under 40 ms, the same pieces gone. The stretch between the plans and the
+  trees is timed piece by piece since (`world wardens cull`, `dry around`, `wetland water`, `sea`, `trees open` …).
+- **Where the rest goes** (a returning visit, CPU ×4, ~14 s): ~2 s before the first world step (the boot, the map
+  from its cache); the world's steps on the main thread ~5 s (marsh trees 1.0, clutter 0.75, places 0.63, wonders 0.5,
+  wardens plan 0.47, landmarks 0.43, sites 0.41 …); the hero and the warm-up's shader links ~3 s. A FIRST visit adds
+  the 20.6 MB download and the map's preparation in its worker (~7 s on this Mac before the first world step).
+- **What under 5 s needs** (not built): the map's preparation shipped prepared or split over several workers; the
+  world's placing steps (places, sites, the Wardens' plan, clutter, marsh trees) computed in workers or kept between
+  visits as the map is; only what is near built before play, the rest behind it as the outland's woods are
+  (`World.outlandJob`); the download itself (20.6 MB) is over 5 s on a phone's line whatever the code does.
+- One returning run took 13.4 s at CPU ×1 (the map prepared again): the harness shut the browser as the game showed,
+  perhaps before the cache was written — not looked into.

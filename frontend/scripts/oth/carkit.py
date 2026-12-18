@@ -242,7 +242,7 @@ def materials(P):
     reset()
     c = P.get('colours', {})
     MATS[:] = [mat('CarPaint', (0.75, 0.75, 0.75), 0.7), mat('trim', srgb(*c.get('trim', (62, 63, 66))), 0.8), mat('glass', srgb(148, 146, 158), 0.45),
-               mat('rim', srgb(*c.get('rim', (176, 172, 162))), 0.6), mat('tyre', srgb(52, 53, 55), 0.9), mat('glows', srgb(176, 40, 30), 0.4),
+               mat('rim', srgb(*c.get('rim', (176, 172, 162))), 0.6), mat('tyre', srgb(31, 31, 33), 0.9), mat('glows', srgb(176, 40, 30), 0.4),
                mat('Under', srgb(54, 56, 58), 0.9), mat('marker', srgb(170, 170, 166), 0.5), mat('interior', srgb(196, 190, 176), 0.9),
                mat('seat', srgb(*c.get('seat', (150, 120, 92))), 0.85), mat('dash', srgb(58, 58, 60), 0.85), mat('lamp_lens', srgb(242, 242, 236), 0.3),
                mat('dialface', srgb(200, 198, 190), 0.5), mat('steel', srgb(*c.get('steel', (150, 152, 154))), 0.45), mat('plate', srgb(232, 232, 226), 0.6),
@@ -409,7 +409,7 @@ def build(P, out, log=print):
     a, b = (HWC - 0.04, HWC - 0.02) if WD else (0.66 * HW, 0.72 * HW)
     hexa(bm, [V(-a, y0, hz(y0) - 0.03), V(a, y0, hz(y0) - 0.03), V(b, y1, hz(y1) - 0.03), V(-b, y1, hz(y1) - 0.03),
               V(-a * CRW + 0.02, y0 - 0.02, hz(y0) + CR), V(a * CRW - 0.02, y0 - 0.02, hz(y0) + CR), V(b * CRW - 0.02, y1, hz(y1) + CR * 0.85), V(-b * CRW + 0.02, y1, hz(y1) + CR * 0.85)], PAINT)
-    parts.append(finish(bm, 'bonnet', 0.034 * SB, SEG))
+    parts.append(finish(bm, 'bonnet', 0.024 * SB, SEG))
 
     # the two-tone: a band of the second colour along the side (round the arches)
     TT0, TT1 = g('band', (None, None))
@@ -875,12 +875,12 @@ def build(P, out, log=print):
     def field(p):
         x, y, z = p; sg = 1.0 if x >= 0 else -1.0; ax = abs(x)
         if y < g('bend_from', -1e9): return Vector(p)                                                                                    # (the wrecker: its deck and rig stay square)
-        if SILL < z < BELT: x += sg * 0.018 * BEND * math.sin(math.pi * (z - SILL) / (BELT - SILL)) * sstep(0.72 * HW, 0.93 * HW, ax)   # the flanks barrelled
-        x *= 1 - 0.065 * BEND * max(sstep(FRONT - 0.3, FRONT, y), g('bend_tail', 1.0) * sstep(REAR + 0.3, REAR, y))                                          # the nose and the tail rounded in plan
-        z2 = z + 0.034 * BEND * (1 - min(1.0, ax / ROOF_HW) ** 2) * sstep(ROOF - 0.11, ROOF - 0.02, z)                                   # the roof crowned
-        z2 -= 0.025 * BEND * min(1.0, ax / HW) ** 2 * sstep(NT - 0.12, NT - 0.03, z) * sstep(COWL + 0.02, COWL + 0.2, y) * (1 - sstep(BELT + 0.02, BELT + 0.1, z))   # the bonnet and the wings
-        n = noise.noise_vector(Vector((x, y, z)) * 1.9) * 0.0028                                                                         # a hand's unevenness
-        return Vector((x + n.x, y + n.y, z2 + n.z))
+        if SILL < z < BELT: x += sg * 0.012 * BEND * math.sin(math.pi * (z - SILL) / (BELT - SILL)) * sstep(0.72 * HW, 0.93 * HW, ax)   # the flanks barrelled
+        x *= 1 - 0.025 * BEND * max(sstep(FRONT - 0.3, FRONT, y), g('bend_tail', 1.0) * sstep(REAR + 0.3, REAR, y))                                          # the nose and the tail rounded in plan
+        z2 = z + 0.026 * BEND * (1 - min(1.0, ax / ROOF_HW) ** 2) * sstep(ROOF - 0.11, ROOF - 0.02, z)                                   # the roof crowned
+        # (no drop of the wings' edges, no unevenness — the user, of the review's pictures: "the bonnet and some parts are a bit
+        #  bent, the side of the bonnet": the softness is the edges' rounding, the panels stay true)
+        return Vector((x, y, z2))
     bend([body] + doors, field)
     bpy.context.view_layer.update()
     def bounds(objs):
