@@ -256,7 +256,8 @@ TYRE_R *= S
 # (2026-12-19 — the user: "make this car a bit rounded, now all sides are boxy"): the shell's hard edges — the body's
 # and the doors' (never the cabin, the wheels, the glass) — bevelled ROUND=<m> (8 cm; 0 none) in 3 steps — the long edges where two
 # faces meet at more than 40° —, clamped where pieces are small; smooth on the rounding only, the panels flat.
-RND = float(kw.get('ROUND', 0.08))
+RND = float(kw.get('ROUND', 0))       # (OFF — 2026-12-19, the user: "what do you mean by roundness … all same, lots of
+#  unfinished parts … check the softness it has, I need that": its softness is its NORMALS, below; the bevel left a slit)
 if RND > 0:
     for o in [body, bpy.data.objects['door_FL'], bpy.data.objects['door_FR']]:
         # (welded first: the file's corners are split — each face its own vertices at a hard edge, which a bevel
@@ -285,6 +286,37 @@ if RND > 0:
             longest = max((vs[i] - vs[i - 1]).length for i in range(len(vs)))
             p.use_smooth = longest > 0 and p.area / longest < RND * 0.45
         print('TIDE rounded', o.name, k, 'edges,', len(o.data.polygons), 'faces')
+
+# ------------------------------------------------------------------------------------------------ ITS OWN SOFTNESS
+# (2026-12-19 — the user, with a picture of it in its maker's viewer: "check the softness it has, I need that"): the
+# file's NORMALS are smoothed right round its edges (56° off flat on average) — what makes its boxes read soft and
+# rounded; the cutting here (the mirror, the seams, the parts) left them flat (9°). Copied back from the file itself,
+# turned and scaled as the parts were: each corner of each part takes the normal of the file's face it came from.
+# (OFF: tried 2026-12-19 and wrong — the file's own normals are as crisp as ours (its picture's softness is its viewer's
+#  light); copied over the cut parts they garbled the shading. SOFT=1 copies them.)
+if kw.get('SOFT') == '1':
+    src_before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=IN)
+    srcs = [o for o in set(bpy.data.objects) - src_before if o.type == 'MESH']
+    for o in srcs:
+        if o.data.users > 1: o.data = o.data.copy()
+        mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = Matrix.Identity(4)
+        o.data.transform(Matrix.Scale(S, 4) @ T @ mw)       # (the mirror's determinant turns its normals with it)
+    for o in [o for o in set(bpy.data.objects) - src_before if o.type != 'MESH']: bpy.data.objects.remove(o)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in srcs: o.select_set(True)
+    bpy.context.view_layer.objects.active = srcs[0]
+    bpy.ops.object.join()
+    SRC = bpy.context.view_layer.objects.active; SRC.name = 'tide_source'
+    soft = [o for o in bpy.data.objects if o.type == 'MESH' and o is not SRC and not o.name.startswith(('dial_', 'needle_'))]
+    for o in soft:
+        m = o.modifiers.new('soft', 'DATA_TRANSFER')
+        m.object = SRC; m.use_loop_data = True; m.data_types_loops = {'CUSTOM_NORMAL'}; m.loop_mapping = 'POLYINTERP_NEAREST'
+        m.use_max_distance = True; m.max_distance = 0.01
+        bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+        bpy.ops.object.modifier_apply(modifier='soft')
+    bpy.data.objects.remove(SRC)
+    print('TIDE soft normals on', len(soft), 'parts')
 
 # ------------------------------------------------------------------------------------------------ the numbers, the files
 allp = [body, glass] + [parts[n] for n in names if n in bpy.data.objects] + movers + wheels
