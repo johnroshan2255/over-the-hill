@@ -1224,7 +1224,7 @@ export class Remotes {
           // AT THE WHEEL of their car, as ours sits in ours: the hips by the steering wheel, the hands on its rim
           if (a.drives !== a.car.model || !hero.sittingIn(a.car.root)) {
             const d = a.car.driverPlace()
-            if (d) { hero.sitIn(a.car.root, d.hips, d.hands, d.floor); a.drives = a.car.model }
+            if (d) { hero.sitIn(a.car.root, d.hips, d.hands); a.drives = a.car.model }
           }
         } else if (kind !== Kind.Moto && hero.visible) { hero.hide(); a.drives = null }
         // (what they hold: raised when they aim, at the pitch their pose carries — set before they're posed)

@@ -258,15 +258,4 @@ export const SPECS = {
     axles: [{ suspension: 'solid-leaf', steered: true, tyre: '7.50-16', tyreKind: 'at', brake: 'drum', travel: 0.28, springHz: 1.1 }, { suspension: 'solid-leaf', tyre: '7.50-16', tyreKind: 'at', brake: 'drum', travel: 0.28, springHz: 1.1 }],
     brakes: { abs: false }, aero: { cd: 0.6, frontalArea: 3.3 }, aids: 'std',
   },
-  // DUNE (2026-12-19 — the bought-in dune-38 model, scripts/oth/dune.py): a 1930s four-door 4×4 of the GAZ-61's kind —
-  // a flathead six 63 kW / 230 N·m, four speeds, part-time four-wheel drive with a low range, leaf springs and drums
-  // all round, tall bias-ply mud tyres; ~1640 kg.
-  dune: {
-    class: 'offroader', mass: { kerb: 1640, frontShare: 0.55, comHeight: 0.78 },
-    power: { kind: 'petrol', peakPower: 63, powerRpm: 3400, peakTorque: 230, torqueRpm: [1400, 2200], redline: 3800, idle: 500 },
-    transmission: { kind: 'manual', ratios: [6.4, 3.09, 1.69, 1.0], reverse: 7.82, final: 5.13 },
-    drive: { layout: 'part-time-4WD', low: 1.88 },
-    axles: [{ suspension: 'solid-leaf', steered: true, tyre: '9.00-16', tyreKind: 'mt', brake: 'drum', travel: 0.26, springHz: 1.15 }, { suspension: 'solid-leaf', tyre: '9.00-16', tyreKind: 'mt', brake: 'drum', travel: 0.26, springHz: 1.15 }],
-    brakes: { abs: false }, aero: { cd: 0.7, frontalArea: 3.2 }, aids: 'std',
-  },
 } satisfies Record<string, VehicleSpec>

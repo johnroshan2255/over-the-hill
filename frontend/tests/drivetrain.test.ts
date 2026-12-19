@@ -29,8 +29,6 @@ const MODELS: Record<string, { wheelPos: [number, number, number][]; wheelRadius
   e30: { wheelPos: [[-0.719, 0.3, -1.285], [0.719, 0.3, -1.285], [-0.719, 0.3, 1.285], [0.719, 0.3, 1.285]], wheelRadius: 0.3, half: { x: 0.857, y: 0.605, z: 2.159 } },
   van: { wheelPos: [[-0.591, 0.255, -0.92], [0.601, 0.255, -0.92], [-0.6, 0.255, 0.92], [0.59, 0.255, 0.92]], wheelRadius: 0.255, half: { x: 0.817, y: 0.739, z: 1.689 } },
   // (the garages' wrecker: scripts/oth/wrecker.py writes its measures — docs/WRECKER.md)
-  // (the Dune: scripts/oth/dune.py's measures, × 1.10)
-  dune: { wheelPos: [[-0.7667, 0.451, -1.342], [0.7667, 0.451, -1.342], [-0.7667, 0.451, 1.342], [0.7667, 0.451, 1.342]], wheelRadius: 0.451, half: { x: 0.977, y: 1.012, z: 2.174 } },
   wrecker: { wheelPos: WRECKER.wheelPos as [number, number, number][], wheelRadius: WRECKER.wheelRadius, half: WRECKER.half },
 }
 

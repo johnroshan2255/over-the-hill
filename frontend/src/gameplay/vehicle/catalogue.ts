@@ -100,12 +100,6 @@ export interface VehicleDef {
   /** The driver's hips' height in the seat (m, car space) where it isn't the steering hub's − 0.36: the kit's cars,
    *  whose wheel sits lower than their seat was measured from. */
   seatHip?: number
-  /** How far the driver's hips sit behind the steering wheel's hub (m) where it isn't 0.5 — the Tide's short cab: 0.5
-   *  put him behind its seat, his legs out of the door (2026-12-18). */
-  seatBehind?: number
-  /** The cabin's FLOOR under the driver's feet (m, car space) where the seated clip's feet would go through it: they're
-   *  lifted onto it (Character.ts) — the Tide's, high as a Defender's. */
-  floor?: number
   /** Paint mask for a WHITE (unsaturated) textured body: the bright neutral texels take the paint (buildPaintMap
    *  otherwise picks the body's dominant saturated hue). */
   whitePaint?: boolean
@@ -115,9 +109,6 @@ export interface VehicleDef {
   /** The car's own look (oth/Vehicle.ts): `smooth` — clean paint, none of the shared shader's grain; `glassTint` — how
    *  dark its windows are face-on (0.42 when unset; 1 = opaque). */
   smooth?: boolean
-  /** ITS OWN TEXTURE ALONE (2026-12-18 — the Tide): none of the shared shader's painted-miniature paint (Vehicle.ts uMatte:
-   *  its tone, speckle, the bare metal's streaks, the darker sides) — its look is its texture and its baked AO. */
-  ownLook?: boolean
   glassTint?: number
   /** Its engine's voice (oth/engineSynth VOICES) when it has none under its own id: 'v8' | 'i6' | 'i4' | 'd4'. */
   voice?: string
@@ -149,16 +140,8 @@ export interface VehicleDef {
 import { GAME_NAME } from '../../platform'
 import type { VehicleSpec } from './drivetrain/spec'
 import { SPECS } from './specs'
-// import offroaderUrl from '../../assets/models/vehicles/offroader.glb?url'   (the off-roader, commented below)
-// import offroaderSmallUrl from '../../assets/models/vehicles/offroader.m.glb?url'
-import tideUrl from '../../assets/models/vehicles/tide.glb?url'
-import tideSmallUrl from '../../assets/models/vehicles/tide.m.glb?url'
-/** the Tide's PC file's size (scripts/oth/tide.py logs it) — the download's progress */
-const TIDE_BYTES = 2509304
-import duneUrl from '../../assets/models/vehicles/dune.glb?url'
-import duneSmallUrl from '../../assets/models/vehicles/dune.m.glb?url'
-/** the Dune's PC file's size (scripts/oth/dune.py logs it) */
-const DUNE_BYTES = 2519380
+import offroaderUrl from '../../assets/models/vehicles/offroader.glb?url'
+import offroaderSmallUrl from '../../assets/models/vehicles/offroader.m.glb?url'
 import CARS from './cars.json'
 import WRECKER from './wrecker.json'
 import g500Url from '../../assets/models/vehicles/mercedes_g500_4x4.lod0.glb?url'
@@ -207,81 +190,6 @@ const KIT: VehicleDef[] = KIT_ROWS.map(([id, name, year, voice, pitch, blurb]) =
 })
 
 export const VEHICLES: VehicleDef[] = [
-  // THE TIDE 4×4 AS THE MAIN CAR (2026-12-18 — the user: "comment the initial car, instead use this as the initial car,
-  // a new style car … I need to check if this new style looks good"): the bought-in model rigged in Blender
-  // (scripts/oth/tide.py → tide.glb / tide.m.glb: turned, mirrored to a left-hand drive, its two doors cut out on
-  // hinges, its own cabin, wheel, pedals, levers and wipers on their pivots, its three dials the game's). The same slot
-  // (`offroader`: saves, the garage, co-op unchanged) and the same machine (SPECS.offroader); every number its model's.
-  // Its texture keeps its own green: the garage's paint doesn't take on it yet (no `CarPaint` panels). The off-roader's
-  // entry kept below, commented, to go back.
-  {
-    id: 'offroader',
-    name: 'Tide 4×4',
-    maker: GAME_NAME,
-    year: '—',
-    blurb: 'Short, square and tough: two doors, a bench in the back, steel wheels on big tyres. The mountain goat.',
-    url: tideUrl, urlSmall: tideSmallUrl, length: 4.5665, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: TIDE_BYTES, dash: 'twin',
-    // (its own texture only — no grain (`smooth`), no MUD layer: the shader finds mud by its colour, and on this
-    //  texture it found it where there was none; no painted-miniature paint (`ownLook`), no darker glass, no baked AO: its look its
-    //  texture alone — the user: "I want it to be like this, don't add anything else")
-    smooth: true,
-    ownLook: true,
-    // (× 1.096 — the size its file was made for: the user, "the car is small for the human … make it suitable, don't make
-    //  the human small"; the driver in ITS seat: the cushion's top + 6 cm, × 1.096; 0.3 behind the hub, his back to its backrest — not 0.5)
-    cabin: { hip: 1.128, roof: 2.262, behind: 0.3 },
-    seatHip: 1.128,
-    seatBehind: 0.3,
-    floor: 0.793,
-    engine: { pitch: 0.8, gears: [0, 7, 14, 22, 31, 42, 70] },
-    // (THE SMOKE FROM ITS OWN TAILPIPE — the user: "not every car has the same silencer position": the model's pipe, low
-    //  under the back bumper on the right, its tip at (0.77, 0.57, 2.06) × 1.096)
-    exhaust: [{ at: [0.844, 0.625, 2.27], dir: [0, 0, 1] }],
-    stock: { power: 310, force: 18, boost: 2.0, grip: 2.8, suspension: 44, tyre: 1, mass: 3000, paint: '#3e5d36' },
-    paintName: 'Tide Green', paintNote: 'its own colour',
-    gauges: [
-      { k: 0, kind: 'speed', r: 0.0767, max: 160, unit: 'kmh', a0: 3.927, sweep: -4.7124, face: 'black', red: 0 },
-      { k: 1, kind: 'rpm', r: 0.0438, max: 6000, unit: '', a0: 3.927, sweep: -4.7124, face: 'black', red: 5000 },
-      { k: 2, kind: 'fuel', r: 0.0438, max: 1, unit: '', a0: 2.618, sweep: -2.0944, face: 'black', red: 0 },
-    ],
-    spec: SPECS.offroader,
-  },
-  // THE DUNE (2026-12-19 — the user: "add one new car model in the game … for the phone and every device; its lights
-  // matching, everything the other cars have — wiper, silencer position and all; the car's size in ratio with the
-  // human"): the bought-in dune-38 rigged in Blender (scripts/oth/dune.py → dune.glb / dune.m.glb: turned, its FOUR
-  // doors on hinges with their panes, its own cabin, wheel, pedals, floor shift and the wipers hung from the
-  // windscreen's top on their pivots, its three dials the game's, its lamps on their own lenses). Its own look as the
-  // Tide's (its texture alone). In the garage.
-  {
-    id: 'dune',
-    name: 'Dune',
-    maker: GAME_NAME,
-    year: '1941',
-    blurb: 'A round-nosed four-door on tall mud tyres: a flathead six, four gears and a low range. Room for five.',
-    url: duneUrl, urlSmall: duneSmallUrl, length: 4.3477, forward: '-z', wheelRegex: /wheel_(FL|FR|RL|RR)/i, paintRegex: /CarPaint/i, bytes: DUNE_BYTES, dash: 'twin',
-    smooth: true,
-    ownLook: true,
-    voice: 'i6',
-    // (× 1.10 — the file's own 1.04 left 0.88 m of roof over the driver's hips, the game's man needs 0.92; the front
-    //  bench moved 20 cm back in Blender — in the file it sat 21 cm behind the hub; the hips 6 cm over its cushion,
-    //  0.34 behind the hub, his feet on its floor)
-    cabin: { hip: 1.007, roof: 1.94, behind: 0.344 },
-    seatHip: 1.007,
-    seatBehind: 0.344,
-    floor: 0.726,
-    engine: { pitch: 0.8, gears: [0, 7.85, 15.7, 23.5, 70] },
-    // (THE SMOKE FROM ITS OWN TAILPIPE: the grey ring under the back on the LEFT, its tip at (−0.50, 0.656, 1.967) × 1.10)
-    exhaust: [{ at: [-0.55, 0.722, 2.164], dir: [0, 0, 1] }],
-    stock: { power: SPECS.dune.power.peakPower, force: Math.min(22, 8 + SPECS.dune.mass.kerb / 300), boost: 2.0, grip: 2.4, suspension: 40, tyre: 1, mass: SPECS.dune.mass.kerb, paint: '#94805e' },
-    paintName: 'Dune Sand', paintNote: 'its own colour',
-    gauges: [
-      { k: 0, kind: 'speed', r: 0.0781, max: 140, unit: 'kmh', a0: 3.927, sweep: -4.7124, face: 'black', red: 0 },
-      { k: 1, kind: 'rpm', r: 0.0484, max: 5000, unit: '', a0: 3.927, sweep: -4.7124, face: 'black', red: 4000 },
-      { k: 2, kind: 'fuel', r: 0.0484, max: 1, unit: '', a0: 2.618, sweep: -2.0944, face: 'black', red: 0 },
-    ],
-    spec: SPECS.dune,
-  },
-  /* THE OFF-ROADER, the main car until 2026-12-18 (scripts/oth/offroader.py → offroader.glb) — to go back, swap this
-     entry for the Tide's above:
   {
     // THE OFF-ROADER (2026-11-10, the user: "use the off-roader as main"): our own model, in the game's stylised look
     // (scripts/oth/offroader.py → offroader.glb, after docs/reference/offroad_truck_target.png) — a hollow cabin with
@@ -314,7 +222,6 @@ export const VEHICLES: VehicleDef[] = [
     gauges: [{ k: 0, kind: 'speed', r: 0.047, max: 200, unit: 'kmh', a0: 3.927, sweep: -4.7124, face: 'black', red: 0 }, { k: 1, kind: 'rpm', r: 0.047, max: 7000, unit: '', a0: 3.927, sweep: -4.7124, face: 'black', red: 6000 }],
     spec: SPECS.offroader,
   },
-  */
   ...KIT,
 ]
 

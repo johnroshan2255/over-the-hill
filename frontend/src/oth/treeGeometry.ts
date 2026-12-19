@@ -22,11 +22,6 @@ interface Lod { tiers: number; rows: number; fold: boolean; maxFronds: number; i
  *  tiers down near the ground, ours a broad 2.5 : 1 cone): narrower (fewer pixels — the trees' fill is their cost),
  *  more tiers of fewer fronds (fewer vertices), each drooping more. `?spire=0`: as it was. */
 const SPIRE = typeof location === 'undefined' || new URLSearchParams(location.search).get('spire') !== '0'
-/** THE BLADES (2026-12-19 — the user's OTH frame beside ours, "make our tree like theirs"): theirs a few long smooth
- *  painted BLADES a tier, drooping hard, the land seen between them, round a dark trunk that goes up to the top; ours a
- *  closed cone of two plates a branch. With it: one long card a branch (leafTexture.ts — a single tapered blade on it),
- *  fewer tiers and branches, each drooping, the trunk dark to the top (Trees.ts). `?blade=0`: the spire as it was. */
-export const BLADE = SPIRE && (typeof location === 'undefined' || new URLSearchParams(location.search).get('blade') !== '0')
 const LODS: Lod[] = SPIRE ? [
   { tiers: 0, rows: 3, fold: true, maxFronds: 12, inner: true, collar: 6, trunkSides: 5 },
   { tiers: 0, rows: 2, fold: true, maxFronds: 6, inner: false, collar: 4, trunkSides: 3 },
@@ -74,11 +69,10 @@ export function spruceGeometry(lod: number, seed = 7): GFX.BufferGeometry {
     const s = L.trunkSides, base = pos.length / 3, rings: [number, number, number][] = SPIRE
       // (the spire: thin, and only to the crown's middle — the user, 2026-12-17: "dont add a huge blob as trunk"; the
       //  branches' own leafy bases cover the middle — leafTexture.ts)
-      // (the blades: the dark trunk up to the top — theirs, seen through the gaps all the way)
-      ? BLADE ? [[-0.02, TRUNK_R, 0.6], [0.45, TRUNK_R * 0.72, 0.6], [0.96, 0.004, 0.65]] : [[-0.02, TRUNK_R, 0.6], [0.15, TRUNK_R * 0.6, 0.65], [0.32, 0.0015, 0.75]] : [[-0.02, TRUNK_R, 0.6], [0.3, TRUNK_R * 0.45, 0.65], [0.97, 0.0015, 0.75]]
+      ? [[-0.02, TRUNK_R, 0.6], [0.15, TRUNK_R * 0.6, 0.65], [0.32, 0.0015, 0.75]] : [[-0.02, TRUNK_R, 0.6], [0.3, TRUNK_R * 0.45, 0.65], [0.97, 0.0015, 0.75]]
     for (let k = 0; k < s; k++) {
       const a = (k / s) * Math.PI * 2, cx = Math.cos(a), sz = Math.sin(a)
-      for (const [y, r, ao] of rings) v(cx * r, y, sz * r, cx, SPIRE && !BLADE && y > CROWN_BASE ? 1.4 : 0, sz, ao, 0)
+      for (const [y, r, ao] of rings) v(cx * r, y, sz * r, cx, SPIRE && y > CROWN_BASE ? 1.4 : 0, sz, ao, 0)
     }
     const nr = rings.length
     for (let k = 0; k < s; k++) for (let j = 0; j < nr - 1; j++) {
@@ -132,7 +126,7 @@ export function spruceGeometry(lod: number, seed = 7): GFX.BufferGeometry {
   //  found from the top down; big skirts at the foot, small ones up the spire
   const ys: number[] = []
   if (SPIRE) {
-    const k = BLADE ? (L.inner ? 0.8 : 1.05) : L.inner ? 0.68 : 0.9, minStep = BLADE ? (L.inner ? 0.035 : 0.06) : L.inner ? 0.03 : 0.05
+    const k = L.inner ? 0.68 : 0.9, minStep = L.inner ? 0.03 : 0.05
     for (let y = 0.95; y > CROWN_BASE + 0.03;) { ys.push(y); y -= Math.max(minStep, k * 0.577 * (crownR(y) + 0.02)) }
     ys.reverse()
   }
@@ -141,14 +135,14 @@ export function spruceGeometry(lod: number, seed = 7): GFX.BufferGeometry {
     const t = SPIRE ? (ys[i] - CROWN_BASE) / (0.95 - CROWN_BASE) : i / (T - 1)
     const y0 = SPIRE ? ys[i] : CROWN_BASE + 0.04 + (0.92 - CROWN_BASE - 0.04) * Math.pow(t, 0.95)
     const R = crownR(y0) * (0.92 + 0.16 * rnd()) + (SPIRE ? 0.02 : 0.012)
-    const n = BLADE ? Math.max(5, Math.min(L.inner ? 10 : 6, Math.round(5 + (R / CROWN) * (L.inner ? 5 : 1) + rnd() * 0.8))) : Math.max(SPIRE ? 5 : 3, Math.min(L.maxFronds, Math.round(3 + (R / CROWN) * (L.maxFronds - 3) + rnd() * 0.8)))
+    const n = Math.max(SPIRE ? 5 : 3, Math.min(L.maxFronds, Math.round(3 + (R / CROWN) * (L.maxFronds - 3) + rnd() * 0.8)))
     const shade = 0.72 + 0.28 * Math.pow(t, 0.7) // (lower tiers a little darker)
     const phase = i * 2.39996 + rnd() * 0.5
     // (every tier's fronds DROOP — the stylized reference's hanging skirts, the realistic one's drooping branches —
     //  the lower ones most; only the top two or three point up: the slender top of both)
     // (the spire — the user, 2026-12-17: "attach it 30 degree downwards"): every branch out from the trunk at 30° below
     // level (tan 30° = 0.577), nearly straight; the top few tiers easing toward level
-    const upK = SPIRE ? -0.577 + 0.4 * smooth01((t - 0.85) / 0.15) : 0.12 + 0.9 * Math.pow(t, 4), droopK = BLADE ? 0.42 - 0.2 * t : SPIRE ? 0.1 : 0.85 - 0.35 * t
+    const upK = SPIRE ? -0.577 + 0.4 * smooth01((t - 0.85) / 0.15) : 0.12 + 0.9 * Math.pow(t, 4), droopK = SPIRE ? 0.1 : 0.85 - 0.35 * t
     let droopSum = 0
     for (let k = 0; k < n; k++) {
       const a = phase + ((k + (rnd() - 0.5) * 0.35) / n) * Math.PI * 2
@@ -156,12 +150,7 @@ export function spruceGeometry(lod: number, seed = 7): GFX.BufferGeometry {
       const len = R * (0.8 + 0.35 * rnd()) * (rnd() < 0.15 ? 1.18 : 1), droop = len * droopK * (0.75 + 0.5 * rnd())
       droopSum += droop
       const lie = (k % 3 === 2) ? 0.5 + 0.1 * rnd() : 0.32
-      if (BLADE) {
-        // (the blades: ONE long card a branch, out from the trunk to past the cone — attached higher by its drop, so its
-        //  tip still traces the cone; its own roll, so no one view sees them all edge-on)
-        const L2 = len * 1.12, up = L2 * upK, dr = droop * 1.25
-        frond(y0 - up * 0.85 + dr * 0.5, a, L2, up, dr, L2 * 0.29, shade, lie, 0, L2, L.inner ? 4 : 3)
-      } else if (SPIRE && L.inner) {
+      if (SPIRE && L.inner) {
         // (the user, 2026-12-17: "each plates are too big, bigger than car itself"): TWO PLATES along each branch, each
         // about half its length — an inner one from the trunk, an outer one from 0.4 of the way out; both on the one
         // branch's curve (y = y0 + up·f − droop·f², f the share of the way out)

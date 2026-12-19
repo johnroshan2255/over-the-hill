@@ -191,11 +191,6 @@ let frondTex: GFX.DataTexture | null = null
  *  flame-like points swept forward, crisp edged, no soft lobes, the tone flat along it): the spikes more, longer, swept
  *  further, the ends left sharp, the tone flatter. `?shard=0`: the rounded plates as they were. Same texture, same cost. */
 const SHARD = typeof location === 'undefined' || new URLSearchParams(location.search).get('shard') !== '0'
-/** THE BLADES (treeGeometry.ts BLADE — 2026-12-19, the user's OTH frame: their branch one long smooth painted stroke,
- *  a few long points at its end, a clean edge): a tile one BLADE — a tapered spear down the card's middle, slightly
- *  curved, 2–4 long points swept forward off its edges in its outer half, the edge smooth (no ragged noise), the tone
- *  dark by the trunk and light out to the tip. Same texture size, same cost. */
-const BLADE_TEX = SHARD && (typeof location === 'undefined' || new URLSearchParams(location.search).get('blade') !== '0')
 function makeFrondTexture(): GFX.DataTexture {
   const W = 1024, H = 512, TW = W / 2, TH = H / 2, SS = 3, SW = TW * SS, SH = TH * SS
   const data = new Uint8Array(W * H * 4)
@@ -204,7 +199,7 @@ function makeFrondTexture(): GFX.DataTexture {
   const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
   const smooth01 = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t) }
   const mask = new Uint8Array(SW * SH)
-  const BLUR = BLADE_TEX ? 2 : SHARD ? 3 : 4 // (px, per box pass: the rounding of the ends — the lobes' a little: slightly rounded, a soft painted edge)
+  const BLUR = SHARD ? 3 : 4 // (px, per box pass: the rounding of the ends — the lobes' a little: slightly rounded, a soft painted edge)
   // value noise on the atlas's texel grid (scale: divide the coordinates), 0…1
   const hash = (i: number, j: number) => (((Math.imul(i, 374761393) + Math.imul(j, 668265263)) ^ 0x5bd1e995) >>> 0) % 1000 / 1000
   const noise = (x: number, y: number) => {
@@ -242,27 +237,7 @@ function makeFrondTexture(): GFX.DataTexture {
     // edge a long gentle slope out to the point, the inner edge cut sharply back to the stem; lying nearly ALONG the
     // branch, each over the next so only thin slanted slits show between; very UNEVEN — a long thin flame, then a
     // stub; now and then a small second point on a tooth's back (the torn-ribbon look)
-    if (BLADE_TEX) {
-      // the spear: its half width (v units) along u — a narrow foot, widest at ~0.3, tapering to its point at the tip;
-      // its middle line bowed a little (a painted stroke's sweep)
-      const bow = (rnd() - 0.5) * 0.14, wMax = 0.8 + 0.1 * rnd(), tipU = 0.97
-      const mid = (u: number) => bow * Math.sin(Math.PI * u)
-      const hw = (u: number) => wMax * (0.45 + 0.55 * smooth01(u / 0.35)) * Math.min(1, Math.pow(Math.max(0, (tipU - u) / (tipU - 0.4)), 0.85))
-      for (let i = 0; i < 48; i++) {
-        const ua = (i / 48) * tipU, ub = ((i + 1) / 48) * tipU
-        tri(ua, mid(ua) - hw(ua), ub, mid(ub) - hw(ub), ub, mid(ub) + hw(ub))
-        tri(ua, mid(ua) - hw(ua), ub, mid(ub) + hw(ub), ua, mid(ua) + hw(ua))
-      }
-      // the long points: off each edge in the outer half, swept forward and out, uneven
-      for (const side of [-1, 1]) {
-        const np = 1 + Math.floor(rnd() * 2.2)
-        for (let k = 0; k < np; k++) {
-          const u = 0.45 + (0.4 * (k + 0.3 + 0.5 * rnd())) / np, e = mid(u) + side * hw(u) * 0.8
-          const fwd = 0.14 + 0.12 * rnd(), out = (0.04 + 0.06 * rnd()) * (1.2 - u)
-          tri(u - 0.07, e, u + 0.02, e, Math.min(0.99, u + fwd), mid(u + fwd) + side * (hw(Math.min(tipU, u + fwd)) + out))
-        }
-      }
-    } else if (SHARD) {
+    if (SHARD) {
       // A BRANCH SPRAY of FEATHERS, drawn in the card's own units (x 0…1 along, y −0.5…0.5 across — the card is as wide
       // as long, the tile twice as many texels along: v = y / 0.5): a main feather out along the middle and side
       // feathers off it, swept forward. Each a FEATHER: a thin stem, long thin uneven teeth leaving it at ~20° toward its
@@ -351,16 +326,16 @@ function makeFrondTexture(): GFX.DataTexture {
     }
     for (let py = 0; py < TH; py++) for (let px = 0; px < TW; px++) {
       const x = ox + px, y = oy + py
-      const a = Math.min(1, Math.max(0, (cov[py * TW + px] - 0.5 + (BLADE_TEX ? (noise(x / 14, y / 14) - 0.5) * 0.06 : SHARD ? (noise(x / 5, y / 5) - 0.5) * 0.36 + (noise(x / 2.1 + 3.7, y / 2.1 + 1.3) - 0.5) * 0.2 : (noise(x / 9, y / 9) - 0.5) * 0.14)) * 3 + 0.5))
+      const a = Math.min(1, Math.max(0, (cov[py * TW + px] - 0.5 + (SHARD ? (noise(x / 5, y / 5) - 0.5) * 0.36 + (noise(x / 2.1 + 3.7, y / 2.1 + 1.3) - 0.5) * 0.2 : (noise(x / 9, y / 9) - 0.5) * 0.14)) * 3 + 0.5))
       if (a <= 0) continue
       const u = (px + 0.5) / TW, v = Math.abs(((py + 0.5) / TH) * 2 - 1), k = (y * W + x) * 4
       // smooth tone lighter toward the end and out along the spikes, MOTTLED (soft blotches + a fine grain: the
       // references' painted noise)
       const mottle = 0.86 + 0.2 * noise(x / 26 + 7.1, y / 26 + 3.3) + 0.08 * (noise(x / 3.5 + 1.7, y / 3.5 + 9.2) - 0.5)
-      data[k] = Math.round(Math.min(1, BLADE_TEX ? (0.5 + 0.5 * Math.pow(u, 1.1)) * (0.9 + 0.1 * (1 - v)) * (0.95 + 0.07 * noise(x / 40 + 2.3, y / 40 + 5.1)) : SHARD ? (0.72 + 0.28 * Math.pow(u, 0.7)) * (0.94 + 0.12 * noise(x / 26 + 7.1, y / 26 + 3.3)) : (0.45 + 0.45 * Math.pow(u, 0.8) + 0.15 * v) * mottle) * 255)
+      data[k] = Math.round(Math.min(1, SHARD ? (0.72 + 0.28 * Math.pow(u, 0.7)) * (0.94 + 0.12 * noise(x / 26 + 7.1, y / 26 + 3.3)) : (0.45 + 0.45 * Math.pow(u, 0.8) + 0.15 * v) * mottle) * 255)
       // depth: the plate's starting part, by the trunk, clearly darker (the user: "inside the starting part bit darker")
       // (the shards: flat along — their plates one colour, only the first stretch by the trunk a little darker)
-      data[k + 1] = Math.round((BLADE_TEX ? 0.55 + 0.45 * smooth01(u / 0.55) : SHARD ? 0.75 + 0.25 * smooth01(u / 0.5) : 0.15 + 0.85 * smooth01((u - 0.04) / 0.62)) * 255)
+      data[k + 1] = Math.round((SHARD ? 0.75 + 0.25 * smooth01(u / 0.5) : 0.15 + 0.85 * smooth01((u - 0.04) / 0.62)) * 255)
       data[k + 3] = Math.round(a * 255)
     }
   }
