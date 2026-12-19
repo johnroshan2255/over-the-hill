@@ -40,10 +40,12 @@ const NO_FIELDPAINT = typeof location !== 'undefined' && urlParams().get('fieldp
  *  colour, ours a patchwork — green, olive and straw drifts a few metres to tens across, ±10 % mottling, all of it
  *  copied by the grass cards): a field one tone, green or gold by its dryness alone (the big shapes kept), the small
  *  drifts and the mottling gone. `?evenfield=0` the A/B. */
+/** The grass back over the roads in patches (roadGrassBack): `?roadgrass=0` none — the A/B. */
+const ROAD_GRASS = typeof location === 'undefined' || urlParams().get('roadgrass') !== '0'
 const EVEN_FIELD = typeof location === 'undefined' || urlParams().get('evenfield') !== '0'   // (on for everyone — 2026-12-17, the user: "the same issue [random shapes] in all terrain, normal ground and grass ground")
 
 export const PAINT_GLSL = /* glsl */ `
-${ROCK_SMOOTH_GLSL}${NO_FIELDPAINT ? '#define NO_FIELDPAINT' : ''}${EVEN_FIELD ? '\n#define EVEN_FIELD' : ''}
+${ROCK_SMOOTH_GLSL}${ROAD_GRASS ? '' : '#define NO_ROADGRASS\n'}${NO_FIELDPAINT ? '#define NO_FIELDPAINT' : ''}${EVEN_FIELD ? '\n#define EVEN_FIELD' : ''}
 ${LOOK ? "#define OTH_LOOK" : ""}
 ${PLANT_VALUE_GLSL}
 const float GOLD_VALUE = ${GOLD_VALUE.toFixed(3)};
@@ -179,6 +181,26 @@ float trackEdge(vec2 xz, float trail) {
   return trail + clumps * 1.5 + fringe * 0.45;
 }
 float trackMask(vec2 xz, float trail, float hw) { return 1.0 - smoothstep(hw - 0.35, hw + 0.15, trackEdge(xz, trail)); }
+// GRASS GROWING BACK OVER THE ROADS IN PATCHES (2026-12-19 — the user, from a Blender review of five ways: "grass patches
+// is good, but not in all places: places with more forest add patches, places near water make it normal; no sudden change,
+// a gradual one"): 0 the road bare … 1 grass. Where the forest mask (A) is, the patches come — fewer and smaller at its
+// thin edge, more and bigger deep in it; by the water (the wet mask, B) none; the amount from both, so it eases in and out
+// along a road over tens of metres. The patches a few metres across (the paint's 13 m and 3.7 m noise), more off the
+// wheels' lines than on them. The terrain's paint and the grass read the same: where it says grass, blades grow.
+// (?roadgrass=0: none — the A/B)
+float roadGrassBack(vec4 m, Paint p, float trail) {
+#ifdef NO_ROADGRASS
+  return 0.0;
+#else
+  float wild = smoothstep(0.12, 0.55, m.a + (p.big.r - 0.5) * 0.15) * (1.0 - smoothstep(0.2, 0.55, m.b));
+  if (wild < 0.01) return 0.0;
+  float wheels = 1.0 - smoothstep(0.35, 1.1, abs(trail - 1.0));
+  // (the soft blotches R and G — B is the brush strokes, stretched 1 : 6: patches in bands across the road)
+  float n = p.fine.g * 0.6 + p.grain.r * 0.4 + 0.12 * (1.0 - wheels);
+  float t = mix(1.15, 0.52, wild);   // (deep in the forest about half of it grass: the road still read)
+  return smoothstep(t, t + 0.07, n);
+#endif
+}
 
 // THE LOOK'S DAMP (round 5): where a track's wheel lines hold the wet — stretches a few metres long inside the broad
 // wheel bands (±1 m of the middle, soft), by the paint's noise. The paint darkens the earth by it; the terrain makes it
@@ -353,6 +375,7 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   // (2026-11-13, the roads' audit: a track along a cliff's foot painted its earth up the wall — the earth is by distance in
   //  plan; a face steeper than ~55° is the cliff's, not the road's)
   g.trail *= 1.0 - smoothstep(0.42, 0.62, steep);
+  if (g.trail > 0.01) g.trail *= 1.0 - roadGrassBack(m, p, trail);   // (grass back over it in patches: roadGrassBack)
   // (NO ROAD PAINTED ON ROCK — 2026-12-18, the user: "we need the road but not like a clear path, show it in the map; on
   //  rock we don't need a road": where the land is rock the way is still graded, on the map and the GPS, but the rock's
   //  own colour and relief run over it — no pale band; it fades in where the rock gives way, by the same slow noise as

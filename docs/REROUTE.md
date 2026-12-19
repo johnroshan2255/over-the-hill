@@ -67,3 +67,23 @@ and normal."
 
 `node scripts/oth/reroute.mjs <dir>` with a fresh dump (meta.json's `trailsOrig` keeps the originals), then
 `node scripts/oth/events.mjs`, `cargo test`, `roadcheck.mjs`, `trackdrive.mjs` (valley and `SET=outland`).
+
+## 2026-12-19 — GRASS BACK OVER THE ROADS IN PATCHES
+
+The user: "the roads are all continuous, no grass on them, as if hardened by a lot of travel — change that"; five ways
+mocked up in Blender (`~/Downloads/road-review`), the pick: "grass patches is good, but not in all places: places with more
+forest add patches, places near water make it normal; no sudden change, a gradual one"; then "the patches are there but no
+grass in them".
+
+- `paint.ts roadGrassBack(m, p, trail)` — 0 the road bare … 1 grass: the forest mask (A) brings it, the wet mask (B) keeps
+  it off by the water, the amount from both — fewer and smaller patches at the forest's thin edge, about half the road
+  deep in it, eased in and out along a road over tens of metres. The patches a few metres across (the paint's soft blotch
+  noise R / G at 13 m and 3.7 m — not B, the brush strokes: bands), more off the wheels' lines than on them.
+- `groundPaint` — the road's earth taken off where it says grass (`g.trail`): the field's paint shows; the bake's, nothing
+  a frame.
+- `Grass.ts` — the same function: blades grow in a patch (`onTrack`), and nearly full height there (`approach` — the
+  road's edge rule had cut them to a tenth).
+- `?roadgrass=0` — none (the A/B).
+
+Checked by shots at a deep-forest road, a forest's edge, an open forest-mask road and by water (before / after). NOT
+measured: the frame A/B — the paint is baked; the grass bake reads the function only on a road.
