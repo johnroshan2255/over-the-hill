@@ -412,9 +412,11 @@ async function boot() {
   }
   // ?x=&z= (and ?yaw=): THE CAR STARTS THERE when you drive (it moved only the free camera — the user, 2026-12-02: "it's
   // not teleporting me there"); ?at=plane: beside the Kestrel on Stillwater Field; ?at=tree: ~235 m from the World Tree,
-  // facing it (2026-12-10). Over a save's spot.
+  // facing it (2026-12-10); ?at=bank: on the main track at THE GREY BANK's near end (bluff.ts), facing along it — its
+  // wall ahead on the left (2026-12-19). Over a save's spot.
   if (q.get('at') === 'plane') car.spawnAt = { x: 5150, z: -1668, heading: (70 * Math.PI) / 180 + Math.PI }
   else if (q.get('at') === 'tree') car.spawnAt = { x: 3830, z: 4810, heading: 2.26 }
+  else if (q.get('at') === 'bank') car.spawnAt = { x: -196.6, z: -1032, heading: -0.33 }
   else if (q.get('drive') !== '0' && q.has('x') && q.has('z')) car.spawnAt = { x: num('x', 0), z: num('z', 0), heading: num('yaw', 0) }
   // (the cars left damaged: still damaged — a reload mends nothing; since 2026-12-10 the player's, in solo and in
   //  co-op alike — save.ts `loadDamage`; an older save's own list where none is kept yet)

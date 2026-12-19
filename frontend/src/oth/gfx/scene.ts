@@ -367,7 +367,7 @@ function prepare(mesh: Mesh): Gpu | null {
   // copied and sent at each change — the far impostors' 50 391 slots (1.6 MB, ~1000 drawn) at every tree update, the
   // terrain's 2048 nodes every frame. The GPU reads only instances [0, count): the same picture.
   if (g.inst.length) {
-    let n = Math.max(0, mesh.instances)
+    let n = Math.max(0, mesh.instances), fresh = false
     for (const s of g.inst) n = Math.min(n, s.attr.count)
     if (!g.vb || g.vb.numVertices < n) {
       let cap = Math.max(16, Math.ceil(n * 1.5))
@@ -377,8 +377,14 @@ function prepare(mesh: Mesh): Gpu | null {
       g.mi.setInstancing(g.vb, false)
       old?.destroy()
       for (const s of g.inst) s.upTo = 0
+      fresh = true
     }
-    let up = false
+    // (A NEW BUFFER IS SENT AT ONCE, even with nothing to draw yet — 2026-12-19: on WebGL2 a buffer has no GL object
+    //  until its first upload, and PlayCanvas keeps the vertex array it makes at a mesh's first draw. The warm-up draws
+    //  one mesh a shader whatever its count: a mesh with no instance yet had its array made WITHOUT its instancing
+    //  buffer, kept — never drawn after, unless its buffer grew. A whole shape of the grey bank's boulders missing; "no
+    //  buffer is bound to enabled attribute" in the console.)
+    let up = fresh
     for (const s of g.inst) {
       if (s.ver !== s.attr.version) { s.ver = s.attr.version; s.upTo = 0 }
       if (s.upTo < n) up = true

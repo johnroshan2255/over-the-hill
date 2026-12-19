@@ -12,7 +12,14 @@
  *     shoulder), 2.8–5.6 m of face showing, sunk 42 % into the ground, overlapping into one wall; a second row of taller
  *     blocks stepping up behind it on most of its length (the picture's cliff).
  *   - Its ends taper into the bank.  `?bluff=0`: none of it (the A/B).
+ *   - THE BOULDERS (later that day — the user: "too sharp … not boxy … just its edges rounded", a picture, "all same
+ *     shape … refer that", "don't make it too much low poly, make it different shape"): twelve made in Blender
+ *     (scripts/oth/greybank.py → greyBankShapes.ts), two of each kind — long, column, chunk, wedge, slab, block —
+ *     each its own bend and broken faces, its edges bevelled. THE GROUND OVER THEIR TOPS: real terrain, the grass on it
+ *     (mapPrep.bluffGround: laid to each boulder as drawn — a 45° ramp up behind its face, inside it, the turf over its
+ *     top behind its crest), only a lip of each top bare.
  */
+import { GREY_BANK_FT } from './greyBankFt'
 
 /** The track's middle along the place (meta.trails.lines[0] points 611–631, south-bound), x, z. Re-route the roads
  *  (scripts/oth/reroute.mjs) and this is to be measured again. */
@@ -69,35 +76,75 @@ export function at(s: number, d: number): [number, number] {
  *  face it shows h (m over the ground at its foot), its turn off the line (rad), its shape (0 … FACETS − 1), the row
  *  (0 the front, 1 the one stepping up behind). */
 export interface BluffRock { s: number; d: number; l: number; dp: number; h: number; turn: number; tilt: number; v: number; row: 0 | 1 }
-/** The faceted shapes (Rocks: their own six). */
-export const FACETS = 6
+/** The boulders' shapes (greyBankShapes.ts — the review's thirteen, WALL's order). */
+export const FACETS = GREY_BANK_FT.length
 /** How much of a block is under the ground (deeply embedded). */
-export const SINK = 0.42
+export const SINK = 0.35
+
+/** A block's depth across the line (m). */
+export const depthOf = (b: BluffRock): number => b.dp
+/** Its FRONT FACE (d across), and where its foot is read: 0.6 m before it. */
+export const faceD = (b: BluffRock): number => b.d - b.dp * 0.5
+export const footD = (b: BluffRock): number => faceD(b) - 0.6
+/** The ground at a block's foot: the lowest along its foot line (`ground`: the map's worker's grid or the game's map —
+ *  the two read it alike). */
+export function footOf(b: BluffRock, ground: (x: number, z: number) => number): number {
+  let foot = Infinity
+  for (let t = -0.4; t <= 0.4; t += 0.2) { const [x, z] = at(b.s + t * b.l, footD(b)); foot = Math.min(foot, ground(x, z)) }
+  return foot
+}
+/** The turf's thickness over a block's top (m). */
+export const TURF = 0.3
+/** Where the turf over a block's top begins, d across: just behind its top front edge (greyBankFt.ts) — the review's. */
+export const lipOf = (b: BluffRock): number => faceD(b) + GREY_BANK_FT[b.v] * b.dp + 0.75
+/** How far back from its face a block's top is left BARE (m): the grass kept off it (Rocks' footprint). */
+export const bareOf = (b: BluffRock): number => lipOf(b) - faceD(b) + 0.2
+
+/** THE GROUND OVER A BLOCK (the review's, bank2.py layer): steep INSIDE it — from nothing 30 % into its depth (behind
+ *  its face, whatever its lean) — to its top + TURF just behind its top front edge, then the bank rising gently on;
+ *  −Infinity in front of that. `foot`: footOf. */
+export function turfOver(b: BluffRock, foot: number, d: number): number {
+  const a = faceD(b) + 0.3 * b.dp, e = Math.max(lipOf(b), a + 0.6), top = foot + b.h + TURF
+  if (d < a) return -Infinity
+  if (d < e) return foot + (top - foot) * (d - a) / (e - a)
+  return top + 0.22 * (d - e)
+}
+
+/** Each block drawn this much longer than its place on the line: their tops narrow (taper, the broken faces), and side
+ *  by side at their own lengths they stood apart as teeth — the user: "must be connected". */
+const WIDEN = 1.22
+
+/** A block as placed (Rocks draws it so, mapPrep lays the ground to it): its middle, turn (rad), tilt and size (m) —
+ *  `foot`: footOf. */
+export function poseOf(b: BluffRock, foot: number): { x: number; y: number; z: number; rot: number; tilt: number; sx: number; sy: number; sz: number } {
+  const T = b.h / (1 - SINK), [x, z] = at(b.s, b.d), f = frame(x, z)
+  return { x, y: foot + b.h - T * 0.5, z, rot: Math.atan2(-f.tz, f.tx) + b.turn, tilt: b.tilt, sx: b.l * WIDEN, sy: T, sz: b.dp }
+}
+
+/** THE WALL (2026-12-19): the review's (~/Downloads/grey-bank-review-3 — "this is okay"), laid out in the game ("must be
+ *  connected like the reference … it must look like that"), then FEWER AND WIDER ("instead of using too many rocks use
+ *  wider rocks, wider and different shaped"; then "a bit wider, more height, all connected, no gap"): ten along the front,
+ *  8–11 m each and 5–7 m high, overlapping, their faces in one line ("the continuous look"), and four on
+ *  the bank behind
+ *  — s0 (m along the line), length, its face's distance back y0, depth, the face it shows, its turn; each its own
+ *  shape (greyBankShapes.ts, the same order: long, chunk, wedge, block). */
+const WALL: [number, number, number, number, number, number][] = [
+  [1.5, 11.0, 0.4, 6.5, 5.2, 0.02], [11.5, 8.0, 0.6, 5.5, 5.8, -0.02], [18.5, 8.5, 0.4, 5.0, 5.4, 0.03],
+  [26.0, 8.5, 0.7, 5.5, 6.6, -0.02], [33.5, 9.5, 0.5, 6.0, 5.2, 0.02], [42.0, 8.5, 0.8, 6.0, 6.8, -0.03],
+  [49.5, 8.0, 0.6, 5.0, 6.0, 0.02], [56.5, 9.0, 0.7, 6.0, 6.2, -0.02], [64.5, 8.0, 0.5, 5.0, 5.6, 0.03],
+  [71.5, 8.5, 0.6, 6.5, 5.2, -0.02],
+  [13.0, 10.0, 6.5, 6.0, 3.8, 0.08], [29.5, 9.0, 6.8, 5.5, 4.2, -0.05], [44.5, 10.0, 7.0, 6.0, 3.8, 0.03],
+  [58.5, 11.0, 6.6, 6.0, 4.0, -0.06],
+]
 
 let memo: BluffRock[] | null = null
-/** The wall's blocks, seeded: the same every load, in the worker and the game. */
+/** The wall's blocks, as WALL. */
 export function bluffRocks(): BluffRock[] {
   if (memo) return memo
-  let q = 0x5eed1e5
-  const rnd = () => ((q = (Math.imul(q ^ (q >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
-  const out: BluffRock[] = []
-  // (the faces higher toward the middle of the bend; low at the ends, where it tapers into the bank)
-  const prof = (s: number) => 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, Math.max(0, s / LEN)))
-  let s = 2.5, v = 0
-  while (s < LEN - 3) {
-    const l = 5.2 + 3.6 * rnd(), dp = 4.4 + 2.4 * rnd(), mid = s + l * 0.5
-    const h = (2.8 + 2.8 * rnd()) * prof(mid)
-    out.push({ s: mid, d: dp * 0.42, l, dp, h, turn: (rnd() - 0.5) * 0.22, tilt: (rnd() - 0.5) * 0.08, v: v++ % FACETS, row: 0 })
-    s += l * (0.7 + 0.14 * rnd())   // (overlapping: one wall, not a row of stones)
-  }
-  // THE ROW BEHIND: taller blocks stepping up into the bank on most of its length (the picture's cliff)
-  s = 9
-  while (s < LEN - 10) {
-    const l = 5.5 + 3.5 * rnd(), dp = 5 + 2 * rnd(), mid = s + l * 0.5
-    if (rnd() < 0.78) out.push({ s: mid, d: 5.8 + dp * 0.45 + rnd() * 1.4, l, dp, h: (5.4 + 2.6 * rnd()) * prof(mid), turn: (rnd() - 0.5) * 0.3, tilt: (rnd() - 0.5) * 0.08, v: (v += 2) % FACETS, row: 1 })
-    s += l * (0.85 + 0.25 * rnd())
-  }
-  return (memo = out)
+  return (memo = WALL.map(([s0, l, y0, dp, h, turn], i) => {
+    const face = y0 - 0.9
+    return { s: s0 + l * 0.5, d: face + dp * 0.5, l, dp, h, turn, tilt: 0.03 * ((i % 3) - 1), v: i, row: y0 < 3 ? 0 : 1 }
+  }))
 }
 
 /** The bushes at the wall's foot and on the bank over it: s, d, size (m), kind (Bushes: 0 round, 1 tall, 2 flowering). */
@@ -105,13 +152,22 @@ export function bluffBushes(): [number, number, number, number][] {
   let q = 0xb05e5
   const rnd = () => ((q = (Math.imul(q ^ (q >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
   const out: [number, number, number, number][] = []
-  // (at the foot, on the shoulder between the faces and the track, in twos and threes)
-  for (let s = 6 + rnd() * 6; s < LEN - 4; s += 9 + rnd() * 10) {
+  // (at the foot, on the shoulder between the faces and the track, in twos and threes — 2026-12-19, the user: "put some
+  //  bushes too, to make it natural": closer)
+  for (let s = 3 + rnd() * 4; s < LEN - 3; s += 5 + rnd() * 6) {
     const n = 1 + Math.floor(rnd() * 3)
     for (let k = 0; k < n; k++) out.push([s + (rnd() - 0.5) * 3, -0.5 - rnd() * 0.9, 0.55 + 0.45 * rnd(), rnd() < 0.25 ? 1 : 0])
   }
+  // (on the turf over the boulders' tops, behind each one's bare lip; in the gaps between them; and at the row
+  //  behind's foot)
+  for (const b of bluffRocks()) {
+    const back = faceD(b) + bareOf(b) + 0.6
+    if (rnd() < 0.8) out.push([b.s + (rnd() - 0.5) * b.l * 0.6, back + rnd() * 1.6, 0.6 + 0.6 * rnd(), rnd() < 0.3 ? 1 : 0])
+    if (b.row === 0 && rnd() < 0.6) out.push([b.s + b.l * 0.5 * (rnd() < 0.5 ? -1 : 1), 0.8 + rnd() * 1.5, 0.5 + 0.5 * rnd(), 0])
+    if (b.row === 1 && rnd() < 0.7) out.push([b.s + (rnd() - 0.5) * b.l, faceD(b) - 0.8 - rnd() * 1.2, 0.6 + 0.5 * rnd(), rnd() < 0.25 ? 1 : 0])
+  }
   // (on the bank over the wall, along its rim)
-  for (let s = 4 + rnd() * 8; s < LEN - 4; s += 7 + rnd() * 9) out.push([s, 12 + rnd() * 10, 0.8 + 0.8 * rnd(), rnd() < 0.3 ? 1 : 0])
+  for (let s = 4 + rnd() * 8; s < LEN - 4; s += 5 + rnd() * 7) out.push([s, 12 + rnd() * 10, 0.8 + 0.8 * rnd(), rnd() < 0.3 ? 1 : 0])
   return out
 }
 

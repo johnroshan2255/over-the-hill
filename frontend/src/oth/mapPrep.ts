@@ -18,7 +18,7 @@ import { SHOPS } from './shopDefs'
 import { PUMPS } from './pumpDefs'
 import AIRSTRIPS from './airstrips.json'
 import { OCROP_LO } from './ocrop'
-import { bluffBox, bluffRocks, at as bluffAt, frame as bluffFrame, LEN as BLUFF_LEN } from './bluff'
+import { bluffBox, bluffRocks, frame as bluffFrame, footOf as bluffFoot, LEN as BLUFF_LEN, turfOver as bluffTurf, type BluffRock } from './bluff'
 import { keep, kept, keyOf, warmKept, type KeptPrep } from './prepCache'
 import { TECH, TECH_SHAPE, techK } from './technical'
 import { setTechPonds, techPond, LAKES_SHAPE, SEA_BOX, SEA_LEVEL, TERRACES, TERRACE_EASE, TERRACE_R, lakeBasin, marshK, terraceK, lakeZone, seaDist, seaGround } from './lakeland'
@@ -870,39 +870,38 @@ function bluffGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array,
     const fx = Math.min(n - 1.001, Math.max(0, (x - g.origin) / g.step)), fz = Math.min(n - 1.001, Math.max(0, (z - g.origin) / g.step)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = j * n + i
     return (innerH[a] * (1 - u) + innerH[a + 1] * u) * (1 - v) + (innerH[a + n] * (1 - u) + innerH[a + n + 1] * u) * v
   }
-  // the front row's tops along the line, every half metre: each block's foot the lowest of the ground just before its face
-  const top = new Float32Array(Math.ceil(BLUFF_LEN * 2) + 1).fill(-1e9)
-  const cover = new Uint8Array(top.length)   // (a block's face standing there: the bank's rise behind it hidden)
-  for (const r of bluffRocks()) {
-    if (r.row !== 0) continue
-    let foot = Infinity
-    for (let t = -0.5; t <= 0.5; t += 0.25) { const [x, z] = bluffAt(r.s + t * r.l, -0.6); foot = Math.min(foot, hAt(x, z)) }
-    for (let q = Math.max(0, Math.floor((r.s - r.l * 0.45) * 2)); q <= Math.min(top.length - 1, Math.ceil((r.s + r.l * 0.45) * 2)); q++) { top[q] = Math.max(top[q], foot + r.h); cover[q] = 1 }
-  }
-  // (a gap's half metres: the blocks either side's lower)
-  for (let q = 0; q < top.length; q++) if (top[q] < -1e8) { let a = q, b = q; while (a > 0 && top[a] < -1e8) a--; while (b < top.length - 1 && top[b] < -1e8) b++; top[q] = Math.min(top[a] > -1e8 ? top[a] : top[b], top[b] > -1e8 ? top[b] : top[a]) }
-  const topAt = (s: number) => top[Math.max(0, Math.min(top.length - 1, Math.round(s * 2)))]
-  // (the row behind: its tops over the front's bank, where it stands — the bank behind it up to them too)
-  const back = new Float32Array(top.length).fill(0)
-  for (const r of bluffRocks()) if (r.row === 1) for (let q = Math.max(0, Math.floor((r.s - r.l * 0.45) * 2)); q <= Math.min(top.length - 1, Math.ceil((r.s + r.l * 0.45) * 2)); q++) back[q] = Math.max(back[q], r.h)
-  const backAt = (s: number) => { let m = 0; for (let t = -6; t <= 6; t++) { const q = Math.round(s * 2) + t; if (q >= 0 && q < back.length) m = Math.max(m, back[q] * (1 - Math.abs(t) / 7)) } return m }
   const ss = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
   const [x0, z0, x1, z1] = bluffBox(48)
   const i0 = Math.max(0, Math.floor((x0 - g.origin) / g.step)), i1 = Math.min(n - 1, Math.ceil((x1 - g.origin) / g.step))
   const j0 = Math.max(0, Math.floor((z0 - g.origin) / g.step)), j1 = Math.min(n - 1, Math.ceil((z1 - g.origin) / g.step))
+  const W = i1 - i0 + 1, Hn = j1 - j0 + 1
+  const rocks = bluffRocks(), front = rocks.filter((r) => r.row === 0), back = rocks.filter((r) => r.row === 1)
+  // THE GROUND AS IN THE REVIEW (bank2.py ground_h): the FRONT ROW's turf, node by node, from the block standing at that s
+  // (its middle the nearest, for its length) — never its neighbours', whose turf would bury its face
+  const foot = new Map<BluffRock, number>()
+  for (const r of front) foot.set(r, bluffFoot(r, hAt))
+  const fs = new Float32Array(W * Hn), fd = new Float32Array(W * Hn), g1 = new Float32Array(W * Hn)
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const c = (j - j0) * W + (i - i0), f = bluffFrame(g.origin + i * g.step, g.origin + j * g.step), h0 = innerH[j * n + i]
+    fs[c] = f.s; fd[c] = f.d; g1[c] = h0
+    let own: BluffRock | null = null, best = Infinity
+    for (const r of front) { const q = Math.abs(f.s - r.s) / (r.l * 0.5); if (Math.abs(f.s - r.s) <= r.l * 0.5 + 0.8 && q < best) { best = q; own = r } }
+    if (own) g1[c] = Math.max(h0, bluffTurf(own, foot.get(own)!, f.d))
+  }
+  // THE ROW BEHIND stands on that turf (its foot read from it — Rocks reads the same ground), its own turf eased down
+  // past its ends (a turf slope, never a wall of ground)
+  const gAt = (x: number, z: number) => {
+    const fx = Math.min(W - 1.001, Math.max(0, (x - g.origin) / g.step - i0)), fz = Math.min(Hn - 1.001, Math.max(0, (z - g.origin) / g.step - j0)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, a = j * W + i
+    return (g1[a] * (1 - u) + g1[a + 1] * u) * (1 - v) + (g1[a + W] * (1 - u) + g1[a + W + 1] * u) * v
+  }
+  for (const r of back) foot.set(r, bluffFoot(r, gAt))
   let raised = 0
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-    const x = g.origin + i * g.step, z = g.origin + j * g.step, f = bluffFrame(x, z)
-    if (f.d <= 0 || f.d > 34 || f.s < -14 || f.s > BLUFF_LEN + 14) continue
-    const e = ss(-14, 0, f.s) * (1 - ss(BLUFF_LEN, BLUFF_LEN + 14, f.s)), q = j * n + i, h0 = innerH[q]
-    // (over the front row: just under its top edge at its face, OVER its back edge — the turf swallowing it — then the
-    //  row behind's tops, then back to the bank as it was)
-    const T0 = topAt(f.s), B = backAt(f.s)
-    const T = T0 - 0.35 + 0.5 * ss(1.2, 3.5, f.d) + (B > 0 ? (B - 0.25) * ss(7, 10.5, f.d) : 0)
-    const tgt = T + (h0 - T) * ss(B > 0 ? 13.5 : 7, B > 0 ? 32 : 26, f.d)
-    // (… and up from the faces' line over its first metre: the line itself the ground as it was)
-    // (where no block stands — the ends, a gap — over 5 m: never a face the paint takes for rock)
-    const y = h0 + Math.max(0, tgt - h0) * e * ss(0, cover[Math.max(0, Math.min(top.length - 1, Math.round(f.s * 2)))] ? 1.2 : 5, f.d)
+    const c = (j - j0) * W + (i - i0), q = j * n + i, h0 = innerH[q], d = fd[c], s = fs[c]
+    let y = g1[c]
+    for (const r of back) y = Math.max(y, bluffTurf(r, foot.get(r)!, d) - 0.55 * Math.max(0, Math.abs(s - r.s) - r.l * 0.5 + 0.4))
+    // (then back to the bank as it was, far behind and past the ends)
+    y = h0 + Math.max(0, y - h0) * (1 - ss(22, 38, d)) * ss(-12, -2, s) * (1 - ss(BLUFF_LEN + 2, BLUFF_LEN + 12, s))
     if (y <= h0 + 0.005) continue
     innerRaw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k)))
     innerH[q] = innerRaw[q] / k + g.min

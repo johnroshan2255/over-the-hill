@@ -521,3 +521,31 @@ Checked: `scripts/harness/bluffdrive.mjs` — a car at full throttle square at t
 its middle 2.1–3.5 m short of the faces' line (its nose at the rock), none climbs or flips, the worst step 1.7 ms. Its
 cost (`abq.mjs "|bluff=0" bluff,bluffair,spawn 4`, ULTRA 1080p): at it −0.14 ms (the wall hides the land behind it),
 from 40 m over it +0.02 (noise), at the start 0.00. The look on ULTRA and LOW alike. `events.mjs --check` up to date.
+
+### Later that day — THE BOULDERS REDONE (soft edges, real ground over their tops)
+
+The user, in the game: "too sharp … not boxy … just its edges rounded … put the terrain, actual terrain, so grass will grow
+there"; a Blender review first (`~/Downloads/grey-bank-review-3`, "this is okay"); then in the game: "must be connected like
+the reference", "fewer, wider rocks, different shapes", "wider, more height, no gap", "edges cut with a knife — make them
+soft, make it smooth".
+
+- `scripts/oth/greybank.py` (Blender) → `src/oth/greyBankShapes.ts` + `greyBankFt.ts` (generated): FOURTEEN boulders, each
+  its own seed and kind (long, chunk, wedge, block) — the hull of 110–160 points on a rounded box, its lower half squarer,
+  its own taper / lean / twist, 1–3 flat breaks across its UPPER part only; then SOFTENED — voxel-remeshed, smoothed (every
+  edge round, its broad faces near flat), thinned to ~1 700 triangles, shaded smooth below 40°. (A bevel did next to
+  nothing: the hull's short edges clamp it.) `greyBankFt.ts`: each one's top front edge, a share of its depth.
+- `bluff.ts` — `WALL`: ten along the front, 8–11 m each (drawn × 1.22, overlapping), faces 5.2–6.8 m, in one line; four on
+  the bank behind, standing on the front's turf. `poseOf` the one placement both sides read; `turfOver` the ground over a
+  block (the review's rule): nothing until 30 % into it, rising INSIDE it to its top + 0.3 m just behind its top front edge,
+  then the bank on up at 0.22. Bushes on the turf over the tops, in the seams, at the back row's foot.
+- `mapPrep.bluffGround` — the front row's turf node by node from the block standing at that s (never a neighbour's —
+  it would bury a face), the back row's over it eased down past its ends at 0.55, back to the bank by 22–38 m.
+- `paint.ts` — no grey SCREE in the bank's box (+30 m): its slope rule had turned the steep turf stone grey and grassless.
+- `Rocks.ts` — the shapes decoded; the normal by the inverse scale under `OTH_FACET` (they're stretched unevenly); the
+  grass's footprint only the face and the bare lip of each top; the pebbles at the foot the cheap smooth ones.
+- `gfx/scene.ts` — a new instancing buffer sent at once, even empty: on WebGL2 a mesh with no instance yet at the shaders'
+  warm-up kept a vertex array without it and was never drawn after (a whole boulder shape missing).
+
+Checked: `bluffdrive.mjs` (four points, all stopped clean), the look from the track, above and the bank's end
+(`bankhide.mjs`-style shots), a phone (Mali-G720: the bank at ~59 fps). NOT measured: the frame A/B (`abq.mjs`) — ~41 k
+triangles at the bank, near only.

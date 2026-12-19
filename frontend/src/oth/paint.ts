@@ -15,6 +15,11 @@ import { urlParams } from '../devtools'
  *  bushes (Bushes.ts). The rock, tracks, water, flowers, bark and the sky keep theirs. */
 import { LOOK } from './Atmosphere'
 import { ROCK_SMOOTH_GLSL } from './rockRelief'
+import { bluffBox } from './bluff'
+
+/** THE GREY BANK's box (bluff.ts), 30 m round it: no grey SCREE there — its turf over the boulders is steep, and the
+ *  scree's slope rule turned it stone grey, grassless (2026-12-19). `?bluff=0`: as before. */
+const BANK_BOX = typeof location !== 'undefined' && urlParams().get('bluff') === '0' ? [0, 0, -1, -1] : bluffBox(30)
 
 // (2026-12-17 — the user, with Over the Hill frames: "fix the dull grass colour" — a step brighter again, 0.7 → 0.78)
 export const PLANT_VALUE = 0.78
@@ -240,6 +245,8 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
     col = mix(col, mix(BED, MARSH_MUD * (0.88 + 0.24 * p.fine.g), gMarsh), earth);
     // blue-grey SCREE patches on the steeper open slopes (the hillsides' grey breakup, seen from afar; no grass on them)
     float sc = p.mid.b + (p.fine.r - 0.5) * 0.35 + (p.grain.b - 0.5) * 0.1 * near + smoothstep(0.08, 0.3, steep) * 0.5 - 0.25;
+    // (none on the grey bank's turf — BANK_BOX; eased out over 10 m)
+    { vec2 o = max(vec2(${BANK_BOX[0].toFixed(1)}, ${BANK_BOX[1].toFixed(1)}) - xz, xz - vec2(${BANK_BOX[2].toFixed(1)}, ${BANK_BOX[3].toFixed(1)})); sc -= 0.6 * (1.0 - smoothstep(-10.0, 0.0, max(o.x, o.y))); }
     g.scree = smoothstep(0.66, 0.7, sc) * (1.0 - smoothstep(0.5, 0.8, wet)) * smoothstep(0.06, 0.14, steep);
     g.screeNear = smoothstep(0.63, 0.665, sc) * (1.0 - smoothstep(0.5, 0.8, wet)) * smoothstep(0.06, 0.14, steep); // (0.56 before — the same hillsides' short grass, above)
     col = mix(col, SCREE * mix(1.0, 0.9 + 0.14 * p.fine.g + 0.08 * p.grain.r, paintK), g.scree);

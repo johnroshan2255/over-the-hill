@@ -14,7 +14,8 @@ import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { OBARE_T } from './Terrain'
 import { slideStones } from './slides'
 import { roadPlaces } from './narrows'
-import { at as bluffAt, bluffRocks, bluffStones, frame as bluffFrame, FACETS, LEN as BLUFF_LEN, SINK as BLUFF_SINK } from './bluff'
+import { at as bluffAt, bareOf as bluffBare, bluffRocks, bluffStones, footOf as bluffFoot, frame as bluffFrame, FACETS, LEN as BLUFF_LEN, poseOf as bluffPose } from './bluff'
+import { GREY_BANK_SHAPES } from './greyBankShapes'
 
 /**
  * ROCKS — Over-the-Hill boulders: chunky low-poly blocks (the convex hull of a few points on a squashed, boxy blob:
@@ -33,7 +34,7 @@ const ROUGH0 = VARIANTS + ROUND
 /** + their tiny ones' SMOOTH PEBBLES (2026-12-18, the user: "put the small rocks near the big rock, make them smooth") */
 const PEBBLE = 4
 const PEBBLE0 = ROUGH0 + ROUGH
-/** + THE GREY BANK's FACETED BLOCKS (bluff.ts — 2026-12-19): big low-poly rocks, flat facets, sharp edges */
+/** + THE GREY BANK's BOULDERS (bluff.ts — 2026-12-19): twelve made in Blender (greyBankShapes.ts), edges rounded */
 const FACET0 = PEBBLE0 + PEBBLE
 /** Is the grey bank on? (`?bluff=0`: none of it — the A/B) */
 const BLUFF_ON = gameParams().get('bluff') !== '0'
@@ -66,7 +67,9 @@ export interface Inst { x: number; y: number; z: number; s: number; sy: number; 
    *  over it) */
   tiny?: boolean
   /** a block of THE GREY BANK's wall (bluff.ts): its footprint its own oblong, not a disc */
-  bluff?: boolean }
+  bluff?: boolean
+  /** (a bank block) how deep its face and bare top reach back (m) — the turf over the rest (bluff.ts bareOf) */
+  bare?: number }
 
 export class Rocks {
   readonly group = new GFX.Group()
@@ -103,7 +106,7 @@ export class Rocks {
     // (the grey bank's blocks: the crags' grass caps on what faces up, matte, no crumpled relief — their facets are the detail)
     const facetMat = mk(true, true)
     for (let v = 0; v < FACET0 + FACETS; v++) {
-      const geo = v < VARIANTS ? boulder(0x51ed + v * 977, v % 6) : v < ROUGH0 ? roundBoulder(0x7a3 + v * 131) : v < PEBBLE0 ? roughStone(0x3c1 + v * 613) : v < FACET0 ? roundBoulder(0x2b9 + v * 457, 2) : facetBlock(0xfa7 + v * 389, v - FACET0)
+      const geo = v < VARIANTS ? boulder(0x51ed + v * 977, v % 6) : v < ROUGH0 ? roundBoulder(0x7a3 + v * 131) : v < PEBBLE0 ? roughStone(0x3c1 + v * 613) : v < FACET0 ? roundBoulder(0x2b9 + v * 457, 2) : greyBankBoulder(v - FACET0)
       // (the physics' hull)
       this.shapes.push(geo.attributes.position.array as Float32Array)
       const n = all.filter((r) => r.v === v && !r.crag).length + this.verge.filter((r) => r.v === v).length // (+ the verges', settled later)
@@ -236,14 +239,15 @@ export class Rocks {
     // (a block of the grey bank: its own oblong — its length along, its depth across, the soft edge 0.8 m — the grass up to
     //  its foot, the tussocks round it (Grass.ts))
     if (r.bluff) {
-      const hl = r.s * 0.5, hd = r.s * 0.9 * (r.az ?? 1) * 0.5, c = Math.cos(r.rot), sn = Math.sin(r.rot), R = Math.hypot(hl, hd) + 1
+      // (only its FACE and the bare lip of its top: behind that the turf lies over it — the grass grows there)
+      const hl = r.s * 0.5, D = r.s * (r.az ?? 1), bare = Math.min(D, r.bare ?? D), hd = bare * 0.5 + 0.2, zc = D * 0.5 - bare * 0.5, c = Math.cos(r.rot), sn = Math.sin(r.rot), R = Math.hypot(hl, D * 0.5) + 1
       const a0 = Math.max(0, Math.floor((r.x - R - g.origin) / g.step)), a1 = Math.min(g.n - 1, Math.ceil((r.x + R - g.origin) / g.step))
       const b0 = Math.max(0, Math.floor((r.z - R - g.origin) / g.step)), b1 = Math.min(g.n - 1, Math.ceil((r.z + R - g.origin) / g.step))
       for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) {
         const dx = g.origin + i * g.step - r.x, dz = g.origin + j * g.step - r.z
         // (its local x along (cos rot, −sin rot), z across (sin rot, cos rot) — matrixOf's turn)
         const lx = dx * c - dz * sn, lz = dx * sn + dz * c
-        const o = Math.max(Math.abs(lx) - hl, Math.abs(lz) - hd)
+        const o = Math.max(Math.abs(lx) - hl, Math.abs(lz - zc) - hd)
         const v = Math.round(255 * Math.min(1, Math.max(0, (0.2 - o) / 0.8)))
         if (v > fp[j * g.n + i]) fp[j * g.n + i] = v
       }
@@ -1022,16 +1026,16 @@ export class Rocks {
     const map = this.map, out: Inst[] = []
     for (const b of bluffRocks()) {
       // (the ground at its foot: just before its face, the track's side — the bank behind it is raised to its top: mapPrep)
-      let foot = Infinity
-      for (let t = -0.5; t <= 0.5; t += 0.25) { const [x, z] = bluffAt(b.s + t * b.l, b.d - b.dp * 0.5 - 0.6); foot = Math.min(foot, map.height(x, z)) }
-      const T = b.h / (1 - BLUFF_SINK), [x, z] = bluffAt(b.s, b.d), f = bluffFrame(x, z)
-      out.push({ x, y: foot + b.h - T * 0.5, z, s: b.l, sy: T, ax: 1, az: b.dp / (b.l * 0.9), rot: Math.atan2(-f.tz, f.tx) + b.turn, tilt: b.tilt, v: FACET0 + b.v, bluff: true })
+      // (… read alike by mapPrep.bluffGround, which lays the turf over its top from it)
+      const foot = bluffFoot(b, (x, z) => map.height(x, z))
+      const o = bluffPose(b, foot)
+      out.push({ x: o.x, y: o.y, z: o.z, s: o.sx, sy: o.sy, ax: 1, az: o.sz / o.sx, rot: o.rot, tilt: o.tilt, v: FACET0 + b.v, bluff: true, bare: bluffBare(b) })
     }
     let k = 0
     for (const [s, d, size, tiny] of bluffStones()) {
       const [x, z] = bluffAt(s, d), y = map.height(x, z), rot = (k * 2.399) % 6.283
-      // (the wall's own faceted shapes, small: one look, the picture's light grey)
-      if (tiny) out.push({ x, y: y - 0.12 * size, z, s: size * 1.2, sy: size * (0.6 + 0.3 * ((k * 0.618) % 1)), az: 0.9 + 0.3 * ((k * 0.382) % 1), rot, tilt: 0.15, v: FACET0 + (k % FACETS), tiny: true })
+      // (the pebbles the smooth ones — a boulder's 600 triangles wasted on a stone a hand across; the stones the wall's own)
+      if (tiny) out.push({ x, y: y - 0.12 * size, z, s: size * 1.2, sy: size * (0.6 + 0.3 * ((k * 0.618) % 1)), az: 0.9 + 0.3 * ((k * 0.382) % 1), rot, tilt: 0.15, v: PEBBLE0 + (k % PEBBLE), tiny: true })
       else out.push({ x, y: y + 0.15 * size, z, s: size * 1.5, sy: size * 1.2, az: 0.8, rot, tilt: 0.12, v: FACET0 + (k % FACETS) })
       k++
     }
@@ -1162,41 +1166,18 @@ export class Rocks {
   }
 }
 
-/**
- * THE GREY BANK's FACETED BLOCK (bluff.ts — 2026-12-19, the user's picture: "low-poly boulders … sharp faceted
- * silhouettes … soft, matte shading"): a block of its own proportions, every corner cut by a chamfer of its own (bigger
- * on top: the picture's rounded shoulders), a dozen more points pushed out of its sides and top so its big faces break
- * into a few planes — hulled, FLAT-shaded (a facet one light; a crease at 9°), fitted to the unit box exactly (x, y, z
- * ±0.5: its length, height and depth are its instance's). Its bottom flat, deep in the ground.
- */
-function facetBlock(seed: number, kind: number): GFX.BufferGeometry {
-  let s = seed >>> 0
-  const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
-  const pts: GFX.Vector3[] = []
-  const lean = kind % 3 === 1 ? 0.08 + 0.06 * rnd() : 0, taper = 0.8 + 0.12 * rnd()
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
-    const k = sy > 0 ? taper * (0.92 + 0.08 * rnd()) : 1
-    const cx = sx * 0.5 * k * (0.88 + 0.12 * rnd()) + (sy > 0 ? lean : 0), cy = sy * 0.5 * (0.9 + 0.1 * rnd()), cz = sz * 0.5 * k * (0.88 + 0.12 * rnd())
-    const c = sy > 0 ? 0.13 + 0.14 * rnd() : 0.06 + 0.06 * rnd()
-    pts.push(new GFX.Vector3(cx - sx * c, cy, cz), new GFX.Vector3(cx, cy - sy * c * 1.3, cz), new GFX.Vector3(cx, cy, cz - sz * c))
-  }
-  // (facet breaks: points pushed out of the four sides and the top)
-  for (let i = 0; i < 12; i++) {
-    const side = i % 5, u = (rnd() - 0.5) * 0.7, w = (rnd() - 0.5) * 0.7, out = 0.5 * (1.0 + 0.05 * rnd())
-    const y = side === 4 ? out * 0.98 : w * 0.8 + 0.1
-    const p = side === 0 ? [out, y, u] : side === 1 ? [-out, y, u] : side === 2 ? [u, y, out] : side === 3 ? [u, y, -out] : [u * 0.8, y, w * 0.8]
-    const k = side === 4 ? taper : 1 - (1 - taper) * Math.max(0, y / 0.5)
-    pts.push(new GFX.Vector3(p[0] * (side < 2 ? k : 1), p[1], p[2] * (side >= 2 && side < 4 ? k : 1)))
-  }
-  let g: GFX.BufferGeometry = new ConvexGeometry(pts)
-  // (fitted to the unit box: its length, height and depth are the instance's own)
-  g.computeBoundingBox()
-  const b = g.boundingBox!, sz = new GFX.Vector3(), ctr = new GFX.Vector3()
-  b.getSize(sz); b.getCenter(ctr)
-  g.translate(-ctr.x, -ctr.y, -ctr.z)
-  g.scale(1 / sz.x, 1 / sz.y, 1 / sz.z)
-  g = toCreasedNormals(g, Math.PI * 0.05)
-  g.deleteAttribute('uv')
+/** A grey-bank boulder (scripts/oth/greybank.py → greyBankShapes.ts): its positions, flat normals and edges as made in
+ *  Blender. */
+function greyBankBoulder(i: number): GFX.BufferGeometry {
+  const sh = GREY_BANK_SHAPES[i], bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer
+  const P = new Int16Array(bytes(sh.pos)), N = new Int8Array(bytes(sh.nrm)), I = new Uint16Array(bytes(sh.idx))
+  const pos = new Float32Array(P.length), nrm = new Float32Array(N.length)
+  for (let k = 0; k < P.length; k++) pos[k] = P[k] / 65534
+  for (let k = 0; k < N.length; k += 3) { const l = Math.hypot(N[k], N[k + 1], N[k + 2]) || 1; nrm[k] = N[k] / l; nrm[k + 1] = N[k + 1] / l; nrm[k + 2] = N[k + 2] / l }
+  const g = new GFX.BufferGeometry()
+  g.setAttribute('position', new GFX.BufferAttribute(pos, 3))
+  g.setAttribute('normal', new GFX.BufferAttribute(nrm, 3))
+  g.setIndex(new GFX.BufferAttribute(I, 1))
   return g
 }
 
@@ -1336,7 +1317,13 @@ out float vUp;
 void main() {
   vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
   vWorld = w.xyz;
+#ifdef OTH_FACET
+  // (the boulders are stretched unevenly — length, height, depth: the normal by the inverse scale, else a face leans)
+  mat3 im = mat3(modelMatrix * instanceMatrix);
+  vN = normalize(im * (normal / vec3(dot(im[0], im[0]), dot(im[1], im[1]), dot(im[2], im[2]))));
+#else
   vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+#endif
   vUp = position.y + 0.5; // 0 at the base … 1 on top
   gl_Position = projectionMatrix * viewMatrix * w;
 }
