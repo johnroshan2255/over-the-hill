@@ -957,10 +957,15 @@ void main() {
     vec2 dL = vec2(lumps(p + vec2(e, 0.0)) - lumps(p - vec2(e, 0.0)), lumps(p + vec2(0.0, e)) - lumps(p - vec2(0.0, e))) * k * lk / (2.0 * e);
     N = normalize(N - vec3(dL.x, 0.0, dL.y));
   }
-  // the ground's colour (the field's — the blades' too), a little darker in the hollows, the blades' root-to-mid tone
-  vec3 col = FA.rgb * FA.rgb * mix(0.84, 0.95, smoothstep(0.05, 0.15, mix(0.11, L, lk)));
+  // THE TERRAIN'S OWN COLOUR (2026-12-20, the user: "re-add it with the exact same colour as the terrain — I can see the
+  // difference"): the ground's paint (the field's) lit as Terrain.ts lights grassy ground — the blades' shade on it
+  // (−14 %, lifting toward the grass's edge as the terrain's does), its roughness 0.92, specular 0.04, wrap 0.62, the
+  // back-lit sheen; no darkening of its own in the hollows (it was 5–16 % darker than the ground everywhere)
+  float sunV = sunVisibility(p);
+  vec3 col = FA.rgb * FA.rgb * (1.0 - 0.14 * (1.0 - smoothstep(uCotton.w * 0.3, uCotton.w * 0.95, dE)));
   vec3 V = normalize(uCamPos - wp);
-  vec3 c = shade(col, N, V, 0.9, 0.03, 1.0, sunVisibility(p), 0.62) + headlight(col, N, wp);
+  vec3 c = shade(col, N, V, 0.92, 0.04, 1.0, sunV, 0.62) + headlight(col, N, wp);
+  c += col * uSunColor * pow(max(dot(-V, uSunDir), 0.0), 3.0) * 0.11 * smoothstep(-0.1, 0.4, dot(N, uSunDir)) * sunV;
   vColor = applyAtmos(c, wp);
   vSunk = 1.0 - smoothstep(0.0, 0.3, k);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
