@@ -693,7 +693,7 @@ const TCOL = gameParams().get('tcol') !== 'old'
  *  the red up, a little blue: 37 58 31 · 45 72 39 · 51 82 44 · 56 92 50 · 72 122 66 (hue 107–114°, 46 %); folded into
  *  the constants, so nothing a frame; the impostors bake from the same; the grass-coloured spruces' multiplier divided
  *  by it, so they stay the meadow's. `?tgreen=old`: as it was; `?tgreenk=r,g,b`: another. */
-const SPRUCE_K = gameParams().get('tgreen') === 'old' ? [1, 1, 1] : (gameParams().get('tgreenk') ?? '5.0,1.8,1.15').split(',').map(Number)
+const SPRUCE_K = gameParams().get('tgreen') === 'old' ? [1, 1, 1] : (gameParams().get('tgreenk') ?? '4.25,1.53,0.98').split(',').map(Number)   // (× 0.85 of 5.0 1.8 1.15 — 2026-12-20, the user's picture: the green spruce a bit darker, toward the olive ones; those unchanged: divided by it)
 /** THE GOLDEN LARCH AS THEIRS (2026-12-18 — the user: "make it same"): off their lake-shore frame in daylight their golden
  *  conifer is a SOFT gold — 170 129 49 in its shade · 231 174 69 · 252 205 89 at its tips (saturation 57–71 %) — ours
  *  the same hue and brightness but a pure orange — 161 95 2 · 234 152 1 · 253 188 21 (92–100 %: no blue in it at all).
