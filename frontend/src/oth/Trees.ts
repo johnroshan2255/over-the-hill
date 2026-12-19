@@ -13,7 +13,7 @@ import { cellSeed, type Rocks } from './Rocks'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { createFrondTexture, createLeafTexture, FROND_GLSL, LEAF_GLSL } from './leafTexture'
 import { PLANT_VALUE_GLSL } from './paint'
-import { broadleafGeometry, CROWN, spruceGeometry } from './treeGeometry'
+import { BLADE, broadleafGeometry, CROWN, spruceGeometry } from './treeGeometry'
 
 /**
  * THE FORESTS — Over-the-Hill woods, four trees in five a green spruce (the stylized conifer); the rest in small groves:
@@ -950,7 +950,8 @@ float seeKeep(vec3 p) {
   if (t <= 0.0 || t > uSeeK.y) return near;
   float R = uSeeK.x * t;
   float r = sqrt(max(dot(q, q) - t * t, 0.0) / (R * R));
-  return min(near, clamp(max(r, smoothstep(uSeeK.z, uSeeK.y, t)) * 4.0 - 3.0, 0.0, 1.0));
+  // (the blades: a wider band — their stipple fades over a good part of the cut, not a thin rim)
+  return min(near, clamp(max(r, smoothstep(uSeeK.z, uSeeK.y, t)) * ${BLADE ? '2.2 - 1.2' : '4.0 - 3.0'}, 0.0, 1.0));
 }
 
 void main() {
@@ -965,7 +966,7 @@ void main() {
   vec3 albedo = vAlb * ${TCOL ? "aoRamp(vSpecies, vAo)" : "mix(aoFloor(vSpecies), 1.15, vAo)"} * under * (0.9 + 0.18 * vH);
   ${TCOL ? `// (the user, 2026-12-17: "hide the inside brown thing … they make it look fluffy"): a conifer's trunk INSIDE its crown
   //  takes the crown's own dark core green — brown only below the branches
-  if (vFol < 0.5 && vSpecies < 1.5) albedo = mix(albedo * 0.35, treeAlbedo(vSpecies, 1.0, 0.0) * 0.6, smoothstep(0.1, 0.18, vH));` : ''}
+  if (vFol < 0.5 && vSpecies < 1.5) albedo = ${BLADE ? 'albedo * 0.42' : 'mix(albedo * 0.35, treeAlbedo(vSpecies, 1.0, 0.0) * 0.6, smoothstep(0.1, 0.18, vH))'};` : ''}
   // broadleaf: each LEAF a round disc, its own tone, one in ten still yellow-green
   // a broadleaf LEAF CARD: tiny separate leaves, the gaps between them cut out (the sky shows through); a conifer
   // BRANCH FROND: needle-covered sprigs, the gaps between them cut out (feathery edges, fingered ends)
@@ -979,7 +980,10 @@ void main() {
   ${LOD_KEEP}
   float cut = card ? lt.a : vLeaf.z < -0.5 ? ft.a : 1.0;
   float keep = vFol > 1.5 ? seeKeep(vWorld) : 1.0; // (the see-through: the foliage of the trees in its cone)
-#ifdef A2C
+${BLADE ? `  // (THE BLADES' STIPPLE — 2026-12-19, theirs: a tree between the camera and the car breaks up in a COARSE screen-door,
+  //  2 px dots, not a fine see-through haze; its own discard on every path, the depth pre-pass's the same)
+  if (keep < 0.999) { if (keep < fract(52.9829 * fract(dot(floor(gl_FragCoord.xy * 0.5), vec2(0.06711056, 0.00583715))))) discard; keep = 1.0; }
+` : ''}#ifdef A2C
   alpha = clamp((cut - 0.35) / 0.3, 0.0, 1.0) * keep;
   if (alpha < 0.02) discard;
 #else

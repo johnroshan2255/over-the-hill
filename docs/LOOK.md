@@ -549,3 +549,21 @@ soft, make it smooth".
 Checked: `bluffdrive.mjs` (four points, all stopped clean), the look from the track, above and the bank's end
 (`bankhide.mjs`-style shots), a phone (Mali-G720: the bank at ~59 fps). NOT measured: the frame A/B (`abq.mjs`) — ~41 k
 triangles at the bank, near only.
+
+## 2026-12-19 — THE BLADES: our spruce like theirs
+
+The user's OTH frame beside ours ("what is the diff … do all 4, make our tree like theirs"): theirs a few long smooth
+painted BLADES a tier drooping hard, the land seen between them, round a dark trunk to the top, a tree between the camera
+and the car broken up in a coarse stipple; ours a closed cone of two fanned, ragged plates a branch, the trunk hidden.
+
+- `treeGeometry.ts BLADE` — one long card a branch (not two plates), fewer tiers (the step 0.8 of a skirt's depth, not
+  0.68) and 5–10 branches a tier, each drooping (0.42 → 0.22 up the tree); the trunk up to 0.96 of the height.
+- `leafTexture.ts BLADE_TEX` — each frond tile one tapered spear with a slight bow, 1–3 long points swept forward off
+  each edge in its outer half, a smooth edge (no ragged noise), dark by the trunk and light to the tip.
+- `Trees.ts` — the trunk inside the crown near-black (not the crown's green); the see-through (`seeKeep`) cut in a COARSE
+  2 px stipple on every path (its own discard, A2C or not), over a wider band.
+- The impostors are baked from the near tree: the far woods follow. `?blade=0` — the spire as it was (the A/B).
+
+Cost (`abq.mjs "|blade=0"`, interleaved): ULTRA 1080p +0.11 / +0.04 / 0.00 ms (spawn / sunwood / hill — the cards fitted
+tight round the blades: at first, wider, +0.12 in the woods); the phone profile (medium, CPU 4×) CHEAPER — −1.2 ms at
+the spawn, −0.43 in the woods (fewer vertices). Shots: `frontend/blade/`.
