@@ -1063,8 +1063,11 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   // the puddles' inputs: the bog (thick mud: water at any weather) and the ruts' pools' noise (filled by the rain)
   s.bog = mudPool;   // (the wetlands' water — any weather)
   // (2026-12-12 — the user: "when rain, the road gets the dirt texture; only dirt places need it": the rain's pools, their
-  //  damp rims and rings on the dirt places — the worn paths, the yards — and flat rock; a track or a road only darkens)
-  s.pudN = pud && (trodE > 0.2 || (g.rock > 0.3 && g.trail < 0.2)) ? texture(uNoise, xz * 0.085).g + texture(uNoise, xz * 0.31).r * 0.16 : 0.0;
+  //  damp rims and rings on the dirt places — the worn paths, the yards; a track or a road only darkens)
+  // (2026-12-20 — the user's pictures: a grey oval in a road, blue-grey shards and dark rims along a road's edge on a gold
+  //  hill: pools on ROCK — since 2026-12-18 a road's rock pockets are bare rock, so its pools came in the road. None on
+  //  rock now, in a road or out of one)
+  s.pudN = pud && trodE > 0.2 ? texture(uNoise, xz * 0.085).g + texture(uNoise, xz * 0.31).r * 0.16 : 0.0;
   s.dots = g.dots;
   s.shape = 0.0;
   return s;

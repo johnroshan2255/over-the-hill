@@ -196,7 +196,8 @@ float roadGrassBack(vec4 m, Paint p, float trail) {
   if (wild < 0.01) return 0.0;
   float wheels = 1.0 - smoothstep(0.35, 1.1, abs(trail - 1.0));
   // (the soft blotches R and G — B is the brush strokes, stretched 1 : 6: patches in bands across the road)
-  float n = p.fine.g * 0.6 + p.grain.r * 0.4 + 0.12 * (1.0 - wheels);
+  // (+ the fine grain: a patch's edge tufty, not the soft noise's straight bilinear runs — 2026-12-20, the user's picture)
+  float n = p.fine.g * 0.6 + p.grain.r * 0.4 + 0.12 * (1.0 - wheels) + (p.micro.g - 0.5) * 0.1;
   float t = mix(1.15, 0.52, wild);   // (deep in the forest about half of it grass: the road still read)
   return smoothstep(t, t + 0.07, n);
 #endif

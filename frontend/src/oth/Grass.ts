@@ -1197,6 +1197,9 @@ void main() {
   float tx = trail < uTrailHW + 3.5 ? trackEdge(root, trail) : trail; // (beyond its reach the edge changes nothing: exact)
   float onTrack = 1.0 - smoothstep(uTrailHW - 0.35, uTrailHW + 0.15, tx); // (trackMask, its ragged distance kept)
   float roadBack = onTrack > 0.01 ? roadGrassBack(m, pn, trail) : 0.0;   // (the grass back over the road in patches — paint.ts)
+  // (the blades over a patch's whole reach, its feathered rim too — 2026-12-20, the user's picture: past the nearest blades
+  //  a patch's rim, the road's earth half mixed into the green, showed as flat pale-green paint with few blades on it)
+  roadBack = smoothstep(0.0, 0.4, roadBack);
   onTrack *= 1.0 - roadBack;
   // (none on rock, snow, the water's gravel and the earth band along it; thinner under the forest)
   // (never on rock: none where the ground shows any rock or scree tint at all — the user: "never put grass on rock")
@@ -1261,7 +1264,7 @@ void main() {
   // 2.5 m), terrain rock / scree by their fields read early (~2–6 m), a boulder by its footprint blurred a mip and a
   // half up (~3 m round it). (The water's banks keep their edge: the mask can't tell a bank from a wet meadow.)
   float approach = smoothstep(uTrailHW, uTrailHW + 2.5, tx);
-  approach = max(approach, 0.8 * roadBack);   // (a patch of grass back on a road: its blades all but full, not the edge's tenth)
+  approach = max(approach, roadBack);   // (a patch of grass back on a road: its blades all but full, not the edge's tenth)
   approach = min(approach, (1.0 - g.rockNear) * (1.0 - g.screeNear));
   // (… only at the stone's very edge now — 2026-12-18, the user: "wherever we have rocks put bigger grass clumps near it":
   //  a few metres out the TUSSOCKS, fieldTall below)
