@@ -76,6 +76,9 @@ const vec3 BED        = vec3(0.194, 0.175, 0.174);
 //  that knows it, before groundPaint — Terrain.ts; 0 elsewhere)
 const vec3 MARSH_MUD  = vec3(0.118, 0.072, 0.052);
 float gMarsh = 0.0;
+// (the rock's breadth, 0 … 1 — the box's mask averaged 10 m round: set by the caller in the box, -1 not known (m.r
+//  then). A small flat pocket of rock is the field's; a road gives way to rock only where it is WIDE — groundPaint)
+float gRockWide = -1.0;
 // (the tracks: the user's golden-valley reference — light sandy tan packed earth ≈ sRGB 205 158 121 in the sun)
 const vec3 TRAIL      = vec3(0.40, 0.27, 0.17);
 // (the look's earth — 2026-11-13: the painted frames' tracks, a mid brown ≈ sRGB 120 92 66 in the sun)
@@ -237,6 +240,10 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   // rock: neutral blue-grey in broad tones (the facets do the rest) — decided FIRST: where it covers the ground whole
   // (a wall, a cliff, a slab: g.rock exactly 1) the field under it — grass, earth, scree, shrub dots — isn't painted at
   // all (2026-11-06, docs/PERF.md: exact, the rock is mixed over it at 1)
+  // (NO SMALL FLAT ROCK POCKETS — 2026-12-20, the user's pictures: a few metres of the mask's rock alone in a meadow or a
+  //  road showed as a flat grey oval with a dark rim, like a puddle: where the rock 10 m round is thin and the ground
+  //  flat, the field's. Wide rock, and rock on a slope, as before)
+  if (gRockWide >= 0.0) m.r = min(m.r, max(gRockWide * 1.6, smoothstep(0.2, 0.35, steep)));   // (a road's banks, ~10–20°, flat for this)
   float rv = m.r + (p.mid.b - 0.5) * 0.3 + (p.grain.b - 0.5) * 0.1;
   // (2026-11-13, the roads' audit: a face over ~60° is rock whatever the 4 m mask says — the mask's grassy cells under a
   //  cliff stretched down its face as gold stripes)
@@ -382,7 +389,9 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   //  own colour and relief run over it — no pale band; it fades in where the rock gives way, by the same slow noise as
   //  the roads' kinds below, never a line. ?rockroad=1 as it was)
 #ifndef OTH_ROCKROAD
-  g.trail *= 1.0 - smoothstep(0.3, 0.48, m.r + (p.big.g - 0.5) * 0.22);
+  // (… only on WIDE rock — 2026-12-20, the user's pictures: a rock pocket a few metres across inside a dirt road left a
+  //  grey oval with a dark green rim (the road gone from m.r 0.3, the rock's grey only from ~0.42) — the road kept over it)
+  g.trail *= 1.0 - smoothstep(0.3, 0.48, (gRockWide < 0.0 ? m.r : min(m.r, gRockWide)) + (p.big.g - 0.5) * 0.22);
 #endif
   float rut = (1.0 - smoothstep(0.15, 0.45, abs(trail - 0.85))) * near; // (a car's wheels ±0.85 m off the middle)
   float speck = mix(1.0, 0.94 + 0.12 * p.micro.g, near);
@@ -426,7 +435,7 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   // each by the land, a slow noise moving where one turns into the next (over ~100 m of road: never a line). Baked with
   // the ground: nothing a frame.
   if (g.trail > 0.01) {
-    float rockyK = smoothstep(0.16, 0.34, m.r + (p.big.g - 0.5) * 0.22 + 0.25 * smoothstep(0.18, 0.4, steep));
+    float rockyK = smoothstep(0.16, 0.34, (gRockWide < 0.0 ? m.r : min(m.r, gRockWide)) + (p.big.g - 0.5) * 0.22 + 0.25 * smoothstep(0.18, 0.4, steep));
     float goldK = smoothstep(0.5, 0.72, m.g + (p.big.b - 0.5) * 0.35) * (1.0 - rockyK);
     vec3 GOLDEN = vec3(0.305, 0.197, 0.066) * (0.92 + 0.1 * p.fine.g + 0.06 * p.mid.r) * speck;
     vec3 ROCKY = vec3(0.168, 0.170, 0.178) * (0.88 + 0.16 * p.fine.g + 0.08 * p.mid.r) * speck;

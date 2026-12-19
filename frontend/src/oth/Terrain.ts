@@ -891,6 +891,9 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   // (a NARROW WAY — paths.ts: the same earth, one car wide)
   { float pd = pathCentre(xz); if (pd - PATH_HW < trail - thw) { trail = pd; thw = PATH_HW; outRoad = 0.0; } }
   gMarsh = smoothstep(0.02, 0.12, trailT.b);
+  // (the rock's breadth round a way: the box's mask 10 m each side — paint.ts gRockWide)
+  gRockWide = -1.0;
+  if (box) { { float w = 0.0; for (int k = 0; k < 4; k++) { vec2 o = k < 2 ? vec2(k == 0 ? 10.0 : -10.0, 0.0) : vec2(0.0, k == 2 ? 10.0 : -10.0); w += texture(uMask, gridUvS(uMaskGrid, xz + o)).r; } gRockWide = w * 0.25; } gRockWide = mix(gRockWide, m.r, rim); }
   Ground g = groundPaint(xz, m, h, steep, p, foot, trail, thw, farG ? 0.0 : farDots); // (painted shrub dots only beyond the real bushes)
   vec3 col = g.col;
   // (a road of the outland is not one earth from end to end: grey GRAVEL as it climbs — whole by ~560 m — and darker,

@@ -1190,6 +1190,9 @@ void main() {
   { float rd = roadCentre(root) - (uRoadG.z - uTrailHW); if (rd < trail) trail = rd; }
   // (… and a narrow way — paths.ts: its edge where the track's is, so the same blades keep off it)
   { float pd = pathCentre(root) - (PATH_HW - uTrailHW); if (pd < trail) trail = pd; }
+  // (the rock's breadth round a way: the box's mask 10 m each side — paint.ts gRockWide)
+  gRockWide = -1.0;
+  if (abs(root.x) < uBoxHalf && abs(root.y) < uBoxHalf) { float w = 0.0; for (int k = 0; k < 4; k++) { vec2 o = k < 2 ? vec2(k == 0 ? 10.0 : -10.0, 0.0) : vec2(0.0, k == 2 ? 10.0 : -10.0); w += textureLod(uMask, ((root + o - uMaskGrid.z) / uMaskGrid.y + 0.5) / uMaskGrid.x, 0.0).r; } gRockWide = w * 0.25; }
   Ground g = groundPaint(root, m, h, 1.0 - N.y, pn, 0.0, 99.0, uTrailHW, 0.0); // (no painted shrub dots under the grass: the bushes are real there)
   // (the early snow, Terrain.ts earlySnow: where it lies solid, no blade; in the dusting the tips stand through it)
   // (… and none in a lake or on its wet shore)
