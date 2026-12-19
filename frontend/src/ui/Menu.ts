@@ -13,6 +13,7 @@ import { DEFAULTS, loadSettings, saveSettings, type CarId, type RideId, type Set
 import { type Account, accountSlot, COOP_ON, ApiError, createWorld, defaultName, enterWorld, findPublic, friendsSessions, joinWorld, listWorlds, loadAccount, type SessionKind, signIn, type WorldRow } from '../net/api'
 import { DRIVING, Garage, type GarageHost } from './Garage'
 import './menu.css'
+import { makeLoader, type Loader } from './loader'
 
 /**
  * THE FRONT END (GTA-style, square-edged): the TITLE screen (continue / new start / garage / settings) over the key
@@ -201,11 +202,12 @@ export class Menu {
   /** The title screen while the game loads: the list gives way to a bar (main.ts feeds it) — what it's doing, how far
    *  (2026-12-04 — the user: "just showing Loading…, no other text"); `back`: Esc goes back to the list. */
   loading(text: string, f: number, back = false): void {
-    const pc = Math.round(Math.max(0, Math.min(1, f)) * 100)
-    const bar = document.createElement('i')
-    bar.style.setProperty('--p', `${pc}%`)
-    this.view.replaceChildren(this.brand(), el('div', 'oh-loading', [el('span', '', [text]), el('b', '', [`${pc}%`]), bar]), ...(back ? [this.hints(['Esc', 'Back'])] : []))
+    // (THE LOADER — ui/loader.ts, 2026-12-20: the car driving, the bar; kept while it shows, so its motion runs on)
+    const ld = (this.ld ??= makeLoader())
+    ld.set(text, f)
+    if (!this.view.contains(ld.el) || this.view.querySelector('.oh-hints') !== null !== back) this.view.replaceChildren(ld.el, ...(back ? [this.hints(['Esc', 'Back'])] : []))
   }
+  private ld: Loader | null = null
 
   // ---------------------------------------------------------------------------------------------------- the screens
   private readonly view = document.createElement('div')

@@ -8,6 +8,7 @@ import { fullscreenButton } from './ui/fullscreen'
 import { initPlatform, loadingStart, platform, takeInvite } from './platform'
 import { HowTo } from './oth/HowTo'
 import { rotateScreen } from './ui/rotate'
+import { mountLoader } from './ui/loader'
 import { isMobileDevice } from './rendering/quality/DeviceProfile'
 
 /**
@@ -63,6 +64,8 @@ for (const g of ['gesturestart', 'gesturechange', 'gestureend']) window.addEvent
 }
 const url = urlParams()
 const status = document.getElementById('status')!
+// THE LOADER over it (ui/loader.ts — 2026-12-20): the valley, the car driving, the bar; what the game writes to #status read into it
+mountLoader(status)
 // (overhill.direct: once, straight in — a setting changed on the title that builds the world differently, oth/main.ts)
 // (a NEW GAME asked for on the title — save.ts: the progress erased before anything reads it, and straight in)
 const erased = eraseRequested()
