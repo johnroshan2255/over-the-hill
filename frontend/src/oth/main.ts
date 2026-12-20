@@ -986,6 +986,8 @@ async function boot() {
       const ahead = new GFX.Vector3(0, 0, -1).applyAxisAngle(new GFX.Vector3(0, 1, 0), sp.heading)
       snowPatch = new SnowPatch(map, atmos, sp.x + ahead.x * 8, sp.z + ahead.z * 8)
       scene.add(snowPatch.group)
+      const sp2 = snowPatch
+      tyreTracks.skip = (x, z) => sp2.covers(x, z)
     } }
   // THE WINCH AND ITS TOW ROPE (Winch.ts — 2026-12-10: from the seat — E, the pointer a circle, a click on a tree, a
   // stump or another player's car; before it, 2026-11-25, carried by hand)

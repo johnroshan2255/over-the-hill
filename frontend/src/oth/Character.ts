@@ -446,7 +446,7 @@ export class Character {
   constructor(private readonly map: MapData, private readonly physics: OthPhysics, atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4) {
     this.uniforms = {
       ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uNormalMap: { value: null }, uPaintMask: { value: null },
-      uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 }, uCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.8, 0.6, 0.42) }, uCarBase: { value: 0 },
+      uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 }, uCoat: { value: 0 }, uSnowCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.8, 0.6, 0.42) }, uCarBase: { value: 0 },
       'uBones[0]': { value: this.bonesU }, uTintBox: { value: new GFX.Vector4(0, 0, 0, 0) }, uNearCut: { value: 0 },
     }
     const sg = new GFX.PlaneGeometry(1, 1, 4, 4).rotateX(-Math.PI / 2)

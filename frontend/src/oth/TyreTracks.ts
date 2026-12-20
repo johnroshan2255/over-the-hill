@@ -27,6 +27,8 @@ export class TyreTracks {
   /** When the newest mark was laid (s), and round the marks laid since they last all faded: `cull`. */
   private newest = -1e9
   private readonly box = new GFX.Box3()
+  /** where no mark is laid (the snow patch — its own grooves: the tread's chevrons on it read as triangles, 2026-12-21) */
+  skip: ((x: number, z: number) => boolean) | null = null
 
   constructor(private readonly map: MapData, tier: Tier, atmos: Atmosphere) {
     this.n = tier.name === 'low' ? 1400 : tier.name === 'medium' ? 2400 : 3600
@@ -112,7 +114,7 @@ export class TyreTracks {
     const sand = marshK(c.x, c.z) > 0.3 ? 1 : 0
     const dark = onGround ? Math.max(mud * 0.6, track * 0.32, sand * 0.44) : 0
     const prev = this.last[k]
-    if (dark < 0.05) { this.last[k] = null; return false }
+    if (dark < 0.05 || this.skip?.(c.x, c.z)) { this.last[k] = null; return false }
     c.y = ground
     if (!prev) { this.last[k] = c.clone(); return false }
     if (prev.distanceToSquared(c) < 0.16) return false

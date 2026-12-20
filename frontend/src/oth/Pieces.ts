@@ -105,7 +105,7 @@ export async function kitMaterial(d: KitMatDef, atmos: Atmosphere, shadow: Terra
   const defines: Record<string, string> = { OTH_SPEC: '', MIST_K: '0.45', NO_GRAIN: '', ...extra }
   const uniforms: Record<string, GFX.IUniform> = {
     ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uNormalMap: { value: null }, uPaintMask: { value: null },
-    uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 }, uCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.8, 0.6, 0.42) }, uCarBase: { value: 0 },
+    uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 }, uCoat: { value: 0 }, uSnowCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.8, 0.6, 0.42) }, uCarBase: { value: 0 },
     uTint: { value: new GFX.Vector3(...(d.flat ?? d.tint) as [number, number, number]) },
   }
   // THE FLAT PALETTE (FLAT, below): Over the Hill's few muted colours — grey boulder stone, grey-brown logs, a darker

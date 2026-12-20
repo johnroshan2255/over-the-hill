@@ -87,7 +87,7 @@ export class Vehicle {
 
   constructor(private readonly map: MapData, private readonly physics: OthPhysics, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4) {
     this.uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uMatte: { value: CAR_MATTE }, uSunHere: { value: 1 },
-      uCoat: this.coatU, uCoatColor: { value: this.coatColor }, uCarBase: this.baseU, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, ...this.rain.uniforms }
+      uCoat: this.coatU, uSnowCoat: this.snowU, uCoatColor: { value: this.coatColor }, uCarBase: this.baseU, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, ...this.rain.uniforms }
     // (the rain's drops on the cars: ULTRA on a PC — Drops.ts)
     dropsFor(tier)
     // PHONES AND WEAK GPUS: the cars' phone files and smaller textures (loadModels carDetail) — a phone-class chip, or
@@ -1356,6 +1356,10 @@ export class Vehicle {
   private readonly coatColor = new GFX.Color(0.8, 0.6, 0.42)
   private readonly baseU = { value: 0 }
   private readonly coatTo = new GFX.Color()
+  /** SNOW SETTLED ON IT (SnowPatch.ts — 2026-12-21): 0 … 1, specks on what faces up joining into a cover */
+  readonly snowU = { value: 0 }
+  get snow(): number { return this.snowU.value }
+  set snow(v: number) { this.snowU.value = Math.min(1, Math.max(0, v)) }
   get coat(): number { return this.coatU.value }
   set coat(v: number) { this.coatU.value = Math.min(1, Math.max(0, v)) }
   weather(atmos: Atmosphere, dt: number): void {
@@ -1839,6 +1843,7 @@ uniform sampler2D uNormalMap;
 uniform vec3 uPaint;
 uniform float uMatte;
 uniform float uCoat;
+uniform float uSnowCoat;
 uniform vec3 uCoatColor;
 uniform float uCarBase;
 #ifdef MUD
@@ -2096,6 +2101,28 @@ void main() {
     rough = mix(rough, 0.95, k);
     coatK = k;
   }
+#if !defined(WHEEL) && !defined(GLASS)
+  // SNOW SETTLED ON IT (SnowPatch.ts — 2026-12-21, the user: "under the snowfall the car gets small small deposits …
+  // it goes slowly, as in real life"): on the bodywork that faces up (the world's up: roof, bonnet, boot, the wings'
+  // tops), first in small specks, joining into a cover as it builds; a little on what leans up
+  if (uSnowCoat > 0.002) {
+    // (specks a few cm across — two fine scales of the noise; a broad one lets some places gather first; past where a
+    //  speck is under a pixel, their share as an even tone: no shimmer far off)
+    vec2 sq = vLocal.xz + vLocal.y * 0.37;
+    float up = smoothstep(0.25, 0.8, N.y), big = texture(uNoise, sq * 0.6).g;
+    float speck = 0.62 * texture(uNoise, sq * 14.0).r + 0.38 * texture(uNoise, sq * 5.0 + 0.31).b;
+    float have = uSnowCoat * up * (0.8 + 0.4 * big);
+    // (the first specks within seconds; a whole cover at ~0.8)
+    float thr = 0.78 - have * 0.95;
+    float k = smoothstep(thr, thr + 0.05, speck) * smoothstep(0.0, 0.06, have);
+    float far = smoothstep(0.25, 0.7, length(fwidth(sq)) * 14.0);
+    k = mix(k, clamp(have * 1.4, 0.0, 1.0), far) * step(0.5, vPaint);
+    albedo = mix(albedo, vec3(0.5, 0.53, 0.58), k);
+    rough = mix(rough, 0.75, k);
+    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), k * 0.5));
+    coatK = max(coatK, k * 0.8);
+  }
+#endif
 #ifdef DROPS
   // THE RAIN ON THE SHELL (Drops.ts; the bodywork — never the cabin, the wheels, what looks down): WET, the paint a
   // little darker, the sun's light tighter on it; BEADS standing on it, a few RUNS down its steep faces — each bends
