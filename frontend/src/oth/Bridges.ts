@@ -22,29 +22,63 @@ const OLD_DECK = typeof location !== 'undefined' && urlParams().get('bridgedeck'
  * fails or says nothing for 8 s: the pass here, as before. `?cpworker=0`: here, as before (the A/B).
  */
 let cpPool: Worker[] | null | undefined
-let cpAsk = 0, cpTurn = 0
+let cpAsk = 0
+/** THE QUEUE (2026-12-21, optimizing the load): one job a worker at a time, the NEAREST to the start's view first — in
+ *  the order built, the start waited ~1 s for its few near meshes behind the far ones */
+const cpQueue: { d: number; post: (w: Worker) => void }[] = []
+const cpIdle: Worker[] = []
+let cpFocus: { x: number; z: number } | null = null
+/** where the game starts (main.ts, before the world is built): its meshes' passes first */
+export function coplanarFocus(x: number, z: number): void { cpFocus = { x, z } }
+function cpNext(w: Worker): void {
+  if (!cpQueue.length) { cpIdle.push(w); return }
+  let b = 0
+  for (let i = 1; i < cpQueue.length; i++) if (cpQueue[i].d < cpQueue[b].d) b = i
+  const j = cpQueue[b]
+  cpQueue[b] = cpQueue[cpQueue.length - 1]
+  cpQueue.pop()
+  j.post(w)
+}
+function cpSubmit(d: number, post: (w: Worker) => void): boolean {
+  const w0 = cpWorker()
+  if (!w0) return false
+  cpQueue.push({ d, post })
+  const w = cpIdle.pop()
+  if (w) cpNext(w)
+  return true
+}
 type CpSaid = { id: number; loc: Float64Array; pairs: number; faces: number }
 const cpWaits = new Map<number, (d: CpSaid | null) => void>()
 const cpPending: Promise<unknown>[] = []
+/** each pending pass's box (its mesh's, as laid): the start waits only for those near it */
+const cpBox = new Map<Promise<unknown>, GFX.Box3>()
 function cpWorker(): Worker | null {
   if (typeof Worker === 'undefined' || (typeof location !== 'undefined' && urlParams().get('cpworker') === '0')) return null
   if (cpPool === undefined) {
     try {
-      const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1))
+      const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 2))   // (up to six where there are the cores — 2026-12-21: three left the start waiting ~1.1 s)
       cpPool = []
       for (let i = 0; i < n; i++) {
         const w = new Worker(new URL('./coplanar.worker.ts', import.meta.url), { type: 'module' })
-        w.onmessage = (e: MessageEvent<CpSaid & { error?: string }>) => { const f = cpWaits.get(e.data.id); cpWaits.delete(e.data.id); f?.(e.data.error ? null : e.data) }
+        w.onmessage = (e: MessageEvent<CpSaid & { error?: string }>) => { const f = cpWaits.get(e.data.id); cpWaits.delete(e.data.id); f?.(e.data.error ? null : e.data); cpNext(w) }
         // (one fails — its script not served, a host's rule against workers: none asked again, every wait answered)
-        w.onerror = () => { for (const x of cpPool ?? []) x.terminate(); cpPool = null; for (const f of cpWaits.values()) f(null); cpWaits.clear() }
+        w.onerror = () => { for (const x of cpPool ?? []) x.terminate(); cpPool = null; cpIdle.length = 0; for (const f of cpWaits.values()) f(null); cpWaits.clear(); cpQueue.length = 0 }
         cpPool.push(w)
+        cpIdle.push(w)
       }
     } catch { cpPool = null }
   }
-  return cpPool?.length ? cpPool[cpTurn++ % cpPool.length] : null
+  return cpPool?.length ? cpPool[0] : null
 }
 /** Every overlap pass handed to the workers so far, done (World.build: before the world is shown). */
 export function coplanarSettled(): Promise<void> { return Promise.all(cpPending.splice(0)).then(() => {}) }
+/** (2026-12-21, optimizing the load) only the passes within r m of (x, z) — what the start's view shows; the rest go on
+ *  in the workers, each mesh into the world when its positions are in (far off, past the haze: never seen arriving) */
+export function coplanarNear(x: number, z: number, r: number): Promise<void> {
+  const v = new GFX.Vector3(x, 0, z)
+  const near = cpPending.filter((p) => { const b = cpBox.get(p); if (!b) return true; v.y = (b.min.y + b.max.y) / 2; return b.distanceToPoint(v) < r })
+  return Promise.all(near).then(() => {})
+}
 /** a geometry's pass still in a worker → when its positions are in */
 const cpDone = new WeakMap<GFX.BufferGeometry, Promise<void>>()
 
@@ -515,15 +549,20 @@ export class Builder {
       for (let i = 0; i < loc.length; i += 3) { loc[i] -= ox; loc[i + 1] -= oy; loc[i + 2] -= oz }
       const w = offThread && idx.length >= 6 ? cpWorker() : null
       if (w) {
+        const dist = cpFocus ? Math.hypot(ox - cpFocus.x, oz - cpFocus.z) : cpAsk
         // (handed over — a copy of the triangles; the doubles themselves sent, not copied)
         const id = ++cpAsk, tri = Uint32Array.from(idx)
         // (null: the workers broke — the pass here; false: no answer in 60 s — none at all. 2026-12-20, "Page Unresponsive"
         //  on a small device: it was 8 s from being QUEUED, and a slow machine's queue ran past it — every mesh still
         //  waiting then had its pass on this thread, seconds of it)
         const said = new Promise<CpSaid | null | false>((res) => {
-          const t = setTimeout(() => { cpWaits.delete(id); res(false) }, 60000)
-          cpWaits.set(id, (d) => { clearTimeout(t); res(d) })
-          w.postMessage({ id, loc, idx: tri, piece }, [loc.buffer])
+          // (the 60 s from when it's handed to a worker, not from when it's queued)
+          cpWaits.set(id, (d) => res(d))
+          if (!cpSubmit(dist, (wk) => {
+            const t = setTimeout(() => { if (cpWaits.delete(id)) res(false) }, 60000)   // (the worker freed by its answer when it comes — onmessage)
+            cpWaits.set(id, (d) => { clearTimeout(t); res(d) })
+            wk.postMessage({ id, loc, idx: tri, piece }, [loc.buffer])
+          })) { cpWaits.delete(id); res(null) }
         })
         cpDone.set(g, said.then((d) => {
           if (d === false) return
@@ -577,8 +616,9 @@ export function splitMeshes(b: Builder, ranges: [number, number][], mat: GFX.Mat
     const done = cpDone.get(g)
     if (done) {
       // (kept till it's in — then out of the list: one built in play isn't held for ever)
-      const p: Promise<unknown> = done.then(() => { group.add(mesh); const i = cpPending.indexOf(p); if (i >= 0) cpPending.splice(i, 1) })
+      const p: Promise<unknown> = done.then(() => { group.add(mesh); const i = cpPending.indexOf(p); if (i >= 0) cpPending.splice(i, 1); cpBox.delete(p) })
       cpPending.push(p)
+      cpBox.set(p, g.boundingBox!)
     } else group.add(mesh)
     return { obj: mesh, box: g.boundingBox! }
   })

@@ -2,6 +2,8 @@ import { FOG_S, type Regions } from './Regions'
 
 /** (MapFog.prepare) the noise volume being made in its worker — once a page. */
 let noise: Promise<Uint8Array> | null = null
+/** (MapFog.early) the context made at boot, taken by make; null: none (no WebGL2, or taken) */
+let early: { c: HTMLCanvasElement; gl: WebGL2RenderingContext } | null | undefined
 const NOISE_N = 64
 
 /**
@@ -36,18 +38,48 @@ export class MapFog {
       w.postMessage({ n: NOISE_N })
     }))
   }
-  /** The noise volume is in: drawn (till then MapView keeps the flat fog — nothing of the chart shows through). */
-  ready = false
+  /** The noise volume is in and the program linked: drawn (till then MapView keeps the flat fog — nothing of the chart
+   *  shows through). */
+  get ready(): boolean { return this.noiseIn && this.linked() }
+  private noiseIn = false
+  private link: 'pending' | 'ok' | 'failed' = 'pending'
+  /** (2026-12-21, optimizing the load: its program compiled and linked off the thread — KHR_parallel_shader_compile —
+   *  never asked till it's done; asked at once it held the load's warm-up 0.6–1.4 s) */
+  private linked(): boolean {
+    if (this.link !== 'pending') return this.link === 'ok'
+    const gl = this.gl, p = this.prog, ext = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null
+    if (ext && !gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR)) return false
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { this.link = 'failed'; console.warn('map fog: ' + gl.getProgramInfoLog(p)); return false }
+    for (const n of ['uMask', 'uNoise', 'uView', 'uTime', 'uBurn', 'uBurnK', 'uRes', 'uFog', 'uLit', 'uSeen']) this.u[n] = gl.getUniformLocation(p, n)
+    gl.useProgram(p)
+    gl.uniform1i(this.u.uMask, 0)
+    gl.uniform1i(this.u.uNoise, 1)
+    gl.uniform1i(this.u.uSeen, 2)
+    this.link = 'ok'
+    return true
+  }
   private seenTex: WebGLTexture | null = null
   private seenRev = -1
   private seenPx: Uint8Array | null = null
 
-  static make(phone: boolean): MapFog | null {
-    performance.mark('oth:mapfog-start')
+  /** (2026-12-21, optimizing the load) its WebGL2 context made AT BOOT (main.ts), while the GPU's process is idle:
+   *  made in the warm-up it waited ~1 s behind the game's shader compiles */
+  static early(): void {
+    if (early !== undefined) return
     try {
       const c = document.createElement('canvas')
       const gl = c.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'default' })
-      return gl ? new MapFog(c, gl, phone) : null
+      early = gl ? { c, gl } : null
+    } catch { early = null }
+  }
+
+  static make(phone: boolean): MapFog | null {
+    performance.mark('oth:mapfog-start')
+    try {
+      MapFog.early()
+      const e = early
+      early = null
+      return e && !e.gl.isContextLost() ? new MapFog(e.c, e.gl, phone) : null
     } catch { return null } finally { performance.measure('oth:mapfog-make', 'oth:mapfog-start') }
   }
 
@@ -58,15 +90,12 @@ export class MapFog {
       const s = gl.createShader(type)!
       gl.shaderSource(s, src)
       gl.compileShader(s)
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('map fog: ' + gl.getShaderInfoLog(s))
       return s
     }
     const p = (this.prog = gl.createProgram()!)
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VERT))
     gl.attachShader(p, sh(gl.FRAGMENT_SHADER, frag(phone ? 16 : 30, phone ? 2 : 3, phone ? 0 : 1)))
     gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('map fog: ' + gl.getProgramInfoLog(p))
-    for (const n of ['uMask', 'uNoise', 'uView', 'uTime', 'uBurn', 'uBurnK', 'uRes', 'uFog', 'uLit', 'uSeen']) this.u[n] = gl.getUniformLocation(p, n)
     gl.bindVertexArray(gl.createVertexArray())
     // the noise volume: made in its worker (MapFog.prepare), sent up when it's in
     const N = NOISE_N, tex3 = gl.createTexture()
@@ -82,7 +111,7 @@ export class MapFog {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
       gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, N, N, N, gl.RED, gl.UNSIGNED_BYTE, vol)
       gl.activeTexture(gl.TEXTURE0)
-      this.ready = true
+      this.noiseIn = true
     }, () => { /* (no worker: the flat fog stays) */ })
     // the mask: R — a locked region's fog; G — the region opening now
     this.mask = new Uint8Array(this.S * this.S * 2)
@@ -98,10 +127,6 @@ export class MapFog {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(1))
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
     gl.activeTexture(gl.TEXTURE0)
-    gl.useProgram(p)
-    gl.uniform1i(this.u.uMask, 0)
-    gl.uniform1i(this.u.uNoise, 1)
-    gl.uniform1i(this.u.uSeen, 2)
   }
 
   /** Drawn for the map's view (centre x, z and half WIDTH v, m) at `cw` × `ch` css px (a square on a desk; a phone's map

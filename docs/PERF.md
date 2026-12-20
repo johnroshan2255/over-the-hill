@@ -1204,3 +1204,32 @@ visit prepares the map ~3–4 × slower than these rows show.)
   (`World.outlandJob`); the download itself (20.6 MB) is over 5 s on a phone's line whatever the code does.
 - One returning run took 13.4 s at CPU ×1 (the map prepared again): the harness shut the browser as the game showed,
   perhaps before the cache was written — not looked into.
+
+### 2026-12-21, night — "optimize all code" (the load again)
+
+On this laptop, production build (`vite build --minify false` on `:4175`), `_ltsteps.mjs` (scratch, uncommitted):
+a returning visit **11.4–14.1 s** to the game shown (two of three at 11.5; before tonight 12.6–14), a first visit ~60 s
+(unchanged — see below).
+
+- **The hero parsed while the world builds** (`Character.prefetch` begins the skin and the glTF parse with the download;
+  `load` takes it): the `hero` step 1.0 → 0.04 s.
+- **Only the overlap passes near the start are waited for** (`Bridges.coplanarNear`, 600 m round the camera;
+  `?cpnear=0` all, as before), **nearest first** (`coplanarFocus` — the queue hands each free worker the job nearest the
+  start; in the order built the near ones waited behind the far), **up to six workers** (`hardwareConcurrency − 2`, was
+  three): the wait 1.3 → 0.6–0.8 s; the rest join the world as they come (far off, past the haze). Waited for BEFORE the
+  warm-up: waited for after it, the meshes joining during it held the warm-up to its 5 s cap.
+- **The map fog's context made at boot, its program linked off the thread** (`MapFog.early`, `KHR_parallel_shader_compile`
+  — never asked till done; the flat fog till then): `oth:mapfog-make` 0.6–1.4 s inside the warm-up → under 40 ms. Made
+  in the warm-up, the context waited ~1 s behind the game's own compiles.
+- Tried and dropped: the overlap passes KEPT between visits (IndexedDB): one read of the whole store came back 6.5 s
+  later on a returning visit (behind the world's building and the map's own 71 MB cache) — nothing gained.
+- **A FIRST visit (~60 s here)** — where it goes, for the next round:
+  - the map's preparation in its worker, ~16 s alone in a bare page (`_prepprof.mjs`), ~23 s in the game: `wayAt` 2.4–3.5,
+    `joins` 2.3–3.7 (`roadjoin.ts route`: a Dijkstra per dead end, each cell's `places.some` / `nearest`), `peaks` /
+    `cliffs` 1.2–1.8, `joinRoads` 1.0 …;
+  - **two shaders' Direct3D compile on the GPU process's main thread**, ~25 s of it (`_gputrace.mjs`: one WebGL flush
+    15 s, another 9.2 s): the TERRAIN's (74 KB fragment, 26 KB vertex) and the GROUND CACHE's bake (63 KB). Their link
+    reports done early; ANGLE makes the executable at the first draw — so the warm-up's last frame hands it over and
+    the first frame after PLAY waits (`_slowdraw.mjs`: one 13.3 s gap, no draw itself slow). Alone in a blank page they
+    link in 4.4 / 1.9 s (`_shbench.mjs`). Cutting those two shaders' size and loops (FXC inlines and unrolls) is the
+    biggest first-visit win left — every CrazyGames player is on a first visit; a returning one has Chrome's shader cache.

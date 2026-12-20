@@ -118,7 +118,6 @@ export class World {
   /** what's made AFTER the game is shown (World.build — main.ts runs each a slice a frame, then its `done`) */
   late: { label: string; run: Generator<void, void, void>; done?: () => void }[] = []
   /** (the first world) the builders' overlap passes all in — main.ts waits for it before the warm-up */
-  settled: Promise<void> = Promise.resolve()
 
   private constructor(
     readonly id: WorldId,
@@ -571,8 +570,8 @@ export class World {
     //  group before the world is warmed and shown)
     // (… waited for by main.ts before its warm-up — 2026-12-20: the car and the hero load meanwhile; a later world's build
     //  — compileAsync — waits here)
-    if (env.stage) w.settled = coplanarSettled()
-    else { const t = performance.now(); await coplanarSettled(); performance.measure('world coplanar wait', { start: t }) }
+    // (staged: main.ts waits for the passes near the start itself — Bridges.coplanarNear)
+    if (!env.stage) { const t = performance.now(); await coplanarSettled(); performance.measure('world coplanar wait', { start: t }) }
     // WARM: its textures on the GPU (one a frame — ~35 MB went up in the first frame after a swap) and its shaders
     // compiled (in parallel where the browser can) before it's ever drawn
     const textures = new Set<GFX.Texture>()

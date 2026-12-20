@@ -257,6 +257,9 @@ type State = 'move' | 'jump' | 'air' | 'land' | 'action' | 'hidden' | 'seated'
 const clipFiles = new Map<string, Promise<ArrayBuffer>>()
 /** The character's own file (unpacked), fetched once for every walker made of it (load). */
 const GLB_BYTES = new Map<string, Promise<ArrayBuffer>>()
+/** a file's loader parse begun early (Character.prefetch — the hero's, while the world is built: its Draco and images
+ *  decoded off the thread meanwhile); taken by the first load of it, the rest parse their own copy */
+const GLB_PARSED = new Map<string, Promise<{ buf: ArrayBuffer; gltf: unknown; tex: unknown }>>()
 
 export class Character {
   readonly root = new GFX.Group()
@@ -479,6 +482,10 @@ export class Character {
     const bytes = fetch(url).then((r) => r.arrayBuffer()).then(GFX.unpacked)
     GLB_BYTES.set(url, bytes)
     bytes.catch(() => GLB_BYTES.delete(url))
+    // (2026-12-21, optimizing the load: the parse too — the hero waited ~1 s for it after the world was built)
+    const parsed = Promise.all([bytes.then((b) => b.slice(0)), skinTexture()]).then(async ([buf, tex]) => ({ buf, tex, gltf: await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).parse(buf.slice(0), url) }))
+    parsed.catch(() => GLB_PARSED.delete(url))
+    GLB_PARSED.set(url, parsed)
   }
   async load(url: string): Promise<void> {
     // (one download: the file read here for its skin and clips, and the same bytes handed to the loader — it was
@@ -487,9 +494,17 @@ export class Character {
     //  loader may hand its buffer on; the HTTP cache alone isn't enough where it's off or cold — 2026-12-10)
     let bytes = GLB_BYTES.get(url)
     if (!bytes) { bytes = fetch(url).then((r) => r.arrayBuffer()).then(GFX.unpacked); GLB_BYTES.set(url, bytes); bytes.catch(() => GLB_BYTES.delete(url)) }
-    const [buf, tex] = await Promise.all([bytes.then((b) => b.slice(0)), skinTexture()])   // (unpacked: gzipped at build — gfx/gltf.ts)
+    const early = GLB_PARSED.get(url)
+    GLB_PARSED.delete(url)
+    let buf: ArrayBuffer, tex: Awaited<ReturnType<typeof skinTexture>>, gltf: Awaited<ReturnType<GFX.GLTFLoader['parse']>>
+    if (early) {
+      const e = await early
+      buf = e.buf; tex = e.tex as typeof tex; gltf = e.gltf as typeof gltf
+    } else {
+      ;[buf, tex] = await Promise.all([bytes.then((b) => b.slice(0)), skinTexture()])   // (unpacked: gzipped at build — gfx/gltf.ts)
+      gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).parse(buf.slice(0), url)
+    }
     const { json, bin } = readGlb(buf)
-    const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).parse(buf, url)
     const skin = json.skins[0], joints: number[] = skin.joints
     const ibm = floats(json, bin, skin.inverseBindMatrices)
     const nodeToBone = new Map<number, number>(joints.map((n, i) => [n, i]))

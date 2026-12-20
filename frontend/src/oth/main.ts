@@ -120,7 +120,7 @@ import { Arsenal, FPP_ARMED_FOV, Pickups, type WeaponId, weaponMaterial } from '
 import { FILM_ON, MOTO_ON, WEAPONS_ON } from './features'
 import { aimLodEye, lodEye } from './LodEye'
 import { DRIVE, type Ev, type SkySet, type WireWeapon } from '../net/wire'
-import { Builder } from './Bridges'
+import { Builder, coplanarFocus, coplanarNear, coplanarSettled } from './Bridges'
 import { START_SPOTS } from './start'
 import { setGodRays } from './Glow'
 import { coplanarLog } from '../assets/loadModels'
@@ -228,6 +228,7 @@ async function boot() {
   makeAhead()
   // (the map fog's noise volume begun in its own worker, alongside the world's making — MapFog.ts)
   void MapFog.prepare().catch(() => {})
+  if (q.get('mapfog') !== '0') { const t0 = performance.now(); MapFog.early(); performance.measure('oth:mapfog-early', { start: t0 }) }
   const noise = createPaintTexture()
   const atmos = new Atmosphere(noise)
   atmos.uniforms.uFogRange.value.set(tier.fogNear, tier.haze)
@@ -338,6 +339,8 @@ async function boot() {
     if (stageWarm && performance.now() - lastWarm > 100) { lastWarm = performance.now(); renderer.warmFrame(scene, camera) }
     await nextTask()
   }
+  // (the overlap passes nearest where the game starts first — Bridges.cpQueue)
+  { const sp = saved ?? START_SPOTS[startId]?.spawn; if (sp) coplanarFocus(sp.x, sp.z) }
   let world = await World.build(startId, env, buildPace, (f) => loading(0.4 + 0.4 * f), first)
   env.stage = undefined
   // what lasts across worlds reads the current one's map through this
@@ -6088,7 +6091,9 @@ async function boot() {
   // at 2 a frame for what's added later (a crossing's world: compileAsync, a new car, a variant)
   {
     loading(0.85, 'the shaders')
-    { const t = performance.now(); await world.settled; performance.measure('oth:coplanar-wait', { start: t }) }
+    // (only the overlap passes near the start's view — Bridges.coplanarNear; `?cpnear=0` all of them, as before)
+    // (waited for BEFORE the warm-up — 2026-12-21: waited for after it, the meshes joining meanwhile kept it to its 5 s cap)
+    { const t = performance.now(); await (q.get('cpnear') === '0' ? coplanarSettled() : coplanarNear(camera.position.x, camera.position.z, 600)); performance.measure('oth:coplanar-wait', { start: t }) }
     performance.mark('oth:warm-start')
     // (all of them at once: nothing is shown while it loads, and the compiles run off the thread, in parallel)
     // (WebGL2 too — 2026-12-15, _warmlog: 24 a frame took 7.1 s with two 3 s frames, all at once 0.5 s: a program
