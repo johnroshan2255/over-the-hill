@@ -220,6 +220,9 @@ async function boot() {
   //  CPU; World.build waits for them)
   void prepareLeafTextures()
   const makeAhead = () => { if (madeAhead) return; madeAhead = true; paintData() }
+  performance.mark('oth:map-start')
+  // (the hero's file fetched and unpacked meanwhile — Character.prefetch; parsed at hero.load below)
+  Character.prefetch(charUrl)
   const first = await MapData.load(WORLDS[startId].path, tier.terrainLeaf, (f) => { loading(f * 0.4); if (f > 0) setTimeout(makeAhead, 0) })
   makeAhead()
   // (the map fog's noise volume begun in its own worker, alongside the world's making — MapFog.ts)
@@ -314,7 +317,28 @@ async function boot() {
     occlusion: q.get('occlusion') !== '0',
   }
   loading(0.4, 'the land, trees and rivers')
-  let world = await World.build(startId, env, undefined, (f) => loading(0.4 + 0.4 * f), first)
+  performance.mark('oth:world-start')
+  // THE SHADERS WARMED WHILE THE WORLD IS BUILT (2026-12-20 — the user: "only load needed things … render things in
+  // the background"): each piece into the hidden scene as it's made, a frame only to warm every ~100 ms between the
+  // steps — the GPU process compiles what will be seen while the main thread builds the rest; the warm-up after the
+  // build has what's left (?stagewarm=0: as before)
+  const stageWarm = q.get('stagewarm') !== '0' && renderer.backend !== 'webgpu'
+  let lastWarm = 0
+  if (stageWarm) {
+    scene.visible = false
+    GFX.warm.perFrame = 100000
+    GFX.warm.onlyVisible = true
+    GFX.warm.hiddenMs = 4
+    const stage = new GFX.Group()
+    scene.add(stage)
+    env.stage = (o) => stage.add(o)
+  }
+  const buildPace = async () => {
+    if (stageWarm && performance.now() - lastWarm > 100) { lastWarm = performance.now(); renderer.warmFrame(scene, camera) }
+    await nextTask()
+  }
+  let world = await World.build(startId, env, buildPace, (f) => loading(0.4 + 0.4 * f), first)
+  env.stage = undefined
   // what lasts across worlds reads the current one's map through this
   const map = liveMap(() => world.map)
   const enterWorld = (w: World) => {
@@ -6052,6 +6076,7 @@ async function boot() {
   // at 2 a frame for what's added later (a crossing's world: compileAsync, a new car, a variant)
   {
     loading(0.85, 'the shaders')
+    { const t = performance.now(); await world.settled; performance.measure('oth:coplanar-wait', { start: t }) }
     performance.mark('oth:warm-start')
     // (all of them at once: nothing is shown while it loads, and the compiles run off the thread, in parallel)
     // (WebGL2 too — 2026-12-15, _warmlog: 24 a frame took 7.1 s with two 3 s frames, all at once 0.5 s: a program
@@ -6084,8 +6109,11 @@ async function boot() {
     //  in the background; ~180 pipelines from 4.5 MB of shader code, 3–6 s each for the big ones on a cold cache)
     // (WebGL2 — the phones — warms ALL of it: there a hidden thing warmed later links its program on the main thread
     //  — the car's cabin, its damage parts: 0.5–1.8 s each, in play. WebGPU compiles those off the thread.)
-    GFX.warm.onlyVisible = renderer.backend === 'webgpu'
-    GFX.warm.hiddenMs = 200
+    // (… and since 2026-12-20 WebGL2 too — the user: "only load needed things … the rest in the background; the same for the
+    //  weather and the time of day": the rain's, the night's, the cabin's warmed after, in play; ?warmall=1 as before)
+    GFX.warm.onlyVisible = renderer.backend === 'webgpu' || q.get('warmall') !== '1'
+    // (the hidden meshes' buffers: 200 ms a frame when ALL was warmed; only what's seen — a little a frame, the rest in play)
+    GFX.warm.hiddenMs = GFX.warm.onlyVisible ? 4 : 200
     const warmCap = Number(q.get('warmcap') ?? 5)
     let t0 = performance.now()
     // (?warmlog=1: the warm's counts each frame — window.__warmLog)
@@ -6102,24 +6130,26 @@ async function boot() {
         if (menuStage) { heldAt ||= performance.now(); n = 0; requestAnimationFrame(tick); return }
         if (heldAt) { t0 += performance.now() - heldAt; heldAt = 0 }
         n++
-        const left = GFX.warm.pending + GFX.warm.hidden + GFX.warm.inflight
+        // (only what's seen: the hidden aren't waited for — made in play, a few ms a frame)
+        const left = GFX.warm.pending + (GFX.warm.onlyVisible ? 0 : GFX.warm.hidden) + GFX.warm.inflight
         if (warmLog) warmLog.push([Math.round(performance.now() - t0), GFX.warm.pending, GFX.warm.hidden, GFX.warm.inflight, GFX.warm.count])
         p0 = Math.max(p0, left)
         if (p0 > 0) loading(0.85 + 0.15 * (1 - left / p0))
         // (shown once all are made — or after WARM_CAP s: what's still compiling then is drawn the moment it's ready,
         //  never waited on — scene.ts skips a draw whose pipeline is compiling; ?warmcap= s, 0: wait for all)
-        const cap = warmCap > 0 && GFX.warm.pending + GFX.warm.hidden + GFX.warm.needed === 0 && performance.now() - t0 > warmCap * 1000
+        const cap = warmCap > 0 && GFX.warm.pending + (GFX.warm.onlyVisible ? 0 : GFX.warm.hidden) + GFX.warm.needed === 0 && performance.now() - t0 > warmCap * 1000
         if ((n > 3 && left === 0 && GFX.warm.count === 0) || cap || performance.now() - t0 > 25000) res(); else requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
     })
+    performance.mark('oth:warm-shaders')
     await chartJob   // (the map's overlay warmed too — it opened when its chart was done)
     performance.mark('oth:warm-done')
     reports()
     loadingStop()
-    GFX.warm.onlyVisible = false
-    GFX.warm.hiddenMs = null
-    GFX.warm.catchUp = false
+    // (the hidden — the rain's, the night's, the cabin's — warmed only once the game is shown: below, at oth:shown;
+    //  begun here, their links made the first frames long and the wait for 20 steady ones ~2 s — 2026-12-20)
+    if (!GFX.warm.onlyVisible) { GFX.warm.hiddenMs = null; GFX.warm.catchUp = false }
     scene.visible = true
     GFX.warm.perFrame = 1
     // (a few frames more for the overlays, then down)
@@ -6132,8 +6162,9 @@ async function boot() {
     if (mapView.isOpen) mapView.toggle()
     cineEl.classList.remove('on', 'in', 'title')
     warmBanner.remove()
-    // (the device's details and, once a machine, the real headlights' test — the cover still up: LampShadow.ts)
-    await lampShadow.decide(tier.name, () => renderer.render(scene, camera))
+    // (the device's details and what's known at once of the real headlights — LampShadow.ts; their test, if it's due,
+    //  in play: below, at oth:shown)
+    lampShadow.decide(tier.name)
     // (the cover itself stays up till the game's first view is decided — below, after the film's black is over the
     //  world: taken down here, the game was SEEN for the frames between — 0.1 s of it, then the film; 2026-12-10, the
     //  user: "it blinks the game first, then starts the video" — filmstart.mjs)
@@ -6185,8 +6216,10 @@ async function boot() {
       const mine = car.id ? car.dented.get(car.id) : undefined
       if (mine && car.damage && !('meshes' in mine)) { car.damage.replay(mine); car.dented.delete(car.id) }
     }
+    performance.mark('oth:play-settings')
     if (st.car !== car.id) await applyRide('car', st.car)
     else car.retune()
+    performance.mark('oth:play-ride')
     // CONTINUE: back where the journey was saved, at its hour, its camp pitched
     if (saved && saved.map === map.meta.id) {
       car.placeAt(saved.x, saved.z, saved.heading)
@@ -6202,7 +6235,9 @@ async function boot() {
       if (shadow.baking) shadowReady = false
     }
     audio.release()
+    performance.mark('oth:play-placed')
     await joinCoop()
+    performance.mark('oth:play-coop')
   }
   // THE GPS's ROAD GRAPH made behind the loading (Nav.ts RoadGraph.of — built once per map, every track, road and narrow
   // way of the country and their junctions): made when first asked, it was the objective's first route, mid-drive —
@@ -6491,6 +6526,12 @@ async function boot() {
   })
   status.remove()
   performance.mark('oth:shown')
+  // (now what's hidden is warmed, a little a frame: the rain's, the night's, the cabin's, the damage's — gfx/scene.ts)
+  GFX.warm.onlyVisible = false
+  GFX.warm.hiddenMs = null
+  GFX.warm.catchUp = false
+  // (THE REAL HEADLIGHTS' TEST, if due — LampShadow.background: a few seconds into play, in plain play only)
+  setTimeout(() => void lampShadow.background(() => renderer.render(scene, camera), () => !pause && !garage && !film && !menuStage && !mapView.isOpen), 4000)
   reports()
   dispatchEvent(new Event('overhill:started')) // (the title screen closes)
   // (IN PLAY: a car's model loaded from now on — the wrecker, a friend's — is baked a few ms a frame: loadModels breath)
@@ -6520,6 +6561,19 @@ async function boot() {
     const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
     if (job) void job(num('obudget', 3), frame, { focus: outlandFocus, onTile: outlandTile }).then(() => { outlandPlaced = true })
     else outlandPlaced = true }
+  // WHAT'S MADE AFTER THE GAME IS SHOWN (World.late — the marsh's trees, the roadside fences): ?lbudget= ms a frame (3)
+  { const late = world.late.splice(0), frame = () => new Promise<void>((r) => requestAnimationFrame(() => r())), budget = num('lbudget', 3)
+    if (late.length) void (async () => {
+      for (const j of late) {
+        const t0 = performance.now()
+        let s = performance.now()
+        for (const _ of j.run) if (performance.now() - s > budget) { await frame(); s = performance.now() }
+        j.done?.()
+        performance.measure('oth:late ' + j.label, { start: t0 })
+      }
+      // (their solids into the physics' streamed grid — the marsh's trunks)
+      physics.addPropColliders(world.props.colliders)
+    })() }
   // THE TOUR the first time a game starts (Tour.ts — kept once played or skipped; not over a harness's ?save=0 run
   //  unless ?tour=1). How to play stays in the title's and the pause menu's.
   const tourDue = () => (saving || q.get('tour') === '1') && q.get('tour') !== '0' && Tour.due && regions.unlocked.size === 0

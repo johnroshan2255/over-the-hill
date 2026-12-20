@@ -323,6 +323,17 @@ export class Renderer {
     c.clearStencilBuffer = this.autoClear
   }
 
+  /** A FRAME ONLY TO WARM, before the loop runs (World.build — main.ts `stage`): the scene synced and the warm camera's
+   *  throwaways drawn (the scene itself hidden — nothing seen), so the GPU process compiles the world's shaders while the
+   *  main thread goes on building it (2026-12-20, the load: they were one after the other, ~5 s and ~3–5 s). */
+  warmFrame(scene: Scene, camera: Camera): void {
+    if (this.running) return
+    this.prepare(scene, camera)
+    const G = gfx()
+    G.device.frameStart()
+    G.app.renderComposition(G.app.scene.layers)
+    G.device.frameEnd()
+  }
   /** Start PlayCanvas's frame loop: `update(dt)` runs the game each frame, then PlayCanvas renders. */
   start(update: () => void): void {
     const app = gfx().app

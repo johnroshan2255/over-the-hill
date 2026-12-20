@@ -539,7 +539,19 @@ export class OthAudio {
     const start = () => {
       if (this.hold) return
       for (const t of ['keydown', 'pointerdown', 'touchstart']) window.removeEventListener(t, start)
-      this.init()
+      // (MADE AT THE FIRST IDLE MOMENT, not in the press — 2026-12-20, the load: PLAY is the first press, and the
+      //  context and its beds were ~0.5 s of the main thread in the load's last half-second; a context made outside a
+      //  press may start suspended — Safari's —: resumed by the next one)
+      const go = () => {
+        if (this.ctx) return
+        this.init()
+        const c = this.ctx as AudioContext | null
+        if (c && c.state === 'suspended') {
+          const wake = () => { void c.resume(); for (const t of ['keydown', 'pointerdown', 'touchstart']) window.removeEventListener(t, wake) }
+          for (const t of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(t, wake)
+        }
+      }
+      if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 300)
     }
     this.startNow = start
     for (const t of ['keydown', 'pointerdown', 'touchstart']) window.addEventListener(t, start)

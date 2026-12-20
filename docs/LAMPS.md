@@ -17,7 +17,15 @@ show it, else the old one"* — and *"try to optimize as much as you can"*.
   textures (valley 4 m, outland 16 m — both 1025²) are now one 2051×1025 texture (`TerrainShadow.ts`, the worker
   writes it). That frees a unit in every shader that reads them.
 
-## The decision (`LampShadow.ts decide`, at the load's end, behind the cover)
+## The decision (`LampShadow.ts decide` at the load, `background` in play)
+
+**Since later on 2026-12-20 the test is not in the load:** in it, the shadow pass's shaders, compiled from cold, took
+13 s of a first visit. The load now only reads the device and a saved answer; with none, the game starts with the
+painted beams. Four seconds after it is shown, the pass is drawn unlit until its shaders are compiled. The test then
+draws off the screen (the median of up to 7 back-to-back pairs, about 100–150 ms of play held per pair, once per
+machine), and the real lamps switch on if it passed. In play it reads 3.7–4.8 ms on this laptop; the game's own frames
+share the GPU, so this errs on the safe side.
+
 1. **The device's details**: GPU, backend, phone or not, CPU threads, memory, screen, quality. A phone or tablet,
    ≤ 4 GB, < 4 threads, or a weak/software GPU keeps the painted beams. No test is run.
 2. **The test** otherwise, timed as driving (a new shadow image every frame):

@@ -473,6 +473,13 @@ export class Character {
   get visible(): boolean { return this.state !== 'hidden' }
 
   /** The mesh (Draco, via the game's loader) and the skin + clips (read here: the loader keeps neither). */
+  /** (the load's start — main.ts: the file fetched and unpacked while the world is built; load() takes the same bytes) */
+  static prefetch(url: string): void {
+    if (GLB_BYTES.has(url)) return
+    const bytes = fetch(url).then((r) => r.arrayBuffer()).then(GFX.unpacked)
+    GLB_BYTES.set(url, bytes)
+    bytes.catch(() => GLB_BYTES.delete(url))
+  }
   async load(url: string): Promise<void> {
     // (one download: the file read here for its skin and clips, and the same bytes handed to the loader — it was
     //  fetched twice, 1.2 MB each)

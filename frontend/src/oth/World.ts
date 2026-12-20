@@ -70,6 +70,9 @@ export interface WorldEnv {
   farGrid: GFX.Vector4
   birds: boolean
   occlusion: boolean
+  /** (the first world) each piece handed over as it's built — into the hidden scene, its shaders warmed while the rest is
+   *  built (main.ts); the world's own group takes it after */
+  stage?: (o: GFX.Object3D) => void
 }
 
 /** About how many steps a world's build reports (World.build's progress: distinct step labels). */
@@ -112,6 +115,10 @@ export class World {
   isle: Isle | null = null
   /** GREYWATER MARSH's dead trees (MarshBuild.ts; null: ?marshtrees=0, or a map without the marsh) */
   marshTrees: MarshTrees | null = null
+  /** what's made AFTER the game is shown (World.build — main.ts runs each a slice a frame, then its `done`) */
+  late: { label: string; run: Generator<void, void, void>; done?: () => void }[] = []
+  /** (the first world) the builders' overlap passes all in — main.ts waits for it before the warm-up */
+  settled: Promise<void> = Promise.resolve()
 
   private constructor(
     readonly id: WorldId,
@@ -152,6 +159,7 @@ export class World {
     const step = async <T>(label: string, f: () => T): Promise<Awaited<T>> => {
       const t = performance.now()
       const r = await f()   // (timed to its end: an async step — a model fetched — was timed only to its first await)
+      if (env.stage && r && typeof r === 'object') { const g = (r as { group?: unknown }).group ?? (r as { mesh?: unknown }).mesh; if (g instanceof GFX.Object3D && !g.parent) env.stage(g) }
       timings[label] = performance.now() - t
       timings['@' + label] = performance.now() - t0
       performance.measure('world ' + label, { start: t })   // (each step in a profile, and in loadfreeze.mjs)
@@ -400,7 +408,13 @@ export class World {
     // THE LAKE'S ISLAND (isle.ts): its hut, wrecks and daily crate — run into as the landmarks are
     const isle = isleOf(id) && gameParams().get('isle') !== '0' ? await step('isle', () => new Isle(map, atmos, shadow, tier, env.farGrid, rocks.footprint)) : null
     if (isle) { isle.horizon = horizon; landmarks.colliders.push(...isle.colliders) }
-    const marshTrees = id === 'valley' && gameParams().get('marshtrees') !== '0' ? await (async () => { const m = new MarshTrees(tier); await sliced('marsh trees', m.build(map, atmos, shadow, tier, env.farGrid)); return m })() : null
+    // (BUILT AFTER PLAY — 2026-12-20, the user: "only load needed things … then using workers render things in the
+    //  background": the marsh's trees (1.2 s of a load) and the roadside fences (0.8 s) made a slice a frame once the game
+    //  is shown — World.late, main.ts runs it; ?late=0: made here, as before)
+    const lateOk = gameParams().get('late') !== '0'
+    const after: { label: string; run: Generator<void, void, void>; done?: () => void }[] = []
+    const marshOn = id === 'valley' && gameParams().get('marshtrees') !== '0'
+    const marshTrees = marshOn && !lateOk ? await (async () => { const m = new MarshTrees(tier); await sliced('marsh trees', m.build(map, atmos, shadow, tier, env.farGrid)); return m })() : null
     // (their trunks STREAMED round the car with the props' boxes — Physics.follow — not 2 365 fixed colliders in the
     //  physics world: those cost every step, measured +1.7–2.6 ms a frame on a phone's CPU, 2026-12-17)
     if (marshTrees) { marshTrees.horizon = horizon; props.colliders.push(...marshTrees.colliders.map((k) => ({ x: k.c.x, y: k.c.y, z: k.c.z, rot: 0, hx: k.h.x, hy: k.h.y, hz: k.h.z }))) }
@@ -421,7 +435,7 @@ export class World {
     const clutter = !LOOK || gameParams().get('clutter') === '0' ? null : await step('clutter', () => new Clutter(map, atmos, shadow, tier, env.farGrid, { data: trees.data, count: trees.count, stride: TREE_STRIDE },
       (x, z) => open(x, z) && placeKeep.every(([kx, kz, r]) => (x - kx) ** 2 + (z - kz) ** 2 > r * r)))
     // (the roadside fences a stretch at a time — Clutter.buildFences)
-    if (clutter && gameParams().get('fences') !== '0') await sliced('fences', clutter.buildFences())
+    if (clutter && gameParams().get('fences') !== '0') { if (lateOk) after.push({ label: 'fences', run: clutter.buildFences(true) }); else await sliced('fences', clutter.buildFences()) }
     const flowers = gameParams().get('flowers') === '0' ? null : await step('flowers', () => new Flowers(map, atmos, shadow, tier, env.farGrid, grass,
       (x, z) => open(x, z) && placeKeep.every(([kx, kz, r]) => (x - kx) ** 2 + (z - kz) ** 2 > r * r)))
     const birds = env.birds ? await step('birds', () => new Birds(atmos, terrain)) : null
@@ -540,12 +554,25 @@ export class World {
     if (airstrips) { w.airstrips = airstrips; w.group.add(airstrips.group) }
     if (isle) { w.isle = isle; w.group.add(isle.group) }
     if (marshTrees) { w.marshTrees = marshTrees; w.group.add(marshTrees.group) }
+    if (marshOn && lateOk) {
+      const m = new MarshTrees(tier)
+      after.unshift({ label: 'marsh trees', run: m.build(map, atmos, shadow, tier, env.farGrid), done: () => {
+        m.horizon = horizon
+        props.colliders.push(...m.colliders.map((k) => ({ x: k.c.x, y: k.c.y, z: k.c.z, rot: 0, hx: k.h.x, hy: k.h.y, hz: k.h.z })))
+        w.marshTrees = m
+        w.group.add(m.group)
+      } })
+    }
+    w.late = after
     // (THE KESTREL: main.ts makes it now — Plane.ts, flown; ParkedPlane.ts, only to look at, is gone)
     if (glow) w.group.add(glow.group)
     if (birds) w.group.add(birds.mesh)
     // (THE BUILDERS' OVERLAP PASSES done in their workers — Bridges.ts cpWorker: every place, wonder and bridge in its
     //  group before the world is warmed and shown)
-    await coplanarSettled()
+    // (… waited for by main.ts before its warm-up — 2026-12-20: the car and the hero load meanwhile; a later world's build
+    //  — compileAsync — waits here)
+    if (env.stage) w.settled = coplanarSettled()
+    else { const t = performance.now(); await coplanarSettled(); performance.measure('world coplanar wait', { start: t }) }
     // WARM: its textures on the GPU (one a frame — ~35 MB went up in the first frame after a swap) and its shaders
     // compiled (in parallel where the browser can) before it's ever drawn
     const textures = new Set<GFX.Texture>()
@@ -559,6 +586,7 @@ export class World {
     w.timings.uploads = textures.size
     const tc = performance.now()
     await env.renderer.compileAsync(w.group, env.camera, env.scene)
+    performance.measure('world compile', { start: tc })
     w.timings.compile = performance.now() - tc
     w.timings.total = performance.now() - t0
     return w

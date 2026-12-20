@@ -187,7 +187,8 @@ export class Clutter {
    */
   /** (a generator — World.build's `sliced`, a road's stretch a step: 2026-12-20, "Page Unresponsive" on a small device —
    *  the clutter's one task was 3.9 s at a 6× slower CPU, the fences most of it) */
-  public *buildFences(): Generator<void, void, void> {
+  /** `late`: made after the game is shown — a cell already made where a bay lands made again when next needed */
+  public *buildFences(late = false): Generator<void, void, void> {
     const map = this.map
     const lines: [[number, number][], number][] = [
       ...map.meta.trails.lines.map((l) => [l, map.meta.trails.hw] as [[number, number][], number]),
@@ -223,6 +224,7 @@ export class Clutter {
           let l = this.fences.get(key)
           if (!l) this.fences.set(key, (l = []))
           l.push(KINDS.indexOf(rnd() < 0.18 ? 'fence2' : 'fence'), ...m4.elements)
+          if (late) this.cells.delete(key)
         }
         carry = t - len
         yield

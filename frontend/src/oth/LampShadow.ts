@@ -10,9 +10,12 @@
  *  - the device's details read at the start (its GPU, a phone or not, its threads and memory, the screen, the backend,
  *    the quality): a phone or tablet, ≤ 4 GB, < 4 threads or a weak / software renderer keeps the painted beams, no
  *    test run;
- *  - otherwise a short test behind the loading screen: the frame drawn with the real lights and shadows, back to back,
- *    GPU-drained (two runs of different lengths, the slope — the queue's constant late answer cancels, as pace.mjs);
- *    real only if it stays under 1000 / 150 ms with room left for the game's own work (LIMIT_MS);
+ *  - otherwise a short test — NOT IN THE LOAD (2026-12-20: in it, the shadow pass's shaders compiled cold were 13 s of a
+ *    first visit — the user: "the initial loader takes too much time"): the game starts with the painted beams, and
+ *    once it's shown (`background`) the pass is warmed unseen (drawn, never lit), then the frame drawn with the real
+ *    lights and shadows into an image off the screen, back to back, GPU-drained (two runs of different lengths, the
+ *    slope — the queue's constant late answer cancels, as pace.mjs); real only if it stays under 1000 / 150 ms with
+ *    room left for the game's own work (LIMIT_MS) — on from then;
  *  - the answer kept for this GPU, backend, screen and quality (localStorage `KEY`): measured once, not every load.
  * `?reallamps=1` / `0` (a developer's) forces it, `?reallamps=test` measures again.
  */
@@ -33,7 +36,7 @@ const LIMIT_MS = 5.5
 const STILL_EVERY = 12
 
 export interface LampSys { gpu: string; backend: string; mobile: boolean; threads: number; memoryGB: number | null; screen: string; quality: string }
-export interface LampVerdict { real: boolean; why: string; withMs?: number; withoutMs?: number; at?: number; /** how long the start's test took */ testMs?: number }
+export interface LampVerdict { real: boolean; why: string; /** the test still to run — background() */ due?: boolean; withMs?: number; withoutMs?: number; at?: number; /** how long the start's test took */ testMs?: number }
 
 const _f = new GFX.Vector3(), _x = new GFX.Vector3(), _y = new GFX.Vector3(), _z = new GFX.Vector3(), _m = new GFX.Matrix4()
 
@@ -64,8 +67,12 @@ export class LampShadow {
   private readonly quat = new GFX.Quaternion()
   /** (a developer's) the real light without its shadow map */
   noShadow = false
-  /** (the start's test) the lamps drawn real whatever the hour */
+  /** (the test) the lamps drawn real whatever the hour */
   private force = false
+  /** (the test's warming) the pass drawn, never lit — its shaders compiled while the game plays */
+  private warmPass = false
+  /** the key the test's answer is kept by (decide) */
+  private key = ''
 
   constructor(private readonly renderer: GFX.WebGLRenderer, private readonly atmos: Atmosphere) {}
 
@@ -79,8 +86,9 @@ export class LampShadow {
     const u = this.atmos.uniforms, L = u.uHeadL.value as GFX.Vector4
     // (the start's test: on whatever the hour — the lamps lit for it)
     if (this.force) L.w = 1
-    const on = (this.real || this.force) && L.w > 0.5 && L.w < 1.5
-    u.uHeadReal.value = on ? 1 : 0
+    const lit = (this.real || this.force) && L.w > 0.5 && L.w < 1.5
+    const on = lit || this.warmPass
+    u.uHeadReal.value = lit ? 1 : 0
     if (this.pending) { this.flip = 1 - this.flip; this.pending = false; this.drawn = true }
     if (!on) { this.renderer.lampView(null); (u.uLampNF.value as GFX.Vector4).x = 0; this.drawn = false; this.drewPos.x = 1e9; return }
     const R = u.uHeadR.value as GFX.Vector3, dir = u.uHeadDir.value as GFX.Vector3, up = u.uHeadUp.value as GFX.Vector3
@@ -154,9 +162,9 @@ export class LampShadow {
     })
   }
 
-  /** THE DECISION (behind the loading screen, the world built and warmed): real or painted, for good on this machine.
-   *  `frame` draws one whole frame now (the main camera's, into the canvas the cover hides). */
-  async decide(quality: string, frame: () => void): Promise<LampVerdict> {
+  /** THE DECISION at the load — only what's known at once (the device, a kept answer); else painted for now and the
+   *  test due (`background`, once the game is shown). */
+  decide(quality: string): LampVerdict {
     const sys = this.readSys(quality)
     const q = urlParams().get('reallamps')
     const done = (v: LampVerdict): LampVerdict => {
@@ -177,12 +185,40 @@ export class LampShadow {
         if (kept && kept.key === key) return done({ ...kept, why: `${kept.why} (measured before)` })
       } catch { /* none kept */ }
     }
-    let v: LampVerdict
+    this.key = key
+    return done({ real: false, due: true, why: 'not measured yet — painted till the test has run, once the game is shown' })
+  }
+
+  /** THE TEST, IN PLAY (main.ts, once the game is shown — when `ready()`): the pass warmed unseen, then measured into an
+   *  image off the screen (`frame` draws one whole frame with the main camera into the renderer's current target). */
+  async background(frame: () => void, ready: () => boolean): Promise<void> {
+    if (!this.verdict?.due) return
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const raf = () => new Promise((r) => requestAnimationFrame(() => r(null)))
     const t0 = performance.now()
+    // (1) THE PASS'S SHADERS: drawn each frame for a while, never lit — compiled off the thread, a draw whose program is
+    //     still linking skipped (gfx/scene.ts); done once nothing has been compiling for a second, 25 s at most
+    this.warmPass = true
+    let quiet = 0
+    try {
+      for (let k = 0; performance.now() - t0 < 25000; k++) {
+        await raf()
+        // (main.ts's update() draws the pass each frame while warmPass is on — from where the lamps are, lit or not)
+        quiet = GFX.warm.inflight === 0 && GFX.warm.count === 0 ? quiet + 1 : 0
+        if (k > 30 && quiet > 60) break
+      }
+    } finally { this.warmPass = false; this.update() }
+    // (2) THE TIMING when the game is in plain play (not paused, the garage, the film), the tab shown
+    while (!ready() || document.visibilityState !== 'visible') await wait(500)
+    let v: LampVerdict
+    const t1 = performance.now()
     try { v = await this.measure(frame) } catch (e) { v = { real: false, why: `the test failed (${String(e)})` } }
-    v.testMs = Math.round(performance.now() - t0)
-    try { localStorage.setItem(KEY, JSON.stringify({ ...v, key, at: Date.now() })) } catch { /* private mode */ }
-    return done(v)
+    v.testMs = Math.round(performance.now() - t1)
+    try { localStorage.setItem(KEY, JSON.stringify({ ...v, key: this.key, at: Date.now() })) } catch { /* private mode */ }
+    this.verdict = v
+    this.real = v.real
+    this.update()
+    console.info(`[lamps] measured in play: ${v.real ? 'REAL headlights with shadows' : 'painted headlights'} — ${v.why} (warmed ${Math.round(t1 - t0)} ms, measured ${v.testMs} ms)`, this.sys)
   }
 
   /** The frame's time with the real lights: drawn back to back, GPU-drained, the slope of two runs. */
@@ -194,20 +230,19 @@ export class LampShadow {
     // (timed as driving: a new view every frame)
     const skip = this.stillSkip
     this.stillSkip = false
+    // (DRAWN OFF THE SCREEN — in play: an image the size of the canvas, nothing of the test ever seen)
+    const c = r.domElement, off = new GFX.WebGLRenderTarget(c.width, c.height, { depthBuffer: true })
+    const offFrame = () => { const was = r.getRenderTarget(); r.setRenderTarget(off); try { frame() } finally { r.setRenderTarget(was) } }
     try {
-      // (the 'othlamp' pass's shaders compiled first — a draw whose pipeline is compiling is skipped, never timed)
-      const t0 = performance.now()
-      for (let k = 0; ; k++) {
-        set(true); frame()
-        await new Promise((res) => setTimeout(res, 40))
-        if ((k > 8 && GFX.warm.inflight === 0) || performance.now() - t0 > 2000) break
-      }
+      // (the pass warmed already — background(): a couple of frames to be sure)
+      for (let k = 0; k < 3; k++) { set(true); offFrame(); await new Promise((res) => setTimeout(res, 16)) }
       const run = async (on: boolean, n: number) => {
         await r.gpuDone()
         const t = performance.now()
         set(on)
-        for (let i = 0; i < n; i++) frame()
+        for (let i = 0; i < n; i++) offFrame()
         await r.gpuDone()
+        set(false)
         return performance.now() - t
       }
       // (only WITH them — what the player would get; the slope of a short and a long run cancels the queue's late answer.
@@ -220,32 +255,48 @@ export class LampShadow {
         const pr = (GFX.gfx().device as unknown as { gpuProfiler?: { enabled: boolean; frameTime?: number }; supportsTimestampQuery?: boolean })
         const prof = pr.supportsTimestampQuery ? pr.gpuProfiler : undefined
         if (!prof) return { real: false, why: 'WebGPU without GPU timestamps: not measured' }
-        set(true)
-        prof.enabled = true
         const raf = () => new Promise((res) => requestAnimationFrame(() => res(null)))
-        // (the timings come back late — read back a frame or more after: sampled for 1.2 s from the first, 4 s at most)
-        const g: number[] = []
-        const t0g = performance.now()
-        let first = 0
-        while (performance.now() - t0g < 4000 && (!first || performance.now() - first < 1200)) { await raf(); const ft = prof.frameTime ?? 0; if (ft > 0) { g.push(ft); first ||= performance.now() } }
-        prof.enabled = false
-        g.sort((a, b) => a - b)
-        const gpu = g.length >= 10 ? g[g.length >> 1] : Infinity
+        // (IN PLAY each frame carries one more drawn off the screen — first without the lamps, then with: the GPU's own
+        //  time of a frame twice over (F0 ≈ 2 × the plain frame) and with the real lights (F1 ≈ the plain one + it), so
+        //  with ≈ F1 − F0 / 2. The timings come back late: 1.2 s of samples each from the first, 4 s at most)
+        const sample = async (on: boolean) => {
+          prof.enabled = true
+          const g: number[] = [], t0g = performance.now()
+          let first = 0
+          while (performance.now() - t0g < 4000 && (!first || performance.now() - first < 1200)) { await raf(); set(on); offFrame(); set(false); const ft = prof.frameTime ?? 0; if (ft > 0 && first) g.push(ft); if (ft > 0) first ||= performance.now() }
+          prof.enabled = false
+          g.sort((a, b) => a - b)
+          return g.length >= 8 ? g[g.length >> 1] : Infinity
+        }
+        const f0 = await sample(false), f1 = await sample(true)
         const t = performance.now()
-        for (let i = 0; i < 20; i++) frame()
-        const cpu = (performance.now() - t) / 20 + 0.8
+        set(true)
+        for (let i = 0; i < 8; i++) offFrame()
+        set(false)
+        const cpu = (performance.now() - t) / 8 + 0.8
         await r.gpuDone()
-        withMs = Math.max(gpu, cpu)
+        withMs = Math.max(f1 - f0 / 2, cpu)
       } else {
-        // (WebGL2: the drain a read-back, at once — the slope of a short and a long run, the best of three)
-        const N1 = 6, N2 = 30
-        for (let i = 0; i < 3; i++) { const b1 = await run(true, N1), b2 = await run(true, N2); withMs = Math.min(withMs, (b2 - b1) / (N2 - N1)) }
+        // (WebGL2: the drain a read-back, at once — the slope of a short and a long run, the best of three; a frame of play
+        //  between runs: each run ~60–100 ms held, not one long freeze)
+        //  (in play the game's own frames share the GPU: each pair back to back, a frame of play between pairs; the MEDIAN of
+        //  the pairs' slopes, a pair out of order (≤ 0) not counted — up to 7 pairs for 3 good ones)
+        const N1 = 4, N2 = 16, sl: number[] = []
+        for (let i = 0; i < 7 && sl.length < 3; i++) {
+          await new Promise((res) => requestAnimationFrame(() => res(null)))
+          const b1 = await run(true, N1), b2 = await run(true, N2), k = (b2 - b1) / (N2 - N1)
+          if (k > 0) sl.push(k)
+        }
+        sl.sort((x, y) => x - y)
+        if (!sl.length) return { real: false, why: 'the test gave no steady answer' }
+        withMs = sl[sl.length >> 1]
       }
       const fps = 1000 / withMs
       const real = withMs > 0 && withMs <= LIMIT_MS
       return { real, withMs: +withMs.toFixed(2), why: `${withMs.toFixed(2)} ms a frame with them (~${Math.round(fps)} fps) — ${real ? 'within' : 'over'} ${LIMIT_MS} ms` }
     } finally {
       set(false)
+      off.dispose()
       this.stillSkip = skip
       r.lampInBakes = false
       this.update()
