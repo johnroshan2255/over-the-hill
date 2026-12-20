@@ -230,7 +230,7 @@ export class Objectives {
           return { head: 'Tip 3 / 4', text: `Climb ${tower?.name ?? 'the tower'}`, sub: h.onFoot() ? 'Walk to the ladder — F' : 'Drive there, get out — F, then the ladder', target: tgtTower(id), region: id }
         case 'next':
           if (this.stageT > 10) { this.end(); return this.objective() }
-          return { head: 'Tip 4 / 4', text: 'Region surveyed — well done!', sub: h.touch ? 'Open the map and pick the next tower' : 'Open the map (Tab) and pick the next tower', region: id }
+          return { head: 'Tip 4 / 4', text: 'Region surveyed — well done!', sub: h.touch ? 'Open the map and pick the next tower' : 'Open the map (M) and pick the next tower', region: id }
       }
     }
     // ---- WHAT'S NEXT: the region tracked in the quest log, else the one you're in while it's under fog, else the

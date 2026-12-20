@@ -186,7 +186,7 @@ export class MapView {
     const close = document.createElement('button')
     close.className = 'oth-map-close'
     close.textContent = '✕'
-    close.title = 'Close (Tab)'
+    close.title = 'Close (M)'
     close.setAttribute('aria-label', 'Close the map')
     close.addEventListener('click', () => { if (this.open) this.toggle() }, sig)
     bar.append(this.info, zoom, close)

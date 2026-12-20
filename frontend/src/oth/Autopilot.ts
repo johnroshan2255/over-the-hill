@@ -78,7 +78,7 @@ export class Autopilot {
   toggle(): void { if (this.on) this.stop('Autopilot off'); else this.start() }
 
   start(): void {
-    if (!this.guide.waypoint || !this.guide.route) { this.onMessage?.('Autopilot · set a destination on the map first (Tab)'); return }
+    if (!this.guide.waypoint || !this.guide.route) { this.onMessage?.('Autopilot · set a destination on the map first (M)'); return }
     this.on = true
     this.state = 'drive'
     this.backT = this.tries = this.resets = this.wheel = this.watchT = this.rolledT = 0

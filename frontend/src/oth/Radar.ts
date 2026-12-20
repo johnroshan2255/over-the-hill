@@ -121,7 +121,7 @@ export class Radar {
     this.tab.style.display = 'none'
     this.tab.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); this.o.onRestore?.() }, { signal: this.off.signal })
     document.body.appendChild(this.tab)
-    this.box.title = 'Open the map (Tab)'
+    this.box.title = 'Open the map (M)'
     this.box.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.o.openMap?.() }, { signal: this.off.signal })
   }
 

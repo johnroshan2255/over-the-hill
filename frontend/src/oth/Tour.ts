@@ -318,7 +318,7 @@ function script(touch: boolean, tower: string): Beat[] {
     // (the first crate is straight ahead of the car — out of the first view's frame, in the chase camera's once you drive)
     { say: touch ? "Morning, I'm Hank. Drive ahead into the yellow circle — tap OPEN for the crate." : "Morning, I'm Hank. Drive ahead into the yellow circle — E opens the crate.", list: drive, nudge: touch ? 'Hold GAS to get her rolling — the arrows steer.' : 'Hold W to get her rolling — A and D steer.' },
     { say: 'Circles mark crates and places. Find places and they go in your notes.' },
-    { say: `Climb ${tower} to lift the fog. It's on your map.`, list: map, nudge: touch ? 'Tap the minimap — top left.' : 'Tab opens the map.' },
+    { say: `Climb ${tower} to lift the fog. It's on your map.`, list: map, nudge: touch ? 'Tap the minimap — top left.' : 'M opens the map.' },
     { say: "Follow the marker. I'll be on the radio.", quest: true },
   ]
 }

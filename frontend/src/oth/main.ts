@@ -3340,7 +3340,7 @@ async function boot() {
       if (regions.reveal?.id === r.id) regions.reveal.t0 = performance.now() - regions.reveal.ms * 1.2
       audio.chime()
       happytime() // (CrazyGames: the site celebrates a region surveyed)
-      toast(`${r.name} surveyed — its places are on the map (Tab)`, 4200)
+      toast(`${r.name} surveyed — its places are on the map (M)`, 4200)
     }
     const kd = (e: KeyboardEvent) => { if (e.code === 'Space' && seen) { e.preventDefault(); e.stopPropagation(); skipHeld = Math.max(skipHeld, 0.001) } }
     const ku = (e: KeyboardEvent) => { if (e.code === 'Space') skipHeld = 0 }
