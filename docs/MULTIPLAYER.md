@@ -867,6 +867,23 @@ its `Foreign` state), their own car left standing as a `RemoteCar` with a solid.
 - Checked: `cargo test` (`drive_another_players_car`, the golden frames), `npm run test:wire`, `coopborrow.mjs` (four
   players, 83 checks — docs/BUGS_1215.md §3).
 
+
+**2026-12-20 — YOUR OWN CAR, ANOTHER AT ITS WHEEL**
+
+The user: "when someone else drives your vehicle while you are on foot … it says the other guy is driving … if a seat
+is available you should get in … if you are the owner you can switch back to driver without asking; not the owner:
+ask and they accept, as now".
+
+- **F by it**: a free seat in it, as in any friend's car. While the car was lent, `main.ts friendFirst` still measured
+  to our own car, hidden where it was taken, so it always counted as nearer and F fell through to "… is driving your
+  car". It no longer measures to a lent car, and `getIn` tries the seat first too.
+- **Y, sat in it** (the wheel's DRIVE YOUR CAR): takes it back. It sends the same `DRIVE.ASK`, but the borrower's game
+  hands the car over with no card as soon as it stands (`ownerBack` in `driveHeard` / `driveWatch`). If it is moving,
+  the borrower is told "… wants their car back — stop and it's theirs".
+- **A non-owner** still asks and waits for a Y.
+- **The wire**: unchanged, so no server deploy is needed.
+- **The check**: `coopborrow.mjs` (f).
+
 ## 22 · THE MAP'S MARKS SHARED, AN EVENT ON THE GPS (2026-12-16) — `mark` on the wire
 
 The user: "in co-op, if an event starts make sure the map gets marked there; after the event it goes back to where it

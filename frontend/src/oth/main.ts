@@ -1670,7 +1670,12 @@ async function boot() {
   const getIn = (far = false, carOnly = false) => {
     if (cut || !onFoot || hero.state !== 'move' || !car.sim) return
     // (our car out with another — DRIVE: not here to get into)
-    if (car.stowed && !carOnly) { if (lent) toast(`${nameOf(lent.to)} is driving your car`, 2400); return }
+    if (car.stowed && !carOnly) {
+      // (our car with another at its wheel, here: a free seat in it — ours to ask the wheel back from, Y)
+      if (lent && coop) { const h = coop.remotes.seatHost(lent.to); if (h && Math.hypot(h.car.root.position.x - hero.pos.x, h.car.root.position.z - hero.pos.z) < 9 && boardOther(lent.to)) return }
+      if (lent) toast(`${nameOf(lent.to)} is driving your car`, 2400)
+      return
+    }
     // (a friend's car just taken — DRIVE: its door, nothing else near)
     if (!carOnly) {
       const fb = fallenNear()
@@ -1845,7 +1850,9 @@ async function boot() {
   /** F by a friend's car (its middle d m off) rather than our own: within 6 m and NEARER than our car — both measured to
    *  the car's middle, ours by half a metre's grace (2026-12-05 — it was "nearer than our door + 1 m", the friend's middle
    *  against our door: parked side by side after an event, F at our own car put us in theirs; coopall.mjs). */
-  const friendFirst = (d: number): boolean => d < 6 && (!car.sim || d < Math.hypot(car.pos.x - hero.pos.x, car.pos.z - hero.pos.z) - 0.5)
+  //  (our car LENT — another drives it, ours hidden where they took it —: not here to be nearer; their car, ours, ridden
+  //  in — 2026-12-20, the user: "it says the other guy is driving … if a seat is available you should get in")
+  const friendFirst = (d: number): boolean => d < 6 && (!car.sim || car.stowed || d < Math.hypot(car.pos.x - hero.pos.x, car.pos.z - hero.pos.z) - 0.5)
   /** Our own car's driver's door, how far. */
   const ownDoorD = (): number => {
     if (!car.sim || car.stowed) return Infinity
@@ -2054,6 +2061,8 @@ async function boot() {
   let lent: { to: number; shown: boolean; at: number; last: { p: [number, number, number]; q: [number, number, number, number] } | null } | null = null
   /** a passenger asked to drive our car (the card: Y / N) */
   let asked: { sid: number; name: string; at: number } | null = null
+  /** (we drive another's car) its OWNER sat in it wants it back — no asking: handed over as soon as it stands */
+  let ownerBack: { sid: number; at: number; told: boolean } | null = null
   /** we gave a passenger the wheel: who, the seat we take (theirs), what our car was — waiting for theirs to be drawn */
   let handing2: { to: number; seat: number; at: number } | null = null
   let askedAt = 0, lentCheckAt = 0, driveEpoch = -1
@@ -2262,9 +2271,12 @@ async function boot() {
     if (!p || !S || p.phase !== 'seated' || p.to === PILOT_SID || p.hostId === 'kestrel') return
     const k = coop!.remotes.kindOf(p.to)
     if (k !== Kind.Jeep && k !== Kind.E30) { toast('Nobody is at the wheel — get out and take it (F at its driver\'s door)', 3200); return }
-    if (performance.now() - askedAt < 6000) { toast(`Asked — wait for ${nameOf(p.to)}'s answer`); return }
+    const own = lent?.to === p.to
+    if (performance.now() - askedAt < 6000) { toast(own ? `Your car — ${nameOf(p.to)} hands it over as they stop` : `Asked — wait for ${nameOf(p.to)}'s answer`); return }
     askedAt = performance.now()
-    S.drive(p.to, DRIVE.ASK).then(() => toast(`Asked ${nameOf(p.to)} to let you drive`, 2600)).catch((e) => toast((e instanceof Error && e.message) || "Can't ask now", 2600))
+    // (OUR OWN CAR, another at its wheel: the wheel ours again, nobody asked — 2026-12-20, the user: "if you are the owner you
+    //  can switch back to driver without asking"; theirs, the borrower's game, hands it over as soon as it stands)
+    S.drive(p.to, DRIVE.ASK).then(() => toast(own ? (coop!.remotes.seatHost(p.to)?.speed ?? 0) > 1.2 ? `Your car back — as ${nameOf(p.to)} stops` : 'Your car back' : `Asked ${nameOf(p.to)} to let you drive`, 2600)).catch((e) => toast((e instanceof Error && e.message) || "Can't ask now", 2600))
   }
   /** (the driver) Y: the asker takes the wheel, we take their seat — the car stopped first */
   const letDrive = () => {
@@ -2303,7 +2315,7 @@ async function boot() {
       passenger = { to: h.to, spot, phase: 'seated', move: null, hostId: host.id }
       cut = seatedCut
       chase.frame(9, 1.6); chase.snap()
-      toast(`${nameOf(h.to)} drives — you're in their seat. Y to ask for the wheel back`, 3400)
+      toast(lent?.to === h.to ? `${nameOf(h.to)} drives your car — Y to take the wheel back` : `${nameOf(h.to)} drives — you're in their seat. Y to ask for the wheel back`, 3400)
     } else {
       S.seat(0, 0).catch(() => {})
       const p = car.pos
@@ -2372,6 +2384,8 @@ async function boot() {
     else if (e.state === DRIVE.BACK && e.to === me && e.sid !== me) backIn(e)
     else if (e.state === DRIVE.ASK && e.to === me) {
       if (onFoot || !car.sim) { S.drive(e.sid, DRIVE.NO).catch(() => {}); return }
+      // (the car's OWNER asks — sat in their own car we drive: theirs, no card; handed over once it stands — driveWatch)
+      if (borrow?.owner === e.sid && borrow.phase === 'in') { ownerBack = { sid: e.sid, at: performance.now(), told: false }; asked = null; return }
       asked = { sid: e.sid, name: nameOf(e.sid), at: performance.now() }; driveTxt = ''
       audio.chime()
     } else if (e.state === DRIVE.NO && e.to === me) toast(`${nameOf(e.sid)} keeps the wheel`, 2600)
@@ -2411,7 +2425,7 @@ async function boot() {
       // (out of the room: another's car we drove gone with it, ours back where it was)
       if (borrow && borrow.phase !== 'gone') giveBackNow()
       if (lent) { lent = null; car.stow(false); car.park() }
-      asked = null; handing2 = null
+      asked = null; handing2 = null; ownerBack = null
       driveCard.classList.remove('on')
       return
     }
@@ -2460,6 +2474,12 @@ async function boot() {
       if (((k === Kind.Jeep || k === Kind.E30) && coop!.remotes.carShown(handing2.to)) || now - handing2.at > 6000) void finishHand()
     }
     // (the card: asked to give up the wheel — gone after 20 s, or once they're out)
+    if (ownerBack) {
+      const ob = ownerBack
+      if (!borrow || borrow.owner !== ob.sid || borrow.phase !== 'in' || onFoot || S.seats.get(ob.sid)?.to !== S.me.sid) ownerBack = null
+      else if (!handing2 && Math.abs(car.speedKmh) <= 4) { ownerBack = null; asked = { sid: ob.sid, name: nameOf(ob.sid), at: now }; letDrive() }
+      else if (!ob.told) { ob.told = true; toast(`${nameOf(ob.sid)} wants their car back — stop and it's theirs`, 3200) }
+    }
     if (asked && (now - asked.at > 20000 || S.seats.get(asked.sid)?.to !== S.me.sid || onFoot)) { if (now - asked.at > 20000) sayNo(); else asked = null }
     const on = !!asked && !pause && !mapView.isOpen && !behindTitle
     driveCard.classList.toggle('on', on)
@@ -5169,7 +5189,8 @@ async function boot() {
       { id: 'lift', label: () => wrecker.label(), icon: ICONS.lift, key: 'I', run: () => wrecker.press(), show: () => wrecker.driving && driving && !riding && !onFoot && !flying && !cut && !!wrecker.prompt() },
       { id: 'callcar', label: 'Call vehicle', short: 'Call car', icon: ICONS.car, key: 'X', run: () => callVehicle(), show: () => callShown },
       // (DRIVING ANOTHER'S CAR — sat in a friend's car: ask them for the wheel)
-      { id: 'askdrive', label: 'Ask to drive', short: 'Ask to drive', icon: ICONS.car, key: 'Y', run: () => askToDrive(), show: () => !!coop && passenger?.phase === 'seated' && passenger.to !== PILOT_SID && passenger.hostId !== 'kestrel' && (coop.remotes.kindOf(passenger.to) === Kind.Jeep || coop.remotes.kindOf(passenger.to) === Kind.E30) },
+      { id: 'takewheel', label: 'Drive your car', short: 'Drive', icon: ICONS.car, key: 'Y', run: () => askToDrive(), show: () => !!coop && passenger?.phase === 'seated' && passenger.to !== PILOT_SID && lent?.to === passenger.to },
+      { id: 'askdrive', label: 'Ask to drive', short: 'Ask to drive', icon: ICONS.car, key: 'Y', run: () => askToDrive(), show: () => !!coop && passenger?.phase === 'seated' && lent?.to !== passenger.to && passenger.to !== PILOT_SID && passenger.hostId !== 'kestrel' && (coop.remotes.kindOf(passenger.to) === Kind.Jeep || coop.remotes.kindOf(passenger.to) === Kind.E30) },
       { id: 'autopilot', label: () => (autopilot.on ? 'Autopilot off' : 'Autopilot'), icon: ICONS.pilot, key: 'O', run: toggleAutopilot, on: () => autopilot.on, show: () => DEV_TOOLS && driving && !riding && !onFoot },
       { id: 'reset', label: 'Reset', icon: ICONS.reset, key: 'R', run: () => { if (flying) plane.reset(); else if (riding) two.reset(); else car.reset() }, show: () => driving && !onFoot },
       // (car damage — Damage.ts: shown once there is something to mend)

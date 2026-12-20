@@ -63,14 +63,15 @@ const spot = await A.evaluate(async () => {
   const ok = (x, z) => {
     const y = o.height(x, z); let lo = y, hi = y
     for (let a = 0; a < 12; a++) for (const r of [6, 12, 20, 26]) { const h = o.height(x + Math.cos(a * Math.PI / 6) * r, z + Math.sin(a * Math.PI / 6) * r); lo = Math.min(lo, h); hi = Math.max(hi, h) }
-    if (hi - lo > 1.2) return false
-    if (o.world.trees.nearest(x, z, 24)) return false
+    // (2.5 m: the valley rolls since 2026-12-18 — docs/REROUTE.md)
+    if (hi - lo > 2.5) return false
+    if (o.world.trees.nearest(x, z, 20)) return false
     for (let a = 0; a < 8; a++) if (o.map.waterAt(x + Math.cos(a * Math.PI / 4) * 30, z + Math.sin(a * Math.PI / 4) * 30) !== null) return false
     let hit = false
     pw.world.intersectionsWithShape({ x, y: y + 2, z }, { x: 0, y: 0, z: 0, w: 1 }, box, (col) => { const p = col.parent(); if (p?.isDynamic() || p?.isKinematic()) return true; hit = true; return false }, undefined, solid)
     return !hit
   }
-  for (let r = 20; r < 1500; r += 8) for (let k = 0; k < 36; k++) { const x = c.x + Math.cos(k * Math.PI / 18) * r, z = c.z + Math.sin(k * Math.PI / 18) * r; if (ok(x, z)) return { x, z } }
+  for (let r = 20; r < 3000; r += 8) for (let k = 0; k < 36; k++) { const x = c.x + Math.cos(k * Math.PI / 18) * r, z = c.z + Math.sin(k * Math.PI / 18) * r; if (ok(x, z)) return { x, z } }
   return null
 })
 if (!check(!!spot, `a flat, clear spot found (${spot ? [Math.round(spot.x), Math.round(spot.z)] : '—'})`)) process.exit(1)
@@ -266,6 +267,65 @@ for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
   if (i === j) continue
   const c = await drawnCar(P[i], sid[j]), mine = await carOf(P[j])
   check(c?.on && !c.own && dist(c, mine) < 2.5, `${NAMES[i]} draws ${NAMES[j]}'s car once, where it is (${c ? dist(c, mine).toFixed(2) : '—'} m)`)
+}
+
+console.log('\n— (f) Asha rides in her own car Meera drives, and takes the wheel back without asking —')
+// (2026-12-20, the user: "when someone else drives your vehicle … when you try to get in it says the other guy is driving
+//  … if a seat is available you should get in … if you are the owner you can switch back to driver without asking")
+{
+  const ac0 = await carOf(A), mc0 = await carOf(M)
+  await heroTo(A, ac0.x + 20, ac0.z + 20)
+  await sleep(1500)
+  const dA2 = (await M.evaluate((c) => window.__oth.coop.remotes.emptyCars(c.x, c.z, 8).map((e) => ({ sid: e.sid, at: e.at })), ac0)).find((d) => d.sid === aS)
+  await heroTo(M, dA2.at.x, dA2.at.z)
+  await sleep(1500)
+  await M.evaluate(() => window.__oth.foot())
+  check(await waitFor(M, () => window.__oth.borrow?.phase === 'in' && !window.__oth.onFoot && !window.__oth.cut, null, 25000), 'Meera at the wheel of Asha\'s car — standing where it stood')
+  await M.bringToFront(); await M.keyboard.down('Space'); await sleep(1500); await M.keyboard.up('Space')
+  // (the bug: her own car hidden where it was taken — the same spot — and F said "Meera is driving your car")
+  const mc1 = await carOf(M)
+  const [x, y, z, w] = await M.evaluate(() => { const q = window.__oth.car.root.quaternion; return [q.x, q.y, q.z, q.w] })
+  const rx = 1 - 2 * (y * y + z * z), rz = 2 * (x * z - w * y)
+  await heroTo(A, mc1.x + rx * 3, mc1.z + rz * 3, Math.atan2(-rx, -rz))
+  await sleep(1500)
+  await toasts(A)
+  const pr = await A.evaluate(() => window.__oth.actionNow)
+  check(pr === 'Ride with Meera', `F by her own car Meera drives says "Ride with Meera" (${pr})`)
+  await A.evaluate(() => window.__oth.foot())
+  check(await waitFor(A, () => window.__oth.passenger?.phase === 'seated', null, 20000), `Asha sat in her own car (toasts: ${(await toasts(A)).join(' | ') || '—'})`)
+  await agree({ drives: `${mS}>${aS}`, seats: `${aS}@${mS}` }, '(f) Meera drives Asha\'s, Asha in it')
+  // (her Y: no card on Meera's screen — the wheel hers again as it stands)
+  await A.evaluate(() => window.__oth.askToDrive())
+  check(await waitFor(A, () => !window.__oth.passenger && !window.__oth.onFoot && !window.__oth.lent, null, 12000), `Y: Asha at her own wheel at once (${JSON.stringify(await stand(A))})`)
+  check(!(await M.evaluate(() => window.__oth.driveCard)), 'no card asked of Meera')
+  check(await waitFor(M, () => window.__oth.passenger?.phase === 'seated' && !window.__oth.borrow, null, 10000), `Meera in Asha's seat, the car not hers (${JSON.stringify(await stand(M))})`)
+  await sleep(1500)
+  await agree({ drives: '', seats: `${mS}@${aS}` }, '(f) Asha drives her own, Meera in it')
+  // (a non-owner still asks: Meera's Y — Asha's card)
+  await M.evaluate(() => window.__oth.askToDrive())
+  check(await waitFor(A, () => !!window.__oth.asked && !!window.__oth.driveCard, null, 6000), 'Meera (not its owner) still asks — Asha\'s card')
+  await A.evaluate(() => window.__oth.letDrive())
+  check(await waitFor(M, () => window.__oth.borrow?.phase === 'in' && !window.__oth.onFoot, null, 15000), 'Asha says yes: Meera at the wheel again')
+  check(await waitFor(A, () => window.__oth.passenger?.phase === 'seated', null, 10000), 'Asha in the seat')
+  await sleep(1500)
+  // (MOVING: her Y — Meera told, the car handed over once it stands)
+  await M.bringToFront(); await M.keyboard.down('KeyW'); await sleep(2500)
+  await A.evaluate(() => window.__oth.askToDrive())
+  await sleep(1500)
+  check(!!(await M.evaluate(() => window.__oth.borrow)) && !(await M.evaluate(() => window.__oth.onFoot)), 'moving: Meera keeps it till it stands')
+  await M.keyboard.up('KeyW'); await M.keyboard.down('Space')
+  const mt = (await toasts(M)).join(' | ')
+  check(/wants their car back/.test(mt), `Meera told: "${mt}"`)
+  const handed = await waitFor(A, () => !window.__oth.passenger && !window.__oth.onFoot && !window.__oth.lent, null, 15000)
+  await M.keyboard.up('Space')
+  check(handed, `stopped: Asha at her wheel (${JSON.stringify(await stand(A))})`)
+  await sleep(2000)
+  await agree({ drives: '', seats: `${mS}@${aS}` }, '(f) Asha drives her own again, Meera in it')
+  await out(M); await out(A)
+  await sleep(3000)
+  const mc2 = await carOf(M)
+  check(!mc2.stowed && !mc2.foreign && mc2.id === CARS[2] && dist(mc2, mc0) < 2.5, `Meera's own ${mc2.id} where she left it (${dist(mc2, mc0).toFixed(2)} m)`)
+  await agree({ drives: '', seats: '' }, '(f) everyone out')
 }
 
 console.log('\n— (e) Ravi takes Meera\'s car and leaves the room in it —')
