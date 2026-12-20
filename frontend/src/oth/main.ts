@@ -1362,6 +1362,9 @@ async function boot() {
     // synced"): the hand pushes the door open over 7–27 % of it, the body leaves the seat over 34–55 % (the clip's car
     // is lower than the 4×4: the step down to the ground there), the hand pushes it shut from outside over 62–74 %
     cut = () => {
+      // (THE CLIP CUT OFF — 2026-12-20: put somewhere else meanwhile (a teleport, a set-down: Character.appear plays idle),
+      //  its end never came and this cut held you idle for good — no place found, no key. Out where you stand.)
+      if (hero.playing !== 'car_exit') { doorClip = 0; doorTo = car.doorOpen = 0; cut = null; then?.(); return }
       const p = hero.progress
       doorTo = car.doorOpen = smooth((p - 0.07) / 0.2) * (1 - smooth((p - 0.62) / 0.12))
       hero.pos.y = y0 + (gy - y0) * smooth((p - 0.34) / 0.21)
@@ -1710,6 +1713,8 @@ async function boot() {
       // in step with the clip: the hand pulls the door open over 12–30 %, the body climbs up and sits over 36–55 %,
       // the hand pulls it shut over 60–75 %
       cut = () => {
+        // (the clip cut off — moved meanwhile, as getOut's: not in, on foot where you stand)
+        if (hero.playing !== 'car_enter') { doorClip = 0; doorTo = car.doorOpen = 0; cut = null; return }
         const p = hero.progress
         doorTo = car.doorOpen = smooth((p - 0.12) / 0.18) * (1 - smooth((p - 0.6) / 0.15))
         hero.pos.y = gy + (y1 - gy) * smooth((p - 0.36) / 0.19)
@@ -1757,7 +1762,7 @@ async function boot() {
     }
     hero.play(name, { fade: 0, at: t0, rate: 1.8, then: done })
     const endP = t1 / Math.max(1e-3, hero.clipLength(name))
-    cut = () => { if (hero.progress >= endP) done() }
+    cut = () => { if (hero.progress >= endP || hero.playing !== name) done() }
   }
   /** Back on a bike lying where it fell (F by it, on foot): stood up, ridden off. */
   const pickUp = (b: Bike) => {

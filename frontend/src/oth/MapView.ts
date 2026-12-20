@@ -1,4 +1,5 @@
 import * as GFX from './gfx'
+import { MARSH_NAME, MARSH_POLY } from './lakeland'
 import type { Camp } from '../save'
 import { SECRET } from './Wardens'
 import { type Chart, type ClaimMark, claimTag, drawClaim, drawOutPlace, drawPin, drawPlane, drawPaths, drawPlace, drawRoads, drawRoute, drawTracks, ICON, label, onMap, ROUTE, wardenBig } from './Chart'
@@ -9,6 +10,8 @@ import type { WorldId } from './World'
 import type { Regions } from './Regions'
 import { MapFog } from './MapFog'
 import { urlParams } from '../devtools'
+/** (Greywater Marsh's middle — where the map names it) */
+const MARSH_MID: [number, number] = [MARSH_POLY.reduce((a, p) => a + p[0], 0) / MARSH_POLY.length, 2150]   // (its north: Windy Gap Tower stands in its middle)
 
 /**
  * THE MAP and THE COMPASS (2026-10-27, the user: "add those" — OTH's map with its highlighted places; 2026-11-03, the
@@ -643,6 +646,8 @@ export class MapView {
       drawTracks(g, s.meta, P, 1.6 * k * zoomK, { x0: V.cx - V.v, z0: V.cz - V.v, x1: V.cx + V.v, z1: V.cz + V.v }, shown)
       const ms = s.meta.mud?.marsh
       if (ms && (!R || R.open(ms.x, ms.z))) { const [mx, my] = P(ms.x, ms.z); label(g, 'The Bog', mx, my, '#4a3423', Math.round(12 * k), true) }
+      // (GREYWATER MARSH — the rainy clay country with its dead trees, lakeland.ts: named over its middle once it's open)
+      if (s.meta.outland) { const [cx, cz] = MARSH_MID; if (!R || R.open(cx, cz)) { const [mx, my] = P(cx, cz); label(g, MARSH_NAME.toUpperCase(), mx, my, '#3b2418', Math.round(15 * k), true) } }
       // THE FOG over the regions still locked (Regions.ts — the whole country's, R.half), burnt back from a tower as
       // its region opens
       if (R && !this.fog?.ready) {

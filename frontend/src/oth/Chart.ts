@@ -141,15 +141,42 @@ function farTint(map: MapData, x: number, z: number, h: number, slope: number): 
   if (sn0) { const d = Math.hypot(x - sn0.x, z - sn0.z), t = Math.max(0, Math.min(1, (d - 0.45 * sn0.r) / (0.55 * sn0.r))); line = sn0.line + (900 - sn0.line) * t * t * (3 - 2 * t) }
   const sn = Math.max(0, Math.min(1, (h - line - 40) / 150)) * (1 - 0.6 * rk); r += (0.95 - r) * sn; gg += (0.96 - gg) * sn; b += (0.98 - b) * sn
   if (map.lakeAt(x, z) !== null) { r = 0.47; gg = 0.67; b = 0.79 }
+  ;[r, gg, b] = marshTint(x, z, r, gg, b)
   return wetTint(map, x, z, r, gg, b)
 }
+/** GREYWATER MARSH ON THE MAP (2026-12-20 — the user: "in map, the rainy place not showing — the ones with dead trees
+ *  and clay mud"): its wet clay over its outline as the ground paints it (Terrain.ts marshMud — the grass in ragged
+ *  patches, about a quarter), its dead trees a dark speckle; its pools are the water's blue over it (wetTint). */
+function marshTint(x: number, z: number, r: number, g: number, b: number): [number, number, number] {
+  const mk = marshK(x, z)
+  if (mk < 0.02) return [r, g, b]
+  const n = vnoise(x / 61 + 0.17, z / 61 + 0.43) * 0.7 + vnoise(x / 17 + 0.71, z / 17 + 0.29) * 0.3
+  const st = (a: number, c: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (c - a))); return t * t * (3 - 2 * t) }
+  const zone = st(0.02, 0.2, mk), mud = zone * (1 - st(0.5, 0.6, n))
+  // (the clay a warm dark brown — the ground's own, lifted to read on the paper; the grass patches a damp green)
+  r += (0.46 - r) * mud * 0.92; g += (0.3 - g) * mud * 0.92; b += (0.23 - b) * mud * 0.92
+  const grass = zone * (1 - mud); r += (0.46 - r) * grass * 0.6; g += (0.55 - g) * grass * 0.6; b += (0.33 - b) * grass * 0.6
+  // (its dead trees: ~one in 9 pixels a near-black dot where it's well inside)
+  if (zone > 0.5 && hash2(Math.floor(x / 8), Math.floor(z / 8)) < 0.11 * zone) { r *= 0.45; g *= 0.42; b *= 0.4 }
+  return [r, g, b]
+}
+const hash2 = (i: number, j: number) => { let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296 }
+/** (value noise, 0 … 1, a cell a unit — the chart's own: no texture to read on the CPU) */
+function vnoise(x: number, z: number): number {
+  const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz)
+  const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1)
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz
+}
 /** (the chart's water colour — flat, never hillshaded) */
-const isWater = (r: number, g: number, b: number) => r === 0.47 && g === 0.67 && b === 0.79
+const isWater = (r: number, g: number, b: number) => (r === 0.47 && g === 0.67 && b === 0.79) || (r === MARSH_WATER[0] && g === MARSH_WATER[1] && b === MARSH_WATER[2])
+/** (Greywater Marsh's pools: murky grey-green, as the game draws them — Water.ts — never the lakes' blue: on the map the
+ *  marsh read as one more lake) */
+const MARSH_WATER: [number, number, number] = [0.46, 0.53, 0.5]
 /** THE LAKES AND THE SEA on the map (2026-12-12 the wetlands; 2026-12-17 the lake country and the sea — lakeland.ts): the
  *  WATER AS IT LIES (MapData.wetLevel: the lakes dug at load, the sea) in the lakes' blue, their gravel shore band grey
  *  (wetAt's bank, as the ground paints it), the sea's beach sand. */
 function wetTint(map: MapData, x: number, z: number, r: number, g: number, b: number): [number, number, number] {
-  if (map.wetLevel(x, z, 0) !== null) return [0.47, 0.67, 0.79]
+  if (map.wetLevel(x, z, 0) !== null) return marshK(x, z) > 0.3 ? [...MARSH_WATER] : [0.47, 0.67, 0.79]
   if (map.meta.sea && x > SEA_BOX[0]) {
     const h = map.coarseHeight(x, z)
     if (h < map.meta.sea.level + 2.2) { const c = 1 - Math.max(0, Math.min(1, (h - map.meta.sea.level - 1) / 1.2)); r += (0.8 - r) * c; g += (0.74 - g) * c; b += (0.58 - b) * c }
@@ -412,4 +439,4 @@ export function drawPlace(g: CanvasRenderingContext2D, l: Landmark, found: boole
   g.fillText(found ? ICON[l.kind] : '?', x, y + 0.5 * k)
 }
 
-import { SEA_BOX } from './lakeland'
+import { SEA_BOX, marshK } from './lakeland'
