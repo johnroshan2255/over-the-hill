@@ -19,7 +19,7 @@ export const DEV_TOOLS: boolean = ENV?.DEV === true || ENV?.VITE_DEVTOOLS === '1
 export const GFX_API: 'webgl2' | 'auto' = ENV?.VITE_GFX_API === 'auto' ? 'auto' : 'webgl2'
 
 /** What the live game reads from its URL with the tools off: CrazyGames' own. */
-const PLATFORM_PARAMS = ['disableChat']
+const PLATFORM_PARAMS = ['disableChat', 'sdk']   // (sdk: CrazyGames' SDK forced on / off outside their frame — cgzip.mjs plays the build unframed)
 
 let cached: { search: string; p: URLSearchParams } | null = null
 /** The page's URL parameters — every one with the tools on; off, only the platforms' (PLATFORM_PARAMS). */

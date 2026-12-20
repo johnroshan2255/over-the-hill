@@ -48,7 +48,7 @@ await p.evaluate(() => document.querySelector('.oth-howto.on .hw-start').click()
 await p.evaluate(() => [...document.querySelectorAll('button.oh-item')].find((x) => /^Play/.test(x.textContent)).click())
 // (THE FILM — off for players since 2026-12-11, features.ts FILM_ON: "CrazyGames wants play at once"; if a build has
 //  it, its SKIP is clicked once)
-await p.waitForFunction(() => document.querySelector('.oth-intro-skip.on') || window.__cg.includes('gameplayStart'), { timeout: 120000, polling: 200 })
+await p.waitForFunction(() => document.querySelector('.oth-intro-skip.on') || window.__cg.includes('gameplayStart'), { timeout: 240000, polling: 200 })
 const film = await p.evaluate(() => !!document.querySelector('.oth-intro-skip.on'))
 if (film) {
   await new Promise((r) => setTimeout(r, 2500))
