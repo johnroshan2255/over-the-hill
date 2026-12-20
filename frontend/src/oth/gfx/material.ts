@@ -276,6 +276,27 @@ function forWebGPU(src: string): string {
 
 const hasWord = (src: string, w: string) => new RegExp(`\\b${w}\\b`).test(src)
 
+/** THE HEADLAMPS' SHADOW PASS (2026-12-20, LampShadow.ts): a camera at the car's lamps draws the world layer in the
+ *  shader pass 'othlamp' (PlayCanvas defines OTHLAMP_PASS in its variants) — each surface writes only its depth
+ *  (gl_FragCoord.z) and nothing of its shading; a material that casts no shadow (transparent, no depth write, or
+ *  `lampCast` false — the grass, the sky, the water: OTH_NOCAST) puts its vertices off screen at once. A shader that
+ *  discards (leaves, cut-outs) runs whole there, its holes kept. The main pass never sees any of it. */
+function lampPass(src: string, stage: 'v' | 'f', outputs: number): string {
+  if (outputs > 1) return src
+  const at = /\bvoid\s+main\s*\(\s*(?:void\s*)?\)\s*\{/.exec(src)
+  if (!at) return src
+  const open = at.index + at[0].length
+  if (stage === 'v') return `${src.slice(0, open)}\n#if defined(OTHLAMP_PASS) && defined(OTH_NOCAST)\ngl_Position = vec4(2.0, 2.0, 2.0, 1.0); return;\n#endif\n${src.slice(open)}`
+  const out = 'gl_FragColor = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0);'
+  if (!/\bdiscard\b/.test(src)) return `${src.slice(0, open)}\n#ifdef OTHLAMP_PASS\n${out} return;\n#endif\n${src.slice(open)}`
+  // (a discarding shader: its end — main's closing brace — written over; an early return in it keeps its colour,
+  //  rare, and only where something returns before the end)
+  let d = 1, i = open
+  for (; i < src.length && d > 0; i++) { if (src[i] === '{') d++; else if (src[i] === '}') d-- }
+  const close = i - 1
+  return `${src.slice(0, close)}\n#ifdef OTHLAMP_PASS\n${out}\n#endif\n${src.slice(close)}`
+}
+
 /** Convert one material's sources for PlayCanvas (with its defines and whether it's drawn instanced by matrix). */
 export function convert(vertex: string, fragment: string, defines: Record<string, unknown>, instanceMatrix: boolean, vertexColors = false, has: Set<string> | null = null): Layout {
   // (REVERSED-Z — depth.ts: a shader that places something on the far plane itself — the sky — asks USE_REVERSED_DEPTH_BUFFER)
@@ -315,6 +336,7 @@ export function convert(vertex: string, fragment: string, defines: Record<string
     }
     return p.join('\n')
   }
+  vs = lampPass(vs, 'v', outputs); fs = lampPass(fs, 'f', outputs)
   vs = `${defs}\n${builtins(vs, 'v')}\n${vs}`
   fs = `${defs}\n${builtins(fs, 'f')}\n${/othToneMap|othOutput/.test(fs) ? OTH_OUTPUT_GLSL : ''}\n${fs}`
   // an attribute the geometry doesn't have: a constant at WebGL's default (0, 0, 0, 1) — WebGPU needs every declared
@@ -406,6 +428,9 @@ export class Material {
   depthEqual = false
   toneMapped = true
   visible = true
+  /** In the headlamps' shadow (LampShadow.ts) — off for what casts none (the grass); transparent or depth-less things
+   *  never do. */
+  lampCast = true
   vertexColors = false
   userData: Record<string, unknown> = {}
   /** bumped by `needsUpdate = true` (defines / sources changed → the shader rebuilt) */
@@ -466,12 +491,14 @@ export class ShaderMaterial extends Material {
   /** The PlayCanvas material for this material's sources + defines (and drawn instanced by matrix or not); `attrKey`:
    *  the geometry's attribute names joined (scene.ts keeps it per geometry layout — not rebuilt each frame). */
   pcMaterial(instanceMatrix: boolean, attrs: string[], attrKey = attrs.join(',')): PcEntry {
-    const sig = `${this.version}|${instanceMatrix}|${attrKey}`
+    const sig = `${this.version}|${instanceMatrix}|${attrKey}|${this.transparent || !this.depthWrite || !this.lampCast ? 1 : 0}`
     let entry = this.layouts.get(sig)
     if (!entry) {
-      const layout = convert(this.vertexShader, this.fragmentShader, this.defines, instanceMatrix, this.vertexColors, new Set(attrs))
+      const layout = convert(this.vertexShader, this.fragmentShader, this.transparent || !this.depthWrite || !this.lampCast ? { ...this.defines, OTH_NOCAST: '' } : this.defines, instanceMatrix, this.vertexColors, new Set(attrs))
       const m = new OthMaterial({ uniqueName: `oth_${layout.key}`, vertexGLSL: layout.vs, fragmentGLSL: layout.fs, attributes: layout.semantics, ...(layout.outputs > 1 ? { fragmentOutputTypes: Array(layout.outputs).fill('vec4') } : {}) })
       m.name = this.name || `oth_${this.id}`
+      // (the headlamps' camera leaves it out whole — renderer.lampView's culling)
+      ;(m as unknown as { othNoCast: boolean }).othNoCast = this.transparent || !this.depthWrite || !this.lampCast
       entry = { m, layout, state: -1, binds: null, src: null }
       this.layouts.set(sig, entry)
       this.gpu.set(sig, m)

@@ -117,6 +117,11 @@ self.onmessage = (e: MessageEvent) => {
   const b = bake(world, sx / hl, sz / hl, tanE, 12)
   const t2 = performance.now()
   const t = trees ? bakeTrees(sx, sy, sz) : null
+  // (ONE TEXTURE, 2026-12-20 — TerrainShadow's atlas: the box's shade on the left, the world's after a column's gap, row
+  //  by row; a shader's sixteen texture units had no room left for the headlamps' shadow, LampShadow.ts)
+  const W = box.n + 1 + world.n, H = Math.max(box.n, world.n), atlas = new Uint8Array(W * H).fill(255)
+  for (let j = 0; j < box.n; j++) atlas.set(a.subarray(j * box.n, (j + 1) * box.n), j * W)
+  for (let j = 0; j < world.n; j++) atlas.set(b.subarray(j * world.n, (j + 1) * world.n), j * W + box.n + 1)
   const ms = { box: Math.round(t1 - t0), world: Math.round(t2 - t1), trees: Math.round(performance.now() - t2), boxN: box.n, at: Math.round(performance.timeOrigin + t0), id: m.id }
-  ;(self as unknown as Worker).postMessage({ id: m.id, box: a, world: b, trees: t, ms }, t ? [a.buffer, b.buffer, t.buffer] : [a.buffer, b.buffer])
+  ;(self as unknown as Worker).postMessage({ id: m.id, atlas, trees: t, ms }, t ? [atlas.buffer, t.buffer] : [atlas.buffer])
 }

@@ -258,6 +258,7 @@ export class Grass {
         fragmentShader: FRAG,
         side: GFX.DoubleSide,
       })
+      mat.lampCast = false   // (the blades cast nothing in the headlamps — LampShadow.ts: the ground's shadow lies on them)
       const mesh = new GFX.Mesh(geo, mat)
       mesh.frustumCulled = false
       mesh.matrixAutoUpdate = false
@@ -893,6 +894,7 @@ class Cotton {
       vertexShader: COTTON_VERT,
       fragmentShader: COTTON_FRAG,
     })
+    mat.lampCast = false
     const mesh = new GFX.Mesh(geo, mat)
     mesh.frustumCulled = false
     mesh.renderOrder = -32 + lumpy // (before the blades and the ground: it hides the most of the ground; the far first)

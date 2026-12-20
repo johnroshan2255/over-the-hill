@@ -101,6 +101,13 @@ export class Atmosphere {
     uHeadDir: { value: new GFX.Vector3(0, 0, -1) },
     uHeadUp: { value: new GFX.Vector3(0, 1, 0) },
     uTail: { value: new GFX.Vector4() },
+    /** REAL HEADLIGHTS (2026-12-20, LampShadow.ts — on a machine that holds 150 fps with them; else the painted beam):
+     *  1 on; the lamp camera's view-projection, its near / far / texel size (near 0: no shadow map this frame) and its
+     *  depth (reversed-Z window depth in .r, 0 = nothing there). */
+    uHeadReal: { value: 0 },
+    uLampVP: { value: new GFX.Matrix4() },
+    uLampNF: { value: new GFX.Vector4() },
+    uLampDepth: { value: new GFX.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) as GFX.Texture },
     /** A CAMPFIRE near the camera (Props.ts): its centre (xyz) and how bright it is now (w, flickering; 0 = none). */
     /** LAMPS ON 0 … 1: lanterns, lit windows, embers, fireflies — off by day, on from dusk (the sun under ~8°) to dawn. */
     uLamps: { value: 0 },
@@ -533,6 +540,10 @@ uniform vec3 uHeadR;
 uniform vec3 uHeadDir;
 uniform vec3 uHeadUp;
 uniform vec4 uTail;
+uniform float uHeadReal;
+uniform mat4 uLampVP;
+uniform vec4 uLampNF;
+uniform sampler2D uLampDepth;
 uniform vec4 uFire;
 uniform float uLamps;
 uniform float uCloud;
@@ -580,11 +591,55 @@ float beamOf(vec3 lamp, vec3 wpos) {
   float q = b * 3.0;
   return (floor(q) + smoothstep(0.3, 0.7, fract(q))) / 3.0;
 }
+// REAL HEADLIGHTS (2026-12-20 — the user: "real light … like in Over the Hill", only where the machine holds 150 fps
+// with it: LampShadow.ts): each lamp a soft cone (wide and low, aimed a little down) with a hotter core, falling off
+// with distance, lighting what faces it — and THE SHADOWS: a depth image drawn from between the lamps each frame
+// (renderer.lampView), read here with four taps, so a trunk, a rock, a wall or a car throws its shadow down the beam.
+float lampDist(float D) { float n = uLampNF.x, f = uLampNF.y, z = 2.0 * D - 1.0; return 2.0 * f * n / (z * (f - n) + f + n); }
+float lampTap(vec2 uv, float d, float bias) {
+  float D = textureLod(uLampDepth, uv, 0.0).r;
+  return D <= 0.0 || lampDist(D) > d - bias ? 1.0 : 0.0;
+}
+float lampShadow(vec3 wpos, vec3 N, float ndl) {
+  if (uLampNF.x <= 0.0) return 1.0;
+  vec4 c = uLampVP * vec4(wpos, 1.0);
+  if (c.w < 0.3) return 1.0;
+  vec2 uv = c.xy / c.w * 0.5 + 0.5;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+  float d = c.w;
+  // (a slope's bias: the ground in the beam is met at a few degrees — one texel spans most of a metre down the road)
+  float bias = 0.04 + 0.0025 * d / max(ndl, 0.08);
+  vec2 o = uLampNF.zw * 0.75;
+  return 0.25 * (lampTap(uv + vec2(-o.x, -o.y), d, bias) + lampTap(uv + vec2(o.x, -o.y), d, bias)
+               + lampTap(uv + vec2(-o.x, o.y), d, bias) + lampTap(uv + vec2(o.x, o.y), d, bias));
+}
+float realBeam(vec3 lamp, vec3 wpos) {
+  vec3 v = wpos - lamp;
+  float a = dot(v, uHeadDir);
+  if (a < 0.2) return 0.0;
+  vec3 side = normalize(cross(uHeadDir, uHeadUp));
+  vec2 ang = vec2(dot(v, side), dot(v, uHeadUp) + 0.07 * a) / a;
+  // (a low beam's cut-off: sharp above its aim, wide below it — the road lit from a few metres ahead of the bumper)
+  float r = length(ang / vec2(0.46, ang.y > 0.0 ? 0.16 : 0.42));
+  float d2 = dot(v, v);
+  return (1.0 - smoothstep(0.55, 1.15, r)) * (0.55 + 0.45 * (1.0 - smoothstep(0.0, 0.5, r)))
+       * smoothstep(0.2, 1.0, a) / (1.0 + d2 / 220.0) * (1.0 - smoothstep(2304.0, 4900.0, d2));
+}
 // The car's lights on a surface at wpos (normal N): the two painted beams, and behind the car the BRAKE lights' red
 // pool on the ground (strong at night, a hint by day).
 vec3 headlight(vec3 albedo, vec3 N, vec3 wpos) {
   vec3 c = vec3(0.0);
-  if (uHeadL.w > 0.5) {
+  if (uHeadReal > 0.5 && uHeadL.w > 0.5 && uHeadL.w < 1.5) {
+    float b = (realBeam(uHeadL.xyz, wpos) + realBeam(uHeadR, wpos)) * 0.6;
+    if (b > 0.001) {
+      // (a broken lamp's place is far under the ground: the light from the other)
+      vec3 mid = uHeadL.y < -5000.0 ? uHeadR : uHeadR.y < -5000.0 ? uHeadL.xyz : (uHeadL.xyz + uHeadR) * 0.5;
+      vec3 L = normalize(mid - wpos);
+      float ndl = dot(N, L);
+      float sh = lampShadow(wpos + N * (0.02 + 0.003 * length(mid - wpos)), N, max(ndl, 0.0));
+      c += albedo * vec3(1.0, 0.9, 0.74) * (5.5 * b * (0.2 + 0.8 * sqrt(max(ndl, 0.0))) * sh * mix(0.45, 1.0, uNight));
+    }
+  } else if (uHeadL.w > 0.5) {
     float b1 = beamOf(uHeadL.xyz, wpos), b2 = beamOf(uHeadR, wpos);
     float B = max(b1, b2) * 0.75 + (b1 + b2) * 0.25;
     float face = 0.6 + 0.4 * clamp(dot(N, normalize((uHeadL.xyz + uHeadR) * 0.5 - wpos)), 0.0, 1.0);

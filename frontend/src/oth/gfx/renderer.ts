@@ -174,6 +174,53 @@ export class Renderer {
     this.warmCam.setPosition(this.main!.getPosition()); this.warmCam.setRotation(this.main!.getRotation())
     this.warmCam.enabled = true
   }
+  /** THE HEADLAMPS' SHADOW CAMERA (2026-12-20, LampShadow.ts): the world layer drawn from the car's lamps into
+   *  `o.target` before the main camera, in the shader pass 'othlamp' (material.ts lampPass: depth only, the grass and
+   *  what's see-through left out); null: off. `vp` gets the view-projection it drew with (the light's shaders read the
+   *  target through it). */
+  lampView(o: { target: RenderTarget; pos: Vector3; quat: Quaternion; fovY: number; aspect: number; near: number; far: number } | null, vp?: Float32Array): void {
+    if (!o) { if (this.lampCam) this.lampCam.enabled = false; return }
+    if (!this.lampCam) {
+      const e = this.lampCam = new pc.Entity('oth-lamp-cam')
+      e.addComponent('camera', { clearColorBuffer: true, clearDepthBuffer: true, clearStencilBuffer: false, frustumCulling: true, priority: -5, layers: [gfx().world.id], clearColor: new pc.Color(0, 0, 0, 0), aspectRatioMode: pc.ASPECT_MANUAL })
+      e.camera!.setShaderPass('othlamp')
+      this.lampCull(e.camera!.camera)
+      if (depth.reversed) reverseProjection(e.camera!)
+      gfx().app.root.addChild(e)
+    }
+    const e = this.lampCam, c = e.camera!
+    c.renderTarget = o.target.pc
+    c.fov = o.fovY; c.aspectRatio = o.aspect; c.nearClip = o.near; c.farClip = o.far
+    e.setPosition(o.pos.x, o.pos.y, o.pos.z)
+    e.setRotation(_lq.set(o.quat.x, o.quat.y, o.quat.z, o.quat.w))
+    e.enabled = true
+    // (the view made here from the pose just set — PlayCanvas's own is brought up to date only as it draws)
+    if (vp) { _lv.setTRS(_lp.set(o.pos.x, o.pos.y, o.pos.z), _lq, _l1).invert(); _lm.mul2(c.projectionMatrix, _lv); vp.set(_lm.data) }
+  }
+  private lampCam: pc.Entity | null = null
+  /** (optimizing) THE LAMP CAMERA'S OWN CULLING: what casts no shadow (material.ts `othNoCast` — the grass, the sky,
+   *  the water, what's see-through) not drawn there at all — no draw call, no vertices —, the rest by its frustum as
+   *  before. Every other camera culls as PlayCanvas does. */
+  private lampCull(cam: pc.Camera): void {
+    type DC = pc.MeshInstance & { _isVisible(c: pc.Camera): boolean; transparent: boolean }
+    const cu = (gfx().app.renderer as unknown as { culler: { cullMeshInstances(c: pc.Camera, d: DC[], o: { opaque: DC[]; transparent: DC[] }): void } }).culler
+    const orig = cu.cullMeshInstances.bind(cu)
+    cu.cullMeshInstances = (camera, drawCalls, culled) => {
+      if (camera !== cam) { orig(camera, drawCalls, culled); return }
+      const opaque = culled.opaque
+      opaque.length = 0
+      culled.transparent.length = 0
+      for (let i = 0; i < drawCalls.length; i++) {
+        const d = drawCalls[i]
+        if (!d.visible || d.transparent || (d.material as unknown as { othNoCast?: boolean }).othNoCast) continue
+        if (d.cull && !d._isVisible(camera)) continue
+        d.visibleThisFrame = true
+        opaque.push(d)
+      }
+    }
+  }
+  /** the lamp camera draws in `render` too (LampShadow's bench) — otherwise a bake's draw leaves it out */
+  lampInBakes = false
   /** (FSR) the target the frame's world is drawn into instead of the canvas; null: the canvas. */
   mainTarget: RenderTarget | null = null
   /** Run `f` after PlayCanvas has drawn each frame (FSR's upscale to the canvas). */
@@ -200,6 +247,8 @@ export class Renderer {
     const main = this.main
     const wc = this.warmCam?.enabled
     if (wc) this.warmCam!.enabled = false // (a bake draws only its own camera)
+    const lc = this.lampCam?.enabled && !this.lampInBakes
+    if (lc) this.lampCam!.enabled = false
     this.setup(scene, camera)
     if (main && main !== this.active) main.enabled = false
     G.device.frameStart()
@@ -207,6 +256,7 @@ export class Renderer {
     G.device.frameEnd()
     if (main && main !== this.active) { this.active!.enabled = false; main.enabled = true; this.active = main }
     if (wc) this.warmCam!.enabled = true
+    if (lc) this.lampCam!.enabled = true
   }
 
   /** PlayCanvas's own stats panel (MiniStats: frame time, FPS, draw calls, CPU / GPU timings, VRAM) — F3 / ?stats=1. */
@@ -333,4 +383,5 @@ export class Renderer {
 export { Renderer as WebGLRenderer }
 
 const _p = new Vector3(), _s = new Vector3(), _q = new Quaternion()
+const _lq = new pc.Quat(), _lm = new pc.Mat4(), _lv = new pc.Mat4(), _lp = new pc.Vec3(), _l1 = new pc.Vec3(1, 1, 1)
 const _r = new pc.Vec4(), _c = new pc.Color()

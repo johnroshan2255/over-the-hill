@@ -18,8 +18,8 @@ let early: Worker | null = null
 export function startShadowWorker(): void { early ??= new Worker(new URL('./terrainShadow.worker.ts', import.meta.url), { type: 'module' }) }
 
 export class TerrainShadow {
-  readonly box: GFX.DataTexture
-  readonly world: GFX.DataTexture
+  /** the hills' shade: the box's (4 m) and the world's (16 m) side by side in one texture */
+  readonly atlas: GFX.DataTexture
   /** The FORESTS' shade (R8 on the box's 2 m grid, 255 = lit) — stamped by the worker from the trees (setTrees). */
   readonly treeTex: GFX.DataTexture
   readonly uniforms = {
@@ -48,19 +48,19 @@ export class TerrainShadow {
 
   constructor(map: MapData) {
     this.boxN = (map.inner.n - 1) / 2 + 1 // 4 m
-    const tex = (n: number) => {
-      const t = new GFX.DataTexture(new Uint8Array(n * n).fill(255), n, n, GFX.RedFormat, GFX.UnsignedByteType)
-      t.minFilter = GFX.LinearFilter
-      t.magFilter = GFX.LinearFilter
-      t.unpackAlignment = 1
-      t.needsUpdate = true
-      return t
-    }
-    this.box = tex(this.boxN)
-    this.world = tex(SH_WORLD_N)
-    this.uniforms.uShBox.value = this.box
-    this.uniforms.uShWorld.value = this.world
-    this.uniforms.uShBoxGrid.value.set(this.boxN, map.inner.step * 2, map.inner.origin, 0)
+    // (THE BOX'S AND THE WORLD'S SHADE IN ONE TEXTURE — 2026-12-20: the box's on the left, the world's after a column's
+    //  gap, the worker writes them so; one texture unit less in every shader that reads them — the ground's and the
+    //  grass's had sixteen, all taken, and the headlamps' shadow needed one: LampShadow.ts. uShBoxGrid.w: its width.
+    //  uShWorld kept as a name only — the materials that pass it on still do; nothing reads it.)
+    if (SH_WORLD_N > this.boxN) throw new Error('TerrainShadow: the world\'s shade taller than the box\'s')
+    const aw = this.boxN + 1 + SH_WORLD_N
+    this.atlas = new GFX.DataTexture(new Uint8Array(aw * this.boxN).fill(255), aw, this.boxN, GFX.RedFormat, GFX.UnsignedByteType)
+    this.atlas.minFilter = this.atlas.magFilter = GFX.LinearFilter
+    this.atlas.unpackAlignment = 1
+    this.atlas.needsUpdate = true
+    this.uniforms.uShBox.value = this.atlas
+    this.uniforms.uShWorld.value = this.atlas
+    this.uniforms.uShBoxGrid.value.set(this.boxN, map.inner.step * 2, map.inner.origin, aw)
     const tn = map.inner.n
     this.treeTex = new GFX.DataTexture(new Uint8Array(tn * tn).fill(255), tn, tn, GFX.RedFormat, GFX.UnsignedByteType)
     this.treeTex.minFilter = this.treeTex.magFilter = GFX.LinearFilter
@@ -82,9 +82,8 @@ export class TerrainShadow {
       this.bakeMs = m.ms
       if (m.id !== this.id) return
       // (the worker's arrays — transferred, its own no more — become the textures' data: not copied in, 2026-11-07)
-      this.box.image.data = m.box
-      this.world.image.data = m.world
-      this.box.needsUpdate = this.world.needsUpdate = true
+      this.atlas.image.data = m.atlas
+      this.atlas.needsUpdate = true
       if (m.trees) {
         this.treeTex.image.data = m.trees
         this.treeTex.needsUpdate = true
@@ -136,7 +135,7 @@ export class TerrainShadow {
     this.prepare(map)
     this.current = map
     this.worker.postMessage({ type: 'use', key: this.keys.get(map) })
-    for (const t of [this.box, this.world, this.treeTex]) { (t.image.data as Uint8Array).fill(255); t.needsUpdate = true }
+    for (const t of [this.atlas, this.treeTex]) { (t.image.data as Uint8Array).fill(255); t.needsUpdate = true }
     this.ready = this.treeReady = false
     this.fade = 0
     this.show()
@@ -187,9 +186,8 @@ export class TerrainShadow {
 
 /** sunVisibility(xz): the baked shadow (needs uFarGrid from HEIGHT_GLSL / the terrain's fragment uniforms). */
 export const SHADOW_GLSL = /* glsl */ `
-uniform sampler2D uShBox;
-uniform sampler2D uShWorld;
-uniform vec4 uShBoxGrid; // n, step, origin
+uniform sampler2D uShBox;   // (the box's shade | the world's — one texture, its width uShBoxGrid.w)
+uniform vec4 uShBoxGrid; // n, step, origin, the atlas's width
 uniform float uShOn;
 uniform sampler2D uTreeSh;
 uniform vec4 uTreeShGrid;
@@ -199,9 +197,12 @@ float sunVisibilityTerrain(vec2 xz) {
   // (uShOn: how much of it is drawn — 1 but while the clock is run to an hour, when it fades out and back in)
   if (uShOn <= 0.0) return 1.0;
   float e = -uShBoxGrid.z - uShBoxGrid.y, s;
-  if (abs(xz.x) < e && abs(xz.y) < e) s = textureLod(uShBox, ((xz - uShBoxGrid.z) / uShBoxGrid.y + 0.5) / uShBoxGrid.x, 0.0).r;
+  // (in texels of its own part, kept off the part's edge — the filter never reaches into the gap or the other part)
+  vec2 p;
+  if (abs(xz.x) < e && abs(xz.y) < e) p = clamp((xz - uShBoxGrid.z) / uShBoxGrid.y + 0.5, vec2(0.5), vec2(uShBoxGrid.x - 0.5));
   // (the world's shade: SH_WORLD_N² over the world's span, whatever the world grid's own size)
-  else s = textureLod(uShWorld, ((xz - uFarGrid.z) / (uFarGrid.y * (uFarGrid.x - 1.0)) * ${SH_WORLD_N - 1}.0 + 0.5) / ${SH_WORLD_N}.0, 0.0).r;
+  else p = clamp((xz - uFarGrid.z) / (uFarGrid.y * (uFarGrid.x - 1.0)) * ${SH_WORLD_N - 1}.0 + 0.5, vec2(0.5), vec2(${SH_WORLD_N}.0 - 0.5)) + vec2(uShBoxGrid.x + 1.0, 0.0);
+  s = textureLod(uShBox, p / vec2(uShBoxGrid.w, uShBoxGrid.x), 0.0).r;
   return uShOn >= 1.0 ? s : mix(1.0, s, uShOn);
 }
 // … and the forests' shade on top

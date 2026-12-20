@@ -25,6 +25,7 @@ import { GarageCam, restoreLight, studioLight } from './GarageSet'
 import { GarageRoom, TABLE } from './GarageRoom'
 import { bakeGently, loadVehicle, releaseVehicles, vehiclesKept } from '../assets/loadModels'
 import { Atmosphere, LOOK } from './Atmosphere'
+import { LampShadow } from './LampShadow'
 import { Bike, MotoBike } from './Bike'
 import { Plane, type PlaneCopy } from './Plane'
 import motoUrl from '../assets/models/vehicles/moto.glb?url'
@@ -288,6 +289,8 @@ async function boot() {
 
   const camera = new GFX.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, num('far', tier.far)) // (?far= m: cost tests)
   const scene = new GFX.Scene()
+  // (REAL HEADLIGHTS with shadows where the machine holds 150 fps with them — decided at the load's end: LampShadow.ts)
+  const lampShadow = new LampShadow(renderer, atmos)
   const shadow = new TerrainShadow(first)
   let shadowReady = false
   shadow.onBaked = () => { shadowReady = true; (window as unknown as { __shadowAt?: number }).__shadowAt ??= performance.now() }
@@ -5538,6 +5541,7 @@ async function boot() {
     car.lights(atmos, dt)
     // (flying with the landing light lit: its pool on the ground, in place of the parked car's beams)
     if (flying) plane.beam(atmos.uniforms)
+    lampShadow.update()
     car.weather(atmos, dt)
     // (the driver in his seat whenever you're in the car — a new car, sat in again)
     if (!onFoot && !riding && !flying && !cut && car.sim && (!hero.seated || seatedIn !== car.id)) seatDriver()
@@ -6107,6 +6111,8 @@ async function boot() {
     if (mapView.isOpen) mapView.toggle()
     cineEl.classList.remove('on', 'in', 'title')
     warmBanner.remove()
+    // (the device's details and, once a machine, the real headlights' test — the cover still up: LampShadow.ts)
+    await lampShadow.decide(tier.name, () => renderer.render(scene, camera))
     // (the cover itself stays up till the game's first view is decided — below, after the film's black is over the
     //  world: taken down here, the game was SEEN for the frames between — 0.1 s of it, then the film; 2026-12-10, the
     //  user: "it blinks the game first, then starts the video" — filmstart.mjs)
@@ -6845,6 +6851,7 @@ async function boot() {
     sunDir: () => atmos.uniforms.uSunDir.value.toArray(),
     /** Resolves when the GPU has finished what's been submitted (fps.mjs: the honest frame time — WebGPU's rAF runs ahead). */
     gpuDone: () => renderer.gpuDone(),
+    lampShadow,
     /** The physics (the harness: collider counts, step times — scripts/harness/rockdrive.mjs). */
     physics,
     gpuTime: () => renderer.gpuTime(),
