@@ -1,4 +1,5 @@
 import { START_SPOTS } from './start'
+import { ocropG } from './ocrop'
 import { onAirstrip } from './Airstrips'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK, LOOK_REACH } from './Atmosphere'
@@ -986,7 +987,14 @@ export async function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | 
     //  wall, a writing stone, a town's lane — moved with it, by as much as the ground under it moved: the ground it was
     //  planned on is in the file (wardenRec.ts, version 2); the vaults' two colliders are entries of cols, moved once)
     type G = { x: number; y: number; z: number; g?: number }
-    const lift = (o: G) => { if (o.g !== undefined) { o.y += map.coarseHeight(o.x, o.z) - o.g; delete o.g } }
+    // (THE GROUND AS DRAWN — 2026-12-20, the user's pictures by Heron Ridge Tower: kerbs, blocks and a lantern hanging in
+    //  the air over a hillside, the ground under them cut since by the ledges' terraces and the ways (2026-12-17,
+    //  ocrop.ts ledgeStep / ledgeCut): those moved with it too — ocropG with no outcrop weight is that shaping alone.
+    //  ?wshape=0: the grid's ground only, as before)
+    const SHAPE = gameParams().get('wshape') !== '0', coarse = (x: number, z: number) => map.coarseHeight(x, z)
+    let shaped = 0
+    const ground = (x: number, z: number) => { const g = coarse(x, z); if (!SHAPE || map.inBox(x, z)) return g; const d = ocropG(x, z, 0, coarse); if (Math.abs(d) > 0.5) shaped++; return g + d }
+    const lift = (o: G) => { if (o.g !== undefined) { o.y += ground(o.x, o.z) - o.g; delete o.g } }
     // (what hangs on another piece — a creeper on its wall, a banner on a fort's, a roof's slates — moves with that one,
     //  not with the ground under itself: the piece of walling whose footprint is nearest, within a metre — a wall is a
     //  piece 8 m long, its middle far from a creeper at its end; a kerb lies on the lane, the road's grading raises it most)
@@ -995,7 +1003,7 @@ export async function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | 
     for (const q of plan.pieces) {
       const o = q as G
       if (o.g === undefined) continue
-      by.set(q, map.coarseHeight(q.x, q.z) - o.g)
+      by.set(q, ground(q.x, q.z) - o.g)
       if (!HUNG.has(q.k) && KIT[q.k].col && !q.k.startsWith('kerb')) { const k = ck(Math.floor(q.x / C), Math.floor(q.z / C)); (cell.get(k) ?? cell.set(k, []).get(k)!).push(q) }
     }
     for (const q of plan.pieces) {
@@ -1013,13 +1021,20 @@ export async function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | 
       }
       hosts.push([q, host])
     }
+    // (?wcheck=1: where a piece now stands more than 2.5 m off the ground it was planned over — floating or buried —, by 200 m place)
+    if (gameParams().get('wcheck') === '1') {
+      const cl = new Map<string, [number, number]>()
+      for (const [q, d] of hosts) { const o = q as G; if (o.g === undefined) continue; const off = q.y + d - map.height(q.x, q.z) - (q.y - o.g); if (Math.abs(off) > 2.5) { const k = Math.round(q.x / 200) * 200 + ',' + Math.round(q.z / 200) * 200; const c = cl.get(k) ?? [0, 0]; c[0]++; if (Math.abs(off) > Math.abs(c[1])) c[1] = +off.toFixed(1); cl.set(k, c) } }
+      console.info('[wardens] off the ground: ' + JSON.stringify([...cl].sort((x, y) => y[1][0] - x[1][0]).slice(0, 40)))
+    }
     for (const [q, d] of hosts) { q.y += d; delete (q as G).g }
     for (const c of plan.cols) lift(c as G)
     const G = R.ground
     if (G) {
-      plan.sites.forEach((l, i) => { l.y += map.coarseHeight(l.x, l.z) - G.sites[i] })
-      plan.fires.forEach((l, i) => { l.y += map.coarseHeight(l.x, l.z) - G.fires[i] })
-      plan.vaults.forEach((v, i) => { v.ay += map.coarseHeight(v.ax, v.az) - G.vaults[i] })
+      plan.sites.forEach((l, i) => { l.y += ground(l.x, l.z) - G.sites[i] })
+      plan.fires.forEach((l, i) => { l.y += ground(l.x, l.z) - G.fires[i] })
+      plan.vaults.forEach((v, i) => { v.ay += ground(v.ax, v.az) - G.vaults[i] })
+      if (shaped) console.info(`[wardens] the recorded plan: ${shaped} piece(s) set on the ground the ledges / ways shaped`)
     }
     // (its towns' alleys, in the order they were laid — one call a town, as the plan made them)
     for (let i = 0; i < R.alleys.length;) {

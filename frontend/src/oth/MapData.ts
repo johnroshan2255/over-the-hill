@@ -717,6 +717,32 @@ export class MapData {
     }
     return dried
   }
+  /** THE WETLANDS' WATER LEFT HANGING (2026-12-20 — the user's pictures by Heron Ridge Tower: a pool's water and its clay
+   *  bank high in the air over a hillside): the pools were dug and their water laid as the map was prepared; what shapes
+   *  the ground at load after that — the ledges' terraces, the ways' cuts (ocrop.ts) — lowered the ground under some. Where
+   *  a sheet stands more than its own depth + 0.75 m over the ground as drawn, that place is dried whole (dryAround: its
+   *  water, its teal and its clay gone, a grassy dip left), and any vertex still hanging let down. Returns the places. */
+  dryHanging(): number {
+    const cells = new Map<number, [number, number]>()
+    for (const S of this.wetSheets) {
+      const P = S.pos
+      for (let v = 0; v < P.length; v += 3) {
+        if (P[v + 1] - this.height(P[v], P[v + 2]) - Math.max(0, S.dep[v / 3]) <= 0.75) continue
+        const k = Math.floor(P[v] / 24) * 65536 + Math.floor(P[v + 2] / 24)
+        if (!cells.has(k)) cells.set(k, [P[v], P[v + 2]])
+      }
+    }
+    if (!cells.size) return 0
+    this.dryAround([...cells.values()].map(([x, z]) => [x, z, 24] as const))
+    for (const S of this.wetSheets) {
+      const P = S.pos
+      for (let v = 0; v < P.length; v += 3) {
+        const over = P[v + 1] - this.height(P[v], P[v + 2]) - Math.max(0, S.dep[v / 3])
+        if (over > 0.75) { P[v + 1] -= over + 3; S.dep[v / 3] -= over + 3 }
+      }
+    }
+    return cells.size
+  }
   /** (Places, Sites — the seeded placers: the box's mud as it was, meta.placeMud — bilinear, as mudAt read it) */
   placeMudAt(x: number, z: number): number {
     const P = this.meta.placeMud, g = this.meta.mask, n = g.n

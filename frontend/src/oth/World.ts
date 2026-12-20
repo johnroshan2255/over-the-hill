@@ -292,6 +292,8 @@ export class World {
     seg('wardens cull')
     // (THE WETLANDS dried round what was placed after them — the camps, the new sites, the Wardens' — MapData.dryAround)
     map.dryAround([...placed.camps.map((c) => [c.x, c.z, c.r + 8] as const), ...plan.sites.map((s) => [s.x, s.z, s.r + 8] as const), ...plan.keep, ...wplan.keep])
+    // (… and the pools the load's later shaping left hanging over the ground — MapData.dryHanging; ?dryhang=0 as it was)
+    if (gameParams().get('dryhang') !== '0') { const n = map.dryHanging(); if (n) console.info(`[wetlands] ${n} hanging place(s) dried`) }
     // (… and then THE WETLANDS' WATER laid in their pools — Water.addWetland: what dryAround left of it)
     seg('dry around')
     water.addWetland(map)
