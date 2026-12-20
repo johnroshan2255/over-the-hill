@@ -73,6 +73,7 @@ import { Sky } from './Sky'
 import { startShadowWorker, TerrainShadow } from './TerrainShadow'
 import { TREE_STRIDE } from './Trees'
 import { TyreTracks } from './TyreTracks'
+import { SnowPatch } from './SnowPatch'
 import { carSolid, factoryPaint, type Foreign, RemoteCar, Vehicle } from './Vehicle'
 import { isleOf, isleWayUp } from './isle'
 // (the film's code fetched only when it plays — features.ts FILM_ON: off for players)
@@ -978,6 +979,14 @@ async function boot() {
   const damageFx = DAMAGE_ON ? new DamageFx(scene, map, atmos, shadow, env.farGrid, dust) : null
   const tyreTracks = new TyreTracks(map, tier, atmos)
   scene.add(tyreTracks.mesh)
+  // THE SNOW PATCH (2026-12-20, a trial — SnowPatch.ts): a 5 m fall of snow and its mound 8 m ahead of the new game's car
+  let snowPatch: SnowPatch | null = null
+  { const sp = START_SPOTS[startId]?.spawn
+    if (sp && q.get('snowpatch') !== '0') {
+      const ahead = new GFX.Vector3(0, 0, -1).applyAxisAngle(new GFX.Vector3(0, 1, 0), sp.heading)
+      snowPatch = new SnowPatch(map, atmos, sp.x + ahead.x * 8, sp.z + ahead.z * 8)
+      scene.add(snowPatch.group)
+    } }
   // THE WINCH AND ITS TOW ROPE (Winch.ts — 2026-12-10: from the seat — E, the pointer a circle, a click on a tree, a
   // stump or another player's car; before it, 2026-11-25, carried by hand)
   let coopWinch: { carOf: (sid: number) => TowCar | null } | null = null
@@ -5578,6 +5587,7 @@ async function boot() {
     if (car.sim && car.root.visible) world.grass.car(car.root.position.x, car.root.position.z, car.sim.heading, car.half.x + 0.1, car.half.z + 0.1)
     else world.grass.car(0, 0, 0, 0, 0)
     tyreTracks.update(car, clock.elapsedTime)
+    snowPatch?.update(clock.elapsedTime, car, camera.position)
     if (riding && two.sim) {
       const sb = two.sim, wheels = [sb.front, sb.rear]
       dust.bikeTyres(dt, wheels, sb.body.linvel())
@@ -6927,6 +6937,7 @@ async function boot() {
     /** Resolves when the GPU has finished what's been submitted (fps.mjs: the honest frame time — WebGPU's rAF runs ahead). */
     gpuDone: () => renderer.gpuDone(),
     lampShadow,
+    snowPatch,
     /** The physics (the harness: collider counts, step times — scripts/harness/rockdrive.mjs). */
     physics,
     gpuTime: () => renderer.gpuTime(),
