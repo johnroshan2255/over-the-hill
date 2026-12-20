@@ -17,13 +17,16 @@ import { WAY_DATA } from './waysData'
  */
 export interface Way { pts: number[][]; rough?: number; name?: string; rock?: boolean; /** a technical district's lane: its ROCK WALLS (Rocks.ts — piled stones beside it, one side or both) */ walls?: boolean; /** its flat's half width (m) — 3.2 a road; a wide flat shore more */ hw?: number; /** false: not a road (a flat shore) — no line among the roads */ road?: boolean }
 export const WAYS_ON = typeof location === 'undefined' || urlParams().get('ways') !== '0'
-export const WAYS: Way[] = WAYS_ON ? WAY_DATA : []
+/** (GONE — 2026-12-20, the user: "when we made terrain changes, lots of things got mixed up": three ways laid on the ground
+ *  before the sea was cut (2026-12-18) stood 30–185 m over it there, their cuts raising ridges out of the new ground) */
+const STALE = new Set(['ghat-7', 'shelf-o0', 'ghat-2'])
+export const WAYS: Way[] = WAYS_ON ? WAY_DATA.filter((w) => !STALE.has(w.name ?? '')) : []
 /** a way's flat half width (m): 2.6 — two cars side by side at most (2026-12-17, the user: "too big … make max 2 car"; was 3.2) */
 export const CUT_HW = 2.6
 /** the lip's height over the road (m) */
 const LIP_H = 2.2
 /** (bumped with any change to the cut's shape: a kept preparation — prepCache.ts — made with the old one is not used) */
-export const WAYS_SHAPE = 6
+export const WAYS_SHAPE = 7
 const SEG = 12, CELL = 64, REACH = 44, PAD = CUT_HW + REACH + 1, SLOTS = 24
 /** A bank's fall (0 at its foot by the road … 1 at the land): half eased out, half smooth — its steepest 1.33 × the mean, a
  *  third of the way out; its top and its foot rounded. */
