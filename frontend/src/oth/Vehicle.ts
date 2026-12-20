@@ -1345,8 +1345,8 @@ export class Vehicle {
     this.shadow.visible = this.pos.y - this.map.height(this.pos.x, this.pos.z) < 3 // (none in the air)
   }
 
-  /** L: headlights on / off / auto (auto = on from dusk). */
-  private lightMode: 'auto' | 'on' | 'off' = 'auto'
+  /** L: headlights on / off / auto (auto = on from dusk). `?lights=off|on` (a developer's: their cost's A/B). */
+  private lightMode: 'auto' | 'on' | 'off' = typeof location !== 'undefined' && /^(on|off)$/.test(urlParams().get('lights') ?? '') ? (urlParams().get('lights') as 'on' | 'off') : 'auto'
 
   /** THE SAND COAT (2026-11-02, the user: "sands like in Over the Hill"): dust that builds up on the body — low down
    *  and on what faces up, in blotches — while it drives on loose sand (a minute or so to coat it), in a sandstorm,
