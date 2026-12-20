@@ -1,4 +1,5 @@
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
+import { prepareLeafTextures } from './leafTexture'
 import { asset } from '../paths'
 import { Isle } from './IsleBuild'
 import { MarshTrees } from './MarshBuild'
@@ -145,6 +146,8 @@ export class World {
     const wardensRec = id === 'valley' ? loadWardens(WORLDS[id].path) : Promise.resolve(null)
     const map = loaded ?? (await MapData.load(WORLDS[id].path, env.tier.terrainLeaf, (f) => onProgress?.(f * mapShare)))
     timings.load = performance.now() - t0
+    // (the leaves' atlases painted in their worker meanwhile — leafTexture.ts: in before anything is made with them)
+    await prepareLeafTextures()
     const stepDone = (label: string) => { done.add(label); onProgress?.(mapShare + (1 - mapShare) * Math.min(0.98, done.size / BUILD_STEPS)) }
     const step = async <T>(label: string, f: () => T): Promise<Awaited<T>> => {
       const t = performance.now()
@@ -165,6 +168,12 @@ export class World {
       timings[label + ' (frames)'] = performance.now() - t
       timings['@' + label] = performance.now() - t0
       stepDone(label)
+    }
+    /** `sliced` for a generator that returns what it made */
+    const slicedR = async <R>(label: string, gen: Generator<void, R, void>): Promise<R> => {
+      let out!: R
+      await sliced(label, (function* () { out = yield* gen })())
+      return out
     }
     const { atmos, tier, shadow } = env
     // (an old tower given a new seat — Regions.ts: moved first, so what's placed round the landmarks sees where it stands)
@@ -205,7 +214,7 @@ export class World {
     // then THE NEW PLACES (Sites.ts — 2026-11-06) clear of all of it; the trees, bushes and stones on the new
     // places' ground taken out before the trees and bushes are built
     let treeAll = new Float32Array(treeData)
-    const placed = await step('places', () => placeThings(map, rocks, { data: treeAll, count: treeAll.length / TREE_STRIDE } as unknown as Trees))
+    const placed = await slicedR('places', placeThings(map, rocks, { data: treeAll, count: treeAll.length / TREE_STRIDE } as unknown as Trees))
     // THE REGIONS' FRESH TOWERS and THE REPAIR SHOPS (2026-11-28 — docs/PLAN_explore.md): landmarks like the others,
     // added before the new places are planned round them
     if (id === 'valley') map.meta.landmarks = [...(map.meta.landmarks ?? []), ...freshTowers(map), ...SHOPS.map((s) => ({ id: s.id, kind: 'shop' as const, name: s.name, x: s.x, z: s.z, y: map.height(s.x, s.z), rot: s.rot, r: 9 })), ...(gameParams().get('pumps') === '0' ? [] : PUMPS.map((s) => ({ id: s.id, kind: 'fuel' as const, name: s.name, x: s.x, z: s.z, y: map.height(s.x, s.z), rot: s.rot, r: 9 })))]
@@ -389,7 +398,7 @@ export class World {
     // THE LAKE'S ISLAND (isle.ts): its hut, wrecks and daily crate — run into as the landmarks are
     const isle = isleOf(id) && gameParams().get('isle') !== '0' ? await step('isle', () => new Isle(map, atmos, shadow, tier, env.farGrid, rocks.footprint)) : null
     if (isle) { isle.horizon = horizon; landmarks.colliders.push(...isle.colliders) }
-    const marshTrees = id === 'valley' && gameParams().get('marshtrees') !== '0' ? await step('marsh trees', () => new MarshTrees(map, atmos, shadow, tier, env.farGrid)) : null
+    const marshTrees = id === 'valley' && gameParams().get('marshtrees') !== '0' ? await (async () => { const m = new MarshTrees(tier); await sliced('marsh trees', m.build(map, atmos, shadow, tier, env.farGrid)); return m })() : null
     // (their trunks STREAMED round the car with the props' boxes — Physics.follow — not 2 365 fixed colliders in the
     //  physics world: those cost every step, measured +1.7–2.6 ms a frame on a phone's CPU, 2026-12-17)
     if (marshTrees) { marshTrees.horizon = horizon; props.colliders.push(...marshTrees.colliders.map((k) => ({ x: k.c.x, y: k.c.y, z: k.c.z, rot: 0, hx: k.h.x, hy: k.h.y, hz: k.h.z }))) }
@@ -409,6 +418,8 @@ export class World {
     const placeKeep = places.map((l) => [l.x, l.z, (l.r ?? 18) + 6] as [number, number, number])
     const clutter = !LOOK || gameParams().get('clutter') === '0' ? null : await step('clutter', () => new Clutter(map, atmos, shadow, tier, env.farGrid, { data: trees.data, count: trees.count, stride: TREE_STRIDE },
       (x, z) => open(x, z) && placeKeep.every(([kx, kz, r]) => (x - kx) ** 2 + (z - kz) ** 2 > r * r)))
+    // (the roadside fences a stretch at a time — Clutter.buildFences)
+    if (clutter && gameParams().get('fences') !== '0') await sliced('fences', clutter.buildFences())
     const flowers = gameParams().get('flowers') === '0' ? null : await step('flowers', () => new Flowers(map, atmos, shadow, tier, env.farGrid, grass,
       (x, z) => open(x, z) && placeKeep.every(([kx, kz, r]) => (x - kx) ** 2 + (z - kz) ** 2 > r * r)))
     const birds = env.birds ? await step('birds', () => new Birds(atmos, terrain)) : null

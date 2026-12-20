@@ -30,7 +30,7 @@ function cpWorker(): Worker | null {
   if (typeof Worker === 'undefined' || (typeof location !== 'undefined' && urlParams().get('cpworker') === '0')) return null
   if (cpPool === undefined) {
     try {
-      const n = Math.max(1, Math.min(2, (navigator.hardwareConcurrency || 2) - 1))
+      const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1))
       cpPool = []
       for (let i = 0; i < n; i++) {
         const w = new Worker(new URL('./coplanar.worker.ts', import.meta.url), { type: 'module' })
@@ -113,7 +113,12 @@ export class Builder {
   private readonly idx: number[] = []
   /** where each piece (a box, a log, a quad …) starts — coplanar.ts holds pieces in one plane apart */
   private readonly starts: number[] = []
-  private piece(): void { if (this.starts[this.starts.length - 1] !== this.count) this.starts.push(this.count) }
+  /** (the triangles' list's length where each piece starts — geometry(): a range's triangles found at once, not by a walk
+   *  over every triangle the builder holds, for every range: a big place in many meshes was that walk squared) */
+  private readonly idxAt: number[] = []
+  private piece(): void { if (this.starts[this.starts.length - 1] !== this.count) { this.starts.push(this.count); this.idxAt.push(this.idx.length) } }
+  /** the last piece starting at or before vertex v (−1: none) */
+  private pieceAt(v: number): number { let lo = 0, hi = this.starts.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (this.starts[m] <= v) { r = m; lo = m + 1 } else hi = m - 1 } return r }
   private glowNow = 0
   private surfNow = 0
   /** The glow of what's added from now on (0: none; 1: a lit window at night). */
@@ -484,7 +489,7 @@ export class Builder {
   /** The geometry of vertices [from, to) — everything by default; a range is one bridge / landmark (its own mesh). */
   /** What was gathered let go (its geometries made): a builder that a long-lived closure's scope still holds — a big
    *  place's, ~0.5 M vertices as plain number arrays, ~30 MB — keeps nothing (2026-11-18, the memory). */
-  free(): void { this.pos.length = this.nor.length = this.col.length = this.glw.length = this.idx.length = this.starts.length = 0 }
+  free(): void { this.pos.length = this.nor.length = this.col.length = this.glw.length = this.idx.length = this.starts.length = this.idxAt.length = 0 }
 
   /** `offThread`: the overlap pass in a worker where there is one (see `cpWorker`) — the geometry as laid now, its
    *  positions moved when the worker answers (`splitMeshes` waits for that before it adds the mesh). */
@@ -492,7 +497,10 @@ export class Builder {
     this.setSurf(0)
     this.setGlow(0)
     const idx: number[] = []
-    for (let i = 0; i < this.idx.length; i += 3) {
+    // (only the triangles of the pieces in [from, to): every piece's after the one before's — Builder.idxAt)
+    const k0 = this.pieceAt(from), k1 = this.pieceAt(to - 1) + 1
+    const i0 = k0 > 0 ? this.idxAt[k0] - (this.idxAt[k0] % 3) : 0, i1 = k1 > 0 && k1 < this.idxAt.length ? this.idxAt[k1] : this.idx.length
+    for (let i = i0; i < i1; i += 3) {
       if (this.idx[i] >= from && this.idx[i] < to) idx.push(this.idx[i] - from, this.idx[i + 1] - from, this.idx[i + 2] - from)
     }
     const g = new GFX.BufferGeometry()
@@ -500,8 +508,7 @@ export class Builder {
     if (COPLANAR && to > from) {
       // (each vertex's piece; then pieces in one plane held apart — coplanar.ts)
       const piece = new Int32Array(to - from)
-      let k = 0
-      while (k + 1 < this.starts.length && this.starts[k + 1] <= from) k++
+      let k = Math.max(0, this.pieceAt(from))
       for (let v = from; v < to; v++) { while (k + 1 < this.starts.length && this.starts[k + 1] <= v) k++; piece[v - from] = k }
       // (in doubles, about its first vertex: a place kilometres out has float32 steps of ~0.5 mm — the planes' tests need better)
       const t0 = performance.now(), loc = new Float64Array(this.pos.slice(from * 3, to * 3)), ox = loc[0], oy = loc[1], oz = loc[2]
@@ -510,12 +517,16 @@ export class Builder {
       if (w) {
         // (handed over — a copy of the triangles; the doubles themselves sent, not copied)
         const id = ++cpAsk, tri = Uint32Array.from(idx)
-        const said = new Promise<CpSaid | null>((res) => {
-          const t = setTimeout(() => { cpWaits.delete(id); res(null) }, 8000)
+        // (null: the workers broke — the pass here; false: no answer in 60 s — none at all. 2026-12-20, "Page Unresponsive"
+        //  on a small device: it was 8 s from being QUEUED, and a slow machine's queue ran past it — every mesh still
+        //  waiting then had its pass on this thread, seconds of it)
+        const said = new Promise<CpSaid | null | false>((res) => {
+          const t = setTimeout(() => { cpWaits.delete(id); res(false) }, 60000)
           cpWaits.set(id, (d) => { clearTimeout(t); res(d) })
           w.postMessage({ id, loc, idx: tri, piece }, [loc.buffer])
         })
         cpDone.set(g, said.then((d) => {
+          if (d === false) return
           // (no answer: the pass here after all — from the geometry's own positions: the builder may be freed by now)
           let moved = d?.loc ?? null, pairs = d?.pairs ?? 0
           if (!d) {

@@ -75,7 +75,9 @@ const CAMP_NAMES: Record<string, string[]> = {
   pond: ['Still Water Camp', 'Reed Pond Camp', 'Lily Pond Camp'],
 }
 
-export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut {
+/** (a generator — World.build's `sliced`: a section, an outland road a step; 2026-12-20, "Page Unresponsive" on a small
+ *  device — one 1.9 s task at a 6× slower CPU) */
+export function* placeThings(map: MapData, rocks: Rocks, trees: Trees): Generator<void, PlacesOut, void> {
   const t0 = performance.now()
   const rnd = rng(0x0b5e55)
   const meta = map.meta, hw = meta.trails.hw, lines = meta.trails.lines, half = map.half
@@ -128,6 +130,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
     return Math.atan2(b[0] - a[0], b[1] - a[1])
   }
 
+  yield
   // ---- CAMPSITES (landmarks of their own: Landmarks.ts builds them, finds them, puts them on the map)
   const camps: Landmark[] = []
   const used: Record<string, number> = {}
@@ -178,6 +181,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
   }
   const allPads = [...pads, ...camps]
 
+  yield
   // ---- SIGNPOSTS at the junctions (where a trail's end meets another trail)
   const pts = new Hash(10)
   lines.forEach((L, li) => L.forEach(([x, z], pi) => pts.add(x, z, li * 65536 + pi)))
@@ -194,6 +198,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
     if (s) add('sign', s[0], s[1], Math.atan2(jx - s[0], jz - s[1]))
   }
 
+  yield
   // ---- PICNIC TABLES at the viewpoints, FENCES by the cabins, the TRUCK by the sawmill
   for (const l of pads) {
     const c = Math.cos(l.rot), s = Math.sin(l.rot)
@@ -226,6 +231,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
     }
   }
 
+  yield
   // ---- along the TRACKS: log piles in the forest, the deep-forest truck, the cairns on the rough trails (the valley's)
   let deep: [number, number, number, number] | null = null // (x, z, rot, forest)
   lines.forEach((L, li) => {
@@ -257,6 +263,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
     if (s) add('truck', s[0], s[1], dp[2] + 0.3)
   }
 
+  yield
   // ---- the small HUMAN TRACES: a shed and an outhouse by every cabin, sheds along the forest tracks, outhouses at some
   //      camps, homestead RUINS in the open meadows
   for (const l of pads) {
@@ -299,6 +306,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
   }
 
 
+  yield
   // ---- small STONES: in little clusters along the tracks' edges, round the camps, on the river's banks
   const stoneOk = (x: number, z: number) => free(x, z, { clear: 0.25, maxSlope: 0.75, offTrack: hw + 0.5, spacing: 1.2, kind: 'stones', onRock: true })
   const cluster = (x: number, z: number, n: number, r: number) => {
@@ -325,6 +333,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
     cluster(riv.x[i] - (dz / l) * off * side, riv.z[i] + (dx / l) * off * side, 2, 1.6)
   }
 
+  yield
   // ---- wild FIREFLIES: at a grove's edge (a tree with open ground beside it), by the ponds and streams, in meadows
   const swarms: [number, number, number][] = []
   const dryOpen = (x: number, z: number) => Math.abs(x) < half - 80 && Math.abs(z) < half - 80 && map.waterLevel(x, z) === null && !map.onIsle(x, z) && map.trailDist(x, z) > hw + 3 &&
@@ -343,6 +352,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
     map.placeMask(x, z, mk)
     if (mk[1] < 0.5 && mk[0] < 0.2 && slope(x, z) < 0.2) sw(x, z) // (the green meadows)
   }
+  yield
   // ---- THE VERGES (2026-11-06, the user: "why does our world feel empty, especially the valley"): fallen trunks and
   // stumps along both edges of every track, by the trees mostly (the stones there are the rocks': Rocks.ts). LAST,
   // from their own seed: every thing above stays where it was. ?verge=0: without them (the A/B)
@@ -372,6 +382,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
       }
     }
   }
+  yield
   // ---- THE OUTLAND AS THE VALLEY (2026-11-17, the user: "some places look boring — make them look like the main
   // valley"): the valley's ~60 small things / km² — none out there, its roads bare grass to the trees. The valley's own
   // rules along the outland's roads: fallen trunks and stumps on both verges (by the trees mostly), little clusters
@@ -440,6 +451,7 @@ export function placeThings(map: MapData, rocks: Rocks, trees: Trees): PlacesOut
       // (a cairn at the road's high point)
       const c = ring(L[top][0], L[top][1], ohw + 2.8, or() * 6.283, 12, (x, z) => freeO(x, z, { clear: 0.8, maxSlope: 0.6, offRoad: 1.4, spacing: 120, kind: 'cairn', onRock: true }))
       if (c) add('cairn', c[0], c[1], or() * 6.283)
+      yield
     }
   }
   return { props, camps, swarms, ms: performance.now() - t0 }

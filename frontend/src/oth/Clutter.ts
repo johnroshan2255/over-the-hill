@@ -175,7 +175,6 @@ export class Clutter {
       this.meshes.set(k, m)
       this.group.add(m)
     })
-    if (gameParams().get('fences') !== '0') this.buildFences()
   }
 
   /** THE ROADSIDE FENCES, by 16 m cell: per bay its kind and matrix (17 floats), joined into the cell's things. */
@@ -186,14 +185,16 @@ export class Clutter {
    * line), 2.2 m off the way's edge, with long gaps (60–200 m) between: bays of post and two rails, every so often a
    * broken bay or a bay gone. A bay is skipped where it would stand on another way, in water, a place, or a slope.
    */
-  private buildFences(): void {
+  /** (a generator — World.build's `sliced`, a road's stretch a step: 2026-12-20, "Page Unresponsive" on a small device —
+   *  the clutter's one task was 3.9 s at a 6× slower CPU, the fences most of it) */
+  public *buildFences(): Generator<void, void, void> {
     const map = this.map
     const lines: [[number, number][], number][] = [
       ...map.meta.trails.lines.map((l) => [l, map.meta.trails.hw] as [[number, number][], number]),
       ...(map.meta.outland?.trails?.lines ?? []).map((l) => [l, map.roadHW] as [[number, number][], number]),
     ]
     const m4 = new GFX.Matrix4(), q = new GFX.Quaternion(), e = new GFX.Euler(), BAY = 2.5
-    lines.forEach(([L, hw], li) => {
+    for (const [li, [L, hw]] of lines.entries()) {
       let s = (Math.imul(li + 1, 2654435761) ^ 0x9e3779b9) >>> 0
       const rnd = () => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296)
       let on = false, left = 40 + rnd() * 120, side = 1, carry = 0
@@ -224,8 +225,9 @@ export class Clutter {
           l.push(KINDS.indexOf(rnd() < 0.18 ? 'fence2' : 'fence'), ...m4.elements)
         }
         carry = t - len
+        yield
       }
-    })
+    }
   }
 
   /** MORE TREES (the outland's, appended after the game has begun — World.outlandJob): counted into the woods; the cells

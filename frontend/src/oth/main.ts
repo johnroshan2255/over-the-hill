@@ -64,7 +64,7 @@ import { Autopilot } from './Autopilot'
 import { OthPhysics } from './Physics'
 import { group, Groups } from '../physics/PhysicsWorld'
 import { createPaintTexture, paintData } from './noiseTex'
-import { createFrondTexture, createLeafTexture } from './leafTexture'
+import { prepareLeafTextures } from './leafTexture'
 import { Rain } from './Rain'
 import { pickTier } from './quality'
 import { Radar } from './Radar'
@@ -215,7 +215,10 @@ async function boot() {
   // idle 1.7 s waiting on the map, then ~0.5 s painting the paint noise and the leaves) — once the worker has said it's
   // running (a worker waits on this thread to start: TerrainShadow's)
   let madeAhead = false
-  const makeAhead = () => { if (madeAhead) return; madeAhead = true; paintData(); createLeafTexture(); createFrondTexture() }
+  // (the leaves' atlases in a worker from the start — leafTexture.ts prepareLeafTextures: ~3 s of this thread at a 6× slower
+  //  CPU; World.build waits for them)
+  void prepareLeafTextures()
+  const makeAhead = () => { if (madeAhead) return; madeAhead = true; paintData() }
   const first = await MapData.load(WORLDS[startId].path, tier.terrainLeaf, (f) => { loading(f * 0.4); if (f > 0) setTimeout(makeAhead, 0) })
   makeAhead()
   // (the map fog's noise volume begun in its own worker, alongside the world's making — MapFog.ts)

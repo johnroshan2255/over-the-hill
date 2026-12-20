@@ -24,21 +24,24 @@ const big = out.lt.filter((t) => t[1] >= 200)
 console.log(`long tasks: ${out.lt.length}, ≥200 ms: ${big.length}, total ${out.lt.reduce((s, t) => s + t[1], 0)} ms, longest ${Math.max(...out.lt.map((t) => t[1]))} ms`)
 const near = (t) => { let best = ''; for (const [n, m] of out.marks) if (m <= t) best = `${n}@${m}`; return best }
 for (const [s, d] of big.sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(String(d).padStart(6), 'ms at', String(s).padStart(6), ' after', near(s))
-// the profile: samples inside the ≥200 ms tasks (the profile's clock starts at profile.startTime, µs; the tasks' at the page's 0)
+
 const byId = new Map(profile.nodes.map((n) => [n.id, n])), parent = new Map(); for (const n of profile.nodes) for (const k of n.children || []) parent.set(k, n.id)
-const navStart = await p.evaluate(() => performance.timeOrigin) // ms epoch
-let t = profile.startTime; const self = new Map(), inc = new Map()
 const key = (n) => `${n.callFrame.functionName || '(anon)'} ${n.callFrame.url.split('/').pop().split('?')[0]}:${n.callFrame.lineNumber + 1}`
-// (the profiler's clock is monotonic µs; map by aligning its end to now — rough, so take every sample in a big task ±5 ms)
 const endUs = profile.endTime, nowMs = await p.evaluate(() => performance.now())
+const top = big.sort((a, b) => b[1] - a[1]).slice(0, 8)
+const per = top.map(() => ({ self: new Map(), inc: new Map() }))
+let t = profile.startTime
 for (let i = 0; i < profile.samples.length; i++) {
   t += profile.timeDeltas[i]
   const ms = nowMs - (endUs - t) / 1000
-  if (!big.some(([s, d]) => ms >= s - 5 && ms <= s + d + 5)) continue
-  const dt = (profile.timeDeltas[i + 1] ?? 500) / 1000
-  const n = byId.get(profile.samples[i]); const k = key(n); self.set(k, (self.get(k) || 0) + dt)
-  const seen = new Set(); let id = profile.samples[i]; while (id !== undefined) { const q = byId.get(id), kk = key(q); if (!seen.has(kk)) { seen.add(kk); inc.set(kk, (inc.get(kk) || 0) + dt) } id = parent.get(id) }
+  const w = top.findIndex(([s, d]) => ms >= s - 5 && ms <= s + d + 5); if (w < 0) continue
+  const dt = (profile.timeDeltas[i + 1] ?? 500) / 1000, P = per[w]
+  const n = byId.get(profile.samples[i]); P.self.set(key(n), (P.self.get(key(n)) || 0) + dt)
+  const seen = new Set(); let id = profile.samples[i]; while (id !== undefined) { const kk = key(byId.get(id)); if (!seen.has(kk)) { seen.add(kk); P.inc.set(kk, (P.inc.get(kk) || 0) + dt) } id = parent.get(id) }
 }
-console.log('SELF in the big tasks'); for (const [k, v] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 20)) console.log(v.toFixed(0).padStart(6), k)
-console.log('INCLUSIVE'); for (const [k, v] of [...inc].sort((a, b) => b[1] - a[1]).slice(0, 40)) console.log(v.toFixed(0).padStart(6), k)
+top.forEach(([s, d], w) => {
+  console.log('\n== TASK', d, 'ms at', s, near(s))
+  console.log('  self:', [...per[w].self].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => Math.round(v) + ' ' + k).join(' | '))
+  console.log('  incl:', [...per[w].inc].filter(([k]) => !/^\(root\)|^\(program\)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => Math.round(v) + ' ' + k).join(' | '))
+})
 await b.close()

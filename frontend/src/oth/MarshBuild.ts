@@ -27,8 +27,11 @@ export class MarshTrees {
   private readonly reach: number
   count = 0
 
-  constructor(map: MapData, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4) {
-    this.reach = tier.rockReach + 250
+  constructor(tier: Tier) { this.reach = tier.rockReach + 250 }
+
+  /** Built a tree at a time (World.build's `sliced`: the browser between — 2026-12-20, "Page Unresponsive" on a small
+   *  device: one 4.3 s task at a 6× slower CPU), each tile's mesh made in turn. */
+  *build(map: MapData, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4): Generator<void, void, void> {
     const b = new Builder(0x3a25f1), g = (x: number, z: number) => map.height(x, z)
     const hash = (i: number, j: number, k: number) => {
       let h = Math.imul(i * 374761393 + j * 668265263 + k * 2147483647, 1274126177) >>> 0
@@ -55,10 +58,12 @@ export class MarshTrees {
         else snag(b, x, z, g(x, z), h, seed, bark)
         this.colliders.push({ c: new GFX.Vector3(x, g(x, z) + 2, z), h: new GFX.Vector3(0.25, 2, 0.25), q: new GFX.Quaternion(), ground: false })
         this.count++
+        yield
       }
       ranges.push([from, b.count])
     }
-    this.parts = splitMeshes(b, ranges, woodMaterial(atmos, shadow, tier, farGrid), this.group)
+    const mat = woodMaterial(atmos, shadow, tier, farGrid)
+    for (const r of ranges) { this.parts.push(...splitMeshes(b, [r], mat, this.group)); yield }
   }
 
   /** By the hills, past the reach. */

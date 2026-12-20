@@ -871,9 +871,10 @@ function lampsOf(def: VehicleDef, body: GFX.BufferGeometry, glass: GFX.BufferGeo
  *  gltf loader's promise: a car's model loaded IN PLAY — the wrecker 15 s in, a friend's car as they arrive — was baked
  *  in one task, ~410 ms at a phone's speed). In play (`bakeGently` — main.ts, from the first frame of play) the bake
  *  is cut at its steps: each frame gets what is left of ~11 ms after the game's own work, 3 ms at least, and the bake
- *  goes on in the next (a hidden tab draws no frames: 120 ms and it goes on all the same). Behind the title, in a
- *  test under node: not cut — the load is no slower. `?gentle=0`: as before, in one task. */
-let gentle = false
+ *  goes on in the next (a hidden tab draws no frames: 120 ms and it goes on all the same). Under node: not cut.
+ *  SINCE 2026-12-20 BEHIND THE TITLE TOO (the user's picture: Chrome's "Page Unresponsive" over the title on a small
+ *  device — the first car's bake was one 1.6 s task at a 6× slower CPU). `?gentle=0`: as before, in one task. */
+let gentle = typeof location !== 'undefined' && urlParams().get('gentle') !== '0'
 export function bakeGently(on: boolean): void { gentle = on && (typeof location === 'undefined' || urlParams().get('gentle') !== '0') }
 let sliceEnd = 0
 function breath(): Promise<void> | void {
