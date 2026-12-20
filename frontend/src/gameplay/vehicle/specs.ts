@@ -48,7 +48,10 @@ export const SPECS = {
   },
   // THE OFF-ROADER (our own model — catalogue.ts): the G500 4×4²'s machine, the same sheet (the main car drives as it
   // always did); resolved against its own wheelbase and track
-  offroader: G500,
+  // (its CENTRE OF MASS its own — 2026-12-20, the user: "our first car's centre of gravity, I feel it's not correct": the
+  //  G500 4×4²'s 0.95 m sat on this model's narrower track, 1.64 m — a stability factor of 0.86, top-heavy, leaning 6–12°
+  //  in a hard turn at 55; 0.82 m: 1.0, a stock SUV's — _rolltest.mjs)
+  offroader: { ...G500, mass: { ...G500.mass, comHeight: 0.82 } },
   // (the G500 itself: shelved — catalogue.ts SHELVED — kept and tested)
   g500: G500,
   // BMW E30 M3 (1986, European): S14 2.3 L four, 147 kW at 6750 rpm, 240 N·m at 4750 rpm, 7250 redline; Getrag 265
