@@ -482,6 +482,24 @@ pub struct Entrant {
 /// How long a player gone from the room mid-event keeps their place in it (15 s: a reconnect takes one or two).
 pub const REJOIN_TICKS: u32 = 300;
 
+/// A turn's kind with a course within this of the room's middle is preferred when one has (m — `EventState::call`).
+pub const NEAR_KIND_M: f32 = 1500.0;
+/// A turn's call is the rules' minute up to this far from its start (m); past it, longer by the drive …
+pub const CALL_EASY_M: f32 = 400.0;
+/// … at this pace (m/s — ~32 km/h on the back roads, with the bends) …
+pub const CALL_MPS: f32 = 9.0;
+/// … up to this much more (ticks — 4 min at 20 a second).
+pub const CALL_MORE_MAX: u32 = 4800;
+
+/// The ticks a turn's call is lengthened by for a start `far` m from the room's middle.
+pub fn call_more(far: f32) -> u32 {
+    (((far - CALL_EASY_M).max(0.0) / CALL_MPS) * 20.0).round().min(CALL_MORE_MAX as f32) as u32
+}
+
+fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
 #[derive(Debug, Clone)]
 pub struct Running {
     pub id: u32,
@@ -623,9 +641,18 @@ impl Events {
             Some(k) => k,
             None => {
                 // (the turn's kinds and the drop race, any but the last — 2026-12-12: one clock for all)
-                let pool: Vec<Kind> = s.rules.order.iter().copied().chain([Kind::Drop]).filter(|k| Some(*k) != self.last && s.courses_of(*k) > 0).collect();
+                let mut pool: Vec<Kind> = s.rules.order.iter().copied().chain([Kind::Drop]).filter(|k| Some(*k) != self.last && s.courses_of(*k) > 0).collect();
                 if pool.is_empty() {
                     return Err("no event to run".into());
+                }
+                // (2026-12-22 — a turn's call 2+ km from the room was called off: nobody got there in its minute. The
+                //  kinds with a course within NEAR_KIND_M of the room first, when there are any; a drop race brings
+                //  its players to its grid, so it always qualifies)
+                if let Some(at) = near {
+                    let close: Vec<Kind> = pool.iter().copied().filter(|k| *k == Kind::Drop || (0..s.courses_of(*k)).any(|c| dist(s.start(*k, c), at) <= NEAR_KIND_M)).collect();
+                    if !close.is_empty() {
+                        pool = close;
+                    }
                 }
                 pool[self.rnd() as usize % pool.len()]
             }
@@ -664,7 +691,14 @@ impl Events {
         };
         self.seq += 1;
         self.why = Why::None;
-        let call = if kind == Kind::Drop { s.kinds.drop.offer_ticks } else { s.rules.call_ticks };
+        // (a turn's call LONGER BY THE DRIVE to its start: past CALL_EASY_M, a tick for every CALL_MPS m/s of road's worth,
+        //  up to CALL_MORE_MAX — the event message carries the ticks left, so every game's count shows it)
+        let call = if kind == Kind::Drop {
+            s.kinds.drop.offer_ticks
+        } else {
+            let far = near.map_or(0.0, |at| dist(s.start(kind, course), at));
+            s.rules.call_ticks + call_more(far)
+        };
         self.now = Some(Running { id: self.seq, kind, course, phase: Phase::Call, until: tick + call, entrants: vec![], hider: 0, head_until: 0, tagger: 0 });
         Ok(())
     }
@@ -1213,6 +1247,7 @@ mod tests {
         }
         assert!(called >= 10_000 + s.rules.first_ticks && called <= 10_000 + s.rules.first_ticks + s.rules.first_spread_ticks, "{called}");
         let first = ev.now.as_ref().unwrap().kind;
+        let until = ev.now.as_ref().unwrap().until;
         assert_eq!(ev.now.as_ref().unwrap().phase, Phase::Call);
         // nobody comes (a drop race's offer is shorter than the others' call): cancelled when it ends ("few") — the
         // next at random 12–20 minutes on, and never the same kind
@@ -1223,8 +1258,10 @@ mod tests {
                 break;
             }
         }
+        // (the call: the rules' minute, longer by the drive to a far start — call_more)
         let call = if first == Kind::Drop { s.kinds.drop.offer_ticks } else { s.rules.call_ticks };
-        assert_eq!(t, called + call);
+        assert!(until >= called + call && until <= called + call + CALL_MORE_MAX, "{until}");
+        assert_eq!(t, until);
         assert!(ev.now.is_none() && ev.why == Why::Few);
         let ended = t;
         loop {
@@ -1713,6 +1750,32 @@ mod tests {
             assert_eq!(ev.now.as_ref().unwrap().course, hill, "seed {seed}: the room's own hill");
         }
         // (away from every start — one of the nearest few: a_turn_event_runs_near_the_room)
+    }
+
+    /// 2026-12-22 — a call 2+ km from the room was called off before anyone got there: the call is longer by the drive,
+    /// and a turn prefers the kinds with a course near the room.
+    #[test]
+    fn a_far_start_is_given_the_time_to_get_there() {
+        assert_eq!(call_more(0.0), 0);
+        assert_eq!(call_more(CALL_EASY_M), 0);
+        assert_eq!(call_more(2200.0), 4000, "1 800 m past the easy at 9 m/s: 200 s");
+        assert_eq!(call_more(20_000.0), CALL_MORE_MAX, "capped");
+        let s = specs();
+        for (kind, room) in [(Kind::Climb, [-2200.0, -3700.0]), (Kind::King, [4200.0, -2300.0]), (Kind::Race, [-407.0, -1242.0])] {
+            let mut ev = Events::new(false, 3);
+            ev.call(100, Some(kind), Some(room)).unwrap();
+            let r = ev.now.as_ref().unwrap();
+            let far = dist(s.start(kind, r.course), room);
+            assert_eq!(r.until, 100 + s.rules.call_ticks + call_more(far), "{kind:?} at {far:.0} m");
+        }
+        // a turn's kind (no host's pick) from the new game's bays: one with a course within NEAR_KIND_M, or a drop race
+        for seed in 0..24 {
+            let room = [-407.0, -1242.0];
+            let mut ev = Events::new(false, seed);
+            ev.call(0, None, Some(room)).unwrap();
+            let k = ev.now.as_ref().unwrap().kind;
+            assert!(k == Kind::Drop || (0..s.courses_of(k)).any(|c| dist(s.start(k, c), room) <= NEAR_KIND_M), "seed {seed}: {k:?} has a course near");
+        }
     }
 
     #[test]

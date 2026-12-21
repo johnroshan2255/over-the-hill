@@ -42,7 +42,7 @@ await p.waitForFunction(() => !window.__oth.intro.on, { timeout: 8000, polling: 
 await sleep(2500)
 const s = await p.evaluate(() => {
   const o = window.__oth, j = JSON.parse(localStorage.getItem('overhill.journal.v1') || 'null'), st = JSON.parse(localStorage.getItem('overhill.settings.v1') || '{}')
-  return { kitsNow: o.kits, car: o.car.id, paint: o.car.paint ?? null, coins: o.coins, jcars: j?.cars ?? [], up: j?.upgrades ?? {}, kits: j?.kits ?? 0, regions: localStorage.getItem('oth.regions.valley'), crate: localStorage.getItem('overhill.crate.v1'), reveal: localStorage.getItem('oth.revealSeen'), tut: localStorage.getItem('oth.tutorial'), tour: localStorage.getItem('oth.tour'), howto: localStorage.getItem('oth.howto'), acct: localStorage.getItem('overhill.player.v1'), touring: window.__oth.tour.isOpen && !!document.querySelector('.oth-hank.on'), intro: localStorage.getItem('oth.intro'), tips: !!document.querySelector('.oth-tip.on, .oth-objective.on, [class*=objective][class~=on]'), st: { car: st.car, paints: st.paints, quality: st.quality, gearbox: st.gearbox }, x: o.car.pos.x, z: o.car.pos.z, hour: o.hour }
+  return { kitsNow: o.kits, car: o.car.id, paint: o.car.paint ?? null, coins: o.coins, jcars: j?.cars ?? [], up: j?.upgrades ?? {}, kits: j?.kits ?? 0, regions: localStorage.getItem('oth.regions.valley'), crate: localStorage.getItem('overhill.crate.v1'), reveal: localStorage.getItem('oth.revealSeen'), tut: localStorage.getItem('oth.tutorial'), tour: localStorage.getItem('oth.tour'), howto: localStorage.getItem('oth.howto'), acct: localStorage.getItem('overhill.player.v1'), touring: (window.__oth.tour.isOpen && !!document.querySelector('.oth-hank.on')) || !!document.querySelector('.oth-guide .oth-tut-hank, .oth-tut-hank'), intro: localStorage.getItem('oth.intro'), tips: !!document.querySelector('.oth-tip.on, .oth-objective.on, [class*=objective][class~=on]'), st: { car: st.car, paints: st.paints, quality: st.quality, gearbox: st.gearbox }, x: o.car.pos.x, z: o.car.pos.z, hour: o.hour }
 })
 console.log('  ', JSON.stringify(s))
 check(s.car === 'offroader', `in the Offroader (${s.car})`)
@@ -60,7 +60,9 @@ if (process.env.FILM === '1') check(film && s.intro === 'seen', "THE FILM played
 else check(!film && !document_film_loaded, 'NO FILM: straight into play (the film off — features.ts FILM_ON; its code never fetched)')
 check(s.touring, 'the HELPER on the screen after it — Hank on the radio (its mark erased — shown again, marked as it starts)')
 check(s.howto === null, "How to play's mark erased")
-check(Math.hypot(s.x + 1084, s.z + 1476) < 3 && Math.abs(s.hour - 6.95) < 0.25, `the start: the knoll at 06:57 (${s.x.toFixed(0)}, ${s.z.toFixed(0)}, ${s.hour.toFixed(2)})`)
+// (2026-12-15 — the user: "spawn at the first tower, and Hank tells him how to unlock it": under Fork Lookout at 09:00 —
+//  start.ts spawn; the knoll at 06:57 the one before)
+check(Math.hypot(s.x + 245, s.z + 341) < 3 && Math.abs(s.hour - 9) < 0.25, `the start: under Fork Lookout at 09:00 (${s.x.toFixed(0)}, ${s.z.toFixed(0)}, ${s.hour.toFixed(2)})`)
 check(errs.length === 0, `no page errors${errs.length ? ': ' + errs[0] : ''}`)
 await b.close()
 console.log(ok ? 'ALL PASS' : 'SOME FAILED')

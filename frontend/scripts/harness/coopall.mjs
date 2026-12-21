@@ -258,7 +258,8 @@ async function play(S, kind) {
   for (let i = 0; i < 3; i++) { S.played[i]++; if (i === win) S.won[i].add(kind) }
   check((await Promise.all(P.map((p) => noEvent(p, 25000)))).every(Boolean), 'ten seconds on: nothing running, on every screen')
   await sleep(500)
-  check((await Promise.all(P.map((p) => p.evaluate(() => window.__oth.car.held)))).every((h) => !h), 'every car free')
+  const holds = await Promise.all(P.map((p) => p.evaluate(() => window.__oth.car.held ? (window.__oth.carHolds?.() ?? ['?']) : [])))
+  check(holds.every((h) => !h.length), `every car free${holds.some((h) => h.length) ? ' (held by: ' + holds.map((h) => h.join('+') || '-').join(' · ') + ')' : ''}`)
   const gaps = await Promise.all(P.map((p) => p.evaluate(() => ({ ...window.__gap }))))
   console.log(`   frames while it ran (three browsers on one machine): ${gaps.map((g, i) => `${N[i]} ${g.n} frames, ${g.over100} over 100 ms, the longest ${Math.round(g.max)} ms`).join(' · ')}`)
   for (const [i, g] of gaps.entries()) if (g.big.length) console.log(`     ${N[i]}'s frames over 0.7 s: ${g.big.join(' · ')}`)

@@ -3690,6 +3690,14 @@ async function boot() {
     if (!s) { garageNear = null; return }
     if (garageQuiet > 0) garageNear = s
     if (s === garageNear) return
+    // (IN AN EVENT — 2026-12-22, coopall: a convoy ending at Northfork Repairs rolled its cars onto the circle and into the
+    //  garage under the result, held there — the next event's offer couldn't be taken. Not while it's ours past its
+    //  call, result too, nor in a solo time race: drive off and back on once it's over)
+    if (soloRace?.mine || (coopEvents?.mine && coopEvents.state?.phase !== 'call')) {
+      garageNear = s
+      toast('Not during an event — drive back onto the circle once it\'s over', 3200)
+      return
+    }
     if (car.speedKmh > 25) { if (garageSlowT <= 0) { toast('Slow down to drive into the garage', 1800); garageSlowT = 3 } return }
     // (TOWING someone in — Winch.ts, their line on our car: the circle is theirs; we drive on over it and it opens for them)
     if (winch.towing) { if (garageSlowT <= 0) { toast('Towing — drive on over the circle: the garage opens for the car on your line', 3200); garageSlowT = 6 } return }
@@ -6941,6 +6949,8 @@ async function boot() {
     lampShadow,
     snowfall,
     carSnowKeep,
+    /** (the harness) what holds the car — the names in holdCar's set */
+    carHolds: () => [...carHolds],
     /** The physics (the harness: collider counts, step times — scripts/harness/rockdrive.mjs). */
     physics,
     gpuTime: () => renderer.gpuTime(),

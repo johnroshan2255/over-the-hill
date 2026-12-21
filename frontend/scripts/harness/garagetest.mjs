@@ -72,9 +72,15 @@ await sleep(2500)
 before.kids = await p.evaluate(() => window.__oth.scene.children.filter((c) => !c.userData.marker).length)
 const outsideMs = await frameMs()
 await shot('2a_apron')
-await p.keyboard.down('KeyW')
+// (driven in SLOWLY — over 25 km/h the circle says "Slow down"; since 2026-12-14 the cars reach that in 17 m: W held
+//  only under 12 km/h)
 let inAt = 0
-for (let i = 0; i < 60; i++) { await sleep(100); if (await p.evaluate(() => !!window.__oth.garage)) { inAt = i; break } }
+for (let i = 0; i < 120; i++) {
+  await sleep(100)
+  const g = await p.evaluate(() => ({ in: !!window.__oth.garage, kmh: window.__oth.car.speedKmh }))
+  if (g.in) { inAt = i + 1; break }
+  if (g.kmh < 12) await p.keyboard.down('KeyW'); else await p.keyboard.up('KeyW')
+}
 await p.keyboard.up('KeyW')
 check(inAt > 0, 'driven into the yellow circle: the garage taken')
 await p.waitForFunction(() => window.__oth.garage?.ui, { timeout: 15000, polling: 200 }).catch(() => {})

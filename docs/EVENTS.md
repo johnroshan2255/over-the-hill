@@ -168,6 +168,11 @@ and public event as well".*
   (`src/oth/isle.ts`, the user: "make it like a hill with a co-op hill point"): its king's start is on the start's
   shore by the bridge, so a room at the bays called to king of the hill plays its own hill. `cargo test
   a_course_right_here_is_the_one`.
+  **2026-12-22 — TIME TO GET THERE** (docs/REST.md's open item: a call 2+ km off was called off, nobody reached it in its
+  minute): a turn's kind is one with a course within **1.5 km** of the room when any has one (`NEAR_KIND_M`; the drop race
+  always — it brings its players to its grid), and the call is the minute **plus the drive** past 400 m at ~9 m/s (32 km/h
+  on the back roads), up to 4 min more (`call_more`) — the event message carries the ticks left, so every game's count
+  shows it; nothing of the game's changed. `cargo test a_far_start_is_given_the_time_to_get_there`.
 - **Not driven by people yet**: the harness sets cars down on the checkpoints; whether 170 m between them, 22 m
   across and four minutes are right at the wheel, on a phone, is for a play-test to say (the numbers are in the specs).
 - **No spectating**: a player not in an event sees its card and its standings, nothing more.
