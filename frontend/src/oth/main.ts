@@ -67,12 +67,13 @@ import { group, Groups } from '../physics/PhysicsWorld'
 import { createPaintTexture, paintData } from './noiseTex'
 import { prepareLeafTextures } from './leafTexture'
 import { Rain } from './Rain'
+import { Snowfall } from './Snowfall'
+import { carSnowKeep } from './CarSnow'
 import { pickTier } from './quality'
 import { Radar } from './Radar'
 import { Sky } from './Sky'
 import { startShadowWorker, TerrainShadow } from './TerrainShadow'
 import { TREE_STRIDE } from './Trees'
-import { SnowPatch } from './SnowPatch'
 import { carSolid, factoryPaint, type Foreign, RemoteCar, Vehicle } from './Vehicle'
 import { isleOf, isleWayUp } from './isle'
 // (the film's code fetched only when it plays — features.ts FILM_ON: off for players)
@@ -307,6 +308,8 @@ async function boot() {
   shadow.update(atmos.uniforms.uSunDir.value)
   const sky = new Sky(atmos, false)
   const rain = new Rain(atmos, tier)
+  // THE SNOWLAND'S SNOWFALL (Snowfall.ts — docs/PLAN_snowland.md §5): round Long Mere and on the way in
+  const snowfall = new Snowfall(atmos, tier)
   const journal = loadJournal()
   const keepJournal = () => { if (saving) saveJournal(journal) }
   const env: WorldEnv = {
@@ -408,7 +411,7 @@ async function boot() {
   /** THE CREW'S (co-op — docs/NEXT_coop.md §4): the places and regions the ROOM has — what we have that it hasn't is
    *  told as we pass it (an old hand's finds count for the crew), a region surveyed again from its tower for them. */
   const crewFound = new Set<number>(), crewRegions = new Set<number>()
-  scene.add(sky.mesh, rain.mesh)
+  scene.add(sky.mesh, rain.mesh, snowfall.mesh)
 
   // THE 4×4: the game's vehicle physics on this map's ground and rocks
   loading(0.82, 'your car') // (the 4×4)
@@ -981,15 +984,8 @@ async function boot() {
   const damageFx = DAMAGE_ON ? new DamageFx(scene, map, atmos, shadow, env.farGrid, dust) : null
   // (no TYRE MARKS — 2026-12-21, the user: "when we drive we create a tire mark, remove that from the game, we can save
   //  cost by that": TyreTracks.ts removed whole)
-  // THE SNOW PATCH (2026-12-20, a trial — SnowPatch.ts): a 5 m fall of snow and its mound 8 m ahead of the new game's car
-  let snowPatch: SnowPatch | null = null
-  { const sp = START_SPOTS[startId]?.spawn
-    if (sp && q.get('snowpatch') !== '0') {
-      const ahead = new GFX.Vector3(0, 0, -1).applyAxisAngle(new GFX.Vector3(0, 1, 0), sp.heading)
-      SnowPatch.setLow(tier.name === 'low') // (LOW: no snow on the car, no grooves, a coarser and cheaper patch)
-      snowPatch = new SnowPatch(map, atmos, sp.x + ahead.x * 8, sp.z + ahead.z * 8)
-      scene.add(snowPatch.group)
-    } }
+  // (the start's trial SNOW PATCH — SnowPatch.ts, 2026-12-20 — removed 2026-12-21 at the user's word once the snowland had
+  //  its own fall: "remove the snow in the starting location which we added for testing"; its grooves are in git, c3fdb54)
   // THE WINCH AND ITS TOW ROPE (Winch.ts — 2026-12-10: from the seat — E, the pointer a circle, a click on a tree, a
   // stump or another player's car; before it, 2026-11-25, carried by hand)
   let coopWinch: { carOf: (sid: number) => TowCar | null } | null = null
@@ -5589,7 +5585,12 @@ async function boot() {
     // (the meadow pressed flat under the car — its blades grew up through the floor and the dash)
     if (car.sim && car.root.visible) world.grass.car(car.root.position.x, car.root.position.z, car.sim.heading, car.half.x + 0.1, car.half.z + 0.1)
     else world.grass.car(0, 0, 0, 0, 0)
-    snowPatch?.update(clock.elapsedTime, car, camera.position)
+    // SNOW ON THE CAR (CarSnow.ts — one keeper): the snowland's fall where it stands; not on LOW, not ?carsnow=0, not in a
+    // garage
+    if (tier.name !== 'low' && q.get('carsnow') !== '0') {
+      const cp = car.root.position
+      carSnowKeep.update(car, Math.min(0.1, dt), garage ? 0 : atmos.snowFallAt(cp.x, cp.z), car.sim?.speed ?? 0)
+    }
     if (riding && two.sim) {
       const sb = two.sim, wheels = [sb.front, sb.rear]
       dust.bikeTyres(dt, wheels, sb.body.linvel())
@@ -5688,7 +5689,7 @@ async function boot() {
     GFX.outputState.grade = LOOK * GRADE_K
     GFX.outputState.warm = 1 - atmos.uniforms.uNight.value
     GFX.outputState.dim = (1 - GFX.MathUtils.smoothstep(atmos.sunY, -0.02, 0.16)) * (1 - 0.75 * atmos.uniforms.uNight.value)   // (deep night: the lift mostly off — "real dark", 2026-12-18)   // (the night's darks lifted — gfx/material.ts othGrade)
-    if (!garage?.light) rain.update()
+    if (!garage?.light) { rain.update(); snowfall.update(dt) }
     mapView.update(dt)
     // (not while a scene holds the camera — the reveal: hidden then, and its fog redrawn for nothing as the region opened)
     radar?.update(dt, radarOn && driving && !mapView.isOpen && !camHold, ride.speedKmh, !radarOn && driving && !mapView.isOpen && !camHold)
@@ -6938,7 +6939,8 @@ async function boot() {
     /** Resolves when the GPU has finished what's been submitted (fps.mjs: the honest frame time — WebGPU's rAF runs ahead). */
     gpuDone: () => renderer.gpuDone(),
     lampShadow,
-    snowPatch,
+    snowfall,
+    carSnowKeep,
     /** The physics (the harness: collider counts, step times — scripts/harness/rockdrive.mjs). */
     physics,
     gpuTime: () => renderer.gpuTime(),

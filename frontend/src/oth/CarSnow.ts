@@ -144,9 +144,11 @@ export class CarSnow {
     car.prepareGlassSnow()
   }
 
-  /** Each frame: `under` the fall or not; `speed` the car's (m/s). */
-  update(dt: number, under: boolean, speed: number): void {
-    this.glass(dt, under, speed)
+  /** Each frame: `fall` how hard it snows on it, 0 … 1 (true: all of it — the start's patch; 0 / false: out of it,
+   *  melting); `speed` the car's (m/s). */
+  update(dt: number, fall: number | boolean, speed: number): void {
+    const f = fall === true ? 1 : fall === false ? 0 : Math.min(1, Math.max(0, fall)), under = f > 0.02
+    this.glass(dt, under ? f : 0, speed)
     if (this.raster) {
       // (the top a few ms a frame — the fall waits for it)
       const t0 = performance.now()
@@ -158,7 +160,7 @@ export class CarSnow {
     this.acc = Math.min(this.acc + dt, STEP * 3)
     while (this.acc >= STEP) {
       this.acc -= STEP
-      if (under) this.fall(STEP)
+      if (under) this.fall(STEP * f)
       else this.melt(STEP, speed)
       this.relax()
       this.dirty = true
@@ -175,14 +177,14 @@ export class CarSnow {
 
   /** THE GLASS'S FILM: up under the fall, down out of it (quicker driving); on the wipers' fans nothing while they
    *  sweep but what fell since the blade passed (the shader's, per pixel), what comes back once they stop. */
-  private glass(dt: number, under: boolean, speed: number): void {
-    const wc = this.car.wipeClock, sweeping = this.wipeClock >= 0 && wc !== this.wipeClock
+  private glass(dt: number, f: number, speed: number): void {
+    const wc = this.car.wipeClock, sweeping = this.wipeClock >= 0 && wc !== this.wipeClock, under = f > 0
     this.wipeClock = wc
     if (!under && this.film <= 0) return
-    const up = dt / FILM_UP, down = (dt / FILM_MELT) * (1 + Math.min(3, Math.abs(speed) / 6))
+    const up = (dt * f) / FILM_UP, down = (dt / FILM_MELT) * (1 + Math.min(3, Math.abs(speed) / 6))
     this.film = Math.max(0, Math.min(1, this.film + (under ? up : -down)))
     this.fanBack = sweeping ? 0 : Math.max(0, Math.min(this.film, this.fanBack + (under ? up : -down)))
-    this.car.setGlassSnow(this.film, this.fanBack, under ? 1 / FILM_UP : 0)
+    this.car.setGlassSnow(this.film, this.fanBack, under ? f / FILM_UP : 0)
   }
 
   /** THE TOP: every triangle of the shell laid on the grid from above, the highest face over each cell's middle kept. */
@@ -445,7 +447,7 @@ void main() {
   float sun = sunVisibility(vWorld.xz);
   vec3 c;
   if (gl_FrontFacing) {
-    // ON IT: the ground's snow's own soft blue-grey white (SnowPatch.ts), lit as the world; its thin edge a touch darker
+    // ON IT: the ground's snow's own soft blue-grey white (the start's patch's, 2026-12-21), lit as the world; its thin edge a touch darker
     // (the paint under it), a faint sparkle where the sun catches a crystal
     float g = sHash(floor(vWorld.xz * 70.0) + floor(vWorld.y * 70.0));
     vec3 albedo = vec3(0.4, 0.43, 0.49) * (0.97 + 0.03 * g) * mix(0.78, 1.0, smoothstep(0.0, 0.01, vDepth));
@@ -463,3 +465,20 @@ void main() {
   #include <colorspace_fragment>
 }
 `
+
+/** THE ONE KEEPER OF THE SNOW ON YOUR CAR (2026-12-21 — the snowland's fall lays it; the start's trial patch did too): made the
+ *  first time snow falls on the car, made again for another car or model (the garage); fed each frame how hard it snows
+ *  on it (main.ts: the patch's column, or Atmosphere.snowFallAt where the car stands), melting out of it. Not on the LOW
+ *  tier (the low-end rule of 2026-12-21) nor with ?carsnow=0. */
+export class CarSnowKeeper {
+  cs: CarSnow | null = null
+  update(car: Vehicle, dt: number, fall: number, speed: number): void {
+    let cs = this.cs
+    if (cs && (cs.car !== car || cs.model !== car.model || cs.mesh.parent !== car.root)) { cs.dispose(); cs = this.cs = null }
+    if (!car.model) return
+    const f = car.root.visible ? fall : 0
+    if (!cs) { if (f <= 0.02) return; cs = this.cs = new CarSnow(car) }
+    cs.update(dt, f, speed)
+  }
+}
+export const carSnowKeep = new CarSnowKeeper()

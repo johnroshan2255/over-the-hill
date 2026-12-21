@@ -2,6 +2,7 @@ import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { gameParams } from '../settings'
 import { marshK } from './lakeland'
+import { SNOWLAND_ON, snowAirK, snowOutside } from './snowland'
 
 /** THE CLOUD LAYER's cover (Cloud.ts, deckAmount): where a puff starts in the paint noise — higher, fewer and smaller
  *  puffs (0.86 till 2026-12-10, the user's frame of a thick white blanket: "less thick") */
@@ -117,6 +118,15 @@ export class Atmosphere {
     uRain: { value: 0 },
     /** Greywater Marsh's fog: the camera's share in it, 0 … 1 (blendMarsh) */
     uMarsh: { value: 0 },
+    /** THE SNOWLAND'S FALL round the camera, 0 … 1 (Snowfall.ts: how many of its flakes show — blendSnow) */
+    uSnow: { value: 0 },
+    /** THE SNOWLAND'S ROADS FILLING IN with fresh snow, 0 … 1 (Terrain.ts — blendSnow) */
+    uSnowFill: { value: 0 },
+    /** THE SNOWLAND'S BLIZZARD round the camera, 0 … 1 (the world's stormy spells there — Snowfall.ts drives the flakes by it) */
+    uSnowStorm: { value: 0 },
+    /** THE SNOWLAND'S FOG round the camera: x how much (0 … 0.92), y its length (m — ~500 in a heavy fall, ~75 in a
+     *  blizzard) — one exp a pixel in fogAmountL, as the marsh's; its colour the mist's, whitened (fogColorK, the sky) */
+    uSnowFog: { value: new GFX.Vector2(0, 500) },
     uWet: { value: 0 },
     uWind: { value: new GFX.Vector2(2.2, 0.9) },
     /** 1 without the post pass (Glow.ts): the sky paints the bloom's halo round the sun, the haze glows toward it. */
@@ -145,6 +155,14 @@ export class Atmosphere {
   private readonly w = { cloud: 0, rain: 0, wet: 0 }
   /** how far the camera is in the marsh, 0 … 1 (its fog, its rain) */
   marsh = 0
+  /** THE SNOWLAND'S AIR at the camera, 0 … 1 (snowland.ts snowAirK, eased ~10 s — blendSnow) */
+  snow = 0
+  /** how hard it snows in the snowland's core now, 0.3 … 1 (its own spells on the world's hour, harder when the world
+   *  rains): × snowAirK where you are — the fall there (`snowFallAt`) */
+  snowCore = 0.3
+  /** THE BLIZZARD in the snowland now, 0 … 1: the world's rain spells (eased as the rain is, ~25 s) fall there as a blizzard */
+  snowStorm = 0
+  private snowT = -1
   /** (rain asked for by hand — K: it rains its shower's length, then the spells take the sky back; Infinity: pinned,
    *  `?weather=rain` — the harnesses') */
   private rainLeft = Infinity
@@ -298,6 +316,47 @@ export class Atmosphere {
     u.uMarsh.value = mk
   }
 
+  /** THE SNOWLAND'S AIR (docs/PLAN_snowland.md §5 — the user: "when you almost reach the snow place some snow fall will
+   *  come … like in real life"): round Long Mere (snowAirK of the camera's distance outside its core, eased over ~10 s so a
+   *  quick drive in never pops) it always snows a little, harder in its own spells (on the world's hour, so a room sees the
+   *  same) and hardest when the world rains — the rain there falls as SNOW (no streaks, the ground less wet); the sky
+   *  heavier, the haze whiter and closer (update's end). Client-only, by where the camera is: nothing on the wire.
+   *  ?snowland=0: none of it. */
+  private blendSnow(cam: GFX.Vector3, t: number): void {
+    const u = this.uniforms, want = SNOW_AIR ? snowAirK(snowOutside(cam.x, cam.z)) : 0
+    const dt = this.snowT < 0 || t === this.snowT ? -1 : Math.min(0.5, Math.max(0, t - this.snowT))
+    this.snowT = t
+    // (the first frame, or a clock that stands — the shot harness's: at once)
+    this.snow = dt < 0 ? want : this.snow + (want - this.snow) * Math.min(1, dt / 10)
+    const k = this.snow
+    // (its spells a few real minutes each: the hour goes by at ~0.5 an in-game hour a real minute by day)
+    const h = this.hour, wave = Math.sin(h * 0.9 + 2.3) + 0.6 * Math.sin(h * 0.37 + 0.2)
+    this.snowCore = Math.min(1, 0.3 + 0.5 * GFX.MathUtils.smoothstep(wave, -0.3, 0.5) + 0.8 * this.w.rain)
+    u.uSnow.value = k * this.snowCore
+    // THE BLIZZARD (2026-12-21 — the user: "make sure it matches Over the Hill's snow fields": there blizzards hide the
+    // way and lay feet of snow while they last): the world's stormy spells — its rain — come here as a blizzard: the
+    // flakes driven sideways and faster (Snowfall.ts), the air whited out to ~150 m (update's end), the roads filling
+    // in three times as fast
+    this.snowStorm = SNOW_AIR ? this.w.rain : 0
+    u.uSnowStorm.value = k * this.snowStorm
+    // (its fog — the look's height haze doesn't read the haze's length: a fog of its own, as the marsh has — a pale veil on
+    //  the far hills as it snows, a WHITEOUT in a blizzard: ~85 % gone at 150 m)
+    u.uSnowFog.value.set(Math.min(0.92, k * (0.3 * this.snowCore + 0.62 * this.snowStorm)), GFX.MathUtils.lerp(500, 75, this.snowStorm))
+    // (the roads fill in over ~3 min of hard snow and come back over ~5 once it eases — the place's own, wherever you are)
+    if (dt > 0) { const fw = SNOW_AIR && SNOW_FILL && SNOWLAND_ON ? GFX.MathUtils.smoothstep(this.snowCore, 0.55, 0.9) : 0, f = u.uSnowFill.value; u.uSnowFill.value = fw > f ? Math.min(fw, f + (dt / 180) * (1 + 2 * this.snowStorm)) : Math.max(fw, f - dt / 300) }
+    if (k <= 0.001) return
+    // (the rain gives way quicker than the snow comes: sleet across the fringe's outer half, all snow by ~150 m out)
+    u.uRain.value *= 1 - Math.min(1, 1.6 * k)
+    u.uWet.value *= 1 - 0.75 * k
+    u.uCloud.value = Math.max(u.uCloud.value, k * (0.6 + 0.3 * this.snowCore))
+  }
+
+  /** How hard it snows at a point now (0 … 1 — the car under it: CarSnow). */
+  snowFallAt(x: number, z: number): number {
+    const k = SNOW_AIR ? snowAirK(snowOutside(x, z)) : 0
+    return k <= 0 ? 0 : k * this.snowCore
+  }
+
   /** Wait out the weather (a rest at a camp): a clear spell from now, settled at once. */
   clearSky(): void {
     this.spell = 'clear'
@@ -331,6 +390,7 @@ export class Atmosphere {
   update(cam: GFX.Vector3, t: number): void {
     const u = this.uniforms
     this.blendMarsh(cam)
+    this.blendSnow(cam, t)
     u.uCamPos.value.copy(cam)
     u.uTime.value = t
     // the sun's path: east at 6, south (+z) at noon, west at 18, under the ground at night; 62° at its highest
@@ -469,6 +529,25 @@ export class Atmosphere {
       u.uHazeSun.value.setRGB(sd.r / sl, sd.g / sl, sd.b / sl).multiplyScalar(hl * 0.92)
       u.uHazeSun.value.lerp(u.uFogColor.value, Math.max(night, overcast * 0.8, 1 - GFX.MathUtils.smoothstep(s, -0.06, 0.04)))
     } else u.uHazeSun.value.copy(u.uFogColor.value)
+    // THE SNOWLAND'S HAZE (blendSnow): whiter and a little closer as it snows — the far hills fade to a cold pale grey at
+    // the brightness the haze had (never a white-out), no golden glow in it; the mist the same
+    const sk = this.snow
+    if (sk > 0.001) {
+      const fall = sk * this.snowCore
+      for (const c of [u.uFogColor.value, u.uMistColor.value]) {
+        const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+        c.lerp(SNOW_HAZE.clone().multiplyScalar(l * 1.12), 0.6 * sk)
+      }
+      u.uHazeSun.value.lerp(u.uFogColor.value, 0.7 * sk)
+      u.uFogRange.value.y *= 1 - 0.45 * fall
+      // (the blizzard: a whiteout — the haze in to ~150 m, its clear ring round you to ~12 m, brighter)
+      const st = sk * this.snowStorm
+      if (st > 0.001) {
+        u.uFogRange.value.y *= 1 - 0.75 * st
+        u.uFogRange.value.x = GFX.MathUtils.lerp(u.uFogRange.value.x, 12, st)
+        for (const c of [u.uFogColor.value, u.uHazeSun.value]) { const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; c.lerp(SNOW_HAZE.clone().multiplyScalar(l * 1.3), 0.5 * st) }
+      }
+    }
   }
 }
 
@@ -477,6 +556,10 @@ export class Atmosphere {
 const FOG_K = typeof location !== 'undefined' ? Number(urlParams().get('fog') ?? 1) : 1
 /** Greywater Marsh's own air — its fog, rain, wet ground (blendMarsh); ?marsh=0 none */
 const MARSH_AIR = typeof location === 'undefined' || urlParams().get('marsh') !== '0'
+/** the snowland's own air — its sky, haze, the rain as snow, the fall's density (blendSnow); ?snowair=0 none (no flakes either) */
+const SNOW_AIR = typeof location === 'undefined' || urlParams().get('snowair') !== '0'
+/** the snowland's roads filling in with fresh snow (blendSnow → uSnowFill, Terrain.ts); ?snowfill=0 never */
+const SNOW_FILL = typeof location === 'undefined' || urlParams().get('snowfill') !== '0'
 const VALLEY_LIGHT = typeof location !== 'undefined' && urlParams().get('light') === '0' ? 0 : 1
 /** THE SHADE AS THEIRS (2026-12-16): a light, cool shade by day — ?shade=old the darker one (Atmosphere update). */
 const THEIR_SHADE = typeof location !== 'undefined' && urlParams().get('shade') === 'theirs'
@@ -502,6 +585,8 @@ const MORNING_FOG = QS.get('mfog') !== '0'
 const MIST_SIGMA = 0.008 * Number(QS.get('gm') ?? 1), MIST_H = Number(QS.get('gmh') ?? 11)
 /** The far haze's tint (unit-ish luminance): a peach-lilac. */
 const HAZE_FAR = new GFX.Color(0.95, 0.93, 1.12)
+/** the snowland's haze: a cold pale grey (its brightness the haze's own — blendSnow) */
+const SNOW_HAZE = new GFX.Color(0.93, 0.97, 1.07)
 
 /** First line of every world fragment shader (GLSL3: three's tone-map / colour-space chunks write gl_FragColor). */
 export const FRAG_OUT = /* glsl */ `
@@ -549,6 +634,7 @@ uniform float uLamps;
 uniform float uCloud;
 uniform float uRain;
 uniform float uMarsh;
+uniform vec2 uSnowFog;
 uniform float uWet;
 uniform vec2 uWind;
 uniform float uGlow;
@@ -715,6 +801,8 @@ vec3 skyColor(vec3 d) {
   if (uMist > 0.001) c = mix(c, uMistColor * (1.0 + 0.12 * up * (1.0 - uMist)) + uSunGlow * 0.05 * pow(s, 3.0) * (1.0 - uNight), mistK());
   // (the marsh's fog: blue-grey, the mist's brightness — fogAmountL)
   if (uMarsh > 0.001) c = mix(c, uMistColor * vec3(0.8, 0.9, 1.0) * 0.92, uMarsh);
+  // (the snowland's fog: the mist's colour, a cold white — Atmosphere.blendSnow)
+  if (uSnowFog.x > 0.001) c = mix(c, uMistColor * vec3(0.98, 1.0, 1.05) * 1.06, uSnowFog.x);
   return c;
 }
 
@@ -785,6 +873,8 @@ float fogAmountL(vec3 wpos, out float low) {
   // user: "dont use volumetric fog, it will break low end"). Here, so every shader that hazes takes it (the bushes' own
   // too); its colour fogColorK's. The sky's: Sky.ts.
   if (uMarsh > 0.001) f = 1.0 - (1.0 - f) * (1.0 - (1.0 - exp(-max(length(wpos - uCamPos) - 8.0, 0.0) / 58.0)) * 0.875 * uMarsh);
+  // THE SNOWLAND'S FOG (Atmosphere.blendSnow — uSnowFog): a veil as it snows, a whiteout in a blizzard; one exp, no marching
+  if (uSnowFog.x > 0.001) f = 1.0 - (1.0 - f) * (1.0 - (1.0 - exp(-max(length(wpos - uCamPos) - 6.0, 0.0) / uSnowFog.y)) * uSnowFog.x);
   return f;
 }
 float fogAmount(vec3 wpos) { float low; return fogAmountL(wpos, low); }

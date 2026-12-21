@@ -1,6 +1,11 @@
 # Snow (a trial — one patch at a new game's start)
 
-## The patch (2026-12-20 → 21, `SnowPatch.ts`)
+## The patch (2026-12-20 → 21, `SnowPatch.ts`) — REMOVED 2026-12-21
+
+(The user, once the snowland had its own fall: "remove the snow in the starting location which we added for testing".
+`SnowPatch.ts`, `snowpatch.mjs` and `snowgroove.mjs` are gone — in git at c3fdb54. The snow on the car is now laid by
+the snowland's fall — one keeper, `CarSnow.ts carSnowKeep`, by `Atmosphere.snowFallAt` where the car stands — and
+`carsnow.mjs` puts the car in its core: docs/PLAN_snowland.md, step 4.)
 
 A 5 m fall of snow 8 m ahead of a new game's car, and the mound it builds on the ground. The wheels press grooves in it,
 the body levels it, and fresh snow fills the grooves again. `?snowpatch=0` turns it off; `snowpatch.mjs` checks it.

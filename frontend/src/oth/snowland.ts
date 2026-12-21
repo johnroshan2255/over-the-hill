@@ -80,6 +80,7 @@ export const SNOWLAND_GLSL = /* glsl */ `
 const vec2 SL_P[SL_N] = vec2[SL_N](${SNOW_POLY.map(([x, z]) => `vec2(${f(x)}, ${f(z)})`).join(', ')});
 const vec4 SL_BOX = vec4(${BOX.map(f).join(', ')});
 const vec4 SL_IN = vec4(${SNOW_INNER.map(f).join(', ')});
+const float SNOWLAND_ON_F = ${SNOWLAND_ON ? '1.0' : '0.0'};
 float snowWobble(vec2 p) {
   return sin(p.x * 0.0041 + sin(p.y * 0.0023) * 1.7) * 0.5 + sin(p.y * 0.0037 - p.x * 0.0019 + 1.3) * 0.35 + sin((p.x + p.y) * 0.011) * 0.15;
 }
@@ -134,3 +135,14 @@ vec3 snowCap(vec3 albedo, float obj, vec3 N, vec3 p) {
 }
 #endif
 `
+
+/** THE APPROACH (docs/PLAN_snowland.md §3 — the user: "when you almost reach the snow place some snow fall will come"):
+ *  how much of the snowland's air and fall reaches a point `d` m outside the core (snowOutside) — 1 in it, ~0.45 at
+ *  200 m (steady light snow), ~0.2 at 400 (flurries), ~0.06 at 700 (the first few flakes), none past 900. */
+export function snowAirK(d: number): number {
+  if (!SNOWLAND_ON) return 0
+  if (d <= 0) return 1
+  if (d >= 900) return 0
+  const t = Math.min(1, Math.max(0, (d - 600) / 300))
+  return Math.exp(-d / 250) * (1 - t * t * (3 - 2 * t))
+}

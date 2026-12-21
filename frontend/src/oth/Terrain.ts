@@ -1243,6 +1243,7 @@ in vec4 vLedgeN;
 
 uniform float uGrassR;
 uniform float uBushR;
+uniform float uSnowFill; // (the snowland's roads filling in with fresh snow, 0 … 1 — Atmosphere.blendSnow)
 uniform vec4 uShore0; // (the wet bank: the four still waters nearest the camera — x, z, reach, level)
 uniform vec4 uShore1;
 uniform vec4 uShore2;
@@ -1437,6 +1438,21 @@ void main() {
     }
   }
 #endif
+  // THE SNOWLAND'S ROADS FILLING IN (uSnowFill — Atmosphere.blendSnow; docs/PLAN_snowland.md §4, Over the Hill's "as snow
+  // accumulates, trails may become harder to follow"): after a while of hard snow, fresh snow over the packed tracks —
+  // in drifts across them first (the paint's noise), never wholly (a road still reads as a fainter, smoother band); the
+  // GPS knows them as before. LIVE, after the cached paint (the cache can't follow it); only road pixels, only while it's
+  // filling, only in the core's INNER BOX (SL_IN: two thirds of it, the cover whole there — faded over its last 150 m; the
+  // outline walked per road pixel in the fringe cost LOW ~0.1 ms) — elsewhere one uniform test
+  float freshK = 0.0;
+  if (uSnowFill > 0.001 && s.trail > 0.02) {
+    float ib = min(min(xz.x - SL_IN.x, SL_IN.z - xz.x), min(xz.y - SL_IN.y, SL_IN.w - xz.y));
+    if (ib > 0.0 && SNOWLAND_ON_F > 0.5) {
+      float fn = texture(uNoise, xz * 0.031 + 0.17).g;
+      freshK = s.trail * smoothstep(0.0, 150.0, ib) * smoothstep(fn * 0.55, fn * 0.55 + 0.45, uSnowFill) * 0.34;   // (0.82 hid the road whole: the packed grey is already pale under the exposure)
+      col = mix(col, vec3(0.5, 0.535, 0.6) * (0.95 + 0.06 * fn), freshK);
+    }
+  }
   float cav = 1.0;
   // THE ROCK'S RELIEF, LIVE on every rock pixel — cached ground or not, as before the ground cache (2026-11-06, the
   // user: "all should have the same … the same as 2 days before"; GroundCache's bake says why)
@@ -1450,7 +1466,7 @@ void main() {
   // THE DIRT'S RELIEF (dirtRelief.ts): the bare earth's clods, stones and cracks in the light — the tracks, the roads,
   // the Wardens' worn paths and yards
   {
-    float dirtK = s.trail * (1.0 - s.rock);
+    float dirtK = s.trail * (1.0 - s.rock) * (1.0 - freshK);   // (under fresh snow: no clods, no stones)
     // (not in the marsh: its roads are its clay, its ridges painted (above); the soil's stones read as dry ground)
     { float mk0 = marshK(vWorld.xz); if (mk0 > 0.0) dirtK *= 1.0 - smoothstep(0.02, 0.3, marshMud(vWorld.xz, mk0)); }
     if (dirtK > 0.02) { float dcav; N = dirtRelief(vWorld, N, dirtK, dpx, dpy, dcav); cav *= dcav; }

@@ -148,10 +148,11 @@ The phones (₹15k) must hold 60 fps there. If a part costs, it is cut on that t
 ## 10. The user's decisions (asked before the step that needs each)
 
 1. **The frozen lake**: only a look, or ice you can drive on (slippery)?
-2. **How often it snows inside**: always a little with heavier spells (the plan), or only in spells?
+2. **How often it snows inside**: always a little with heavier spells (the plan), or only in spells? (Built as the plan has
+   it, with blizzards in the world's stormy spells — the user may still change it.)
 3. **The roads**: packed grey-white tracks (the plan), or all white?
 4. **The aspens and larches**: keep their gold under the snow (the plan), or bare branches?
-5. **The start's trial patch** (`SnowPatch.ts`): removed once the snowland is in, or kept?
+5. ~~**The start's trial patch** (`SnowPatch.ts`): removed once the snowland is in, or kept?~~ REMOVED (2026-12-21).
 6. **A name** for the place on the map (e.g. "Long Mere Snows", "The White Basin").
 
 ## Reference: how Over the Hill does its snow (read 2026-12-21)
@@ -190,3 +191,65 @@ map), `abq.mjs` views `snow`, `snowfr`, `snowair`, `snowhigh`.
 
 No cost anywhere (the grass under the snow not drawn pays for the rest). Open from these steps: the lake's grey shore
 band (step 5, with the ice).
+
+**Step 4 (2026-12-21, later, on the Windows laptop): the air and the snowfall.** Decision 2 taken as the plan has it
+(always a little, heavier spells): the user can change it.
+
+- **The air** (`Atmosphere.blendSnow`): how far in the camera is, `snowland.ts snowAirK(snowOutside)` (1 in the core,
+  ~0.45 at 200 m out, ~0.2 at 400, ~0.06 at 700, none past 900), eased over ~10 s. There the sky is heavier
+  (`uCloud` ≥ 0.6–0.9) and the haze a cold pale grey at its own brightness, with no golden glow in it. Its own FOG
+  (`uSnowFog`, one exp a pixel in the fog every surface has, and the sky — the marsh's way; the look's height haze never
+  reads the haze's length, so shortening that did nothing): a light veil in a heavy spell, a whiteout in a blizzard.
+  The world's RAIN gives way to snow faster than the snow comes (sleet across the fringe's outer half, all snow from
+  ~150 m out), and the ground is less wet. How hard it snows in the core, `snowCore` 0.3 … 1: always a little, its own
+  spells a few real minutes each on the world's hour (a co-op room sees the same, no wire change), all of it while the
+  world rains. `?snowair=0`: none of the air (no flakes, no snow on the car, no filling roads).
+- **The BLIZZARD** (the user, later: "make sure it matches Over the Hill's snow fields" — their reviews: blizzards that
+  hide the way and lay "feet of snow", snow layering itself across the land, trails harder to follow): the world's
+  stormy spells — its rain, 1–3 min, now and then — come to the snowland as a blizzard (`snowStorm`, `uSnowStorm`): the
+  flakes driven sideways at ~9 m/s and falling faster (their drift summed on the CPU, `Snowfall.drift` — velocity × the
+  clock would have swept every flake across the box as the wind changed), the fog a whiteout (~85 % gone at 150 m, the
+  sky all fog), the roads filling in three times as fast. By day: a lull's light fall (0.3), a spell's steady snow (~0.8,
+  12:30–14:30, 18–22, 04–08 …, a few real minutes each), a blizzard.
+- **The snowfall** (`Snowfall.ts`): flakes in a 30 × 18 × 30 m box round the camera, the rain's way (wrapped in the vertex
+  shader, one instanced draw). They are 2.5–5 cm balls (at 1.5–3.5 cm a fall of thousands hardly showed, white on white),
+  fall at ~1 m/s, sway, and drift with the wind. How many show is `uSnow`. They are mostly added light: at night a flake
+  lit only by the dim sky had shown as a dark dot. Nearer than ~2 m they fade out (one by the lens was a blurred coin).
+  Lit warm in the headlights. LOW 600 … ULTRA 3 000; `?snowfall=0`.
+- **The snow on the car**: one keeper for the start's patch and the snowland (`CarSnow.ts carSnowKeep`, fed in `main.ts`),
+  laid by how hard it falls where the car stands (`Atmosphere.snowFallAt`): the fringe's light fall lays a little, the
+  core's a cover; it melts once out. Not on LOW, not `?carsnow=0`. (`SnowPatch.carSnow` is kept as a getter for
+  `carsnow.mjs`.)
+- **The packed roads filling in** (`uSnowFill`, `Terrain.ts`): over ~3 min of hard snow (`snowCore` 0.55 → 0.9) fresh snow
+  drifts over the tracks, and over ~5 min of lighter snow they come back. It is LIVE after the cached paint, at most a
+  third of the way to white (0.82 hid the road whole), and only in the core's inner box (`SL_IN`, faded over its last
+  150 m: an outline walk per road pixel in the fringe cost LOW ~0.1 ms). The GPS knows the roads as before.
+  `?snowfill=0`.
+
+Checks: `scripts/harness/snowfall.mjs` (the road in, stops 900 → 0 m out: the air, the flakes, the rain, the haze, the
+car's snow; 60 s parked in the core, 60 s back out; `NIGHT=1`, `RAIN=1`, `QUICK=1`), `_snowfill.mjs` (a road at fill 0,
+0.5, 1), `_snownight.mjs` (the night with the flakes and without), `_snowcpu.mjs` (the CPU a frame).
+
+| the road in, 11:00, the world raining | 898 m out | 646 | 416 | 278 | 150 | 37 | the core |
+|---|---|---|---|---|---|---|---|
+| the air (`atmos.snow`) | 0 | 0.06 | 0.18 | 0.31 | 0.52 | 0.82 | 1 |
+| flakes shown (of 3 000) | 0 | 191 | 539 | 945 | 1 563 | 2 454 | 3 000 |
+| the world's rain let through | 1 | 0.94 | 0.82 | 0.69 | 0.48 | 0.18 | 0 |
+
+(That row is from before the rain was made to give way faster: now 1 − 1.6 × the air, all snow by ~150 m out.) In a dry
+spell's lull the core's fall is 0.3 (900 flakes). The car parked in the core: its top 62 % covered, 1.8 cm deep after
+~2 min, the glass whited; back out, 0.8 cm after a minute.
+
+**The cost** (this Windows laptop, uncapped 1080p, interleaved, 10 reps; the world raining so the fall, the fill and the
+car's snow are at their most):
+- the flakes: none measurable on ULTRA (3 000 of them: −0.006 ms by the lake, +0.010 in the fringe, `?snowfall=0`);
+- the whole air with the car's snow off (`?snowair=0` against it): LOW +0.002 ms by the lake, −0.019 in the fringe; on
+  ULTRA the runs swung ±0.5 ms between reps that afternoon — nothing resolvable; to be measured again in step 8 on a
+  steadier machine (the Mac), with the blizzard's fog (added after these runs: one exp a pixel while it shows, the
+  marsh's term);
+- the CPU: the air ~0.003 ms a frame; the snow on the car 0.05–0.07 ms a frame on average with steps up to ~1.5 ms, the
+  whole time you are in the place (CarSnow's own, accepted with it — off on LOW): step 8 on the phone profile.
+
+**The start's trial patch REMOVED** (decision 5 — the user: "remove the snow in the starting location which we added for
+testing"): `SnowPatch.ts`, `snowpatch.mjs`, `snowgroove.mjs` deleted (in git at c3fdb54 — step 7's grooves start from
+its `stamp`); `carsnow.mjs` now puts the car in the snowland's core.

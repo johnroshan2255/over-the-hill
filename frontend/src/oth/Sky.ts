@@ -84,6 +84,8 @@ export class Sky {
           if (uMist > 0.001) { float mk = mistK(); c = mix(c, skyColor(d), mk); cl = mix(cl, 1.0, mk); }
           // (GREYWATER MARSH's fog — Atmosphere.ts applyAtmos: the sky lost in it too, a little light left overhead)
           if (uMarsh > 0.001) { float mk = uMarsh * (0.86 - 0.32 * smoothstep(0.1, 0.9, d.y)); c = mix(c, uMistColor * vec3(0.8, 0.9, 1.0) * 0.92, mk); cl = mix(cl, 1.0, mk); }
+          // (the snowland's fog — the same, its cold white: the sky in a blizzard all of it)
+          if (uSnowFog.x > 0.001) { float sk = uSnowFog.x * (0.95 - 0.35 * smoothstep(0.1, 0.9, d.y)); c = mix(c, uMistColor * vec3(0.98, 1.0, 1.05) * 1.06, sk); cl = mix(cl, 1.0, sk); }
           // alpha 0 marks the SKY for the god rays (Post): everything else writes 1 — a cloud mostly (rays through gaps)
           // (a hair of dither: the post pass did it — without it the sky's long gradients band in 8 bits)
           c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0) * uGlow;
