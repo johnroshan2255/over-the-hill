@@ -31,9 +31,6 @@ await p.evaluate(() => { window.__B = true }); await sleep(Number(process.env.ST
 // (from above and beside for the car's top: the chase camera held there while the shot is taken)
 await p.evaluate((P, O, D) => { const c = window.__oth.chase; c.pitch = P; c.orbit = O; c.dist = D }, Number(process.env.CAMP || 0.75), Number(process.env.CAMO || 2.4), Number(process.env.CAMD || 7)); await sleep(300)
 await p.screenshot({ path: `${OUT}/snow2b_top.png` })
-console.log('tracks', JSON.stringify(await p.evaluate(() => { const m = window.__oth.parts?.().tracks; const g = m.geometry, a = g.getAttribute('aS').array, n = g.instanceCount, s = window.__oth.snowPatch; let inside = 0; for (let i = 0; i < n; i++) if (Math.hypot(a[i*4] - s.cx, a[i*4+2] - s.cz) < 6) inside++; return { n, inside, vis: m.visible } })))
-await sleep(200)
-await p.screenshot({ path: `${OUT}/snow2c_notracks.png` })
 if (process.env.PROBE) console.log('probe', JSON.stringify(await p.evaluate(() => {
   const o = window.__oth, s = o.snowPatch, car = o.car, q = car.root.quaternion, P = car.root.position, m = car.model
   const [hx, , hz] = m.wheelPos[2], N = 141, D = 13 / 140

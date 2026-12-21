@@ -68,12 +68,15 @@ for (const at of (process.env.AHEAD || '5,20,60,150').split(',').map(Number)) {
 }
 // THE COST (covered — 150 s of fall): the snow's drape shown / hidden in turns, the GPU's frame time (its timer query) and
 // the CPU's, the draws; `AB` rounds of 2 s each way
+// (ABGLASS=1: the snow on the glass shown / not instead — from the seat, where the glass is most of the frame)
 if (process.env.AB !== '0') {
-  await p.evaluate(() => window.__oth.chase.hold(0.6, 0.35, 5)); await sleep(800)
+  if (process.env.ABGLASS) { await p.evaluate(() => { const o = window.__oth; o.snowPatch.carSnow.glass = () => {}; o.aim(o.car.sim.heading, 0) }); await sleep(1500) }
+  else { await p.evaluate(() => window.__oth.chase.hold(0.6, 0.35, 5)); await sleep(800) }
   await p.evaluate(() => window.__oth.gpuTime()); await sleep(500)
   const sample = (on) => p.evaluate(async (on) => {
     const o = window.__oth, cs = o.snowPatch.carSnow
-    cs.hidden = !on; cs.mesh.visible = on
+    if (window.__abGlass) o.car.setGlassSnow(on ? 1 : 0, on ? 1 : 0, 0)
+    else { cs.hidden = !on; cs.mesh.visible = on }
     await new Promise((r) => setTimeout(r, 600))
     const g = [], c = [], fr = []
     const t0 = performance.now()
@@ -82,9 +85,10 @@ if (process.env.AB !== '0') {
     const dt = fr.slice(1).map((t, i) => t - fr[i])
     return { gpu: med(g), cpu: med(c), frame: med(dt), draws: o.stats().draws, n: g.length, nf: dt.length }
   }, on)
+  await p.evaluate((g) => { window.__abGlass = g }, !!process.env.ABGLASS)
   const A = [], B = []
   for (let r = 0; r < Number(process.env.AB || 6); r++) { A.push(await sample(true)); B.push(await sample(false)) }
-  await p.evaluate(() => { const cs = window.__oth.snowPatch.carSnow; cs.hidden = false; cs.mesh.visible = true })
+  await p.evaluate(() => { const o = window.__oth, cs = o.snowPatch.carSnow; cs.hidden = false; cs.mesh.visible = true; if (window.__abGlass) { delete cs.glass; o.car.setGlassSnow(1, 1, 0); o.thirdPerson() } })
   const med = (a, k) => { const b = a.map((x) => x[k]).filter(Number.isFinite).sort((x, y) => x - y); return b.length ? +b[b.length >> 1].toFixed(3) : null }
   console.log('cost A/B', JSON.stringify({ snowOn: { gpuMs: med(A, 'gpu'), frameMs: med(A, 'frame'), cpuMs: med(A, 'cpu'), draws: A[0].draws }, snowOff: { gpuMs: med(B, 'gpu'), frameMs: med(B, 'frame'), cpuMs: med(B, 'cpu'), draws: B[0].draws }, frames: A[0].nf, rounds: A.map((a, i) => [+a.frame.toFixed(2), +B[i].frame.toFixed(2)]) }))
 }
@@ -93,6 +97,25 @@ await p.evaluate(() => { const o = window.__oth; o.aim(o.car.sim.heading, 0) });
 await p.screenshot({ path: `${OUT}/carsnow_inside.png` })
 await p.evaluate(() => { const o = window.__oth; o.aim(o.car.sim.heading, 0.35) }); await sleep(800)
 await p.screenshot({ path: `${OUT}/carsnow_inside_up.png` })
+// THE WIPERS (P) over the snowed windscreen, from the seat: on for `WIPE` s (real time — the blades' own clock), the
+// update's cost while they sweep, the grid's cells under the fans and the glass's film; a shot as they sweep, then off,
+// shots from the seat and in front
+{
+  const state = () => p.evaluate(() => { const cs = window.__oth.snowPatch.carSnow; let d = 0; for (const k of cs.wipeCells) d += cs.depth[k]; return { fanCells: cs.wipeCells.length, onFansCm: +((d / Math.max(1, cs.wipeCells.length)) * 100).toFixed(2), film: +cs.film.toFixed(2), fanBack: +cs.fanBack.toFixed(2) } })
+  const before = await state()
+  await p.evaluate(() => { const o = window.__oth; o.aim(o.car.sim.heading, 0) }); await sleep(1200)
+  await p.screenshot({ path: `${OUT}/carsnow_glass_inside.png` })
+  await p.evaluate(() => { const o = window.__oth, cs = o.snowPatch.carSnow; window.__wt = 0; window.__wn = 0; const u0 = cs.update.bind(cs); cs.__u0 = u0; cs.update = (...a) => { const t = performance.now(); u0(...a); window.__wt += performance.now() - t; window.__wn++ }; o.car.wipers = true })
+  await sleep(Number(process.env.WIPE || 3.3) * 1000)
+  await p.screenshot({ path: `${OUT}/carsnow_wiping_inside.png` })
+  const during = await p.evaluate(() => ({ msPerFrame: +(window.__wt / Math.max(1, window.__wn)).toFixed(3), frames: window.__wn }))
+  await p.evaluate(() => { const o = window.__oth, cs = o.snowPatch.carSnow; o.car.wipers = false; cs.update = cs.__u0 }); await sleep(1500)
+  const after = await state()
+  console.log('wipers', JSON.stringify({ before, during, after }))
+  await p.screenshot({ path: `${OUT}/carsnow_wiped_inside.png` })
+  await p.evaluate(() => window.__oth.thirdPerson()); await sleep(800)
+  for (const [name, [P, O, D]] of Object.entries({ front: views.front, close: views.close })) { await p.evaluate((P, O, D) => window.__oth.chase.hold(O, P, D), P, O, D); await sleep(500); await p.screenshot({ path: `${OUT}/carsnow_wiped_${name}.png` }) }
+}
 await p.evaluate(() => window.__oth.thirdPerson()); await sleep(800)
 // (out of the fall: melting, driving — 60 s and 150 s)
 console.log('melt 60s', JSON.stringify(await ahead(60, false))); await shoot('m60')

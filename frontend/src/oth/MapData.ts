@@ -765,7 +765,7 @@ export class MapData {
     const water = L === null ? 0 : 0.25 * Math.min(1, (L - this.height(x, z)) / 0.08)
     const w = this.wetAt(x, z)
     // (GREYWATER MARSH — 2026-12-17, the user's picture: "mostly wet muddy place … if tire is 30 cm then 5 cm will go under":
-    //  all its ground soft wet mud, the tyres ~5 cm down in it — Vehicle.surfaceAt out.sink — and its ruts deep, TyreTracks)
+    //  all its ground soft wet mud, the tyres ~5 cm down in it — Vehicle.surfaceAt out.sink — and its ruts deep)
     return Math.max(water, w[1] > 0 ? w[1] * (0.4 + 0.15 * this.wet) : 0, 0.4 * marshK(x, z))   // (the marsh: ~5 cm down, never held fast — the user: "dont stuck the car too much")
   }
 

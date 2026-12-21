@@ -1,6 +1,7 @@
 import * as GFX from './gfx'
 import { ATMOS_GLSL, FRAG_OUT } from './Atmosphere'
 import { SHADOW_GLSL } from './TerrainShadow'
+import { WIPE_SWEEP, wipeAngle } from './Drops'
 import type { Vehicle } from './Vehicle'
 
 /**
@@ -21,6 +22,12 @@ import type { Vehicle } from './Vehicle'
  *  - FROM INSIDE (its back faces, through the windows): the light through it — bright where thin, grey where thick, never
  *    dark grains.
  *  - OUT OF THE FALL it melts (~4 min for a full cover, quicker driving), the thin places first: it breaks into patches.
+ *  - ON THE GLASS a FILM of flakes besides (Vehicle.ts GLASS_SNOW — a windscreen is too steep for the grid: from above
+ *    it is a few cells deep): scattered flakes joining into a cover in ~45 s under the fall, melting out of it.
+ *  - THE WIPERS (P) WIPE IT (2026-12-21, the user: "make sure the wiper can wipe it from the window like we do for rain"):
+ *    each blade's fan the rain's own (Drops.ts `CarRain.fans`), the cells under it found once; each frame the cells the
+ *    blade passed over are cleared, half of what lay there heaped just past that end of its stroke (the ridges real
+ *    wipers leave at the foot of the glass and its sides), the rest thrown off.
  *
  * COST: nothing till snow first falls on the car — no object, no draw, nothing in the car's shader (its old snow branch
  * gone with this). While it has snow: one draw (≤ 2 triangles a cell, ~11k for a car), the grid stepped 10 times a second
@@ -42,6 +49,9 @@ const EDGE = 0.04
 /** the step (s) */
 const STEP = 0.1
 const SINK = 0.0025
+/** THE SNOW ON THE GLASS (its film — the car's glass shader, GLASS_SNOW): seconds to a full cover under the fall, and to
+ *  melt it away out of it (standing) */
+const FILM_UP = 45, FILM_MELT = 200
 
 export class CarSnow {
   readonly mesh: GFX.Mesh
@@ -72,6 +82,17 @@ export class CarSnow {
   mean = 0
   /** (a harness's A/B — carsnow.mjs: the drape not drawn, the snow still kept) */
   hidden = false
+  /** THE WIPERS' FANS: the cells under a blade's sweep, the blade's angle over each (rad from rest), where what it
+   *  pushes past each end of its stroke is left (−1: off the car); the blade's angle at the last frame (−1: not yet) */
+  private wipeCells = new Int32Array(0)
+  private wipePhi = new Float32Array(0)
+  private wipeHi = new Int32Array(0)
+  private wipeLo = new Int32Array(0)
+  private wipeAt = -1
+  /** the glass's film (0 … 1), what has come back on the wipers' fans since they stopped, the wipers' clock last frame */
+  private film = 0
+  private fanBack = 0
+  private wipeClock = -1
 
   /** the car's model it was made for (another — the garage's switch — and it is made again) */
   readonly model: unknown
@@ -120,16 +141,19 @@ export class CarSnow {
     this.mesh.visible = false
     this.mesh.frustumCulled = true
     car.root.add(this.mesh)
+    car.prepareGlassSnow()
   }
 
   /** Each frame: `under` the fall or not; `speed` the car's (m/s). */
   update(dt: number, under: boolean, speed: number): void {
+    this.glass(dt, under, speed)
     if (this.raster) {
       // (the top a few ms a frame — the fall waits for it)
       const t0 = performance.now()
-      while (performance.now() - t0 < 3) if (this.raster.next().done) { this.raster = null; this.edges(); break }
+      while (performance.now() - t0 < 3) if (this.raster.next().done) { this.raster = null; this.edges(); this.wipeSetup(); break }
       return
     }
+    if (this.wipe()) this.dirty = true
     if (!under && this.mean <= 0) return
     this.acc = Math.min(this.acc + dt, STEP * 3)
     while (this.acc >= STEP) {
@@ -143,9 +167,22 @@ export class CarSnow {
   }
 
   dispose(): void {
+    this.car.setGlassSnow(0, 0, 0)
     this.mesh.removeFromParent()
     this.geo.dispose()
     ;(this.mesh.material as GFX.Material).dispose()
+  }
+
+  /** THE GLASS'S FILM: up under the fall, down out of it (quicker driving); on the wipers' fans nothing while they
+   *  sweep but what fell since the blade passed (the shader's, per pixel), what comes back once they stop. */
+  private glass(dt: number, under: boolean, speed: number): void {
+    const wc = this.car.wipeClock, sweeping = this.wipeClock >= 0 && wc !== this.wipeClock
+    this.wipeClock = wc
+    if (!under && this.film <= 0) return
+    const up = dt / FILM_UP, down = (dt / FILM_MELT) * (1 + Math.min(3, Math.abs(speed) / 6))
+    this.film = Math.max(0, Math.min(1, this.film + (under ? up : -down)))
+    this.fanBack = sweeping ? 0 : Math.max(0, Math.min(this.film, this.fanBack + (under ? up : -down)))
+    this.car.setGlassSnow(this.film, this.fanBack, under ? 1 / FILM_UP : 0)
   }
 
   /** THE TOP: every triangle of the shell laid on the grid from above, the highest face over each cell's middle kept. */
@@ -190,6 +227,64 @@ export class CarSnow {
   private edges(): void {
     const { hold, top } = this
     for (let k = 0; k < hold.length; k++) hold[k] = top[k] === -Infinity ? 0 : smooth(0.53, 0.82, hold[k])
+  }
+
+  /** THE WIPERS' FANS on the grid: every cell of the top a blade's rubber passes over (its pivot's plane within 10 cm, its
+   *  reach, its sweep — the rain's own test, Drops.ts `wipedBy`), and the cells just past each end of the stroke. */
+  private wipeSetup(): void {
+    const { nx, nz, x0, z0, top } = this
+    const cells: number[] = [], phis: number[] = [], his: number[] = [], los: number[] = []
+    const v = new GFX.Vector3(), cr = new GFX.Vector3(), q = new GFX.Vector3()
+    for (const f of this.car.rain.fans()) {
+      const ax = f.axis, pv = f.pivot, reach = pv.w
+      const at = (r: number, a: number, off: number): number => {
+        q.copy(f.rest).applyAxisAngle(ax, a).multiplyScalar(r).add(v.set(pv.x, pv.y, pv.z)).addScaledVector(ax, off)
+        const i = Math.round((q.x - x0) / C), j = Math.round((q.z - z0) / C)
+        return i < 1 || j < 1 || i >= nx - 1 || j >= nz - 1 || top[j * nx + i] === -Infinity ? -1 : j * nx + i
+      }
+      for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
+        const k = j * nx + i
+        if (top[k] === -Infinity) continue
+        v.set(x0 + i * C - pv.x, top[k] - pv.y, z0 + j * C - pv.z)
+        const off = v.dot(ax)
+        if (Math.abs(off) > 0.1) continue
+        v.addScaledVector(ax, -off)
+        const r = v.length()
+        if (r < reach * 0.13 || r > reach + C * 0.5) continue
+        const phi = Math.atan2(cr.crossVectors(f.rest, v).dot(ax), f.rest.dot(v))
+        if (phi < -0.03 || phi > WIPE_SWEEP + 0.03) continue
+        // (past the end by a cell and a half at its radius, at least ~7°)
+        const past = Math.max(0.12, (1.5 * C) / r)
+        cells.push(k); phis.push(phi); his.push(at(r, WIPE_SWEEP + past, off)); los.push(at(r, -past, off))
+      }
+    }
+    this.wipeCells = Int32Array.from(cells); this.wipePhi = Float32Array.from(phis)
+    this.wipeHi = Int32Array.from(his); this.wipeLo = Int32Array.from(los)
+    this.wipeAt = -1
+  }
+
+  /** THE BLADES' STROKE since the last frame: what lay where they passed cleared — half heaped past the end they're
+   *  going to, the rest off. True if anything moved. */
+  private wipe(): boolean {
+    const cells = this.wipeCells
+    if (!cells.length) return false
+    const a = wipeAngle(this.car.wipeClock), a0 = this.wipeAt
+    this.wipeAt = a
+    if (a0 < 0 || Math.abs(a - a0) < 1e-5 || this.mean <= 0) return false
+    const { depth, wipePhi, wipeHi, wipeLo } = this
+    const lo = Math.min(a, a0) - 0.03, hi = Math.max(a, a0) + 0.03, ends = a > a0 ? wipeHi : wipeLo
+    let any = false
+    for (let n = 0; n < cells.length; n++) {
+      const phi = wipePhi[n]
+      if (phi < lo || phi > hi) continue
+      const k = cells[n], d = depth[k]
+      if (d <= 0) continue
+      const to = ends[n]
+      if (to >= 0) depth[to] = Math.min(MAX, depth[to] + d * 0.5)
+      depth[k] = 0
+      any = true
+    }
+    return any
   }
 
   private rnd(): number {

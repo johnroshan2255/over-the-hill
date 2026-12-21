@@ -8,7 +8,7 @@ import type { Horizon } from './Horizon'
 import type { MapData } from './MapData'
 import type { OthPhysics } from './Physics'
 import type { TerrainShadow } from './TerrainShadow'
-import { GRAIN_OFF, VEHICLE_FRAG_SRC } from './Vehicle'
+import { CAR_MATTE, GRAIN_OFF, VEHICLE_FRAG_SRC } from './Vehicle'
 
 /**
  * THE MOUNTAIN BIKE (2026-11-05, the user: "a mountain bike like the stunt bike in GTA 5 … each and every physics for
@@ -343,7 +343,7 @@ function buildBikeView(G: MtbGeometry, O: ViewOpts) {
     constructor(private readonly map: MapData, private readonly physics: OthPhysics, atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4) {
       this.uniforms = {
         ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null },
-        uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 }, uCoat: { value: 0 }, uSnowCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.8, 0.6, 0.42) }, uCarBase: { value: 0 },
+        uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 }, uCoat: { value: 0 }, uSnowCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.8, 0.6, 0.42) }, uCarBase: { value: 0 }, uMatte: { value: CAR_MATTE },
         'uParts[0]': { value: this.partsU },
       }
       // the contact shadow: a grid laid on the ground under the bike, darkest under it, soft at the edge

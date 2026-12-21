@@ -47,7 +47,7 @@ export const underCabinLog: [string, number, number, number, number, number][] =
 export interface TruckModel {
   /** Catalogue id. */
   id: string
-  /** Body: position / normal / uv / color (material colour baked) / paintMask (1 = takes the paint colour; 2 = other bodywork: the paint grain, no tint; 0 = smooth). */
+  /** Body: position / normal / uv / color (material colour baked) / paintMask (1 = takes the paint colour; 2 = other bodywork: the paint grain, no tint; 0 = smooth; −1 = the cabin: smooth, unworn). */
   body: GFX.BufferGeometry
   glass: GFX.BufferGeometry
   /** Front-left wheel, centred on its hub (right-side wheels use it turned 180°). */
@@ -985,9 +985,10 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
     // Door insides / cabin interior: dark trim, never painted (textured: the texture darkened).
     const inner = /inner|interior/i.test(m.mat.name)
     // (1 the paint — tinted; 2 the rest of the BODYWORK — the roof, trim, bumpers, mirrors: untinted, but the paint's
-    //  grain on it too — 2026-11-05, the user: "the grains only show on the red parts"; 0 the wheels, the cabin, the
-    //  controls, the hardware: smooth)
-    const paint = inner || /^(wheel|caliper_|acc_|cab_|pedal_|gear_|wiper_|needle_|lever_|tow_|steering)/i.test(m.name) ? 0 : def.paintRegex ? (def.paintRegex.test(m.mat.name) ? 1 : 2) : 1
+    //  grain on it too — 2026-11-05, the user: "the grains only show on the red parts"; 0 the wheels, the hardware:
+    //  smooth; −1 THE CABIN — the dash, seats, liner, door cards, the wheel and the controls: smooth, and none of the
+    //  matte paint's worn metal pits either (2026-12-21, the user: "the black speckle on the cabin"))
+    const paint = inner || /^(cab_|pedal_|gear_|needle_|lever_|steering)/i.test(m.name) ? -1 : /^(wheel|caliper_|acc_|wiper_|tow_)/i.test(m.name) ? 0 : def.paintRegex ? (def.paintRegex.test(m.mat.name) ? 1 : 2) : 1
     const g = paintGeometry(m.geo, textured ? new GFX.Color(inner ? 0.3 : 1, inner ? 0.3 : 1, inner ? 0.3 : 1) : inner ? color.clone().multiplyScalar(0.35) : color, textured, paint, (vertexAo && !inner) || /^wheel_/i.test(m.name)) // (a big-triangle cabin liner would draw AO gradients as X shapes)
     if (!textured) flat.push(g)
     const control = /^(pedal_(?:gas|brake|clutch)|gear_lever|wiper_[LR]|needle_[a-z]+|lever_(?:transfer|hand))/i.exec(m.name)?.[1].toLowerCase()

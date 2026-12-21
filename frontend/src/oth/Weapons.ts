@@ -179,7 +179,7 @@ function loadParts(key: string): Promise<{ parts: { name: string; geo: GFX.Buffe
 /** The lit material every weapon is drawn with (one for all of a scene's). */
 export function weaponMaterial(atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4): GFX.ShaderMaterial {
   const uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 },
-    uCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.55, 0.45, 0.33) }, uCarBase: { value: 0 } }
+    uCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.55, 0.45, 0.33) }, uCarBase: { value: 0 }, uMatte: { value: 0 } }
   return new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms, defines: { OTH_SPEC: '', MIST_K: '0.45', NO_GRAIN: '' }, vertexShader: VERT, fragmentShader: VEHICLE_FRAG_SRC(), vertexColors: true })
 }
 export async function weaponModel(key: string, mat: GFX.ShaderMaterial): Promise<Model> {

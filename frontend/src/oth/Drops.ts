@@ -167,6 +167,15 @@ export class CarRain {
     this.mud.y = this.forded
   }
 
+  /** ITS WIPERS' FANS (CarSnow.ts — the snow on the windscreen wiped by the same blades): each blade's pivot (xyz, the
+   *  car's space) and reach (w), the way its tip lies at rest, the axis they turn about. None: no wipers. */
+  fans(): { pivot: GFX.Vector4; rest: GFX.Vector3; axis: GFX.Vector3 }[] {
+    const out: { pivot: GFX.Vector4; rest: GFX.Vector3; axis: GFX.Vector3 }[] = []
+    if (this.wipe.w > 0 && this.wipA.w > 0) out.push({ pivot: this.wipA, rest: this.restA, axis: this.wipAxis })
+    if (this.wipe.w > 0 && this.wipB.w > 0) out.push({ pivot: this.wipB, rest: this.restB, axis: this.wipAxis })
+    return out
+  }
+
   /** There is water on it (the drops' shader is the one to draw it by — Vehicle `RainShell`). */
   get wet(): boolean { return this.wetU.value > 0 }
   /** Some of its mud has been washed off (the mud's shader is). */
@@ -180,9 +189,10 @@ export class CarRain {
   }
 }
 
-/** THE DROPS' GLSL (the car's fragment shader, under DROPS). Uses the shared `uRain`. */
+/** THE DROPS' GLSL (the car's fragment shader, under DROPS — and under GLASS_SNOW for the wipers' test, `wipedBy`:
+ *  the snow on the glass, CarSnow.ts). Uses the shared `uRain`. */
 export const DROPS_GLSL = /* glsl */ `
-#ifdef DROPS
+#if defined(DROPS) || defined(GLASS_SNOW)
 uniform float uCarWet;
 uniform vec4 uDropT;
 uniform vec4 uWipA;

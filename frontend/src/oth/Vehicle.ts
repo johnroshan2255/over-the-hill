@@ -87,7 +87,7 @@ export class Vehicle {
 
   constructor(private readonly map: MapData, private readonly physics: OthPhysics, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4) {
     this.uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uMatte: { value: CAR_MATTE }, uSunHere: { value: 1 },
-      uCoat: this.coatU, uCoatColor: { value: this.coatColor }, uCarBase: this.baseU, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, ...this.rain.uniforms }
+      uCoat: this.coatU, uCoatColor: { value: this.coatColor }, uCarBase: this.baseU, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, uGlassSnow: { value: this.glassSnowV }, ...this.rain.uniforms }
     // (the rain's drops on the cars: ULTRA on a PC — Drops.ts)
     dropsFor(tier)
     // PHONES AND WEAK GPUS: the cars' phone files and smaller textures (loadModels carDetail) — a phone-class chip, or
@@ -648,6 +648,7 @@ export class Vehicle {
     const bodyMat = (d: Record<string, string>) => own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { ...defines, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, vertexColors: vc(bodyGeo) }))
     const glassMat = (d: Record<string, string>) => own(new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: u, defines: { OTH_SPEC: '', GLASS: '', MIST_K: '0.45', ...glassDef, ...doorDef, ...dmgDef, ...d }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, vertexColors: vc(glassGeo), side: GFX.DoubleSide, depthWrite: false }))
     const bodies = rainMats(bodyMat, mudOn, true), glasses = rainMats(glassMat, false, false)
+    this.glassLook = { mats: glasses, make: () => glassMat({ GLASS_SNOW: '' }) }
     if (dm) { dm.attach(bodyGeo, false); dm.attach(glassGeo, true) }
     // (no depth written: the water — drawn after the glass, transparent too — showed nowhere through a window from
     //  inside; 2026-11-05)
@@ -1373,7 +1374,7 @@ export class Vehicle {
     // THE RAIN ON IT (Drops.ts): how wet it is, its drops' clocks, its wipers' strokes; its painted mud washed — by
     // the rain, by the water it stands in (how deep at its wheels' ground) —, brought back by the mud it drives through
     this.rain.update(dt, atmos, this.sim.speed, this.wipeT, this.root.position.y, inWater ? lvl! - this.root.position.y : 0, Math.max(bog, onGround && !inWater ? track * 0.2 * u.uWet.value : 0))
-    this.shellLook?.set(this.rain.wet, this.rain.washed)
+    this.shellLook?.set(this.rain.wet, this.rain.washed, this.glassSnowV.x > 0.002)
     if (inWater) { this.coat -= (dt / 3.5) * (0.3 + speed); return }
     const dirt = onGround ? track * 0.35 * (1 - u.uWet.value) : 0
     // (dust off a dry track in a minute or so; MUD out of a bog much sooner, and darker)
@@ -1400,6 +1401,21 @@ export class Vehicle {
     if (d) { out.push({ geo: d.body, at: d.hinge }); if (d.glass) out.push({ geo: d.glass, at: d.hinge }) }
     return out
   }
+  /** The wipers' clock (s — it runs while they sweep; the blades at `wipeAngle` of it): CarSnow.ts wipes by it. */
+  get wipeClock(): number { return this.wipeT }
+  /** THE SNOW ON THE GLASS (CarSnow.ts): x its cover, y what has come back on the wipers' fans since they stopped, z how
+   *  much comes back a second while they sweep — the glass's own look (GLASS_SNOW) drawn while x > 0. */
+  private readonly glassSnowV = new GFX.Vector3()
+  private glassLook: { mats: (GFX.ShaderMaterial | null)[]; make: () => GFX.ShaderMaterial } | null = null
+  /** (CarSnow.ts, when snow first falls on the car) the glass's snow look made — hidden till there is snow on it, its
+   *  shader warmed meanwhile; the doors' copies made later take it too (it joins their list). */
+  prepareGlassSnow(): void {
+    const g = this.glassLook
+    if (!g || g.mats[3] || !this.shellLook) return
+    g.mats[3] = g.make()
+    this.shellLook.extend(3, g.mats[3], 3)
+  }
+  setGlassSnow(cover: number, back: number, rate: number): void { this.glassSnowV.set(cover, back, rate) }
   /** The car's light (the world's sun, sky, haze, the land's shadow, its own lamps) — for what lies on it (CarSnow.ts). */
   get lightUniforms(): Record<string, GFX.IUniform> { return this.uniforms }
   private beams: GFX.Mesh | null = null
@@ -1567,29 +1583,38 @@ function rainMats(make: (defines: Record<string, string>) => GFX.ShaderMaterial,
  */
 class RainShell {
   private readonly parts: (GFX.Mesh | null)[][] = []
+  private readonly where: { parent: GFX.Object3D; geo: GFX.BufferGeometry; order: number }[] = []
   private look = 0
-  /** A part of the shell (its geometry, its materials by look — `rainMats`), under `parent`. */
+  /** A part of the shell (its geometry, its materials by look — `rainMats`; [3] the snow on the glass), under `parent`. */
   add(parent: GFX.Object3D, geo: GFX.BufferGeometry, mats: (GFX.ShaderMaterial | null)[], order: number): void {
-    const meshes = mats.map((m, k) => {
-      if (!m) return null
-      const mesh = new GFX.Mesh(geo, m)
-      mesh.frustumCulled = false
-      mesh.renderOrder = order
-      mesh.visible = k === 0
-      parent.add(mesh)
-      return mesh
-    })
+    const meshes = mats.map((m, k) => (m ? this.mesh(parent, geo, m, order, k === 0) : null))
     this.parts.push(meshes)
+    this.where.push({ parent, geo, order })
     this.look = 0
   }
+  private mesh(parent: GFX.Object3D, geo: GFX.BufferGeometry, m: GFX.ShaderMaterial, order: number, on: boolean): GFX.Mesh {
+    const mesh = new GFX.Mesh(geo, m)
+    mesh.frustumCulled = false
+    mesh.renderOrder = order
+    mesh.visible = on
+    parent.add(mesh)
+    return mesh
+  }
+  /** A look made later (the snow on the glass — CarSnow.ts, the first time snow falls on the car): its own mesh on each
+   *  part of the order given (3: the glass), hidden — the layer warms its shader before it is shown. */
+  extend(k: number, m: GFX.ShaderMaterial, order: number): void {
+    this.parts.forEach((P, i) => { if (this.where[i].order === order && !P[k]) P[k] = this.mesh(this.where[i].parent, this.where[i].geo, m, order, false) })
+    this.look = -1
+  }
   /** Wet (the drops, where they are drawn); else washed (some of its mud is off); else as it always was. A part with
-   *  no such look of its own (the glass has no mud; no drops on this device) takes the nearest it has. */
-  set(wet: boolean, washed: boolean): void {
-    const look = wet ? 2 : washed ? 1 : 0
+   *  no such look of its own (the glass has no mud; no drops on this device) takes the nearest it has. SNOW on the
+   *  glass: its look [3], where a part has it (the body's look as without). */
+  set(wet: boolean, washed: boolean, snow = false): void {
+    const base = wet ? 2 : washed ? 1 : 0, look = base + (snow ? 4 : 0)
     if (look === this.look) return
     this.look = look
     for (const P of this.parts) {
-      let k = look
+      let k = snow && P[3] ? 3 : base
       while (k > 0 && !P[k]) k--
       // (wet with no drops drawn here, the mud washed: its washed look)
       for (let i = 0; i < P.length; i++) if (P[i]) P[i]!.visible = i === k
@@ -1860,6 +1885,11 @@ uniform float uCarBase;
 uniform vec3 uMud;
 #endif
 ${DROPS_GLSL}
+#ifdef GLASS_SNOW
+// (CarSnow.ts) the snow on the glass: x its cover (0 … 1), y what has come back on the wipers' fans since they stopped,
+// z how much comes back a second while they sweep
+uniform vec3 uGlassSnow;
+#endif
 #ifdef DAMAGE
 // (Damage.ts) per vertex: 1 on a cracked pane of glass (the body's is not read). uChar: a burnt-out car's soot;
 // uCrack: the cracks' pattern (scripts/oth/damage.py)
@@ -1940,6 +1970,47 @@ void main() {
     ga = max(ga + 0.08, cr * 0.95);
   }
 #endif
+#ifdef GLASS_SNOW
+  // SNOW ON THE GLASS (CarSnow.ts, 2026-12-21 — the user: "make sure the wiper can wipe it from the window like we do for
+  // rain"): a windscreen is too steep for the deposit's grid (from above it is a few cells deep), so here it is a film of
+  // flakes laid along the pane's own face (never stretched): scattered flakes at first, joining into a cover (x — more on
+  // a pane leaning back, some even on an upright one); where a wiper's blade passes (Drops.ts wipedBy, the rain's own
+  // test, per pixel) only what has fallen since (z a second while they sweep; y once they've stopped). From OUTSIDE the
+  // snow lit as the deposit is; from the SEAT the day's light through it — bright where thin, never dark grains.
+  {
+    vec3 Nout = gl_FrontFacing ? N : -N;
+    vec3 sl = abs(normalize(cross(dFdx(vLocal), dFdy(vLocal)) + 1e-7));
+    vec2 suv = sl.x > max(sl.y, sl.z) ? vLocal.zy : sl.z > sl.y ? vLocal.xy : vLocal.xz;
+    // (how much it holds: all of it on a pane leaning back, most on an upright windscreen, less on a side window — they
+    //  face the car's sides —, none on what faces down)
+    float stick = mix(0.75, 1.0, smoothstep(0.0, 0.5, Nout.y)) * smoothstep(-0.35, -0.1, Nout.y) * mix(1.0, 0.65, smoothstep(0.6, 0.9, sl.x));
+    float ago = min(wipedBy(vLocal, uWipA, uWipRestA, uWipA.w * 0.13), wipedBy(vLocal, uWipB, uWipRestB, uWipB.w * 0.13));
+    float lv = ago < 999.0 ? min(uGlassSnow.x, uWipe.y > 0.0 ? uGlassSnow.y : uGlassSnow.z * ago) : uGlassSnow.x;
+    // (irregular patches — the noise's soft layers — with flaky edges: its cells, ~7 mm; some places sooner): at a low level
+    // the highest only — scattered flakes and small clumps —, joining as it rises; the last holes where it is lowest
+    float grow = lv * stick * (0.8 + 0.4 * texture(uNoise, suv * 0.35 + 0.29).g);
+    float h = 0.5 * texture(uNoise, suv * 0.9 + 0.13).r + 0.3 * texture(uNoise, suv * 2.7 + 0.41).g + 0.2 * texture(uNoise, suv * 7.3 + 0.77).r
+            + 0.22 * (0.45 - texture(uNoise, suv * 9.0 + 0.23).a);
+    float t = 1.0 - grow * 0.8;
+    float e = 0.02 + 3.0 * length(fwidth(vLocal));
+    float cov = smoothstep(t - e, t + e, h);
+    float th = clamp((h - t) * 4.0, 0.0, 1.0);
+    if (cov > 0.002) {
+      vec3 sc;
+      if (gl_FrontFacing) {
+        // (lit as rough snow — its lumps face every way, many of them up: an upright pane's snow catches the sky too)
+        vec3 Ns = normalize(N + vec3(0.0, 0.9, 0.0));
+        sc = shade(vec3(0.4, 0.43, 0.49) * mix(0.84, 1.0, th), Ns, V, 0.6, 0.04, 1.0, sun, 0.3);
+        sc *= mix(vec3(0.82, 0.88, 1.0), vec3(1.0), clamp(dot(Ns, uSunDir) * 2.0, 0.0, 1.0));
+      } else {
+        vec3 day = uAmbSky * 1.25 + uSunColor * max(uSunDir.y, 0.0) * 0.4 * sun;
+        sc = vec3(0.86, 0.9, 0.96) * day * mix(1.0, 0.6, th);
+      }
+      c = mix(c, sc, cov);
+      ga = mix(ga, gl_FrontFacing ? 0.97 : mix(0.75, 0.95, th), cov);
+    }
+  }
+#endif
 #ifdef DROPS
   // THE RAIN'S DROPS on the pane (Drops.ts): each a small lens. From OUTSIDE the pane's own dark under it, the sky's
   // light on its upper shoulder, the sky mirrored at its rim; from the SEAT the world through it turned over — the sky
@@ -2005,7 +2076,9 @@ void main() {
   // the paint takes the panel's hue, keeps its shading; white = the model's own colours
   // (2 in the slot: a bike's unpainted BODYWORK — its plastics, its frame: the grain's dots, not the tint)
   float body = step(1.5, vPaint);
-  float m = vPaint - 2.0 * body;
+  float m = max(vPaint - 2.0 * body, 0.0);
+  // (−1: the cabin — loadModels)
+  float cab = step(vPaint, -0.5);
 #ifdef USE_PAINTMAP
 #ifdef MUD
   m *= mix(texture(uPaintMask, vUv).r, 1.0, mudGone);   // (washed: the paint again, in the car's colour)
@@ -2030,7 +2103,10 @@ void main() {
     float cl = smoothstep(0.25, 0.65, texture(uNoise, puv * 0.9 + 0.43).g);
     float s1 = 1.0 - smoothstep(0.075, 0.11, texture(uNoise, puv * 2.2 + 0.17).a);
     float s2 = 1.0 - smoothstep(0.085, 0.125, texture(uNoise, puv * 4.6 + 0.71).a);
-    float dots = max(s1 * (0.3 + 0.7 * cl), s2 * cl);
+    // (and none within arm's reach of the eye — from the seat the painted metal round you, the pillars, the sill under the
+    //  windscreen, read as black grit at that size; from outside a car is never that near — 2026-12-21)
+    float reachK = smoothstep(0.9, 1.8, length(uCamPos - vWorld));
+    float dots = max(s1 * (0.3 + 0.7 * cl), s2 * cl) * reachK;
     float pm = uMatte * m * (1.0 - isWhite);
     // (the paint muted — less saturated, a little darker — as theirs; its dots near black)
     albedo = mix(albedo, mix(vec3(dot(albedo, vec3(0.3, 0.59, 0.11))), albedo, 0.72) * 0.9, pm);
@@ -2039,7 +2115,8 @@ void main() {
     float bare = uMatte * (1.0 - m);
     float st = texture(uNoise, puv * 1.4 + 0.3).b;   // (B: the brush strokes, already long — laid at one scale, unstretched)
     albedo = mix(albedo, albedo * (0.7 + 0.5 * st), bare);
-    albedo *= 1.0 - bare * 0.55 * s2 * cl;
+    // (never in the cabin — the dash, the seats, the liner, the wheel: there they read as black grit — 2026-12-21)
+    albedo *= 1.0 - bare * 0.55 * s2 * cl * (1.0 - cab) * reachK;
     // (the sides a little darker than the tops — the soft light of a painted model)
     albedo *= mix(1.0, 0.84 + 0.16 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0), uMatte);
   }

@@ -72,7 +72,6 @@ import { Radar } from './Radar'
 import { Sky } from './Sky'
 import { startShadowWorker, TerrainShadow } from './TerrainShadow'
 import { TREE_STRIDE } from './Trees'
-import { TyreTracks } from './TyreTracks'
 import { SnowPatch } from './SnowPatch'
 import { carSolid, factoryPaint, type Foreign, RemoteCar, Vehicle } from './Vehicle'
 import { isleOf, isleWayUp } from './isle'
@@ -980,8 +979,8 @@ async function boot() {
   // CAR DAMAGE (Damage.ts — docs/DAMAGE.md; SETTINGS › PLAY, `?damage=0`): what a crash throws off, the engine's smoke,
   // the fire — the cars' own state is theirs (Vehicle.damage, the companion's car's)
   const damageFx = DAMAGE_ON ? new DamageFx(scene, map, atmos, shadow, env.farGrid, dust) : null
-  const tyreTracks = new TyreTracks(map, tier, atmos)
-  scene.add(tyreTracks.mesh)
+  // (no TYRE MARKS — 2026-12-21, the user: "when we drive we create a tire mark, remove that from the game, we can save
+  //  cost by that": TyreTracks.ts removed whole)
   // THE SNOW PATCH (2026-12-20, a trial — SnowPatch.ts): a 5 m fall of snow and its mound 8 m ahead of the new game's car
   let snowPatch: SnowPatch | null = null
   { const sp = START_SPOTS[startId]?.spawn
@@ -990,8 +989,6 @@ async function boot() {
       SnowPatch.setLow(tier.name === 'low') // (LOW: no snow on the car, no grooves, a coarser and cheaper patch)
       snowPatch = new SnowPatch(map, atmos, sp.x + ahead.x * 8, sp.z + ahead.z * 8)
       scene.add(snowPatch.group)
-      const sp2 = snowPatch
-      tyreTracks.skip = (x, z) => sp2.covers(x, z)
     } }
   // THE WINCH AND ITS TOW ROPE (Winch.ts — 2026-12-10: from the seat — E, the pointer a circle, a click on a tree, a
   // stump or another player's car; before it, 2026-11-25, carried by hand)
@@ -5592,12 +5589,10 @@ async function boot() {
     // (the meadow pressed flat under the car — its blades grew up through the floor and the dash)
     if (car.sim && car.root.visible) world.grass.car(car.root.position.x, car.root.position.z, car.sim.heading, car.half.x + 0.1, car.half.z + 0.1)
     else world.grass.car(0, 0, 0, 0, 0)
-    tyreTracks.update(car, clock.elapsedTime)
     snowPatch?.update(clock.elapsedTime, car, camera.position)
     if (riding && two.sim) {
       const sb = two.sim, wheels = [sb.front, sb.rear]
       dust.bikeTyres(dt, wheels, sb.body.linvel())
-      tyreTracks.bikeMarks(wheels, clock.elapsedTime)
     }
     car.lights(atmos, dt)
     // (flying with the landing light lit: its pool on the ground, in place of the parked car's beams)
@@ -5756,7 +5751,6 @@ async function boot() {
     companion?.cull(view, world.horizon, camera, innerWidth, innerHeight)
     dust.cull(view, world.horizon)
     damageFx?.cull(view, world.horizon)
-    tyreTracks.cull(camera.position, clock.elapsedTime)
     fsr?.begin()
     renderer.prepare(scene, camera)
     cpuMs += (performance.now() - t0 - cpuMs) * 0.1
@@ -6881,7 +6875,7 @@ async function boot() {
     /** (the harness's probes: offscreen bakes re-run, targets read back) */
     renderer,
     /** The drawn parts, each with `visible` (scripts/harness/ablate.mjs: the GPU's frame, system by system). */
-    parts: () => ({ terrain: world.terrain.mesh, grass: world.grass.group, trees: world.trees.group, bushes: world.bushes.group, rocks: world.rocks.group, water: world.water.group, falls: world.falls.group, bridges: world.bridges.group, landmarks: world.landmarks.group, props: world.props.group, ...(world.glow ? { glow: world.glow.group } : {}), ...(world.birds ? { birds: world.birds.mesh } : {}), sky: sky.mesh, car: car.root, carShadow: car.shadowMesh, dust: dust.mesh, tracks: tyreTracks.mesh }),
+    parts: () => ({ terrain: world.terrain.mesh, grass: world.grass.group, trees: world.trees.group, bushes: world.bushes.group, rocks: world.rocks.group, water: world.water.group, falls: world.falls.group, bridges: world.bridges.group, landmarks: world.landmarks.group, props: world.props.group, ...(world.glow ? { glow: world.glow.group } : {}), ...(world.birds ? { birds: world.birds.mesh } : {}), sky: sky.mesh, car: car.root, carShadow: car.shadowMesh, dust: dust.mesh }),
     journal,
     openCamp,
     /** (car damage — scripts/harness/damagetest.mjs) the effects; the wheel's repair */
@@ -6916,7 +6910,6 @@ async function boot() {
     wrecker,
     /** (the harness) the crates by the roads (Crates.ts) */
     get crates() { return crates },
-    tyreTracks,
     scene,
     camera,
     atmos,

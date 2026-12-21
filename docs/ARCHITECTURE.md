@@ -309,8 +309,8 @@ The Select-map card (`MapInfo.page`) opens `/oth.html`; it is not a room map (th
     the rider by two-bone IK (hips on the saddle or up out of it, the torso leant till the hands reach the grips, feet
     on the pedals with the heel dropping, knees forward, elbows out, a foot down at a stop; thrown off: the bail body).
   - Around it: the chase camera framed for it (5.2 m, look 1.25 m — `ChaseCam.frame`, a `ChaseTarget` either vehicle),
-    the map / GPS / crossing / pickups / camp / saved spot follow what's ridden (main.ts `ride`), thin tyre tracks and
-    small dust (`TyreTracks.bikeMarks`, `Dust.bikeTyres`), its tyres' sound and a freewheel ratchet (Audio.ts), the
+    the map / GPS / crossing / pickups / camp / saved spot follow what's ridden (main.ts `ride`), small dust
+    (`Dust.bikeTyres`), its tyres' sound and a freewheel ratchet (Audio.ts), the
     touch pads HOP / LEAN ▲ ▼ (BIKE / CAR in the action wheel). Keys: W pedal, S brake, A D steer, ↑ ↓ lean, Space hop, Shift sprint, R back on.
     (2026-11-05: the BICYCLE is out of the game — the user — only the motorbike is built; this section describes
     the shared machine.) Harness: `scripts/harness/bikeride.mjs` (a scripted ride, state logged), `bikeshot.mjs` (still views);
@@ -468,7 +468,8 @@ The Select-map card (`MapInfo.page`) opens `/oth.html`; it is not a room map (th
   - **Mud** (`mud.bin`, scenery.mjs): a MARSH ("The Bog"), mud holes in the tracks' dips, slow river banks — painted
     dark and glossy with standing bog water, reeds at its edge, Surf.Mud under the tyres, dark spray.
   - **Water**: `MapData.waterLevel()`; fording drags the car by depth; white splashes.
-  - **Tyre tracks** (TyreTracks.ts): dark tread marks on dirt / mud / sand, multiply-blended, fade over 2 min.
+  - **Tyre tracks**: REMOVED 2026-12-21 at the user's word (TyreTracks.ts — dark tread marks on dirt / mud / sand, one
+    instanced draw — deleted whole, for its cost); the snow patch's grooves are the only marks a wheel leaves.
   - **Landmarks** (scenery.mjs → `meta.landmarks`, Landmarks.ts): fire lookouts (red roofs, seen from afar), viewpoints,
     log cabins, a lakeside shack + dock, a sawmill, a mine adit, a meteorite crater — on levelled earth pads, built from
     the bridges' kit (`Builder` / `woodMaterial`, windows glow at night), box colliders (the dock is ground);
@@ -641,8 +642,8 @@ The Select-map card (`MapInfo.page`) opens `/oth.html`; it is not a room map (th
   the TYRE TRACKS (long faded). Now: `Vehicle.cull` (one sphere of 15 m — the beams — against the view + the hills
   for the body, glass, wheels, lamps, beams, shadow), a mesh per landmark / bridge and per 500 m cell of falls (three
   culls each by the view, `cullHidden` by the hills — `Builder.geometry(from, to)`, `Horizon.hiddenBox`), the lake +
-  ponds ONE draw and the river + streams one, `Dust.cull` (its live puffs' box; uploads only when drawn),
-  `TyreTracks.cull` (marks left and within 70 m). Water was never one sheet under the map: it is drawn after the
+  ponds ONE draw and the river + streams one, `Dust.cull` (its live puffs' box; uploads only when drawn)
+  (the tyre tracks' cull gone with them, 2026-12-21). Water was never one sheet under the map: it is drawn after the
   terrain, the parts under the banks dropped by the depth test before shading. Not waste: draw order (grass → objects
   → terrain → sky), hill culling of terrain / trees / rocks / bushes, the game's JS (~0.1–0.2 ms a frame — the rest of
   the CPU time is waiting on the GPU), ~1.1 ms a frame of Chrome's own even with nothing drawn. Measured (M4, uncapped

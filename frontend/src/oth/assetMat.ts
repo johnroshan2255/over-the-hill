@@ -51,7 +51,7 @@ export async function assetMaterial(atmos: Atmosphere, shadow: TerrainShadow, fa
     glslVersion: GFX.GLSL3,
     uniforms: {
       ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: tex }, uNormalMap: { value: texN }, uPaintMask: { value: null },
-      uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 }, uCoat: { value: 0 }, uSnowCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.8, 0.6, 0.42) }, uCarBase: { value: 0 },
+      uPaint: { value: new GFX.Color(1, 1, 1) }, uSunHere: { value: 1 }, uCoat: { value: 0 }, uSnowCoat: { value: 0 }, uCoatColor: { value: new GFX.Color(0.8, 0.6, 0.42) }, uCarBase: { value: 0 }, uMatte: { value: 0 },
     },
     defines: { OTH_SPEC: '', MIST_K: '0.45', NO_GRAIN: '', USE_MAP_OTH: '', USE_NORMALMAP_OTH: '' },
     vertexShader: VERT, fragmentShader: VEHICLE_FRAG_SRC(),
