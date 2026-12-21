@@ -40,6 +40,13 @@ others … check all the issues and fix all … production ready for crazygames 
   its helper the tutorial's card), `garagetest` (drives in slowly — over 25 km/h the garage says slow down),
   `coopevent` (the clock m:ss, a longer call waited out, the race card's "To the tower's foot", diagnostics in §6 / §7).
 
+### On the box and in the zip
+
+- 3429e4a pushed to `main`: the server by the pipeline (on the box 23:32 UTC), then the client (`index-DP3nzgeo.js`, the one
+  before as `web.old`); `prodcheck.mjs` against the box clean. `release/crazygames/beyond-the-ridge-game.zip` made again
+  from this build (309 files, 82.2 MB; the valley's `tech*.bin` kept), `cgzip.mjs` against the box: ALL PASS; the
+  combined zip (162.8 MB, not in git) made again. The video, covers and screenshots unchanged.
+
 ### Open
 
 - `solorace`: the harness's autopilot crawled at 12–16 km/h up a hilly road and was 22 m short at the bell (the race asks
