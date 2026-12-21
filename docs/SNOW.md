@@ -41,6 +41,23 @@ ahead (`AHEAD=5,20,60,150` s of fall), takes shots from above, the side, close a
 It prints the step's cost and the triangles, and `UNCAP=1 AB=8` runs the frame A/B. Use `Q=car=e30` for a car with a
 raked windscreen.
 
+## Low-end devices (the LOW tier, 2026-12-21)
+
+The user: "in low end device don't snow on cars, or just a low cost thing … no real bends of snow while driving … make low
+end faster too". `SnowPatch.setLow`, from the quality tier, before the patch is made:
+
+- No snow settles on the car: `CarSnow` is never made, so no draw and no step.
+- No grooves pressed while driving: the mound only builds up and is never pressed. The car drives on the ground under it.
+- The mound's grid is 18 cm, not 9 cm: 5k vertices instead of 20k. Its build-up is stepped once a second, not four
+  times.
+- 300 flakes, not 700.
+- Its light comes from the grid's own normals, made on the CPU: no depth texture read 16 times a pixel, and no texture
+  upload.
+
+Measured (`LOWCHECK=1 Q=tier=low carsnow.mjs`): a rebuild of the mound takes 0.042 ms once a second, normals included.
+The normal tier's takes 0.05 ms four times a second, and again every frame the wheels press, with its texture sent
+each time.
+
 **Left.** A slight step where a pane meets a pillar, from the 4 cm grid. The shell's top is not laid again after a crash
 dents it, or while a door stands open. The speckle on the cabin's pillar, headliner and dash, and on the hands, is the
 cabin's own grain: it shows with no snow too.

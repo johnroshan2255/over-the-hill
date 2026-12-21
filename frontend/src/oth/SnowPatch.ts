@@ -23,7 +23,14 @@ import { urlParams } from '../devtools'
  */
 // (2026-12-21 — the user: "it creates triangles, it must be smooth": the grid 12 → 9 cm, the groove's wall over ~3 of
 //  its cells, the light from a wider stencil)
-const SIZE = 13, N = 141, D = SIZE / (N - 1)
+const SIZE = 13
+let N = 141, D = SIZE / (N - 1)
+/** LOW-END DEVICES (the LOW tier — 2026-12-21, the user: "in low end device don't snow on cars, or just a low cost thing …
+ *  no real bends of snow while driving … make low end faster too"): no snow settling on the car (CarSnow not made), no
+ *  grooves pressed while driving (the mound as it builds up, never pressed), its grid 18 cm (a quarter of the vertices),
+ *  its build-up stepped once a second (not four times), 300 flakes (not 700), its light from the grid's own normals
+ *  (no depth texture read 16 times a pixel) — `SnowPatch.setLow` before it is made. */
+let LOW = false
 /** the fall's column: its radius and how high the flakes start over the ground */
 const R = 5, TOP = 9
 /** the deposit's build-up: from this much of it at the start to all of it over GROW s */
@@ -59,6 +66,9 @@ export class SnowPatch {
   private readonly c = new GFX.Vector3()
   private readonly ox: number
   private readonly oz: number
+
+  /** The LOW tier's patch (see LOW): call before making one. */
+  static setLow(low: boolean): void { LOW = low; N = low ? 71 : 141; D = SIZE / (N - 1) }
 
   /** cx, cz: the patch's middle (world) */
   constructor(map: MapData, atmos: Atmosphere, readonly cx: number, readonly cz: number) {
@@ -114,6 +124,7 @@ export class SnowPatch {
     const gy = map.drawnHeight(cx, cz)
     g.boundingSphere = new GFX.Sphere(new GFX.Vector3(cx, gy, cz), SIZE * 0.75)
     const mound = new GFX.Mesh(g, new GFX.ShaderMaterial({
+      defines: LOW ? { LOW_SNOW: '' } : {},
       uniforms: { ...atmos.uniforms, uSnowD: { value: this.dtex }, uSnowG: { value: new GFX.Vector4(this.ox, this.oz, D, N) } },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
@@ -140,10 +151,14 @@ export class SnowPatch {
           // THE LIGHT PER PIXEL (2026-12-21 — the user: "it creates triangles, it must be smooth"): the ground's slope
           // (its normal, smooth) and the snow's from its depth, read across two cells — not the grid's corners
           vec3 Ng = normalize(vN);
+          #ifdef LOW_SNOW
+          vec3 N = Ng; // (LOW: the grid's own normals — the snow's surface's, made on the CPU as it changes)
+          #else
           vec2 gc = (vWorld.xz - uSnowG.xy) / uSnowG.z;
           float dx = (depAt(gc + vec2(1.0, 0.0)) - depAt(gc - vec2(1.0, 0.0))) / (2.0 * uSnowG.z);
           float dz = (depAt(gc + vec2(0.0, 1.0)) - depAt(gc - vec2(0.0, 1.0))) / (2.0 * uSnowG.z);
           vec3 N = normalize(vec3(Ng.x / Ng.y - dx, 1.0, Ng.z / Ng.y - dz));
+          #endif
           vec3 V = normalize(uCamPos - vWorld);
           // snow: near white, a little blue in its hollows (the sky), a faint sparkle where the sun catches a crystal
           float g = hash(floor(vWorld.xz * 60.0));
@@ -160,7 +175,7 @@ export class SnowPatch {
     }))
     mound.renderOrder = 11 // (after the ground, as the strips)
     // THE FALL
-    const n = 700
+    const n = LOW ? 300 : 700
     const fg = new GFX.InstancedBufferGeometry()
     fg.setAttribute('position', new GFX.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3))
     fg.setIndex([0, 1, 2, 0, 2, 3])
@@ -239,15 +254,15 @@ export class SnowPatch {
     this.group.visible = !far
     this.uTime.value = t
     const dt = this.lastGrowT < 0 ? 0 : t - this.lastGrowT
-    if (dt >= 0.25 || this.lastGrowT < 0) {
+    if (dt >= (LOW ? 1 : 0.25) || this.lastGrowT < 0) {
       this.grow = Math.min(1, GROW0 + ((1 - GROW0) * (t - this.t0)) / GROW)
       // (fresh snow into the grooves)
       for (let k = 0; k < this.cap.length; k++) if (this.cap[k] < 1e3) this.cap[k] += REFILL * dt
       this.lastGrowT = t
       this.dirty = true
     }
-    if (car?.sim && car.model && !car.parked) this.press(car)
-    if (car) this.settle(car, this.lastT < 0 ? 0 : Math.min(0.1, t - this.lastT))
+    if (!LOW && car?.sim && car.model && !car.parked) this.press(car)
+    if (car && !LOW) this.settle(car, this.lastT < 0 ? 0 : Math.min(0.1, t - this.lastT))
     this.lastT = t
     if (this.dirty && !far) this.rebuild()
   }
@@ -366,7 +381,19 @@ export class SnowPatch {
       pos[k * 3 + 2] = this.oz + j * D
     }
     this.geo.getAttribute('position').needsUpdate = true
-    this.dtex.needsUpdate = true
+    if (!LOW) { this.dtex.needsUpdate = true; return }
+    // (LOW: the normals of the snow's surface itself, by its heights' central differences — no depth texture)
+    const nrm = this.nrm, inv2D = 1 / (2 * D)
+    for (let j = 0; j < N; j++) {
+      const jm = (j > 0 ? j - 1 : 0) * N, jp = (j < N - 1 ? j + 1 : j) * N, row = j * N
+      for (let i = 0; i < N; i++) {
+        const k = row + i, im = i > 0 ? i - 1 : 0, ip = i < N - 1 ? i + 1 : i
+        const gx = (pos[(row + ip) * 3 + 1] - pos[(row + im) * 3 + 1]) * inv2D, gz = (pos[(jp + i) * 3 + 1] - pos[(jm + i) * 3 + 1]) * inv2D
+        const l = 1 / Math.sqrt(gx * gx + 1 + gz * gz)
+        nrm[k * 3] = -gx * l; nrm[k * 3 + 1] = l; nrm[k * 3 + 2] = -gz * l
+      }
+    }
+    this.geo.getAttribute('normal').needsUpdate = true
   }
 }
 

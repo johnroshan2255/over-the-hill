@@ -987,6 +987,7 @@ async function boot() {
   { const sp = START_SPOTS[startId]?.spawn
     if (sp && q.get('snowpatch') !== '0') {
       const ahead = new GFX.Vector3(0, 0, -1).applyAxisAngle(new GFX.Vector3(0, 1, 0), sp.heading)
+      SnowPatch.setLow(tier.name === 'low') // (LOW: no snow on the car, no grooves, a coarser and cheaper patch)
       snowPatch = new SnowPatch(map, atmos, sp.x + ahead.x * 8, sp.z + ahead.z * 8)
       scene.add(snowPatch.group)
       const sp2 = snowPatch

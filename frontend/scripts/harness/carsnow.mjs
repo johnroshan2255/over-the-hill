@@ -27,6 +27,21 @@ await drive(Number(process.env.THR || 0.3), Number(process.env.FWD || 2600))
 await p.evaluate(() => { window.__B = true }); await sleep(2500)
 const st = () => p.evaluate(() => { const o = window.__oth, s = o.snowPatch, c = o.car.root.position, cs = s?.carSnow; return { d: s ? +Math.hypot(c.x - s.cx, c.z - s.cz).toFixed(1) : null, kmh: Math.round(o.car.sim.speed * 3.6), carSnow: cs ? { ready: !cs.raster, cover: +cs.cover.toFixed(2), meanCm: +(cs.mean * 100).toFixed(1), vis: cs.mesh.visible } : null } })
 console.log('stopped', JSON.stringify(await st()))
+// LOWCHECK=1 (with Q=tier=low, or none for the normal tier's numbers): the patch's grid, the car's snow (none on LOW), the
+// cells the wheels pressed (none on LOW), the mound's rebuild timed; shots; then done
+if (process.env.LOWCHECK) {
+  await sleep(4000)
+  const r = await p.evaluate(() => {
+    const s = window.__oth.snowPatch
+    let pressed = 0; for (const c of s.cap) if (c < 1e3) pressed++
+    const t0 = performance.now(); for (let i = 0; i < 200; i++) s.rebuild(); const ms = (performance.now() - t0) / 200
+    return { gridN: Math.round(Math.sqrt(s.cap.length)), flakes: s.flakes.geometry.instanceCount, carSnow: !!s.carSnow, pressedCells: pressed, rebuildMs: +ms.toFixed(3), tier: window.__oth.tier?.name ?? window.__oth.quality?.name }
+  })
+  console.log('lowcheck', JSON.stringify(r))
+  for (const [name, [P, O, D]] of Object.entries({ top: [0.75, 2.4, 7], low: [0.2, 0.8, 6] })) { await p.evaluate((P, O, D) => window.__oth.chase.hold(O, P, D), P, O, D); await sleep(600); await p.screenshot({ path: `${OUT}/lowcheck_${name}.png` }) }
+  console.log(errs.length ? 'ERRORS ' + errs.slice(0, 3).join(' | ') : 'no page errors')
+  await b.close(); process.exit(0)
+}
 // (the top rasterized over frames: waited for)
 await p.waitForFunction(() => { const cs = window.__oth.snowPatch?.carSnow; return cs && !cs.raster }, { timeout: 60000, polling: 200 })
 console.log('grid', JSON.stringify(await p.evaluate(() => { const cs = window.__oth.snowPatch.carSnow; let n = 0; for (const t of cs.top) if (t > -1e9) n++; return { nx: cs.nx, nz: cs.nz, cellsOnCar: n } })))
