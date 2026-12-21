@@ -121,6 +121,7 @@ out vec3 vWorld;
 out vec3 vN;
 out vec3 vCol;
 out float vGlow;
+out float vSnow; // (the wood material's snowland share — none on a flower)
 uniform vec3 uLodPos;
 uniform float uTime;
 uniform sampler2D uNoise;
@@ -129,6 +130,7 @@ uniform float uRadius;
 uniform vec4 uCarBox;
 uniform vec2 uCarHalf;
 void main() {
+  vSnow = 0.0;
   vGlow = glow;
   vCol = color;
   mat4 M = modelMatrix;

@@ -1,6 +1,6 @@
 # THE REST OF THE WORK — in order (2026-12-10, night; committed with the CrazyGames upload)
 
-START HERE — the newest is §0000000000000000000000000000 below (2026-12-16: the day's work — BUGS_1215 §3 DRIVE ANOTHER PLAYER'S CAR, the heights' mist, GTA's race checkpoints, all on the box; then THE EVENTS PLAYED AS PEOPLE PLAY THEM — `eventplay.mjs`, the logic fixed — and the monitor's hitches, committed, the client NOT deployed). Before it §000000000000000000000000000 (2026-12-15, afternoon, committed 88d2124, on the box: the REPAIR / PETROL buttons and their choices, Hank's cap and shirt, the hired pilot solo and co-op behind `?pilot=1` — a wire change, the server first). Before it §00000000000000000000000000 (2026-12-15: THE DAMPERS FIRMER — every car's, for the bob along the roads at 55–90 km/h: `spec.ts CLASS_DEFAULTS`, `bounceroads.mjs`; committed c84c97a, on the box). Before it §0000000000000000000000000 (2026-12-15: CO-OP — EVERYONE SET DOWN ON FREE GROUND, anywhere on the map: `freeSpot.ts`, `spotmap.mjs`, `coophost.mjs`; committed 98d1601, on the box). Before it §000000000000000000000000 (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
+START HERE — the newest is §00000000000000000000000000000 below (2026-12-21: THE SNOWLAND AT LONG MERE, steps 1–3 of docs/PLAN_snowland.md — snow on the ground, grass, trees, rocks, ruins and the map, no frame cost; the tyre marks gone from every road's paint; what's left, steps 4–9, and the user's open decisions; committed, the client NOT deployed). Before it §0000000000000000000000000000 (2026-12-16: the day's work — BUGS_1215 §3 DRIVE ANOTHER PLAYER'S CAR, the heights' mist, GTA's race checkpoints, all on the box; then THE EVENTS PLAYED AS PEOPLE PLAY THEM — `eventplay.mjs`, the logic fixed — and the monitor's hitches, committed, the client NOT deployed). Before it §000000000000000000000000000 (2026-12-15, afternoon, committed 88d2124, on the box: the REPAIR / PETROL buttons and their choices, Hank's cap and shirt, the hired pilot solo and co-op behind `?pilot=1` — a wire change, the server first). Before it §00000000000000000000000000 (2026-12-15: THE DAMPERS FIRMER — every car's, for the bob along the roads at 55–90 km/h: `spec.ts CLASS_DEFAULTS`, `bounceroads.mjs`; committed c84c97a, on the box). Before it §0000000000000000000000000 (2026-12-15: CO-OP — EVERYONE SET DOWN ON FREE GROUND, anywhere on the map: `freeSpot.ts`, `spotmap.mjs`, `coophost.mjs`; committed 98d1601, on the box). Before it §000000000000000000000000 (2026-12-15, night: THE FIRST GAME'S TUTORIAL, Genshin's way — a new solo game starts under FORK LOOKOUT; Hank teaches driving, a crate, the wheel, CALL HANK, the winch, the climb and TELEPORT; co-op: only the host surveys). Before it §00000000000000000000000 (2026-12-14, evening: the client ON THE BOX, the offer card clear of GET OUT on phones to 480 px tall, `prodcheck` on a production build, `coopwet` diagnosed — the tow car hung up, not the line). Before it §0000000000000000000000 (2026-12-14 → 15: IN A SESSION THE MAP IS THE HOST'S — seeing it never makes it yours; WHAT THE MONITOR SHOWED — a car's bake cut at its steps, Quality AUTO by the phone's GPU). Before it §000000000000000000000 (2026-12-14, late: A SEAT AT EVERY CAMP AND LOOKOUT, TWO TO A BENCH; ONE PROGRESS, SOLO AND CO-OP). Before it §00000000000000000000 (2026-12-14, night: THE CARS AT 55–90 km/h — each its own, the dial × 1.6). Before it §0000000000000000000 (2026-12-14, evening: THE ROTATE SCREEN — a phone held upright sees it first, mandatory). Before it §000000000000000000 (2026-12-14, afternoon: THE CARS QUICKER, HELD DOWN A HILL — 32–42 km/h stock, 56 the cap, the limiter's hold on a slope). Before it §00000000000000000 (2026-12-14, midday: THE BENCHES AND THE SPEEDS CHECKED — every seat sat on and left; what was wrong and fixed). Before it §0000000000000000 (2026-12-14, early: THE LAST FREEZES, SIT AND REST ON A BENCH, 4 GB RAM again). Before it §000000000000000 (2026-12-14: EVERY PLAYER A WRECKER, the others' wheels steered the right way). Before it §00000000000000 (2026-12-14: THE CARS SLOWED, Over the Hill's way). Before it §0000000000000 (2026-12-14: co-op fixes from playing with a friend). Earlier: §00000000 (2026-12-13: the wetlands' REAL WATER in dug basins, trees on their islands, 4 GB Chromebooks — the RAM, no leak, the CPU's frame; every solo and co-op harness run; not committed). Before it §0000000 (2026-12-12 → 13: CALL HANK and no garage in the menus, THE WETLANDS — built, checked, not committed). Before it §000000 (2026-12-12: docs/PLAN_fuel_chute.md BUILT — the co-op door clips, nobody
 vanishing, the events at random, rain on dirt only, PETROL, the PARACHUTE; solo and co-op; every harness run). Before it
 §00000 (2026-12-11, night, on the Windows laptop: §0000's LEFT list worked through —
 the co-op suite, a push bug at 144 Hz fixed, the production build). Before it §0000 (2026-12-11, evening: cars ram and
@@ -8,6 +8,66 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 `release/crazygames/` (the game's zip, three covers, two preview videos, `SUBMISSION.md` — the combined zip is NOT in
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
+
+## 00000000000000000000000000000 · THE SNOWLAND AT LONG MERE, STEPS 1–3; NO TYRE MARKS ON THE ROADS (2026-12-21, on the Mac — committed, pushed; the client NOT deployed)
+
+Between 2026-12-17 and today, in their own docs (not repeated here): the lake country's plan (docs/PLAN_lakeland.md, not
+started), the ways (docs/WAYS.md), the roads re-routed (docs/REROUTE.md), the grey bank (docs/LOOK.md), real headlights
+(docs/LAMPS.md), SNOW ON THE CAR as a deposit, the grooves and the wipers (docs/SNOW.md — 4491284, 824498f, 2ed170d, those
+on the box).
+
+### Done today
+
+- **The snowland — docs/PLAN_snowland.md, its §9 steps 1–3** (the user: "lowland with some hills … almost twice the
+  claymud area", "when I almost reach the snow place some snow fall … snow on the ground and on trees and rocks"):
+  - `src/oth/snowland.ts` — Long Mere's basin in the outland west of the valley, a 16-point outline (~6.1 km²) and a
+    ~420 m fringe; `snowCover(x, z)` 0…1 and `snowOutside` on the CPU, the same in GLSL (`SNOWLAND_GLSL`), an inner box
+    (`SNOW_INNER`) where the cover is 1 without walking the outline (it cost LOW +0.036 ms before); `snowObj` an object's
+    share by vertex, `SNOWCAP_GLSL`'s `snowCap` per pixel; `?snowland=0` the A/B.
+  - The ground (`Terrain.ts snowLand`: patches across the fringe in hollows and shade, white in the core, shed off steep
+    faces, the roads PACKED grey so they still read), the grass (none under the snow — `Grass.ts`), the map (`Chart.ts`).
+  - The trees (`Trees.ts`: snow along a frond's middle, top face only, tips and undersides green; aspens / larches dusted,
+    their gold kept; the impostors by their own picture's noise — `vCell` + `vRot`, never world space: that streaked),
+    rocks and crags (`Rocks.ts`), bushes (`Bushes.ts`), the places' and ruins' shared material (`Bridges.ts
+    woodMaterial`, never the lamps / eerie surfaces; `Flowers.ts` sets its `vSnow` 0).
+  - The snow's albedo ~0.5: the scene's exposure burns 0.66 to white.
+  - Checks: `scripts/harness/snowland.mjs` (the road in found from meta.json, the car stopped 900 → 0 m out and 300 m in,
+    the cover printed — 0 at 420 m, 0.27 at 280, 0.71 at 150, 0.98 at 40 —, shots from the air, the lake, the map;
+    `TAG= HOUR= Q=`), `_snowclose.mjs` (close shots: spruce, birch, rock, Ruins of Ember, Temple of the Owl), `abq.mjs`
+    views `snow`, `snowfr`, `snowair`, `snowhigh`. **The cost: none** on ULTRA or LOW (the table in the plan's «Built so
+    far»). tsc clean, `npm test` all pass.
+- **The Over the Hill reference** (the user: "search online for over the hill snow places") — in the plan's «Reference»:
+  frozen lakes with ICE-FISHING SHACKS, trails filling in as snow builds up, the autumn gold kept.
+- **NO TYRE MARKS ON ANY ROAD** (the user: "tire mark is still in game … even in normal roads I don't need the tire
+  marks"): the dynamic marks went with `TyreTracks.ts` (2ed170d); what was still seen was PAINTED into every road —
+  `paint.ts`: the two wheel ruts in `track`, the wheel bands in the LOOK block, the grass growing back between the wheels
+  in `roadGrassBack` (two bare stripes) — all removed, `trackDamp` (unused) deleted. The grass now comes back in patches
+  anywhere across a road. NOT on the box yet: the live game shows the old paint till the client is deployed.
+
+### Left, in order (docs/PLAN_snowland.md §9)
+
+4. **The air and the snowfall**: `Snowfall.ts` as `Rain.ts`, its density from `snowOutside` at the camera (flakes from
+   ~700 m, steady by ~200 m), eased ~10 s; the snowland's air blended as `Atmosphere.blendMarsh` (colder, hazier); the car's
+   snow (`CarSnow.ts`) fed by this snowfall there; the packed roads FILLING IN while it snows hard (the GPS still knows
+   them). No wire change — co-op sees it by where each player is.
+5. **Long Mere frozen** + a few ice-fishing shacks (our own models; `zfight.mjs` / `insideout.mjs`); fix the lake's GREY
+   SHORE BAND (`Terrain.ts`, ~line 945: `g.snow *= 1.0 - shore`). **Ask decision 1 first.**
+6. **Driving on snow**: grip, powder, sound — `test:drivetrain`, a drive.
+7. **`SnowNear.ts`** — the real snow bending only near (the user: "only near like 100 m"): raised within ~30 m on ULTRA,
+   lit marks to 100 m; MEDIUM 15 / 60 m; LOW none; co-op's cars pressing it (`coopsnow.mjs`).
+8. **The costs** on every tier and the phone profile, `drivetour.mjs` through the place, memory over a drive in and out.
+9. Docs (the plan's «Built», `SNOW.md`, CLAUDE.md), then the commit when the user says; deploy the client when the user
+   says (no server change in any of it so far).
+
+**The user's decisions still open** (the plan's §10, each asked before the step that needs it): the frozen lake only a
+look or drivable ice; how often it snows inside; packed or all-white roads; the gold kept (Over the Hill keeps it);
+the start's trial patch (`SnowPatch.ts`) removed or kept; the place's name (`SNOWLAND_NAME` = "Long Mere Snows" for now).
+
+**What bites**: the snow touches FOUR places — the terrain's paint (`groundPaint` in `Terrain.ts`, baked by
+`GroundCache.ts`; LOW paints live), the grass bake's `g.snow`, the map (`Chart.ts farTint`), and each object's shader — a
+change to the cover must reach all four. `snowOutside` ignores `?snowland=0` (it's geometry: the harness finds the road
+with it); only `snowCover` reads the flag. Sums / products of sines read as checkers — clumps use `uNoise`. Don't edit
+`src/` during a harness run (Vite reloads the page). The 502s in a local run are the co-op server not running.
 
 ## 0000000000000000000000000000 · THE DAY'S WORK; THE EVENTS PLAYED AS PEOPLE PLAY THEM; THE MONITOR'S HITCHES (2026-12-16, on the Mac)
 

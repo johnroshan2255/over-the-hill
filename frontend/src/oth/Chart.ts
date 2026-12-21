@@ -140,6 +140,13 @@ function farTint(map: MapData, x: number, z: number, h: number, slope: number): 
   let line = 900
   if (sn0) { const d = Math.hypot(x - sn0.x, z - sn0.z), t = Math.max(0, Math.min(1, (d - 0.45 * sn0.r) / (0.55 * sn0.r))); line = sn0.line + (900 - sn0.line) * t * t * (3 - 2 * t) }
   const sn = Math.max(0, Math.min(1, (h - line - 40) / 150)) * (1 - 0.6 * rk); r += (0.95 - r) * sn; gg += (0.96 - gg) * sn; b += (0.98 - b) * sn
+  // (THE SNOWLAND — snowland.ts: white where its cover lies, in patches across its fringe as the ground paints it)
+  const sc = snowCover(x, z)
+  if (sc > 0) {
+    const n = vnoise(x / 41 + 0.31, z / 41 + 0.77) * 0.6 + vnoise(x / 13 + 0.5, z / 13 + 0.2) * 0.4, t = 1.08 - sc * 1.15
+    const w = Math.max(Math.min(1, Math.max(0, (n - t + 0.08) / 0.16)), Math.min(1, Math.max(0, (sc - 0.82) / 0.15))) * (1 - 0.5 * rk)
+    r += (0.93 - r) * w; gg += (0.95 - gg) * w; b += (0.98 - b) * w
+  }
   if (map.lakeAt(x, z) !== null) { r = 0.47; gg = 0.67; b = 0.79 }
   ;[r, gg, b] = marshTint(x, z, r, gg, b)
   return wetTint(map, x, z, r, gg, b)
@@ -440,3 +447,4 @@ export function drawPlace(g: CanvasRenderingContext2D, l: Landmark, found: boole
 }
 
 import { SEA_BOX, marshK } from './lakeland'
+import { snowCover } from './snowland'

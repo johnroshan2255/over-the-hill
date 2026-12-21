@@ -1,4 +1,5 @@
 import * as GFX from './gfx'
+import { SNOWLAND_GLSL } from './snowland'
 import { SEA_BOX, SEA_LEVEL } from './lakeland'
 import { lodEye } from './LodEye'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
@@ -530,6 +531,19 @@ void main() {
  * 110–230 m higher; on a steep face only in streaks, none where it's too steep to hold any. Needs the paint's noises (big.r, mid.g, fine.g, mid.b).
  */
 export const ROAD_GLSL = /* glsl */ `
+${SNOWLAND_GLSL}
+// THE SNOWLAND's ground (snowland.ts, docs/PLAN_snowland.md): how white the ground is, 0 … 1 — whole in the core; across the
+// fringe the cover breaks into PATCHES (the paint's noises: what's left lies in the hollows and the forest's shade
+// first), shed off the steepest faces as the early snow is. Needs the paint's noises (mid.g, fine.g, mid.b).
+float snowLand(vec2 xz, float steep, float nMid, float nFine, float nMid2, float shade) {
+  float c = snowCover(xz);
+  if (c <= 0.0) return 0.0;
+  float n = nFine * 0.45 + nMid2 * 0.35 + nMid * 0.2 + shade * 0.18;
+  float t = 1.08 - c * 1.15;
+  float s = max(smoothstep(t - 0.06, t + 0.06, n), smoothstep(0.82, 0.97, c));
+  float hold = 1.0 - smoothstep(0.5, 0.85, steep + (nMid2 - 0.5) * 0.3);
+  return s * max(hold, 0.25 * c);
+}
 #define PATH_HW ${PATH_HW.toFixed(2)}
 #define PATH_REACH ${PATH_REACH.toFixed(1)}
 #define ROAD_STEP_M ${ROAD_STEP.toFixed(1)}
@@ -899,6 +913,17 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
   // (a road of the outland is not one earth from end to end: grey GRAVEL as it climbs — whole by ~560 m — and darker,
   //  damp, under the forest's patches; the valley runs keep the tracks' tan)
   if (outRoad > 0.5 && g.trail > 0.01) col = mix(col, col * mix(vec3(1.0), vec3(0.7, 0.73, 0.78), smoothstep(360.0, 560.0, h + (p.mid.r - 0.5) * 60.0)) * (1.0 - 0.2 * g.forest), g.trail);
+  // THE SNOWLAND (snowland.ts — Long Mere): where its cover lies a blue-grey white, its tone drifting a little (the
+  // game's exposure lifts it: 0.5 already reads white in the sun, more burns out flat); the roads PACKED — grey, the
+  // ground's own ruts and stones showing through it, whiter at their ploughed edges
+  { float sl = snowLand(xz, steep, p.mid.g, p.fine.g, p.mid.b, g.forest);
+    if (sl > 0.0) {
+      vec3 sc = vec3(0.5, 0.535, 0.6) * (0.94 + 0.08 * p.mid.g + 0.05 * p.fine.g);
+      vec3 packed = col * 0.55 + vec3(0.14, 0.15, 0.17);
+      float pk = smoothstep(0.15, 0.75, g.trail) * (0.75 + 0.25 * p.fine.g);
+      col = mix(col, mix(sc, packed, pk), sl);
+      g.snow = max(g.snow, sl * (1.0 - 0.7 * pk));
+    } }
   // THE EARLY SNOW (uSnowAt — the outland's high massif): the first fall of the year (the outland's paint from the box's rim on)
   if (rim > 0.0) {
     float sn = earlySnow(xz, h, steep, p.big.r, p.mid.g, p.fine.g, p.mid.b) * (1.0 - 0.8 * g.trail);
@@ -1032,7 +1057,7 @@ Surf surfaceAt(vec2 xz, float h, vec3 Ns, float nfY, float foot, bool farG, bool
     rough = mix(rough, 0.7, sk);
   }
   // (round 5's standing pools and wet gloss in the wheel lines are GONE — 2026-11-13, the user: "remove water on the
-  //  road". The damp stretches stay as darker earth, paint.ts trackDamp; the mires' mud keeps its own pools.)
+  //  road". The damp stretches went too — 2026-12-21, no wheel lines; the mires' mud keeps its own pools.)
   s.col = col;
   s.rock = g.rock;
   s.rough = rough;

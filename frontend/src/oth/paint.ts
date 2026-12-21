@@ -188,8 +188,9 @@ float trackMask(vec2 xz, float trail, float hw) { return 1.0 - smoothstep(hw - 0
 // is good, but not in all places: places with more forest add patches, places near water make it normal; no sudden change,
 // a gradual one"): 0 the road bare … 1 grass. Where the forest mask (A) is, the patches come — fewer and smaller at its
 // thin edge, more and bigger deep in it; by the water (the wet mask, B) none; the amount from both, so it eases in and out
-// along a road over tens of metres. The patches a few metres across (the paint's 13 m and 3.7 m noise), more off the
-// wheels' lines than on them. The terrain's paint and the grass read the same: where it says grass, blades grow.
+// along a road over tens of metres. The patches a few metres across (the paint's 13 m and 3.7 m noise) — anywhere across
+// the road (2026-12-21: more off the wheels' lines than on them left two bare stripes — "tyre marks", the user: none).
+// The terrain's paint and the grass read the same: where it says grass, blades grow.
 // (?roadgrass=0: none — the A/B)
 float roadGrassBack(vec4 m, Paint p, float trail) {
 #ifdef NO_ROADGRASS
@@ -197,22 +198,14 @@ float roadGrassBack(vec4 m, Paint p, float trail) {
 #else
   float wild = smoothstep(0.12, 0.55, m.a + (p.big.r - 0.5) * 0.15) * (1.0 - smoothstep(0.2, 0.55, m.b));
   if (wild < 0.01) return 0.0;
-  float wheels = 1.0 - smoothstep(0.35, 1.1, abs(trail - 1.0));
   // (the soft blotches R and G — B is the brush strokes, stretched 1 : 6: patches in bands across the road)
   // (+ the fine grain: a patch's edge tufty, not the soft noise's straight bilinear runs — 2026-12-20, the user's picture)
-  float n = p.fine.g * 0.6 + p.grain.r * 0.4 + 0.12 * (1.0 - wheels) + (p.micro.g - 0.5) * 0.1;
+  float n = p.fine.g * 0.6 + p.grain.r * 0.4 + 0.06 + (p.micro.g - 0.5) * 0.1;
   float t = mix(1.15, 0.52, wild);   // (deep in the forest about half of it grass: the road still read)
   return smoothstep(t, t + 0.07, n);
 #endif
 }
 
-// THE LOOK'S DAMP (round 5): where a track's wheel lines hold the wet — stretches a few metres long inside the broad
-// wheel bands (±1 m of the middle, soft), by the paint's noise. The paint darkens the earth by it; the terrain makes it
-// glossy and lets its deepest hold a pool (Terrain.ts surfaceAt).
-float trackDamp(float trail, Paint p) {
-  float wheels = 1.0 - smoothstep(0.35, 1.1, abs(abs(trail) - 1.0));
-  return wheels * smoothstep(0.5, 0.64, p.fine.r * 0.55 + p.mid.g * 0.5);
-}
 
 // THE GROUND'S COLOUR at xz — the terrain draws it, and every grass blade takes the colour of the ground it grows from.
 // m = mask (rock, dryness, wet — 1 water/gravel, forest), h = height (m), steep = 1 − N.y of the smooth normal,
@@ -376,7 +369,8 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   col = mix(col, BED, g.bed);
   // the DIRT TRACKS — ONE look on every track, anywhere (the user: "the same texture for all paths", after their
   // golden-valley reference): smooth packed SANDY earth, light tan, soft broad tonal drifts and a faint fine grain, two
-  // worn wheel ruts a touch darker, sparse small pebbles, darker toward the grassy edge. (Over a trekking hill's rock
+  // sparse small pebbles, darker toward the grassy edge — NO WHEEL RUTS or bands (2026-12-21, the user: "even in normal
+  // roads I don't need the tire marks"). (Over a trekking hill's rock
   // ledges too: the track is earth there as well.)
   // (the ragged edge reaches ≤ 1.13 m out past hw: farther off, no fetch — exact, 2 reads saved on most pixels)
   g.trail = trail < hw + 1.2 ? trackMask(xz, trail, hw) * (1.0 - g.bed) : 0.0;
@@ -393,28 +387,23 @@ Ground groundPaint(vec2 xz, vec4 m, float h, float steep, Paint p, float foot, f
   //  grey oval with a dark green rim (the road gone from m.r 0.3, the rock's grey only from ~0.42) — the road kept over it)
   g.trail *= 1.0 - smoothstep(0.3, 0.48, (gRockWide < 0.0 ? m.r : min(m.r, gRockWide)) + (p.big.g - 0.5) * 0.22);
 #endif
-  float rut = (1.0 - smoothstep(0.15, 0.45, abs(trail - 0.85))) * near; // (a car's wheels ±0.85 m off the middle)
   float speck = mix(1.0, 0.94 + 0.12 * p.micro.g, near);
   // (the track's pale dots — the pebbles, the stones, the gravel below — about an eighth of what they were: 2026-11-13,
   //  the user: "reduce the white dots … now lets say its 100, reduce it to 10-15". Each dotsAt's fill is the share of
   //  its cells that hold a dot, measured on the noise: 0.22 → −0.04 here 72 % → 9 %; the stones' 0.3 → −0.03 87 % →
   //  10 %, 0.1 → −0.07 40 % → 5 %; the gravel's speckle 8.4 % → 1.2 % of the ground)
   float tpeb = near > 0.01 && g.trail > 0.01 ? dotsAt(xz + 0.7, 1.3, -0.04, 0.06, max(0.02, foot * 0.5)) * near : 0.0;
-  vec3 track = TRAIL * (0.93 + 0.1 * p.fine.g + 0.06 * p.mid.r) * speck * (1.0 - 0.08 * rut) * (1.0 + 0.12 * tpeb);
+  vec3 track = TRAIL * (0.93 + 0.1 * p.fine.g + 0.06 * p.mid.r) * speck * (1.0 + 0.12 * tpeb);
   // the earth darkens a touch toward its edge, where the grass overhangs it
   track *= 0.9 + 0.1 * smoothstep(hw, hw * 0.5, trail);
 #ifdef OTH_LOOK
   // THE LOOK'S EARTH (2026-11-13, the user's painted frames: "change the road colour to match"): a DARKER, browner
-  // earth — the wheel ruts worn deep and darker still (damp), the wheels' bands darker (broad: see below)
+  // earth (its wheel ruts and bands gone — 2026-12-21)
   // along it, broad patches of darker earth a few metres across, the pebbles paler on it
   {
     // (2026-12-17 — the user: no dark smudges: the broad darker patches and the damp stretches gone, the wheel bands
     //  fainter — one even earth)
     vec3 e = TRAIL_LOOK * (0.94 + 0.08 * p.fine.g + 0.04 * p.mid.r) * speck;
-    // (the WHEEL BANDS broad and soft: a box track knows its centre line only through a texture whose interpolation
-    //  wobbles ~1 m — any band narrower than that broke into blocks at the texel pitch, a ladder of dashes down the track)
-    float wheels = (1.0 - smoothstep(0.35, 1.1, abs(trail - 1.0))) * near;
-    e *= 1.0 - 0.05 * wheels;
     e *= 1.0 + 0.35 * tpeb;
     e *= 0.93 + 0.07 * smoothstep(hw, hw * 0.45, trail);
     // (round 5 — the user's Lanterns frame: a back-country track is STONY and WET — stones bedded in the earth, drifts

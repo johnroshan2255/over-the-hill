@@ -5,6 +5,7 @@ import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 import type { Horizon } from './Horizon'
 import { ATMOS_GLSL, FRAG_OUT, LOOK, LOOK_REACH, type Atmosphere } from './Atmosphere'
+import { SNOWCAP_GLSL, SNOWLAND_GLSL } from './snowland'
 import { type MapData, ROCK_BARE } from './MapData'
 import type { Tier } from './quality'
 import { gameParams } from '../settings'
@@ -852,6 +853,8 @@ out float vSun;
 out float vSpecies;
 out float vH;
 out vec2 vKeep;
+out float vSnow;
+${SNOWLAND_GLSL}
 
 void main() {
   float H = aT0.w * lodGrow(aT1.w, vKeep);
@@ -910,6 +913,8 @@ void main() {
   vAo = color.r;
   vH = h01;
   vSpecies = species;
+  // THE SNOWLAND (snowland.ts): this tree's share of the snow — a broadleaf only dusted (its gold kept), a snag little
+  vSnow = snowObj(aT0.xz, fract(aT1.z * 3.37)) * (species > 2.5 ? 0.6 : species > 1.5 ? 0.4 : 1.0);
   // the species' colour, a little different per tree
   vAlb = treeAlbedo(species, fol, fract(aT1.z * 7.31) - 0.5);
 ${GRASS_TREES ? '  if (fol > 0.5) vAlb *= grassTree(species, aT1.z);\n' : ''}  // the light where it stands: terrain + tree shadow at the root for the lower crown, open sky toward the top
@@ -937,8 +942,10 @@ in float vSun;
 in float vSpecies;
 in float vH;
 in vec2 vKeep;
+in float vSnow;
 uniform vec4 uSeeD;
 uniform vec4 uSeeK;
+${SNOWCAP_GLSL}
 
 // THE SEE-THROUGH (Trees.seeThrough): 1 kept … 0 cut — p inside the cone from the camera to what it follows, in front of
 // it (fading out over its last metre or so: the leaves beside the car stay)
@@ -995,6 +1002,13 @@ void main() {
   if (card) albedo = leafLight(leafTone(albedo, fract(vLeaf.z) / 0.9, vSpecies), lt, N);
   if (vLeaf.z < -0.5) albedo = frondTone(albedo, ft, vLeaf.x, fract(-vLeaf.z) / 0.9, vSpecies);
   if (vFol < 0.5 && vSpecies > 2.5 && vSpecies < 5.5) albedo = barkLight(albedo, vH, N);
+  // THE SNOWLAND (snowland.ts): snow LAID ON the branches — a frond's top face along its middle (its tips and edges green,
+  // its underside never), in clumps; a broadleaf crown's top dusted; a trunk none
+  if (vSnow > 0.0 && gl_FrontFacing) {
+    float along = vLeaf.z < -0.5 ? (1.0 - smoothstep(0.4, 0.8, vLeaf.x)) * (1.0 - smoothstep(0.2, 0.62, abs(vLeaf.y))) : card ? 0.8 : 0.0;
+    float sa = vSnow * along * smoothstep(0.45, 0.85, N.y + snowClump(vWorld * 1.7) * 0.4 - (1.0 - vSnow) * 0.3);
+    albedo = mix(albedo, SNOW_CAP * 0.92, sa);
+  }
 #ifdef TREE_SHADE
   alpha = 1.0;
 #endif
@@ -1110,8 +1124,11 @@ out float vRot;
 out float vSpecies;
 out vec3 vTint;
 out vec2 vKeep;
+out float vSnow;
+${SNOWLAND_GLSL}
 void main() {
   float H = aT0.w * lodGrow(aT1.w, vKeep);
+  vSnow = snowObj(aT0.xz, fract(aT1.z * 3.37)) * (aT1.y > 2.5 ? 0.6 : 1.0); // (the near tree's — the snowland's snow)
   vec3 center = aT0.xyz + vec3(0.0, IMP_CY * H, 0.0);
   vec3 toCam = normalize(uCamPos - center);
   float c = cos(aT1.x), s = sin(aT1.x);
@@ -1171,6 +1188,8 @@ in float vRot;
 in float vSpecies;
 in vec3 vTint;
 in vec2 vKeep;
+in float vSnow;
+${SNOWCAP_GLSL}
 void main() {
   // (the mip level from the cell's own derivatives — the frame may differ from one pixel to the next below)
   vec2 fr = 1.0 / vec2(IMP_NA, IMP_ROWS);
@@ -1226,6 +1245,12 @@ void main() {
   //  red × 9 lit the baked trunk's brown a bright red; the near tree tints its needles alone. A texel is needles where its
   //  green tops its red — the trunk keeps the tree's own shade (the tint's brightness jitter, its R × 9 not))
   vec3 albedo = alb * alb * mix(vec3(vTint.g), vTint, smoothstep(-0.004, 0.012, alb.g - alb.r));
+  // (the snowland's snow as the near tree carries it: on its tiers' tops, the tips green — fewer texels for it here)
+  // (its baked normals face up almost everywhere on a spruce: only the flattest, in clumps, and a needle texel — its
+  //  green over its red — never wholly, so the far tree keeps the near one's dark green between its white tiers)
+  if (vSnow > 0.0) albedo = mix(albedo, SNOW_CAP * 0.92, vSnow * 0.62 * smoothstep(0.78, 0.97, N.y + (texture(uNoise, vCell * vec2(0.55, 1.4) + vRot * 0.37).r - 0.5) * 0.5));
+  // (… its clumps read in the tree's own picture, offset per tree: by the world a billboard's texels lie along one line
+  //  across the noise — streaks)
   vec3 col = shade(albedo, N, V, 0.85, 0.03, mix(0.55, 1.0, nn.a), vSun, 0.3);
   col += headlight(albedo, N, vWorld);
   float back = pow(max(dot(-V, uSunDir), 0.0), 3.0);

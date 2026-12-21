@@ -1202,7 +1202,8 @@ void main() {
   if (abs(root.x) < uBoxHalf && abs(root.y) < uBoxHalf) { float w = 0.0; for (int k = 0; k < 4; k++) { vec2 o = k < 2 ? vec2(k == 0 ? 10.0 : -10.0, 0.0) : vec2(0.0, k == 2 ? 10.0 : -10.0); w += textureLod(uMask, ((root + o - uMaskGrid.z) / uMaskGrid.y + 0.5) / uMaskGrid.x, 0.0).r; } gRockWide = w * 0.25; }
   Ground g = groundPaint(root, m, h, 1.0 - N.y, pn, 0.0, 99.0, uTrailHW, 0.0); // (no painted shrub dots under the grass: the bushes are real there)
   // (the early snow, Terrain.ts earlySnow: where it lies solid, no blade; in the dusting the tips stand through it)
-  // (… and none in a lake or on its wet shore)
+  // (… and none in a lake or on its wet shore; none where the snowland's snow lies — snowland.ts — the tips through its patches)
+  g.snow = max(g.snow, smoothstep(0.45, 0.85, snowLand(root, 1.0 - N.y, pn.mid.g, pn.fine.g, pn.mid.b, g.forest)));
   { float eb2 = uBoxHalf - uInGrid.y; if (abs(root.x) > eb2 || abs(root.y) > eb2) { float sline; g.snow = max(max(g.snow, smoothstep(0.5, 0.9, snowFall(root, h, pn.big.r, pn.mid.g, pn.fine.g, pn.mid.b, sline))), smoothstep(-0.32, -0.2, lakeDepth(root, h))); } }
   float tx = trail < uTrailHW + 3.5 ? trackEdge(root, trail) : trail; // (beyond its reach the edge changes nothing: exact)
   float onTrack = 1.0 - smoothstep(uTrailHW - 0.35, uTrailHW + 0.15, tx); // (trackMask, its ragged distance kept)

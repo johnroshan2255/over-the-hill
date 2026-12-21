@@ -23,6 +23,10 @@ const V = { spawn: ['valley', true], oroad: ['valley', false, -4203.7, -4388.3, 
   sunhill: ['valley', false, -647, -227, 12, 'sun', -0.12], sunwood: ['valley', false, 260, 640, 2.2, 'sun', -0.05],
   sungap: ['valley', false, -700, -300, 2.5, 'sun', 0.0], sungap2: ['valley', false, -500, -250, 2.5, 'sun', 0.0],
   // (GREYWATER MARSH — 2026-12-17: from a car's height and from 40 m over it)
+  // (THE SNOWLAND — snowland.ts, 2026-12-21: by Long Mere from a car's height, in the fringe's patches, 40 m over the core,
+  //  and 400 m up over the basin — '?snowland=0' the A/B)
+  snow: ['valley', false, -3190, 420, 3, 2.2, -0.06], snowfr: ['valley', false, -3000, 1860, 3, 3.0, -0.06],
+  snowair: ['valley', false, -3300, 250, 40, 0.8, -0.4], snowhigh: ['valley', false, -2300, -700, 400, 2.4, -0.35],
   marsh: ['valley', false, 3900, 2600, 3, 0.8, -0.08], marshair: ['valley', false, 3700, 2400, 40, 0.8, -0.4],
   // (THE WAYS — ways.ts, 2026-12-17: a pass from a car's height and from 60 m over it — '?ways=0' the A/B)
   ghat: ['valley', false, 2850, -1890, 3, 0.8, -0.08], ghatair: ['valley', false, 2700, -2100, 60, 0.8, -0.4],

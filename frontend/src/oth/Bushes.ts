@@ -4,6 +4,7 @@ import { lodEye } from './LodEye'
 import { parklandOf } from './Trees'
 import type { Horizon } from './Horizon'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
+import { SNOWCAP_GLSL, SNOWLAND_GLSL } from './snowland'
 import { type MapData, ROCK_BARE } from './MapData'
 import type { Tier } from './quality'
 import { gameParams } from '../settings'
@@ -230,8 +231,11 @@ out float vAo;
 out float vSun;
 out vec3 vMul;
 out vec3 vAdd;
+out float vSnow;
+${SNOWLAND_GLSL}
 void main() {
   float c = cos(aB1.x), s = sin(aB1.x), S = aB0.w;
+  vSnow = snowObj(aB0.xz, fract(aB1.z * 5.17)); // (THE SNOWLAND — snowland.ts: this bush's share of the snow)
   vec3 p = position;
   // (a touch wider than tall, each bush its own proportions)
   p.xz *= 1.0 + 0.25 * fract(aB1.z * 3.7);
@@ -273,6 +277,8 @@ in float vAo;
 in float vSun;
 in vec3 vMul;
 in vec3 vAdd;
+in float vSnow;
+${SNOWCAP_GLSL}
 void main() {
   // tiny separate leaves, the gaps cut out
   vec4 lt = leafCard(vLeaf.xy, vLeaf.z);
@@ -284,6 +290,7 @@ void main() {
   if (lt.a < 0.5) discard;
 #endif
   vec3 albedo = vAlb * mix(0.35, 1.1, vAo) * (0.55 + 0.6 * lt.r) * (0.62 + 0.38 * lt.g) * (0.85 + 0.3 * fract(vLeaf.z));
+  albedo = snowCap(albedo, vSnow, normalize(vN), vWorld);
   gl_FragColor = vec4(albedo * vMul + vAdd, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

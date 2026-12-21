@@ -5,6 +5,7 @@ import { lodEye } from './LodEye'
 const { ConvexGeometry, mergeVertices, toCreasedNormals } = GFX
 import type { Horizon } from './Horizon'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere, LOOK, LOOK_REACH } from './Atmosphere'
+import { SNOWCAP_GLSL, SNOWLAND_GLSL } from './snowland'
 import type { MapData } from './MapData'
 import type { Tier } from './quality'
 import { gameParams } from '../settings'
@@ -1311,12 +1312,16 @@ function smoothBoulder(seed: number, kind = 0): GFX.BufferGeometry {
 
 const VERT = /* glsl */ `
 ${ATMOS_GLSL}
+${SNOWLAND_GLSL}
 out vec3 vWorld;
 out vec3 vN;
 out float vUp;
+out float vSnow;
 void main() {
   vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
   vWorld = w.xyz;
+  // (THE SNOWLAND — snowland.ts: this rock's share of the snow, from where it stands; its seed from its place)
+  { vec3 o = (modelMatrix * instanceMatrix)[3].xyz; vSnow = snowObj(o.xz, fract(sin(dot(o.xz, vec2(12.9898, 78.233))) * 43758.5453)); }
 #ifdef OTH_FACET
   // (the boulders are stretched unevenly — length, height, depth: the normal by the inverse scale, else a face leans)
   mat3 im = mat3(modelMatrix * instanceMatrix);
@@ -1338,6 +1343,8 @@ ${SHADOW_GLSL}
 in vec3 vWorld;
 in vec3 vN;
 in float vUp;
+in float vSnow;
+${SNOWCAP_GLSL}
 #ifdef OTH_CRAG
 uniform vec4 uCragSnow; // the early snow: x, z, radius, the line's height
 #endif
@@ -1379,7 +1386,12 @@ void main() {
     albedo = mix(albedo, turf, cap * 0.92);
     albedo = mix(albedo, vec3(0.06, 0.1, 0.045), (1.0 - cap) * smoothstep(0.25, 0.6, upK) * smoothstep(0.45, 0.7, cf.r) * 0.45);
     paintK *= 1.0 - cap;
+    // (the snowland's snow on the crag's tops: by the face's own normal, as the turf)
+    if (vSnow > 0.0) albedo = snowCap(albedo, vSnow, vec3(0.0, upK, 0.0), vWorld);
   }
+#else
+  // THE SNOWLAND (snowland.ts): white on what faces up
+  albedo = snowCap(albedo, vSnow, N, vWorld);
 #endif
   // HIGH / ULTRA on PCs: the crumpled 3D relief over every face (the light only: the colour above is the face's own)
   float cav = 1.0;

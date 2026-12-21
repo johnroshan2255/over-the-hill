@@ -1,6 +1,7 @@
 import { urlParams } from '../devtools'
 import * as GFX from './gfx'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
+import { SNOWCAP_GLSL, SNOWLAND_GLSL } from './snowland'
 import { PAINT_GLSL } from './paint'
 import { ROCK_RELIEF_GLSL } from './rockRelief'
 import type { Horizon } from './Horizon'
@@ -636,12 +637,14 @@ export function cullHidden(parts: CullPart[], horizon: Horizon | null): void {
 }
 
 const VERT = /* glsl */ `
+${SNOWLAND_GLSL}
 in vec3 color;
 in float glow;
 out vec3 vWorld;
 out vec3 vN;
 out vec3 vCol;
 out float vGlow;
+out float vSnow;
 #ifdef OTH_MAP
 in vec2 uv;
 out vec2 vUv;
@@ -659,6 +662,7 @@ void main() {
   vWorld = w.xyz;
   vN = normalize(mat3(M) * normal);
   vCol = color;
+  vSnow = snowObj(w.xz, 0.3); // (THE SNOWLAND — snowland.ts: the snow on a place's tops, its props', the ruins')
   gl_Position = projectionMatrix * viewMatrix * w;
 }
 `
@@ -750,6 +754,8 @@ ${ROCK_PAINT}
 in vec3 vWorld;
 in vec3 vN;
 in vec3 vCol;
+in float vSnow;
+${SNOWCAP_GLSL}
 in float vGlow;
 #ifdef OTH_MAP
 uniform sampler2D uMap;
@@ -846,6 +852,8 @@ void main() {
     //  beside the sunlit grass — the sky's fill on the laid stone as on the terrain's rock: 0.8, was 0.35)
     rough = 0.9; wrap = 0.3; fillK = 0.8 * (1.0 - leafy);
   }
+  // THE SNOWLAND (snowland.ts): white on what faces up — never on a lamp or the eerie glow
+  if (surf < 4.5 || surf > 8.5) albedo = snowCap(albedo, vSnow, N, vWorld);
   float sun = sunVisibility(vWorld.xz);
   vec3 c = shade(albedo, N, V, rough, 0.03, ao, sun, wrap);
   c += rockFill(albedo, N) * fillK; // (the rock's sky fill: as the terrain's rock reads)
