@@ -87,7 +87,7 @@ export class Vehicle {
 
   constructor(private readonly map: MapData, private readonly physics: OthPhysics, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4) {
     this.uniforms = { ...atmos.uniforms, ...shadow.uniforms, uFarGrid: { value: farGrid }, uMap: { value: null }, uPaintMask: { value: null }, uPaint: { value: new GFX.Color(1, 1, 1) }, uMatte: { value: CAR_MATTE }, uSunHere: { value: 1 },
-      uCoat: this.coatU, uSnowCoat: this.snowU, uCoatColor: { value: this.coatColor }, uCarBase: this.baseU, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, ...this.rain.uniforms }
+      uCoat: this.coatU, uCoatColor: { value: this.coatColor }, uCarBase: this.baseU, uChar: this.charU, uCrack: crackU, uDoorHide: { value: new GFX.Vector4() }, ...this.rain.uniforms }
     // (the rain's drops on the cars: ULTRA on a PC — Drops.ts)
     dropsFor(tier)
     // PHONES AND WEAK GPUS: the cars' phone files and smaller textures (loadModels carDetail) — a phone-class chip, or
@@ -677,7 +677,8 @@ export class Vehicle {
       shellLook.add(pv, dbGeo, bodies, 0)
       if (dgGeo) shellLook.add(pv, dgGeo, glasses, 3)
       this.root.add(pv)
-    }
+      this.driverShell = { body: dbGeo, glass: dgGeo, hinge: driver.hinge }
+    } else this.driverShell = null
     this.cockpit?.removeFromParent()
     for (const pt of this.parts) pt.g.removeFromParent()
     this.parts = []
@@ -1356,10 +1357,6 @@ export class Vehicle {
   private readonly coatColor = new GFX.Color(0.8, 0.6, 0.42)
   private readonly baseU = { value: 0 }
   private readonly coatTo = new GFX.Color()
-  /** SNOW SETTLED ON IT (SnowPatch.ts — 2026-12-21): 0 … 1, specks on what faces up joining into a cover */
-  readonly snowU = { value: 0 }
-  get snow(): number { return this.snowU.value }
-  set snow(v: number) { this.snowU.value = Math.min(1, Math.max(0, v)) }
   get coat(): number { return this.coatU.value }
   set coat(v: number) { this.coatU.value = Math.min(1, Math.max(0, v)) }
   weather(atmos: Atmosphere, dt: number): void {
@@ -1392,6 +1389,19 @@ export class Vehicle {
   private lamps: CarLamps | null = null
   /** This car's own shell (its body, its glass — what Damage crumples): the lamps' lit faces follow it. */
   private shell: { body: GFX.BufferGeometry; glass: GFX.BufferGeometry } | null = null
+  /** the driver's door's skin and pane (on its own pivot at its hinge) */
+  private driverShell: { body: GFX.BufferGeometry; glass: GFX.BufferGeometry | null; hinge: [number, number, number] } | null = null
+  /** What snow can lie on (CarSnow.ts): the shell's pieces in the car's own space — the body with its cabin and doors,
+   *  the glass, the driver's door (closed) — each with where it sits. */
+  snowSurfaces(): { geo: GFX.BufferGeometry; at: [number, number, number] }[] {
+    const out: { geo: GFX.BufferGeometry; at: [number, number, number] }[] = []
+    if (this.shell) { out.push({ geo: this.shell.body, at: [0, 0, 0] }); if (this.shell.glass.attributes.position) out.push({ geo: this.shell.glass, at: [0, 0, 0] }) }
+    const d = this.driverShell
+    if (d) { out.push({ geo: d.body, at: d.hinge }); if (d.glass) out.push({ geo: d.glass, at: d.hinge }) }
+    return out
+  }
+  /** The car's light (the world's sun, sky, haze, the land's shadow, its own lamps) — for what lies on it (CarSnow.ts). */
+  get lightUniforms(): Record<string, GFX.IUniform> { return this.uniforms }
   private beams: GFX.Mesh | null = null
   private readonly beamMat = beamMaterial()
   private brakeK = 0
@@ -1843,7 +1853,6 @@ uniform sampler2D uNormalMap;
 uniform vec3 uPaint;
 uniform float uMatte;
 uniform float uCoat;
-uniform float uSnowCoat;
 uniform vec3 uCoatColor;
 uniform float uCarBase;
 #ifdef MUD
@@ -1883,29 +1892,6 @@ float vehGrain1(vec2 uv, float wi, float o, float t1, float t2) {
 }
 float vehGrainH(vec3 p, vec3 w, float t1, float t2) { return vehGrain1(p.yz, w.x, 0.0, t1, t2) + vehGrain1(p.xz, w.y, 0.41, t1, t2) + vehGrain1(p.xy, w.z, 0.83, t1, t2); }
 #endif
-// SNOW SETTLED ON THE CAR (SnowPatch.ts — 2026-12-21; the user: "on the car it looks painted white … it must be a
-// deposit of snow"): on what faces up, in small specks joining into a cover — each speck A LITTLE MOUND (its thickness,
-// up to ~1.5 cm, rounded at its edge: the light bends over it — a bump by the surface's own derivatives), a soft shadow
-// on the paint round it. Returns its cover (0 … 1); N bent, ring the shadow's share round it.
-float vehSnow(vec3 local, vec3 wpos, float amount, float upK, inout vec3 N, out float ring) {
-  ring = 0.0;
-  vec2 sq = local.xz + local.y * 0.37;
-  float big = texture(uNoise, sq * 0.6).g;
-  float speck = 0.62 * texture(uNoise, sq * 14.0).r + 0.38 * texture(uNoise, sq * 5.0 + 0.31).b;
-  float have = amount * upK * (0.8 + 0.4 * big);
-  if (have < 0.002) return 0.0;
-  float thr = 0.78 - have * 0.95;
-  float k = smoothstep(thr, thr + 0.04, speck) * smoothstep(0.0, 0.06, have);
-  // (its thickness: rising over a wider band than its edge — a round shoulder — and thicker as more has fallen)
-  float h = smoothstep(thr, thr + 0.22, speck) * (0.004 + 0.012 * have) * smoothstep(0.0, 0.06, have);
-  float far = smoothstep(0.25, 0.7, length(fwidth(sq)) * 14.0);
-  vec3 sx = dFdx(wpos), sy = dFdy(wpos), r1 = cross(sy, N), r2 = cross(N, sx);
-  float det = dot(sx, r1);
-  vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
-  N = normalize(mix(abs(det) * N - grad * 1.6, abs(det) * N, far) + vec3(0.0, abs(det) * 0.35 * k, 0.0));
-  ring = (smoothstep(thr - 0.09, thr, speck) - k) * (1.0 - far);
-  return mix(k, clamp(have * 1.4, 0.0, 1.0), far);
-}
 void main() {
 #ifdef OTH_NEARCUT
   if (vCamD < uNearCut) discard;
@@ -1989,19 +1975,6 @@ void main() {
     ga = min(1.0, ga + 0.1 * dr.w);
   }
 #endif
-  // SNOW ON THE WINDOWS (SnowPatch.ts — 2026-12-21): the same mounds as on the bodywork, on its outer face, thinner on
-  // a steep pane (a windscreen leaning back gathers it, the side glass little); opaque where it lies, from the seat
-  // the light through it
-  if (uSnowCoat > 0.002) {
-    vec3 No = gl_FrontFacing ? N : -N, Ns = No;
-    float ring;
-    float ks = vehSnow(vLocal, vWorld, uSnowCoat * 0.85, smoothstep(-0.05, 0.6, No.y), Ns, ring);
-    if (ks > 0.001) {
-      vec3 sc = shade(vec3(0.5, 0.53, 0.58), Ns, V, 0.75, 0.04, 1.0, sun, 0.3) * (gl_FrontFacing ? 1.0 : 0.55);
-      c = mix(c * (1.0 - 0.3 * ring), sc, ks);
-      ga = max(ga, ks);
-    }
-  }
   gl_FragColor = vec4(applyAtmos(c, vWorld), ga);
 #else
   vec3 albedo = vCol;
@@ -2137,25 +2110,6 @@ void main() {
     rough = mix(rough, 0.95, k);
     coatK = k;
   }
-#if !defined(WHEEL) && !defined(GLASS)
-  // SNOW SETTLED ON IT (SnowPatch.ts — 2026-12-21, the user: "under the snowfall the car gets small small deposits …
-  // it goes slowly, as in real life"): on the bodywork that faces up (the world's up: roof, bonnet, boot, the wings'
-  // tops), first in small specks, joining into a cover as it builds; a little on what leans up
-  if (uSnowCoat > 0.002) {
-    // (specks a few cm across — two fine scales of the noise; a broad one lets some places gather first; past where a
-    //  speck is under a pixel, their share as an even tone: no shimmer far off)
-    float body = step(0.5, vPaint), ring;
-    vec3 Ns = N;
-    float k = vehSnow(vLocal, vWorld, uSnowCoat * body, smoothstep(0.25, 0.8, N.y), Ns, ring);
-    N = Ns;
-    // (the paint a little shaded round each mound; the snow the ground's own soft blue-grey white, its thin edge a
-    //  touch darker — the paint through it)
-    albedo *= 1.0 - 0.3 * ring;
-    albedo = mix(albedo, vec3(0.5, 0.53, 0.58) * (0.9 + 0.1 * k), k);
-    rough = mix(rough, 0.75, k);
-    coatK = max(coatK, k * 0.8);
-  }
-#endif
 #ifdef DROPS
   // THE RAIN ON THE SHELL (Drops.ts; the bodywork — never the cabin, the wheels, what looks down): WET, the paint a
   // little darker, the sun's light tighter on it; BEADS standing on it, a few RUNS down its steep faces — each bends

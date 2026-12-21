@@ -2,6 +2,8 @@ import * as GFX from './gfx'
 import { ATMOS_GLSL, type Atmosphere } from './Atmosphere'
 import type { MapData } from './MapData'
 import type { Vehicle } from './Vehicle'
+import { CarSnow } from './CarSnow'
+import { urlParams } from '../devtools'
 
 /**
  * THE SNOW PATCH (2026-12-20 — the user: "at the game start … where the car spawns, just create a snow fall around
@@ -28,6 +30,8 @@ const R = 5, TOP = 9
 const GROW0 = 0.35, GROW = 150
 /** packed snow under a tyre (m), and how fast fresh snow fills a groove (m/s) */
 const PACKED = 0.025, REFILL = 0.0012
+/** `?carsnow=0`: none settling on the car */
+const CAR_SNOW = typeof location === 'undefined' || urlParams().get('carsnow') !== '0'
 
 export class SnowPatch {
   readonly group = new GFX.Group()
@@ -249,13 +253,17 @@ export class SnowPatch {
   }
 
   /** SNOW ON THE CAR (2026-12-21 — the user: "when the car is under the snowfall it gets small small deposits … and when
-   *  you get out of the snow place it goes, not suddenly — it takes time, as in real life"): under the fall it settles,
-   *  specks first, a full cover in ~90 s; out of it, it melts over ~4 min — quicker as it drives (the wind takes it), up
-   *  to ~1 min at speed. Vehicle.ts's shader shows it (uSnowCoat). */
+   *  you get out of the snow place it goes, not suddenly — it takes time, as in real life"; later that day: "it looks
+   *  like a paint … it must get a height … if snow falls on the same spot it will grow"): a real deposit, CarSnow.ts —
+   *  made the first time the car stands under the fall, made again for another car or model (the garage). */
+  carSnow: CarSnow | null = null
   private settle(car: Vehicle, dt: number): void {
+    if (!CAR_SNOW || !car.model) return
     const p = car.root.position, under = Math.hypot(p.x - this.cx, p.z - this.cz) < R + 0.3 && car.root.visible
-    if (under) car.snow += dt / 90
-    else if (car.snow > 0) car.snow -= (dt / 240) * (1 + Math.min(3, Math.abs(car.sim?.speed ?? 0) / 6))
+    let cs = this.carSnow
+    if (cs && (cs.car !== car || cs.model !== car.model || cs.mesh.parent !== car.root)) { cs.dispose(); cs = this.carSnow = null }
+    if (!cs) { if (!under) return; cs = this.carSnow = new CarSnow(car) }
+    cs.update(dt, under, car.sim?.speed ?? 0)
   }
 
   /** The wheels' paths pressed down, the snow they move heaped beside; the body levelling what stands above it. */
