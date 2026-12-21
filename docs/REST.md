@@ -58,6 +58,9 @@ Its details, numbers and costs are in docs/PLAN_snowland.md «Built so far», st
   pictures: blizzards that hide the way and pile snow up): the world's rain spells come here as a blizzard — flakes driven
   sideways, a whiteout fog (`uSnowFog`, the marsh's way — the look's haze ignored the haze length I'd first shortened),
   the roads filling in faster. Their deep snow and grip are steps 6–7, their frozen lakes step 5.
+- COMMITTED bc9ee53, pushed (`soft-cars`, `main`), the client DEPLOYED to the box (`web.old` the one before); then
+  READY FOR CRAZYGAMES again — the zip (with the server; the `tech*.bin` must ship), a 17.4 s video of every feature,
+  eleven screenshots: docs/CRAZYGAMES.md's last section. The snow's tyre dust white powder (`Dust.ts`).
 - THE START'S TRIAL PATCH REMOVED (the user: "remove the snow in the starting location which we added for testing"):
   `SnowPatch.ts`, `snowpatch.mjs`, `snowgroove.mjs` gone (git: c3fdb54); `carsnow.mjs` tests the car in the snowland.
 - A/B flags: `?snowair=0`, `?snowfall=0`, `?snowfill=0`. Harnesses: `snowfall.mjs`, `_snowfill.mjs`, `_snownight.mjs`,

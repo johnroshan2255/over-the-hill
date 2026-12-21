@@ -250,6 +250,9 @@ car's snow are at their most):
 - the CPU: the air ~0.003 ms a frame; the snow on the car 0.05–0.07 ms a frame on average with steps up to ~1.5 ms, the
   whole time you are in the place (CarSnow's own, accepted with it — off on LOW): step 8 on the phone profile.
 
+**The tyres' dust** (found making the preview video): the snowland's roads threw the dirt's brown dust — now white
+powder, more off the deep snow than the packed road (`Dust.ts`, by `snowCover` where the tyre rolls).
+
 **The start's trial patch REMOVED** (decision 5 — the user: "remove the snow in the starting location which we added for
 testing"): `SnowPatch.ts`, `snowpatch.mjs`, `snowgroove.mjs` deleted (in git at c3fdb54 — step 7's grooves start from
 its `stamp`); `carsnow.mjs` now puts the car in the snowland's core.

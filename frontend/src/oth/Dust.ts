@@ -5,6 +5,7 @@ import type { Horizon } from './Horizon'
 import type { MapData } from './MapData'
 import type { Tier } from './quality'
 import type { Vehicle } from './Vehicle'
+import { SNOWLAND_ON, snowCover } from './snowland'
 
 /**
  * DUST AND SMOKE — the car's: soft painterly puffs kicked up behind the tyres (thick orange-brown off the dirt tracks,
@@ -230,14 +231,18 @@ export class Dust {
           0.4, 0.33, 0.24, Math.min(0.5, 0.26 + 0.2 * go))
       }
     } else this.sAcc[k] = 0
-    const amt = (track * 1.0 + bank * 0.55 + rock * 0.3 + grass * 0.16) * (1 - 0.75 * wet) * (1 - mud) + mud * 1.3
+    // SNOW (the snowland — snowland.ts; 2026-12-21: its roads threw the dirt's brown dust): POWDER, white, off the
+    // packed road a little, off the deep snow round it more, never laid by the rain (it falls as snow there)
+    const sn = SNOWLAND_ON ? snowCover(c.x, c.z) : 0
+    const amt0 = (track * 1.0 + bank * 0.55 + rock * 0.3 + grass * 0.16) * (1 - 0.75 * wet) * (1 - mud) + mud * 1.3
+    const amt = amt0 + ((track * 0.55 + (1 - track) * 0.8) - amt0) * sn
     this.acc[k] += amt * (go * 20 + slip * 42) * dt * size
     if (this.acc[k] < 1) return
     // the colour: track dust (the dirt's orange-brown, paler), gravel, rock grey, dry grass-earth — or the mud's
     const dry = 1 - mud
-    const r = (track * 0.68 + bank * 0.72 + rock * 0.56 + grass * 0.5) * dry + 0.2 * mud
-    const g = (track * 0.47 + bank * 0.67 + rock * 0.54 + grass * 0.45) * dry + 0.14 * mud
-    const b = (track * 0.32 + bank * 0.58 + rock * 0.5 + grass * 0.32) * dry + 0.09 * mud
+    const r = ((track * 0.68 + bank * 0.72 + rock * 0.56 + grass * 0.5) * dry + 0.2 * mud) * (1 - sn) + 0.9 * sn
+    const g = ((track * 0.47 + bank * 0.67 + rock * 0.54 + grass * 0.45) * dry + 0.14 * mud) * (1 - sn) + 0.93 * sn
+    const b = ((track * 0.32 + bank * 0.58 + rock * 0.5 + grass * 0.32) * dry + 0.09 * mud) * (1 - sn) + 0.98 * sn
     const big = (0.7 + 0.6 * go + 0.5 * slip) * (1 - 0.5 * mud) * (0.35 + 0.65 * size)
     while (this.acc[k] >= 1) {
       this.acc[k] -= 1

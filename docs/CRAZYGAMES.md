@@ -126,3 +126,29 @@ world's beds would bring it near, the user's call), Safari / a 4 GB Chromebook, 
 stalled on a boulder: only the fire and the blast are in), their Preview tool with the real SDK, and FULL LAUNCH's
 Data module, accounts and ads.
 
+
+## 2026-12-21 — the upload made again: every feature in the video, the server in the build
+
+The user: "commit it and push and deploy it, make it ready for crazygames, make the videos and images needed … the video
+must cover all things so that users will play the game … the plane, the events and all".
+
+- **The game's zip** rebuilt from `main` (the snowland's steps 1–4 in it) and checked as they serve it
+  (`cgzip.mjs SERVER=…`): ALL PASS — MULTIPLAYER on the title, PLAY → play, `gameplayStart`, nothing missing, no
+  error. 309 files, 82 MB. **The `tech*.bin` must ship**: the technical districts' land (`mapPrep.techBakes`, since
+  2026-12-17) reads them — the old recipe's "leave the .bin grids out" 404'd them (and read a 404 page as the land's
+  lift). Only height / far / mask / mud / trail.bin are left out (their `.pk` is what loads).
+- **The video, 17.4 s** (their cap 15–20 s, ≤ 50 MB: 34 and 23 MB), twelve shots — the plane over the lake, the lookout
+  tower at dawn, four co-op cars racing up a hill, the rain from the driver's seat, the snowland, king of the hill, the
+  winch tow, the WRECKER lifting a car, a BLIZZARD, the garage, the falls, the World Tree. `promo.mjs` runs on Windows
+  now (its Chrome and ANGLE by platform) and has two new scenes: `snow` / `snow:blizzard` (the snowland's road at
+  13:00, the car a minute under the fall first, then driven) and `wrecker` (the lift going up, then the tow, from
+  beside the truck). The cut by ffmpeg alone — `promocut.mjs` with `promo_edit.json` (no Python on the laptop; the
+  `.py` kept). The crash scene dropped: its car no longer catches fire from `shot` (weapons off), and the camera sat
+  behind a tree.
+- **Screenshots** — eleven 1920×1080 stills from the same footage (`screenshots/`).
+- **The covers** kept: the key art with its own title, as their rules ask.
+- **Found by the footage**: the snowland's roads threw the dirt's BROWN dust — now white powder (`Dust.ts`, by
+  `snowCover` where the tyre rolls).
+
+Still open: their Preview tool with the real SDK, the box's `OVERHILL_ORIGINS`, a real phone, ≤ 20 MB for the mobile
+homepage, FULL LAUNCH's Data module / accounts / ads.

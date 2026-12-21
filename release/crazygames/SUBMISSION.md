@@ -1,32 +1,40 @@
-# Beyond the Ridge — CrazyGames submission (2026-12-10)
+# Beyond the Ridge — CrazyGames submission (2026-12-21; first made 2026-12-10)
 
 ## Files
-- `beyond-the-ridge-game.zip` — the game (index.html at the root; relative paths; 290 files, ~86 MB unpacked).
-  Built WITHOUT a server address: CO-OP is hidden on CrazyGames until a build is made with
-  `VITE_SERVER=https://<the server> npx vite build` (then re-zip — see docs/CRAZYGAMES.md).
-- `covers/` — landscape 1920×1080, portrait 800×1200, square 800×800 (PNG; only the title as text).
-- `video/` — preview videos, 16.9 s, H.264, 30 fps, no sound, the cover as the first frame:
-  `landscape_1920x1080.mp4` (16:9) and `portrait_1080x1620.mp4` (2:3).
+- `beyond-the-ridge-game.zip` — the game (index.html at the root; relative paths; 309 files, ~89 MB unpacked, 82 MB
+  zipped; the big `.bin` grids left out — the game reads their packed `.pk`; the `tech*.bin` KEPT, the game reads them).
+  Built WITH the server (`vite.config.ts BOX`): MULTIPLAYER is on the title. Checked as CrazyGames serves it
+  (`scripts/harness/cgzip.mjs`, `SERVER=…`): ALL PASS.
+- `covers/` — landscape 1920×1080, portrait 800×1200, square 800×800 (PNG; the key art; only the title as text).
+- `video/` — preview videos, 17.4 s, H.264, 30 fps, no sound, the cover as the first frame:
+  `landscape_1920x1080.mp4` (16:9, 34 MB) and `portrait_1080x1620.mp4` (2:3, 23 MB). The shots: the plane over the
+  lake · the lookout tower at dawn · four co-op cars racing up a hill · rain from the driver's seat · the snowland ·
+  king of the hill · the winch tow · the wrecker lifting a car · a blizzard · the garage · the falls · the World Tree.
+  (`scripts/harness/promo.mjs` the footage on a virtual clock, `promocut.mjs` + `promo_edit.json` the cut.)
+- `screenshots/` — eleven 1920×1080 stills from the same footage, for the description or anywhere else.
 
 ## Form
 - **Name**: Beyond the Ridge
-- **Genre / tags**: Driving · Off-road · Open world · Exploration · 3D · Casual
+- **Genre / tags**: Driving · Off-road · Open world · Exploration · Multiplayer · 3D · Casual
 - **Orientation**: landscape
-- **Platforms**: desktop (mobile: not yet tested on a phone)
+- **Platforms**: desktop (mobile: not yet tested on a real phone)
 - **SDK**: HTML5 SDK v3 — loadingStart / loadingStop, gameplayStart / gameplayStop, happytime, muteAudio, device type.
-- **Multiplayer**: not in this build (co-op returns with the server; lobby size then: 4).
+- **Multiplayer**: yes — co-op, up to 4 a room (public, invite-only, friends; CrazyGames' room and invite link).
 - **Progress save**: in the browser (localStorage) — no Data module yet.
 - **Ads**: none.
 
 ## Description (suggested)
 Drive a battered 4×4 into a wild valley and see what's beyond the ridge. Climb muddy back roads, cross rivers and
-broken bridges, reach the lookout towers to lift the fog off the map, and find hidden places — waterfalls, an island
-in the lake, a giant World Tree. Earn coins from crates and discoveries, repair and upgrade your truck in the garage,
-pick from 19 off-roaders, winch yourself out when you're stuck, or take the bush plane up. Crash hard and the truck
-shows it. Rain, sunsets and night all come and go.
+broken bridges, and push on into the snow country at Long Mere — where the snow settles on your truck and a blizzard
+can swallow the road. Reach the lookout towers to lift the fog off the map, find waterfalls, an island in the lake and
+a giant World Tree. Play with up to three friends: convoys, hill climbs, races and king of the hill. Winch a friend out
+of the mud, tow their wreck home with the tow truck, or take the bush plane up. Pick from 19 off-roaders, repair and
+upgrade them in the garage, and watch your fuel — or call Hank. Crash hard and the truck shows it. Rain, snow, sunsets
+and night all come and go.
 
 ## Controls
-- W A S D / arrows — drive · Space — handbrake · F — get out / in · E — winch, open a crate
+- W A S D / arrows — drive · Space — handbrake · F — get out / in (a car, the plane, the tow truck)
+- E — winch (point at a tree, a stump or a friend's car), open a crate · I — the tow truck's lift
 - Mouse — look · Tab — map · J — notes · Q — action wheel · L — lights · P — wipers
-- Esc or ` — pause · Space / click SKIP — skip the opening film
+- Esc or ` — pause
 - Touch: ◀ ▶ steer, GAS / BRAKE, drag to look, the door button to get out
