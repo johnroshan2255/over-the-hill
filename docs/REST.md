@@ -47,6 +47,13 @@ others … check all the issues and fix all … production ready for crazygames 
   from this build (309 files, 82.2 MB; the valley's `tech*.bin` kept), `cgzip.mjs` against the box: ALL PASS; the
   combined zip (162.8 MB, not in git) made again. The video, covers and screenshots unchanged.
 
+### Also in git (the last commit of the night — the user: "commit and push all")
+
+- The scratch harnesses of the last days, `frontend/scripts/harness/_*.mjs` (one-off probes: the snow's cost and fill,
+  the shader link times, the load's steps, the start's shot, the walkers, `_hidering.mjs` — three cars at Lookout Peak's
+  hide start stay put, 0.2 m, on its 12° slope), kept as they were; not part of any suite.
+- `frontend/roadfix/` — the road paint fix's before / after shots (grass, rock; ULTRA and LOW), ~63 MB of PNGs.
+
 ### Open
 
 - `solorace`: the harness's autopilot crawled at 12–16 km/h up a hilly road and was 22 m short at the bell (the race asks
