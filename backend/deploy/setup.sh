@@ -183,6 +183,10 @@ if [ -n "$DOMAIN" ]; then
   # (`adapt`, not `validate`: as root that one would open the log file itself, and Caddy's own user could not write it)
   if caddy adapt --adapter caddyfile --config /etc/caddy/Caddyfile.new >/dev/null 2>&1; then
     mv -f /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
+    # (started again whatever ends it: the package's own unit has no Restart= — the door shut till someone looked)
+    install -d /etc/systemd/system/caddy.service.d
+    printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nRestart=always\nRestartSec=2\n' >/etc/systemd/system/caddy.service.d/restart.conf
+    systemctl daemon-reload
     systemctl enable caddy >/dev/null 2>&1
     systemctl reload caddy 2>/dev/null || systemctl restart caddy
   else

@@ -15,6 +15,8 @@
 Description=Beyond the Ridge game server (rooms, accounts, saves)
 After=network-online.target
 Wants=network-online.target
+# (never given up on: systemd's own default stops trying after 5 starts in 10 s — a bad minute would leave it down for good)
+StartLimitIntervalSec=0
 
 [Service]
 User=beyondtheridge
@@ -23,7 +25,7 @@ WorkingDirectory=/srv/beyondtheridge
 EnvironmentFile=/etc/beyondtheridge.env
 ExecStart=/srv/beyondtheridge/overhill-server
 Restart=always
-RestartSec=1
+RestartSec=2
 # (the drain's time, and a minute over, before systemd would kill it)
 KillSignal=SIGTERM
 TimeoutStopSec=360

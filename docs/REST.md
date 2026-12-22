@@ -9,7 +9,7 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
 
-## 0000000000000000000000000000000000 · THE WINDOWS CHECK: THE DOWNLOAD, FULL SCREEN, THE CHAT FILTER (2026-12-22, night, on the Windows laptop — NOT committed; the client on the box; THE SERVER NOT DEPLOYED: the chat filter waits for a push to `main`)
+## 0000000000000000000000000000000000 · THE WINDOWS CHECK: THE DOWNLOAD, FULL SCREEN, THE CHAT FILTER (2026-12-22, night, on the Windows laptop — committed, pushed to `main`, the client and the server on the box)
 
 - **THE MULTIPLAYER SCREEN: THREE CARDS, A BIG BUTTON EACH** (the user: "my friend asked which button should be clicked"; "responsive for
   mobiles as well"): it was a table — the name's row lit, only the code's JOIN looking like a button. Now PLAY WITH ANYONE (QUICK
@@ -30,6 +30,13 @@ its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `c
 - **OPEN — GARAGE PRESSED AGAIN ON THE TITLE, EARLY IN A FIRST VISIT: the picture stands still 17–41 s** on this laptop (`titleload.mjs`,
   a new browser profile each run; the build of 5fb7062 41 s, today's 17–18 s — not today's work). The page's own thread runs all
   along (its longest gap 51 ms): the GPU's side is busy, by the look of it the shaders of the world's warm-up — not proved.
+- **THE SERVER FOR THE LAUNCH** (the user: "make backend production ready"): gone over on the box — the firewall, keys only, the sandbox, the
+  nightly copies (last night's opened, whole, the live one's rows in it) were right. Mended: four advisories in its crates
+  (serde_json, url — `cargo audit` clean, 61 crates up); systemd gave up after 5 crashes in 10 s and would have left it DOWN
+  (`StartLimitIntervalSec=0`), Caddy had no Restart= at all (`setup.sh`, a drop-in). 1 000 bots in 250 rooms: nobody dropped,
+  round trip p50 6 ms, p99 19; `udpcheck.mjs` and `coopmenu.mjs` all good on the new crates. OPEN, the user's: the copies live on
+  the box alone; nobody is told when it's down (an outside watcher); the address is sslip.io's, a free name of someone else's —
+  a domain of our own before the game is out in builds that name it; `OVERHILL_ORIGINS` after their Preview.
 - **CHECKED**: tsc, `npm test`, `cargo test`; `coopall` the private and the public session side by side (`GAME_PORT`, a preview each):
   every event passes, no panic. The first run's races failed — the machine had stalled for hours in the middle of them —
   and passed 4 of 4 again alone. The harness: every missed gate set down in again (four were not enough), "To the tower's
