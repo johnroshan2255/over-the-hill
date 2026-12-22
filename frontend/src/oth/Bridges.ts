@@ -30,6 +30,8 @@ const cpQueue: { d: number; post: (w: Worker) => void }[] = []
 const cpIdle: Worker[] = []
 let cpFocus: { x: number; z: number } | null = null
 /** where the game starts (main.ts, before the world is built): its meshes' passes first */
+/** … and where that is (Buildings.ts: the nearest places' models first) */
+export const buildFocus = (): { x: number; z: number } | null => cpFocus
 export function coplanarFocus(x: number, z: number): void { cpFocus = { x, z } }
 function cpNext(w: Worker): void {
   if (!cpQueue.length) { cpIdle.push(w); return }
@@ -66,6 +68,9 @@ function cpWorker(): Worker | null {
         w.onerror = () => { for (const x of cpPool ?? []) x.terminate(); cpPool = null; cpIdle.length = 0; for (const f of cpWaits.values()) f(null); cpWaits.clear(); cpQueue.length = 0 }
         cpPool.push(w)
         cpIdle.push(w)
+        // (two each: the next one in its hands already when it's done — 2026-12-22, the main thread is busy building and hands
+        //  over late: ~0.4 s of a slow CPU's load waited on workers with nothing to do)
+        cpIdle.unshift(w)
       }
     } catch { cpPool = null }
   }

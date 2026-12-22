@@ -70,11 +70,33 @@ export class BufferAttribute {
   copyArray(a: ArrayLike<number>): this { this.array.set(a); return this }
   set(a: ArrayLike<number>, offset = 0): this { this.array.set(a, offset); return this }
   clone(): BufferAttribute { return new (this.constructor as typeof BufferAttribute)(this.array.slice() as TypedArray, this.itemSize, this.normalized).setUsage(this.usage) }
+  /** Plain floats, three or more a point, read and written as they are (no `normalized` in the way)? */
+  get flat(): Float32Array | null { return !this.normalized && this.array instanceof Float32Array && this.itemSize >= 3 ? this.array : null }
   applyMatrix4(m: Matrix4): this {
+    // (2026-12-22, the load on a slow CPU: by a vector, a getter and a setter a point it was ~0.4 s of it; the same sums)
+    const a = this.flat
+    if (a) {
+      const e = m.elements, s = this.itemSize, e0 = e[0], e1 = e[1], e2 = e[2], e3 = e[3], e4 = e[4], e5 = e[5], e6 = e[6], e7 = e[7], e8 = e[8], e9 = e[9], e10 = e[10], e11 = e[11], e12 = e[12], e13 = e[13], e14 = e[14], e15 = e[15]
+      for (let o = 0; o + 2 < a.length; o += s) {
+        const x = a[o], y = a[o + 1], z = a[o + 2], w = 1 / (e3 * x + e7 * y + e11 * z + e15)
+        a[o] = (e0 * x + e4 * y + e8 * z + e12) * w; a[o + 1] = (e1 * x + e5 * y + e9 * z + e13) * w; a[o + 2] = (e2 * x + e6 * y + e10 * z + e14) * w
+      }
+      return this
+    }
     for (let i = 0; i < this.count; i++) { _v.fromArray(this.array, i * this.itemSize).applyMatrix4(m); this.setXYZ(i, _v.x, _v.y, _v.z) }
     return this
   }
   applyNormalMatrix(m: Matrix3): this {
+    const a = this.flat
+    if (a) {
+      const e = m.elements, s = this.itemSize, e0 = e[0], e1 = e[1], e2 = e[2], e3 = e[3], e4 = e[4], e5 = e[5], e6 = e[6], e7 = e[7], e8 = e[8]
+      for (let o = 0; o + 2 < a.length; o += s) {
+        const x = a[o], y = a[o + 1], z = a[o + 2], X = e0 * x + e3 * y + e6 * z, Y = e1 * x + e4 * y + e7 * z, Z = e2 * x + e5 * y + e8 * z
+        const k = 1 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1)
+        a[o] = X * k; a[o + 1] = Y * k; a[o + 2] = Z * k
+      }
+      return this
+    }
     for (let i = 0; i < this.count; i++) { _v.fromArray(this.array, i * this.itemSize).applyMatrix3(m).normalize(); this.setXYZ(i, _v.x, _v.y, _v.z) }
     return this
   }
@@ -172,6 +194,13 @@ export class BufferGeometry {
     _b.setFromBufferAttribute(p)
     _b.getCenter(this.boundingSphere.center)
     let r = 0
+    const a = p.flat
+    if (a) {
+      const s = p.itemSize, { x, y, z } = this.boundingSphere.center
+      for (let o = 0; o + 2 < a.length; o += s) { const dx = x - a[o], dy = y - a[o + 1], dz = z - a[o + 2], d = dx * dx + dy * dy + dz * dz; if (d > r) r = d }
+      this.boundingSphere.radius = Math.sqrt(r)
+      return
+    }
     for (let i = 0; i < p.count; i++) r = Math.max(r, this.boundingSphere.center.distanceToSquared(_v.set(p.getX(i), p.getY(i), p.getZ(i))))
     this.boundingSphere.radius = Math.sqrt(r)
   }

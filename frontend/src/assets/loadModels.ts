@@ -1,3 +1,4 @@
+import { openTask } from '../oth/breath'
 import { urlParams } from '../devtools'
 import * as GFX from '../oth/gfx'
 const { GLTFLoader, mergeGeometries } = GFX
@@ -877,7 +878,18 @@ function lampsOf(def: VehicleDef, body: GFX.BufferGeometry, glass: GFX.BufferGeo
 let gentle = typeof location !== 'undefined' && urlParams().get('gentle') !== '0'
 export function bakeGently(on: boolean): void { gentle = on && (typeof location === 'undefined' || urlParams().get('gentle') !== '0') }
 let sliceEnd = 0
+/** THE GAME LOADING (2026-12-22): PLAY pressed, the world being built — frames come seldom then, and a bake that waited
+ *  for each one was still half done when the world was: ~0.5 s of a slow CPU's load, a quarter-second of it idle. It goes
+ *  on in the next TASK instead, 40 ms at a time; the browser still answers between. */
+let hurry = false
+export function bakeHurry(on: boolean): void { hurry = on }
 function breath(): Promise<void> | void {
+  if (hurry && gentle) {
+    if (performance.now() < sliceEnd) return
+    // (not scheduler.yield: the title begins the bake in an idle callback, and a yield there comes back at the idle's own
+    //  priority — behind the whole world's build, 2.5 s)
+    return openTask().then(() => { sliceEnd = performance.now() + 40 })
+  }
   if (!gentle || typeof requestAnimationFrame === 'undefined' || performance.now() < sliceEnd) return
   return new Promise<void>((res) => {
     let done = false

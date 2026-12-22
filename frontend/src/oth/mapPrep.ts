@@ -19,6 +19,9 @@ import { PUMPS } from './pumpDefs'
 import AIRSTRIPS from './airstrips.json'
 import { OCROP_LO } from './ocrop'
 import { bluffBox, bluffRocks, frame as bluffFrame, footOf as bluffFoot, LEN as BLUFF_LEN, turfOver as bluffTurf, type BluffRock } from './bluff'
+import { readyFile } from './readyName'
+import { unpackReady } from './ready'
+import type { PrepOptions } from './prepOptions'
 import { keep, kept, keyOf, warmKept, type KeptPrep } from './prepCache'
 import { TECH, TECH_SHAPE, techK } from './technical'
 import { setTechPonds, techPond, LAKES_SHAPE, SEA_BOX, SEA_LEVEL, TERRACES, TERRACE_EASE, TERRACE_R, lakeBasin, marshK, terraceK, lakeZone, seaDist, seaGround } from './lakeland'
@@ -27,6 +30,8 @@ import { LAKE_DEPTH, WET_A, WET_LIP, WET_MARGIN, WET_RIM, WET_VW, wetDepth, wetO
 /** Everything MapData and Terrain need, the arrays transferable. */
 export interface PreparedMap {
   meta: MapMeta
+  /** MapData.trailTex's texels (groundTex) */
+  ground?: Uint8Array
   /** The ways baked (ways.ts wayAtlas) — none under ?ways=0 */
   wayAt?: WayAtlas | null
   innerRaw: Uint16Array
@@ -60,6 +65,8 @@ export interface PreparedMap {
   courts: Court[]
   /** The HIDDEN VALES (carveVales): a hollow cut into a hill, the ravine into it. */
   vales: Vale[]
+  /** What the build placed on it (plans.ts) — a shipped preparation only */
+  plans?: import('./plans').Plans
   /** Each preparing step's time (ms). */
   ms?: Record<string, number>
 }
@@ -247,6 +254,19 @@ export function sinkCourts(meta: MapMeta, raw: Uint16Array, vales: Vale[] = []):
     out.push({ x, z, floor: floorRaw * (g.range / 65535) + g.min, rim, side })
   }
   return out
+}
+
+/** … and where the load's late cuts wrote finer ones than the samples hold (up to 5 mm — the valley's grid): the steps of a
+ *  float between the two, a cell; `finer` puts them back. The valley's woods and stones are placed by them: one cell off,
+ *  and every tree after it in the seeded sequence stood elsewhere (2026-12-22). */
+export function fineOf(H: Float32Array, raw: Uint16Array, g: Grid): Int16Array {
+  const a = new Int32Array(H.buffer, H.byteOffset, H.length), b = new Int32Array(heightsOf(raw, g).buffer), o = new Int16Array(H.length)
+  for (let i = 0; i < o.length; i++) { const d = a[i] - b[i]; if (d > 32767 || d < -32768) throw new Error('a height too far from its sample'); o[i] = d }
+  return o
+}
+function finer(H: Float32Array, fine?: Int16Array): Float32Array {
+  if (fine) { const a = new Int32Array(H.buffer, H.byteOffset, H.length); for (let i = 0; i < a.length; i++) if (fine[i]) a[i] += fine[i] }
+  return H
 }
 
 /** Heights (m) from the 16-bit samples. */
@@ -3091,7 +3111,11 @@ export function shrinkToValley(meta: MapMeta): void {
   if (meta.outland) meta.outland = { ...meta.outland, play: half, places: [], trails: undefined, zones: [], stages: [], meadows: [] }
 }
 
-export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: { ways?: boolean; whole?: boolean; courts?: boolean; vales?: boolean; banks?: boolean; sculpt?: boolean; knolls?: boolean; rough?: boolean; orock?: boolean; cliffs?: boolean; peaks?: boolean; soften?: boolean; walls?: boolean; paths?: boolean; beds?: boolean; joins?: boolean; isle?: boolean; mounds?: boolean; outcrops?: boolean; landdry?: boolean; wet?: boolean; wetriver?: boolean; rgrade?: boolean; grove?: boolean; crown?: boolean; bluff?: boolean; sea?: boolean; terraces?: boolean; tech?: boolean; towerramp?: boolean; reroute?: boolean; roll?: boolean; cache?: boolean } = {}): Promise<PreparedMap> {
+export async function prepareMap(base: string, leaf: number, onProgress?: (f: number) => void, o: Partial<PrepOptions> & { cache?: boolean; ready?: boolean; file?: ArrayBuffer | null; bake?: (k: KeptPrep) => void } = {}): Promise<PreparedMap> {
+  // SHIPPED PREPARED (ready.ts — the build's own answer to all of the below), when it's the default that's asked
+  if (o.ready) {
+    try { return await fromReady(base, leaf, o.file ?? null, onProgress) } catch (e) { console.warn('the prepared map: not read — made here', e) }
+  }
   const useKept = o.cache !== false && typeof indexedDB !== 'undefined'
   if (useKept) warmKept()
   const metaText = await (await fetch(`${base}/meta.json`)).text()
@@ -3297,8 +3321,39 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
     setLipKeep(null)
     lap('wayAt')
   }
+  o.bake?.({ key: '', meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry, courts, vales, wetSheets, wetLvBox, wetLvFar, wayAt })   // (the build: scripts/oth/ready.mjs)
   if (useKept) { await keep(base, { key, meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry, courts, vales, wetSheets, wetLvBox, wetLvFar, wayAt }); lap('keep') }
   return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, wetSheets, wetLvBox, wetLvFar, fields, water, waterBody, pyramid, courts, vales, wayAt, ms }
+}
+
+async function fromReady(base: string, leaf: number, given: ArrayBuffer | null, onProgress?: (f: number) => void): Promise<PreparedMap> {
+  const t0 = performance.now()
+  let file = given
+  if (!file) {
+    const r = await fetch(`${base}/${readyFile()}`)
+    if (!r.ok) throw new Error(`${readyFile()}: ${r.status}`)
+    onProgress?.(0.05)
+    file = await r.arrayBuffer()
+  }
+  onProgress?.(0.6)
+  const got = Math.round(performance.now() - t0), p = await fromReadyFile(file, leaf, onProgress)
+  p.ms!.fetch = got
+  return p
+}
+/** The prepared map's file made whole. */
+export async function fromReadyFile(file: ArrayBuffer, leaf: number, onProgress?: (f: number) => void): Promise<PreparedMap> {
+  const ms: Record<string, number> = {}
+  let tl = performance.now()
+  const lap = (k: string) => { const t2 = performance.now(); ms[k] = Math.round(t2 - tl); tl = t2 }
+  const k = await unpackReady(file), { meta } = k
+  lap('unpack')
+  const whole: KeptPrep = { ...k, key: '', innerH: finer(heightsOf(k.innerRaw, meta.inner), k.fine), farH: heightsOf(k.farRaw, meta.far), fields: distanceFields(meta) }
+  lap('fields')
+  const p = fromKept(whole, leaf, ms, lap, onProgress)
+  p.plans = k.plans
+  delete ms.fromKept
+  ms.ready = 1
+  return p
 }
 
 /** A KEPT preparation (prepCache.ts) made whole: the normals, the road field, the water and the pyramid made again
@@ -3510,7 +3565,23 @@ export function grovePools(meta: MapMeta, raw: Uint16Array): number {
 }
 
 /** Every array buffer in a prepared map (posted from the worker without a copy). */
+/** The trail, the paving, the mud and the flowers in one texture on the box's 2 m grid (MapData.trailTex): the mud's 4 m
+ *  grid read bilinear at each point — made in the worker (2026-12-22: 125 ms of a slow CPU's load). */
+export function groundTex(meta: MapMeta, trail: Uint8Array, mud: Uint8Array): Uint8Array {
+  const ig = meta.inner, mg = meta.mask, tn = ig.n, mn = mg.n, M = mud.length === mn * mn * 2 ? mud : new Uint8Array(mn * mn * 2), tex = new Uint8Array(tn * tn * 4)
+  for (let j = 0; j < tn; j++) {
+    const fz = Math.min(mn - 1.001, Math.max(0, (ig.origin + j * ig.step - mg.origin) / mg.step)), mj = Math.floor(fz), v = fz - mj
+    for (let i = 0; i < tn; i++) {
+      const k = j * tn + i
+      tex[k * 4] = trail[k]
+      const fx = Math.min(mn - 1.001, Math.max(0, (ig.origin + i * ig.step - mg.origin) / mg.step)), mi = Math.floor(fx), u = fx - mi
+      const a = (mj * mn + mi) * 2, b = a + mn * 2
+      for (let c = 0; c < 2; c++) tex[k * 4 + 2 + c] = Math.round((M[a + c] * (1 - u) + M[a + 2 + c] * u) * (1 - v) + (M[b + c] * (1 - u) + M[b + 2 + c] * u) * v)
+    }
+  }
+  return tex
+}
 export function transferables(p: PreparedMap): ArrayBuffer[] {
-  const a = [p.innerRaw, p.farRaw, p.innerH, p.farH, p.innerNormals, p.farNormals, p.road.tex, p.mask, p.trail, p.mud, p.fields.track, p.fields.river, p.water, p.waterBody, ...p.pyramid.minH, ...p.pyramid.maxH, ...p.wetSheets.flatMap((s) => [s.pos, s.idx, s.dep]), p.wetLvBox.idx, p.wetLvBox.data, p.wetLvFar.idx, p.wetLvFar.data].filter((x) => x.buffer.byteLength)
+  const a = [...(p.ground ? [p.ground] : []), ...(p.plans?.woods ? [p.plans.woods] : []), ...(p.plans?.scrub ? [p.plans.scrub] : []), ...(p.plans?.wardens ? [p.plans.wardens.plan] : []), p.innerRaw, p.farRaw, p.innerH, p.farH, p.innerNormals, p.farNormals, p.road.tex, p.mask, p.trail, p.mud, p.fields.track, p.fields.river, p.water, p.waterBody, ...p.pyramid.minH, ...p.pyramid.maxH, ...p.wetSheets.flatMap((s) => [s.pos, s.idx, s.dep]), p.wetLvBox.idx, p.wetLvBox.data, p.wetLvFar.idx, p.wetLvFar.data].filter((x) => x.buffer.byteLength)
   return [...new Set(a.map((x) => x.buffer as ArrayBuffer))]
 }

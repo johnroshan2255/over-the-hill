@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
+import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -71,25 +72,51 @@ function rapierWasm(): Plugin {
 // THE MAP'S PREPARATION KEPT BETWEEN VISITS (src/oth/prepCache.ts — 2026-12-06, the user: "make sure loading is too
 // fast"): its version is a hash of every source file under src/ — any edit, a new build or a hot reload alike, and the
 // kept preparation of an older one is never used. `virtual:prep-version` (the map's worker imports it).
+const VALLEY = fileURLToPath(new URL('public/oth/valley/', import.meta.url))
+function prepHash(): string {
+  const src = fileURLToPath(new URL('src/', import.meta.url))
+  const h = crypto.createHash('sha1')
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const p = path.join(d, e.name)
+      if (e.isDirectory()) walk(p)
+      else if (/\.(ts|json|js|mjs)$/.test(e.name)) { h.update(path.relative(src, p)); h.update(fs.readFileSync(p)) }
+    }
+  }
+  walk(src)
+  // (… and the map's own files: what readyMap ships is made from them)
+  for (const e of fs.readdirSync(VALLEY).sort()) if (/\.(pk|json)$|^tech\d+\.bin$/.test(e)) { h.update(e); h.update(fs.readFileSync(path.join(VALLEY, e))) }
+  return h.digest('hex').slice(0, 20)
+}
+
+// THE MAP SHIPPED PREPARED (src/oth/ready.ts — 2026-12-22): a build prepares the valley once (scripts/oth/ready.mjs, which
+// checks that it reads back to the same bits) and ships the answer as oth/valley/ready.<version>.pk — the version the
+// hash above, so a stale one can't be asked for. Kept in node_modules/.cache/oth-ready by that version: a build with
+// nothing changed doesn't prepare again (~17 s).
+function readyMap(): Plugin {
+  return {
+    name: 'oth-ready-map',
+    apply: 'build',
+    generateBundle() {
+      const v = prepHash(), dir = fileURLToPath(new URL('node_modules/.cache/oth-ready/', import.meta.url)), f = path.join(dir, `${v}.pk`)
+      if (!fs.existsSync(f)) {
+        fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true })
+        // (a process of its own: it stands in for a browser's globals)
+        console.log('\n' + execFileSync(process.execPath, [fileURLToPath(new URL('scripts/oth/ready.mjs', import.meta.url)), `${f}.part`], { encoding: 'utf8' }).trim())
+        fs.renameSync(`${f}.part`, f)
+      }
+      const file = fs.readFileSync(f)
+      this.emitFile({ type: 'asset', fileName: `oth/valley/ready.${v}.pk`, source: file })
+    },
+  }
+}
 function prepVersion(): Plugin {
   const ID = 'virtual:prep-version', RID = '\0' + ID
   const src = fileURLToPath(new URL('src/', import.meta.url))
-  const hashAll = () => {
-    const h = crypto.createHash('sha1')
-    const walk = (d: string) => {
-      for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-        const p = path.join(d, e.name)
-        if (e.isDirectory()) walk(p)
-        else if (/\.(ts|json|js|mjs)$/.test(e.name)) { h.update(path.relative(src, p)); h.update(fs.readFileSync(p)) }
-      }
-    }
-    walk(src)
-    return h.digest('hex').slice(0, 20)
-  }
   return {
     name: 'oth-prep-version',
     resolveId(id) { return id === ID ? RID : null },
-    load(id) { return id === RID ? `export default ${JSON.stringify(hashAll())}` : null },
+    load(id) { return id === RID ? `export default ${JSON.stringify(prepHash())}` : null },
     configureServer(server) {
       const stale = (f: string) => {
         if (!path.resolve(f).startsWith(path.resolve(src))) return
@@ -115,7 +142,7 @@ export default defineConfig({
   // RELATIVE (2026-11-29 — CrazyGames serves the game from a folder: absolute paths fail to load there): the built page
   // refers to its scripts, chunks, workers and public files relative to itself — src/paths.ts for the rest
   base: './',
-  plugins: [rapierWasm(), packAssets(), prepVersion()],
+  plugins: [rapierWasm(), packAssets(), prepVersion(), readyMap()],
   worker: { format: 'es', plugins: () => [prepVersion()] },
   // (naga's version — gfx/core.ts keeps its shader translations by it)
   define: { __NAGA_V__: JSON.stringify(JSON.parse(fs.readFileSync(new URL('node_modules/naga-wasm/package.json', import.meta.url), 'utf8')).version) },

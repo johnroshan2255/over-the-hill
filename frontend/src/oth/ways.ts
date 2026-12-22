@@ -208,7 +208,8 @@ export function wayLines(): [number, number][][] { return WAYS.filter((w) => w.r
  *  map's worker (mapPrep → wayAtlas, kept with the preparation); the shaders and MapData.height read the SAME halves,
  *  bilinear by hand (four texels): what's drawn is what's driven. */
 export interface WayAtlas { /** RG halves, AW × AH */ data: Uint16Array; aw: number; ah: number; /** a cell's tile (−1 none) and its base: GW × GH RG floats */ ix: Float32Array }
-const TS = 33, PER = 64, TSEGS = new Int32Array(4096)
+export const TS = 33, PER = 64   // (a tile's side; tiles a row of the atlas)
+const TSEGS = new Int32Array(4096)
 const F32 = new Float32Array(1), U32 = new Uint32Array(F32.buffer)
 function toHalf(v: number): number {
   F32[0] = v

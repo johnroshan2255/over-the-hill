@@ -5,7 +5,8 @@
 // marks, the main thread's long tasks (count, total, the worst), the bytes fetched.
 //   npx vite build && npx vite preview --port 4173 &   node scripts/harness/loadtime.mjs
 //   env: GAME (http://localhost:4173), CPU (1 — the CPU slowed ×N: 4 a ₹15k phone's stand-in), NET (none | 4g: 9 Mbit/s
-//   down, 85 ms), WAIT (0), VISITS (2), PHONE=1 (a phone's screen and touch)
+//   down, 85 ms), WAIT (0), VISITS (2), CORES (the cores the game is told of: 4 a
+//   Chromebook's — its workers go by it; the workers themselves are never slowed by CPU), PHONE=1 (a phone's screen and touch)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 const GAME = process.env.GAME || 'http://localhost:4173', CPU = Number(process.env.CPU || 1), WAIT = Number(process.env.WAIT || 0)
@@ -20,6 +21,7 @@ for (let visit = 1; visit <= Number(process.env.VISITS || 2); visit++) {
   if (phone) await p.setUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36')
   await c.send('Network.enable'); await c.send('Network.setBlockedURLs', { urls: ['*/v1/report*'] })
   if (CPU > 1) await c.send('Emulation.setCPUThrottlingRate', { rate: CPU })
+  if (process.env.CORES) await c.send('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: Number(process.env.CORES) })   // (how many workers the game starts)
   if (process.env.NET === '4g') await c.send('Network.emulateNetworkConditions', { offline: false, latency: 85, downloadThroughput: (9e6 / 8), uploadThroughput: (1.5e6 / 8) })
   let bytes = 0, cached = 0
   c.on('Network.loadingFinished', (e) => { bytes += e.encodedDataLength })

@@ -61,6 +61,8 @@ function worley(u: number, v: number, cells: number, s: number): number {
 /** The paint texture's texels (RGBA8, N × N) — made once, shared: the GPU's texture and the CPU's reads of the same
  *  noise (MapData.paintAt — the outland's ground, placed by what the ground paints). */
 let PAINT: Uint8Array | null = null
+/** … made already in the map loader's worker (mapLoad.worker.ts), while it waited for its files. */
+export function paintGiven(d: Uint8Array): void { PAINT ??= d }
 export function paintData(): Uint8Array {
   if (PAINT) return PAINT
   const data = new Uint8Array(N * N * 4)

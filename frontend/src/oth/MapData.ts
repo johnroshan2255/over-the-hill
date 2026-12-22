@@ -1,11 +1,15 @@
 import { urlParams } from '../devtools'
 import { SEA_BOX, marshK, seaDist } from './lakeland'
 import * as GFX from './gfx'
-import { type Court, NO_ROADS, type Vale, type PreparedMap, ROAD_REACH, ROAD_STEP } from './mapPrep'
+import { groundTex, type Court, NO_ROADS, type Vale, type PreparedMap, ROAD_REACH, ROAD_STEP } from './mapPrep'
 import { type PathKind, type Paths, PATH_HW, PATH_REACH, pathCentreAt, pathField } from './paths'
 import { gameParams } from '../settings'
 import { LOOK } from './Atmosphere'
+import { READY_BUILT, takeReady } from './readyName'
+import type { Plans } from './plans'
+import { isDefaultPrep, prepOptions } from './prepOptions'
 import { samplePaint } from './noiseTex'
+import { paintGiven } from './paintNoise'
 import { OBARE_T } from './Terrain'
 import { WAYS_ON, useWayAtlas } from './ways'
 import { OCROP_LO, OCROP_ON, ledgeNear, ocropG, ocropW } from './ocrop'
@@ -345,6 +349,8 @@ export class MapData {
   readonly roadTex: GFX.DataTexture
   /** The map worker's steps (ms — mapPrep.prepareMap): the load's account. */
   readonly prepMs: Record<string, number>
+  /** What the build placed (plans.ts): taken once, by World.build */
+  plans: Plans | null
   readonly roadHalf: number
   readonly roadHW: number
   private readonly road: Uint8Array
@@ -383,6 +389,7 @@ export class MapData {
     this.inner = new HeightGrid(meta.inner, p.innerRaw, p.innerH, p.innerNormals) as BoxGrid
     this.far = new HeightGrid(meta.far, p.farRaw, null, p.farNormals)   // (p.farH: the worker's own, not kept — `at` decodes the same floats)
     this.prepMs = p.ms ?? {}
+    this.plans = p.plans ?? null
     this.pyramid = p.pyramid
     this.courts = p.courts ?? []
     this.vales = p.vales ?? []
@@ -426,18 +433,7 @@ export class MapData {
     this.mud = mud.length === mn * mn * 2 ? mud : new Uint8Array(mn * mn * 2)
     // (the trail, the paving, the mud and the flowers in ONE texture on the 2 m grid — the mud's 4 m grid read bilinear
     //  at each point, as the GPU read it — 2026-11-08: the cave's terrain draw was at WebGPU's 16 textures a stage)
-    const tn = meta.inner.n, ig = meta.inner, mg = meta.mask, M = this.mud
-    const tex = new Uint8Array(tn * tn * 4)
-    for (let j = 0; j < tn; j++) {
-      const fz = Math.min(mn - 1.001, Math.max(0, (ig.origin + j * ig.step - mg.origin) / mg.step)), mj = Math.floor(fz), v = fz - mj
-      for (let i = 0; i < tn; i++) {
-        const k = j * tn + i
-        tex[k * 4] = trail[k]
-        const fx = Math.min(mn - 1.001, Math.max(0, (ig.origin + i * ig.step - mg.origin) / mg.step)), mi = Math.floor(fx), u = fx - mi
-        const a = (mj * mn + mi) * 2, b = a + mn * 2
-        for (let c = 0; c < 2; c++) tex[k * 4 + 2 + c] = Math.round((M[a + c] * (1 - u) + M[a + 2 + c] * u) * (1 - v) + (M[b + c] * (1 - u) + M[b + 2 + c] * u) * v)
-      }
-    }
+    const tn = meta.inner.n, tex = p.ground ?? groundTex(meta, trail, this.mud)   // (blended in the map's worker — mapPrep groundTex)
     this.trailTex = new GFX.DataTexture(tex, tn, tn, GFX.RGBAFormat, GFX.UnsignedByteType)
     this.trailTex.minFilter = GFX.LinearMipmapLinearFilter
     this.trailTex.magFilter = GFX.LinearFilter
@@ -786,8 +782,17 @@ export class MapData {
     return MapData.fresh(base, leaf, onProgress)
   }
   private static async fresh(base: string, leaf: number, onProgress?: (f: number) => void): Promise<MapData> {
-    const w = (loader ??= new Worker(new URL('./mapLoad.worker.ts', import.meta.url), { type: 'module' }))
+    let w = loader
+    if (!w) {
+      w = loader = new Worker(new URL('./mapLoad.worker.ts', import.meta.url), { type: 'module' })
+      w.addEventListener('message', (e: MessageEvent) => { if (e.data.paint) paintGiven(e.data.paint as Uint8Array) })
+      w.postMessage({ paint: true })
+    }
     const id = ++loads
+    const g = gameParams(), opts = prepOptions((k) => g.get(k), LOOK === 1, WAYS_ON, outlandOn())
+    // (the build's own preparation — ready.ts — in a build, when nothing changes the ground; ?ready=0: made here, the A/B)
+    const ready = READY_BUILT && base.endsWith('oth/valley') && g.get('ready') !== '0' && isDefaultPrep(opts)
+    const file = ready ? await takeReady(base) : null
     const p = await new Promise<PreparedMap>((resolve, reject) => {
       const on = (e: MessageEvent) => {
         if (e.data.id !== id) return
@@ -797,7 +802,7 @@ export class MapData {
         else resolve(e.data.map as PreparedMap)
       }
       w.addEventListener('message', on)
-      w.postMessage({ id, base, leaf, ways: WAYS_ON, whole: outlandOn(), courts: gameParams().get('courts') !== '0', vales: gameParams().get('vales') !== '0', banks: gameParams().get('banks') !== '0', sculpt: gameParams().get('sculpt') === '1',   /* (2026-11-17, the user: "make it exactly the same" as the valley — the lowlands' mesas and terraces are none of the valley's: off; ?sculpt=1 brings them back — the knolls are the valley's shape, mapPrep.sculptKnolls) */ knolls: gameParams().get('knolls') !== '0', rough: gameParams().get('orough') !== '0', orock: gameParams().get('orock2') !== '0', cliffs: LOOK === 1 && gameParams().get('cliffs') === '1', peaks: LOOK === 1 && gameParams().get('peaks') !== '0', soften: gameParams().get('soften') !== '0', walls: gameParams().get('walls') !== '1', paths: gameParams().get('paths') !== '0', beds: gameParams().get('beds') !== '0', joins: gameParams().get('joins') !== '0', isle: gameParams().get('isle') !== '0', mounds: gameParams().get('mounds') !== '0', outcrops: gameParams().get('outcrops') !== '0', landdry: gameParams().get('landdry') !== '0', wet: gameParams().get('wet') !== '0', sea: gameParams().get('sea') !== '0', terraces: gameParams().get('terraces') === '1', tech: gameParams().get('tech') !== '0', towerramp: gameParams().get('towerramp') !== '0', reroute: gameParams().get('reroute') !== '0', roll: gameParams().get('roll') !== '0', wetriver: gameParams().get('wetriver') !== '0', rgrade: gameParams().get('rgrade') !== '0', grove: gameParams().get('grove') !== '0' && gameParams().get('grovepools') !== '0', crown: gameParams().get('knollpad') !== '0', bluff: gameParams().get('bluff') !== '0', cache: gameParams().get('prepcache') !== '0' })   // (?courts=0: no sunken courts cut — the A/B; ?cliffs=1: the hills stepped into strata again — OFF since 2026-11-13, the user: "the terrain rises and we show rock texture, but we use a pattern of 'm' or zigzag — remove any patterns like that": the strata's wandering bands were that pattern, on both grids)
+      w.postMessage({ id, base, leaf, o: { ...opts, cache: g.get('prepcache') !== '0', ready, file } }, file ? [file] : [])
     })
     return new MapData(p)
   }
@@ -910,6 +915,13 @@ export class MapData {
     const fh = this.farHalf
     for (let cj = Math.floor((z - R - 8 + fh) / 64); cj <= Math.floor((z + R + 8 + fh) / 64); cj++) for (let ci = Math.floor((x - R - 8 + fh) / 64); ci <= Math.floor((x + R + 8 + fh) / 64); ci++) { this.ocChunks.delete(ci * 8192 + cj); this.ocMiss.delete(ci * 8192 + cj) }
     f.normalTex.needsUpdate = true
+  }
+  /** The outland's rock as the build let it down (keepOutcrops' own texels — plans.ts): `at` the deltas from one to the next. */
+  letDown(at: Uint32Array, to: Uint8Array): void {
+    const N = this.far.nb
+    for (let i = 0, a = 0; i < at.length; i++) N[(a += at[i])] = to[i]
+    this.ocChunks.clear(); this.ocMiss.clear()
+    this.far.normalTex.needsUpdate = true
   }
   private readonly ocMiss = new Map<number, number>()
   /** Whether the outland's outcrops rise anywhere in x0 … x0 + size, z0 … z0 + size (the rock read on its 8 m grid) —

@@ -279,7 +279,7 @@ export class MapView {
   private banner: HTMLDivElement | null = null
 
   /** `held`: opened on a view already set (a region burning open) — else ON YOU, at the zoom it was left at */
-  toggle(held = false): void {
+  toggle(held = false, asIs = false): void {
     this.open = !this.open
     this.pick?.remove(); this.pick = null
     if (this.open) this.size()
@@ -292,14 +292,13 @@ export class MapView {
     // (the HUD under it hidden — index.html)
     document.body.classList.toggle('oth-map-open', this.open)
     if (this.open) {
-      this.o.chart.finish()
-      this.draw()
+      if (!asIs) { this.o.chart.finish(); this.draw() } else this.drawT = 9   // (nor drawn: it's up for its layers alone)
     }
   }
 
   /** Per frame: the chart painted a slice at a time, the compass (10 Hz), the open map (5 Hz). */
   update(dt: number): void {
-    this.o.chart.step(2.5)
+    this.o.chart.step(this.o.chart.ready ? 2.5 : 5)   // (the box's own part sooner: the minimap shows it)
     // (a region burning open: every frame)
     const burning = this.o.regions?.reveal != null
     // (a burn: 30 times a second — every frame cost a slow phone a third of its rate, and 30 reads as smooth)

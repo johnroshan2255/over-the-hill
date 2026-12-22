@@ -3,7 +3,7 @@ import { type Seat, seatHere, setSeatSink } from './benchSeats'
 import { airstripKit } from './AirstripKit'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
-import { Builder, type CullPart, cullHidden, type ModelSink, splitMeshes, SURF, woodMaterial } from './Bridges'
+import { buildFocus, Builder, type CullPart, cullHidden, type ModelSink, splitMeshes, SURF, woodMaterial } from './Bridges'
 import type { Horizon } from './Horizon'
 import type { Landmark, MapData } from './MapData'
 import type { Tier } from './quality'
@@ -15,7 +15,7 @@ import {
   houseRuin, mineSite, PAINTS, pondDock, rangerStation, researchCamp, riverShelter, shop, wreck, fuelStation,
 } from './Locations'
 import { C as KC } from './Kit'
-import { breather } from './breath'
+import { breather, nextTask } from './breath'
 
 /**
  * LANDMARKS (2026-10-27, the user: "add those" — OTH's Canada: fire-watch towers above the forests, remote cabins,
@@ -189,7 +189,12 @@ export class Landmarks {
       const box = this.parts[it.li]?.box, c = new GFX.Vector3().setFromMatrixPosition(it.m)
       if (box) for (const [dx, dy, dz] of [[-8, -1, -8], [8, 9, 8]]) box.expandByPoint(new GFX.Vector3(c.x + dx, c.y + dy, c.z + dz))
     }
-    if (this.placed.length) void loadPlaces(atmos, shadow, farGrid).then((p) => { this.buildings = buildPlaces(p, this.placed, this.group); this.placed.length = 0 }).catch((e) => console.warn('the places\' models', e))
+    if (this.placed.length) void loadPlaces(atmos, shadow, farGrid).then(async (p) => {
+      // (those within sight of the start at once, a task each; the rest one a frame)
+      this.buildings = new Map()
+      await buildPlaces(p, this.placed, this.group, this.buildings, buildFocus(), (d) => (d < 900 ? nextTask() : new Promise((res) => requestAnimationFrame(() => res()))))
+      this.placed.length = 0
+    }).catch((e) => console.warn('the places\' models', e))
     if (footprint) footprint.needsUpdate = true
     if (pv) map.trailTex.needsUpdate = true
     })()

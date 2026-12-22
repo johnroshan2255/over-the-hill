@@ -1,3 +1,4 @@
+import { fetchReady } from './oth/readyName'
 import { urlParams } from './devtools'
 import { asset } from './paths'
 import { continueRequested, eraseRequested, requestContinue, requestErase } from './save'
@@ -73,7 +74,8 @@ const directOnce = (() => { try { const d = sessionStorage.getItem('overhill.dir
 const direct = ['tier', 'play', 'drive', 'x', 'z', 'hour', 'coop', 'at', 'benchmark'].some((k) => url.has(k)) || continueRequested() || !!coopRequested() || directOnce || erased // (?coop=: into a co-op world)
 
 const MAP = asset('oth/valley')
-const MAP_FILES = ['meta.json', 'height.pk', 'far.pk', 'mask.pk', 'trail.pk', 'mud.pk'] // (the packed grids — scripts/oth/pack.mjs)
+if (url.get('ready') !== '0') fetchReady(MAP) // (the prepared map, over half the first download: begun at once — oth/readyName.ts)
+
 
 function preload(): void {
   const idle = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 800))
@@ -83,7 +85,6 @@ function preload(): void {
     void Promise.all([import('./assets/loadModels'), import('./oth/quality')]).then(([m, q]) => { m.carDetailFor(q.pickTier()); return m.loadVehicle(loadSettings().car) }).catch(() => {})
     // (the valley's map itself — fetched AND prepared in its worker: ~2 s of the load done while the title is up)
     void Promise.all([import('./oth/MapData'), import('./oth/quality')]).then(([m, q]) => m.MapData.preload(MAP, q.pickTier().terrainLeaf)).catch(() => {})
-    for (const f of MAP_FILES) void fetch(`${MAP}/${f}`, { priority: 'low' } as RequestInit).catch(() => {})
   })
 }
 

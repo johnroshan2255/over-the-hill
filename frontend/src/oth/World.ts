@@ -17,8 +17,11 @@ import { CROWN } from './treeGeometry'
 import { Horizon } from './Horizon'
 import { Landmarks, campSeatsAt, pavePatch } from './Landmarks'
 import { Wonders } from './Wonders'
-import { planWardens, Wardens } from './Wardens'
+import { layWardens, planWardens, Wardens } from './Wardens'
 import { loadWardens } from './wardenRec'
+import { plansFit } from './plans'
+import { READY_BUILT } from './readyName'
+import { cullWardens } from './wardenCull'
 import { type Landmark, MapData } from './MapData'
 import { gameParams } from '../settings'
 import { marshK, seaDist } from './lakeland'
@@ -149,7 +152,9 @@ export class World {
     //  loaded already, the steps are the whole of it. BUILD_STEPS: the steps a world takes, about)
     const mapShare = loaded ? 0 : 0.5, done = new Set<string>()
     // (the Wardens' plan as recorded — wardenRec.ts: fetched beside the map's grids, read when the plan's step comes)
-    const wardensRec = id === 'valley' ? loadWardens(WORLDS[id].path) : Promise.resolve(null)
+    // (the Wardens' recording beside the map — not where the build shipped their plan laid: plans.ts)
+    const fetchRec = () => (id === 'valley' ? loadWardens(WORLDS[id].path) : Promise.resolve(null))
+    const early = READY_BUILT && gameParams().get('ready') !== '0' && plansFit(gameParams()) ? null : fetchRec()
     const map = loaded ?? (await MapData.load(WORLDS[id].path, env.tier.terrainLeaf, (f) => onProgress?.(f * mapShare)))
     timings.load = performance.now() - t0
     // (the leaves' atlases painted in their worker meanwhile — leafTexture.ts: in before anything is made with them)
@@ -211,22 +216,27 @@ export class World {
     // outland's a little a frame once you're driving (World.outlandJob), numbered after the valley's — no valley tree's
     // number moves (co-op's felled trees are by number). ?olate=0: all of it in the load (the A/B).
     const late = map.play > map.half + 100 && gameParams().get('olate') !== '0'
-    const treeData: number[] = []
-    await sliced('placing trees', placeTrees(map, rocks, treeData, late ? 'box' : 'all'))
-    const bushData: number[] = []
-    await sliced('placing bushes', placeBushes(map, rocks, bushData, late ? 'box' : 'all'))
+    // (… placed by the build already, with the small things, the new sites and the Wardens' — plans.ts; ?placed=0: here)
+    const plans = map.plans?.woods && map.plans.scrub && late && plansFit(gameParams()) ? map.plans : null
+    map.plans = null
+    timings.plans = plans ? 1 : 0
+    const treeData: number[] = [], bushData: number[] = []
+    if (!plans) {
+      await sliced('placing trees', placeTrees(map, rocks, treeData, late ? 'box' : 'all'))
+      await sliced('placing bushes', placeBushes(map, rocks, bushData, late ? 'box' : 'all'))
+    }
     // (THE GREY BANK's bushes — bluff.ts: at its wall's foot and along its rim; ?bluff=0 none)
     if (id === 'valley' && gameParams().get('bluff') !== '0') for (const [bs, bd, size, kind] of bluffBushes()) { const [x, z] = bluffAt(bs, bd); bushData.push(x, map.height(x, z) - 0.12 * size, z, size, (bs * 2.399) % 6.283, kind, (bs * 0.618) % 1) }
     // THE SMALL THINGS (Places.ts picks where, seeded) — from the trees' places alone (the same as ever),
     // then THE NEW PLACES (Sites.ts — 2026-11-06) clear of all of it; the trees, bushes and stones on the new
     // places' ground taken out before the trees and bushes are built
-    let treeAll = new Float32Array(treeData)
-    const placed = await slicedR('places', placeThings(map, rocks, { data: treeAll, count: treeAll.length / TREE_STRIDE } as unknown as Trees))
+    let treeAll = plans?.woods ?? new Float32Array(treeData)
+    const placed = plans?.placed ?? await slicedR('places', placeThings(map, rocks, { data: treeAll, count: treeAll.length / TREE_STRIDE } as unknown as Trees))
     // THE REGIONS' FRESH TOWERS and THE REPAIR SHOPS (2026-11-28 — docs/PLAN_explore.md): landmarks like the others,
     // added before the new places are planned round them
     if (id === 'valley') map.meta.landmarks = [...(map.meta.landmarks ?? []), ...freshTowers(map), ...SHOPS.map((s) => ({ id: s.id, kind: 'shop' as const, name: s.name, x: s.x, z: s.z, y: map.height(s.x, s.z), rot: s.rot, r: 9 })), ...(gameParams().get('pumps') === '0' ? [] : PUMPS.map((s) => ({ id: s.id, kind: 'fuel' as const, name: s.name, x: s.x, z: s.z, y: map.height(s.x, s.z), rot: s.rot, r: 9 })))]
     // (?sites=0: without the new places — the cost A/B)
-    const plan = gameParams().get('sites') === '0' ? { sites: [], keep: [] } : await step('sites', () => planSites(map, rocks, placed.props, [...(map.meta.landmarks ?? []), ...placed.camps], 1000))
+    const plan = gameParams().get('sites') === '0' ? { sites: [], keep: [] } : plans?.sites ?? await step('sites', () => planSites(map, rocks, placed.props, [...(map.meta.landmarks ?? []), ...placed.camps], 1000))
     // (the trees, bushes and stones kept off the fresh towers and the shops: their ground)
     // (and every tower: an old one given a new seat — Regions.ts — stands where the map planted trees)
     if (id === 'valley') for (const l of map.meta.landmarks ?? []) if ((l.id >= 400 && l.id < 420) || l.kind === 'tower') (plan.keep as [number, number, number][]).push([l.x, l.z, l.kind === 'shop' || l.kind === 'fuel' ? 14 : 8])
@@ -236,66 +246,14 @@ export class World {
     // (… and THE AIRSTRIPS' ground — Airstrips.ts, docs/AIRSTRIPS.md: the strip, its sides, its run-outs and the way in)
     if (id === 'valley') (plan.keep as [number, number, number][]).push(...airstripKeep(map))
     // THE WARDENS' COUNTRY (Wardens.ts): its ruins planned now, so the trees, bushes and stones keep off them
-    const wrec = await wardensRec
-    const wplan = await step('wardens plan', () => planWardens(map, rocks, wrec))
+    const laid = plans?.wardens ?? null, wrec = laid ? null : await (early ?? fetchRec())
+    const wplan = await step('wardens plan', () => (laid ? layWardens(map, laid) : planWardens(map, rocks, wrec)))
     // (GREYWATER MARSH — 2026-12-17, the user: "remove the stones from that place … broken stone walls": the roads' walls,
     //  their rubble and creepers, kept out of the marsh — lakeland.ts marshK; their solids with them)
     // (what stands between the plans and the trees, timed piece by piece — loadtime.mjs: `world …` measures)
     let tSeg = performance.now()
     const seg = (label: string) => { performance.measure('world ' + label, { start: tSeg }); tSeg = performance.now() }
-    { const WALLS = new Set(['drywall', 'drywall2', 'creeper', 'kerb', 'kerb2', 'rubble', 'block', 'stone'])
-      const gone = wplan.pieces.filter((p) => WALLS.has(p.k) && marshK(p.x, p.z) > 0)
-      if (gone.length) {
-        wplan.pieces = wplan.pieces.filter((p) => !(WALLS.has(p.k) && marshK(p.x, p.z) > 0))
-        const kept = wplan.pieces.filter((p) => marshK(p.x, p.z) > 0)
-        wplan.cols = wplan.cols.filter((c) => marshK(c.x, c.z) <= 0 || kept.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 4))
-      } }
-    // (… and THE OLD ROADS' WALLS — 2026-12-18, the roads re-routed (scripts/oth/reroute.mjs): the recorded plan's walls,
-    //  kerbs and rubble lined the old roads; where one now crosses or stands on a road (any way: tracks, roads, paths), its
-    //  solid and every piece inside that solid taken off — trackdrive SET=outland stalled on them)
-    if (map.meta.trailsRerouted) {
-      const onWay = (c: { x: number; z: number; rot: number; hx: number; hz: number }) => {
-        const L = Math.max(c.hx, c.hz), ax = c.hx >= c.hz ? Math.cos(c.rot) : Math.sin(c.rot), az = c.hx >= c.hz ? -Math.sin(c.rot) : Math.cos(c.rot)
-        for (let t = -1; t <= 1.001; t += 0.25) if (map.wayEdge(c.x + ax * L * t, c.z + az * L * t) < 0.6) return true
-        return false
-      }
-      const inside = (c: { x: number; z: number; rot: number; hx: number; hz: number }, x: number, z: number) => {
-        const dx = x - c.x, dz = z - c.z, co = Math.cos(c.rot), si = Math.sin(c.rot), u = dx * co - dz * si, v = dx * si + dz * co
-        return Math.abs(u) < c.hx + 0.6 && Math.abs(v) < c.hz + 0.6
-      }
-      seg('wardens marsh')
-      const gone = wplan.cols.filter((c) => c.hx * c.hz < 40 && onWay(c))
-      seg('wardens on a way')
-      if (gone.length) {
-        const G = new Set(gone)
-        wplan.cols = wplan.cols.filter((c) => !G.has(c))
-        // (the solids taken off, in a 32 m grid — each in every cell its reach touches —, so a piece asks its own cell's
-        //  and not every one of them: 2026-12-18, the load — every piece against every solid was 1.3 s of it, 5 s on a
-        //  phone; the same pieces go)
-        const CELL = 32, grid = new Map<number, typeof gone>()
-        for (const c of gone) {
-          const r = Math.max(c.hx, c.hz) + 1
-          for (let i = Math.floor((c.x - r) / CELL); i <= Math.floor((c.x + r) / CELL); i++) for (let j = Math.floor((c.z - r) / CELL); j <= Math.floor((c.z + r) / CELL); j++) {
-            const h = i * 65536 + j, l = grid.get(h)
-            if (l) l.push(c); else grid.set(h, [c])
-          }
-        }
-        wplan.pieces = wplan.pieces.filter((p) => {
-          const l = grid.get(Math.floor(p.x / CELL) * 65536 + Math.floor(p.z / CELL))
-          return !l || !l.some((c) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < (Math.max(c.hx, c.hz) + 1) ** 2 && inside(c, p.x, p.z))
-        })
-      }
-      seg('wardens off the ways')
-    }
-    // (… and NOTHING OF THEIRS IN THE SEA — 2026-12-18: the recorded plan's sites, walls and solids whose ground went under
-    //  the sea, gone with them; mapPrep took the sites themselves off the map)
-    if (map.meta.sea) {
-      const dry = (x: number, z: number) => seaDist(x, z) < -6
-      wplan.pieces = wplan.pieces.filter((p) => dry(p.x, p.z))
-      wplan.cols = wplan.cols.filter((c) => dry(c.x, c.z))
-      wplan.keep = wplan.keep.filter(([x, z]) => dry(x, z))
-      wplan.sites = wplan.sites.filter((l) => dry(l.x, l.z))
-    }
+    if (!laid) cullWardens(map, wplan)
     seg('wardens cull')
     // (THE WETLANDS dried round what was placed after them — the camps, the new sites, the Wardens' — MapData.dryAround)
     map.dryAround([...placed.camps.map((c) => [c.x, c.z, c.r + 8] as const), ...plan.sites.map((s) => [s.x, s.z, s.r + 8] as const), ...plan.keep, ...wplan.keep])
@@ -353,11 +311,14 @@ export class World {
     //  low walls, read as a tall box standing in a field)
     if (LOOK) placed.props = placed.props.filter((p) => p.kind !== 'ruin')
     seg('props open')
-    const dressed = { trees: keepEvery(treeAll, TREE_STRIDE), bushes: keepEvery(bushData, 7) }
+    // (the build's bushes, then what was pushed after them above)
+    const scrub = plans ? new Float32Array(plans.scrub!.length + bushData.length) : bushData
+    if (plans && scrub instanceof Float32Array) { scrub.set(plans.scrub!); scrub.set(bushData, plans.scrub!.length) }
+    const dressed = { trees: keepEvery(treeAll, TREE_STRIDE), bushes: keepEvery(scrub, 7) }
     seg('trees open')
     // (the placement's own lists let go — 2026-11-18, the memory: this scope lives on (closures made below are kept), and
     //  with it every tree's eight numbers a second time, 12.9 MB)
-    treeAll = new Float32Array(0); treeData.length = 0; bushData.length = 0
+    treeAll = new Float32Array(0); treeData.length = 0; bushData.length = 0; if (plans) { delete plans.woods; delete plans.scrub }
     const trees = await step('trees', () => new Trees(map, atmos, shadow, tier, rocks, true, dressed.trees))
     grass.setCanopy(trees.shade, CROWN, map.half) // (the grass thinner under the trees that stand — not over the forest mask's whole zone)
     if (!late && map.play > map.half + 100) for (const _ of grass.setCanopyOut(trees.data, TREE_STRIDE, 0, trees.count, CROWN, map.play, map.half)); // (?olate=0: the outland's trees are here already)

@@ -1233,3 +1233,39 @@ a returning visit **11.4–14.1 s** to the game shown (two of three at 11.5; bef
     the first frame after PLAY waits (`_slowdraw.mjs`: one 13.3 s gap, no draw itself slow). Alone in a blank page they
     link in 4.4 / 1.9 s (`_shbench.mjs`). Cutting those two shaders' size and loops (FXC inlines and unrolls) is the
     biggest first-visit win left — every CrazyGames player is on a first visit; a returning one has Chrome's shader cache.
+
+## 2026-12-22 — THE LOAD IN ABOUT 5 SECONDS ON A SLOW CPU (the user: "fix it … test it in headless Chrome … even in Chromebook I need to load the game in 5 sec")
+
+PLAY pressed the moment the title shows → in play (`loadtime.mjs`, 1080p, ULTRA, off localhost: no download time in it):
+
+| | before (5bdfe27) | after |
+|---|---|---|
+| CPU ×4, 4 cores (`CPU=4 CORES=4`), a first visit | 15.85 s | 4.85–5.37 s (six runs) |
+| … returning | 10.46 s | 4.62–5.26 s |
+| the whole browser on the slow cores (~7.3× slower), a first visit | 79.5 s | 9–11 s |
+| … returning | 47.7 s | 9–10 s |
+| the Mac as it is, a first visit / returning | — | 2.4 / 2.0 s |
+
+`CPU=4` slows the main thread only, the workers stay full speed; the slow-cores run (`taskpolicy -c background`, as `CHROME=`)
+slows everything, the GPU's process and the disk too — harsher than most Chromebooks. NOT measured on a real one.
+
+What went (each A/B switch in brackets):
+
+- **THE MAP PREPARED IN THE BUILD**: `scripts/oth/ready.mjs` runs `prepareMap` in Node and ships `oth/valley/ready.<v>.pk`
+  (v: a hash of `src/**` and the map's files; kept in `node_modules/.cache/oth-ready/`, ~17 s when they changed). EXACT: the
+  heights the load's late cuts wrote finer than the 16-bit samples (`fine`), the ways' atlas as it is. Rounded to 1 cm at
+  first: 1.5–7 cm off on the ways' cuts, and some of the valley's trees stood elsewhere. (`?ready=0`)
+- **… AND WHAT STANDS ON IT**: `planBake.ts` runs World.build's placing — woods, bushes, small things, sites, the Wardens' ruins
+  laid out. ITS ORDER MUST FOLLOW `World.build`'S: `placedcheck.mjs` holds the two against each other. (`?placed=0`)
+- The hills' shade bounded by blocks (`shadowBake.ts`, the same bytes — `test:shadow`); the overlap passes two jobs a worker;
+  workers' answers let in between the build's steps (`breath.ts openTask`: a `scheduler.yield` outranks them); the car
+  asked for at boot; the map's chart painted in play when PLAY is pressed early (`?chartlate=0`); no game frames while the
+  load waits on its workers (`?loadhold=0`: ~0.4 s).
+
+Checked: ground (200 000 points ≤ 0.4 µm), all 49 552 valley trees and 5 420 rocks as the committed build's; the pictures
+within the committed build's own run-to-run difference (`pixcmp`); firstminute at CPU ×4: worst frame 317 → 100 ms.
+A vault whose door a re-routed road had removed (the first of ten) is gone whole now; its solid stood there unseen,
+and the others' door indices were off by the pieces removed (`wardenCull.ts`).
+
+THE COST: the download, 20.8 → 27.2 MB to play (`ready.pk` 17.5 MB in place of the raw grids) — over CrazyGames' 20 MB for the
+mobile homepage, and on a 9 Mbit/s line the ~6 MB more is ~6 s: there the download, not the CPU, sets the time.

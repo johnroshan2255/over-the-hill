@@ -84,11 +84,15 @@ function painted(geo: GFX.BufferGeometry, tint: readonly number[] | undefined): 
 }
 
 /** Each landmark's buildings merged per material — one group a landmark, holding two: [0] NEAR (the full models) and
- *  [1] FAR (their far LOD); `userData.c` its middle (Landmarks.cull shows one or the other by the camera's distance). */
-export function buildPlaces(p: Places, list: PlaceInstance[], parent: GFX.Group): Map<number, GFX.Group> {
-  const out = new Map<number, GFX.Group>()
-  const lis = [...new Set(list.map((it) => it.li))]
+ *  [1] FAR (their far LOD); `userData.c` its middle (Landmarks.cull shows one or the other by the camera's distance).
+ *  Nearest `from` first (where the game starts), one place at a time with `pace` between — `out` filled as they come: all in
+ *  one go it was a task of ~0.5 s on a slow CPU, at the very end of the load. */
+export async function buildPlaces(p: Places, list: PlaceInstance[], parent: GFX.Group, out: Map<number, GFX.Group>, from: { x: number; z: number } | null, pace: (d: number) => Promise<void>): Promise<void> {
+  const d = new Map<number, number>()
+  for (const it of list) if (!d.has(it.li)) d.set(it.li, from ? Math.hypot(it.m.elements[12] - from.x, it.m.elements[14] - from.z) : d.size)
+  const lis = [...d.keys()].sort((a, b) => d.get(a)! - d.get(b)!)
   for (const li of lis) {
+    await pace(d.get(li)!)
     const g = new GFX.Group(), box = new GFX.Box3()
     for (const suffix of ['', FAR]) {
       const mm = new Map<string, GFX.BufferGeometry[]>()
@@ -118,5 +122,4 @@ export function buildPlaces(p: Places, list: PlaceInstance[], parent: GFX.Group)
     parent.add(g)
     out.set(li, g)
   }
-  return out
 }

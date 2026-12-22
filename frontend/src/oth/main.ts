@@ -23,7 +23,7 @@ import { Menu } from '../ui/Menu'
 import { carPicture, Garage, type GarageHost } from '../ui/Garage'
 import { GarageCam, restoreLight, studioLight } from './GarageSet'
 import { GarageRoom, TABLE } from './GarageRoom'
-import { bakeGently, loadVehicle, releaseVehicles, vehiclesKept } from '../assets/loadModels'
+import { bakeGently, bakeHurry, carDetailFor, loadVehicle, releaseVehicles, vehiclesKept } from '../assets/loadModels'
 import { Atmosphere, LOOK } from './Atmosphere'
 import { LampShadow } from './LampShadow'
 import { Bike, MotoBike } from './Bike'
@@ -96,6 +96,7 @@ import { PUSH_ON, TITLE_NAMES, remotePlane, type PlaneGone, type SeatHost } from
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, nextTask, World, type WorldEnv, type WorldId, WORLDS } from './World'
+import { openTask } from './breath'
 import { Fsr } from './Fsr'
 import { initMouseLook, lockMouse, lookBlocked, lookBy, mouseLocked, onMouseLook, releaseMouse } from './mouseLook'
 import { PerfMarks, type PerfSnap } from './PerfMarks'
@@ -220,11 +221,16 @@ async function boot() {
   // (the leaves' atlases in a worker from the start — leafTexture.ts prepareLeafTextures: ~3 s of this thread at a 6× slower
   //  CPU; World.build waits for them)
   void prepareLeafTextures()
+  // (the paint noise in the map's own worker since 2026-12-22 — MapData.fresh: here only where that never came)
   const makeAhead = () => { if (madeAhead) return; madeAhead = true; paintData() }
+  bakeHurry(true)   // (the car's bake goes on between the build's steps, not a frame at a time — off as play begins)
+  // (… and asked for now: the title asks before this, a game started without it — CONTINUE, an invite — did only once the world was built)
+  carDetailFor(tier)
+  void loadVehicle(q.get('car') ?? DEFAULT_VEHICLE).catch(() => {})
   performance.mark('oth:map-start')
   // (the hero's file fetched and unpacked meanwhile — Character.prefetch; parsed at hero.load below)
   Character.prefetch(charUrl)
-  const first = await MapData.load(WORLDS[startId].path, tier.terrainLeaf, (f) => { loading(f * 0.4); if (f > 0) setTimeout(makeAhead, 0) })
+  const first = await MapData.load(WORLDS[startId].path, tier.terrainLeaf, (f) => loading(f * 0.4))
   makeAhead()
   // (the map fog's noise volume begun in its own worker, alongside the world's making — MapFog.ts)
   void MapFog.prepare().catch(() => {})
@@ -337,9 +343,11 @@ async function boot() {
     scene.add(stage)
     env.stage = (o) => stage.add(o)
   }
+  let lastOpen = 0
   const buildPace = async () => {
     if (stageWarm && performance.now() - lastWarm > 100) { lastWarm = performance.now(); renderer.warmFrame(scene, camera) }
-    await nextTask()
+    // (the workers' answers let in every 10 ms — breath.ts openTask)
+    if (performance.now() - lastOpen > 10) { await openTask(); lastOpen = performance.now() } else await nextTask()
   }
   // (the overlap passes nearest where the game starts first — Bridges.cpQueue)
   { const sp = saved ?? START_SPOTS[startId]?.spawn; if (sp) coplanarFocus(sp.x, sp.z) }
@@ -5369,8 +5377,10 @@ async function boot() {
   let rawDrop = false
   // (the benchmark's results up: nothing drawn or run under them — Bench.ts)
   let benchRest = false
+  // (the load waiting on its workers: no game frames meanwhile — below, 'oth:coplanar-wait')
+  let loadHold = false
   const frame = () => {
-    if (benchRest) { renderer.drawing = false; return }
+    if (benchRest || (loadHold && !menuStage)) { renderer.drawing = false; return }
     // (the menus' garage up — over the title or the pause menu: its scene drawn, nothing of the world run)
     renderer.drawing = !pause || !!menuStage || stageShut
     if (menuStage) { stageFrame(menuStage); return }
@@ -6097,7 +6107,14 @@ async function boot() {
     loading(0.85, 'the shaders')
     // (only the overlap passes near the start's view — Bridges.coplanarNear; `?cpnear=0` all of them, as before)
     // (waited for BEFORE the warm-up — 2026-12-21: waited for after it, the meshes joining meanwhile kept it to its 5 s cap)
-    { const t = performance.now(); await (q.get('cpnear') === '0' ? coplanarSettled() : coplanarNear(camera.position.x, camera.position.z, 600)); performance.measure('oth:coplanar-wait', { start: t }) }
+    // (NO FRAMES meanwhile once PLAY is pressed — 2026-12-22: the workers had answered, and a slow CPU's whole game frames —
+    //  physics, the GPS, the HUD, behind the loading — kept their answers ~0.4 s in the queue; `?loadhold=0`: as before)
+    {
+      const t = performance.now()
+      loadHold = gateOpened && q.get('loadhold') !== '0'
+      try { await (q.get('cpnear') === '0' ? coplanarSettled() : coplanarNear(camera.position.x, camera.position.z, 600)) } finally { loadHold = false }
+      performance.measure('oth:coplanar-wait', { start: t })
+    }
     performance.mark('oth:warm-start')
     // (all of them at once: nothing is shown while it loads, and the compiles run off the thread, in parallel)
     // (WebGL2 too — 2026-12-15, _warmlog: 24 a frame took 7.1 s with two 3 s frames, all at once 0.5 s: a program
@@ -6115,7 +6132,10 @@ async function boot() {
     // (THE CHART PAINTED IN SLICES — 2026-12-15, loadprofile.mjs: opened here it painted all at once, one 1.4 s task at a
     //  4× slower CPU; 16 ms a task, the browser between them — and since 2026-12-17 ALONGSIDE the shaders' warm-up, not
     //  before it: ~0.9 s of a returning load waited on it with the GPU idle)
-    const chartJob = warmUi && !mapView.isOpen ? (async () => { while (!chart.done) { chart.step(12); await nextTask() } mapView.toggle() })() : null
+    // (… and not waited on once PLAY is pressed — 2026-12-22, a slow CPU's load: ~0.7 s of it; the map opened as far as it's
+    //  painted, only to warm its overlay, the chart painted a little a frame in play — MapView.update. ?chartlate=0: as before)
+    const chartLate = gateOpened && q.get('chartlate') !== '0'
+    const chartJob = warmUi && !mapView.isOpen ? (async () => { while (!chartLate && !chart.done) { chart.step(12); await nextTask() } mapView.toggle(undefined, chartLate) })() : null
     if (warmUi) readouts.coins(journal.coins, 0)
     // (the symbols the toasts and the map use — ♜ ⚒ ◆ − · — none in the UI's font: the first one shown sent the
     //  browser looking through the system's fonts, ~100 ms)
@@ -6177,9 +6197,9 @@ async function boot() {
     // (long enough for each to come and go as in play: the toast's 0.35 s each way, the coins' 1.4 s pop, the banner's)
     // (long enough for the toast to come and go once — 0.35 s each way; the pop and the banner start their programs at once)
     //  (… counted from when they were put up, at the warm-up's start: it has usually run longer than that — 2026-12-06,
-    //  the load: 0.7 s waited after it every time for nothing)
+    //  the load: 0.7 s waited after it every time for nothing; and with PLAY pressed already not waited on at all — 2026-12-22)
     const upFor = performance.now() - (performance.getEntriesByName('oth:warm-start').at(-1)?.startTime ?? performance.now())
-    if (warmUi && upFor < 700) await new Promise<void>((res) => setTimeout(res, 700 - upFor))
+    if (warmUi && !chartLate && upFor < 700) await new Promise<void>((res) => setTimeout(res, 700 - upFor))
     if (mapView.isOpen) mapView.toggle()
     cineEl.classList.remove('on', 'in', 'title')
     warmBanner.remove()
@@ -6536,12 +6556,15 @@ async function boot() {
   performance.mark('oth:overlays-done')
   await new Promise<void>((res) => {
     const t0 = performance.now()
-    let lastT = t0, good = 0
+    let lastT = t0, good = 0, n = 0
     const t = () => {
       const now = performance.now()
       good = now - lastT < 60 ? good + 1 : 0
       lastT = now
-      if ((shadowReady && good >= 20) || now - t0 > 30000) res(); else requestAnimationFrame(t)
+      n++
+      // (20 steady frames — or, 2026-12-22, four drawn: a slow CPU's frames are never "steady", and the
+      //  wait was ~2 s of its load; the first frames' own work is done in the first few)
+      if ((shadowReady && (good >= 20 || n >= 4)) || now - t0 > 30000) res(); else requestAnimationFrame(t)
     }
     requestAnimationFrame(t)
   })
@@ -6556,6 +6579,7 @@ async function boot() {
   reports()
   dispatchEvent(new Event('overhill:started')) // (the title screen closes)
   // (IN PLAY: a car's model loaded from now on — the wrecker, a friend's — is baked a few ms a frame: loadModels breath)
+  bakeHurry(false)
   bakeGently(true)
   // (the outland's part of the map painted from now on — Chart.farGo: not while the world was still building)
   playStarted = true

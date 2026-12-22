@@ -77,8 +77,12 @@
   `node scripts/oth/pack.mjs` in `frontend/`: the game downloads the packed `.pk` grids (docs/PERF.md, "The load").
 - After a map bake that moves the trails or the ground, or a tower moved in `Regions.ts`: `node scripts/oth/events.mjs`
   in `frontend/` (the events' courses — `proto/events.json`; `--check` says if it's stale), then `cargo test`.
+- THE MAP SHIPS PREPARED (2026-12-22, docs/PERF.md's last section): the build runs `scripts/oth/ready.mjs` (~17 s when `src/` or
+  the map's files changed) → `oth/valley/ready.<v>.pk`, the ground and everything placed on it. A change to World.build's
+  placing order goes into `planBake.ts` too; check with `node scripts/harness/placedcheck.mjs` (a `build:test` preview) and
+  `npm run test:ready`. A harness against a build: build it with `VITE_SERVER=` or its pages report to the live monitor.
 - The first download is measured on the production build: `npx vite build && npx vite preview --port 4173`, then
-  `node scripts/harness/download.mjs` (16.5 MB to PLAY, 2026-11-18); the build gzips its .glb / .wasm itself
+  `node scripts/harness/download.mjs` (27.2 MB to play, 2026-12-22); the build gzips its .glb / .wasm itself
   (`vite.config.ts`), so check a new model path with `scripts/harness/prodcheck.mjs` too, not only on the dev server.
 - Every feature states and measures its cost per quality tier (uncapped 1080p A/B, interleaved, `npm run shot`), and is
   checked visually in headless Chrome (`scripts/shot.mjs`); phones (₹15k) must hold 60 fps.

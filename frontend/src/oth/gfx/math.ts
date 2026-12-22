@@ -424,8 +424,18 @@ export class Box3 {
   expandByPoint(p: Vector3): this { this.min.min(p); this.max.max(p); return this }
   expandByScalar(s: number): this { this.min.addScalar(-s); this.max.addScalar(s); return this }
   setFromPoints(ps: Vector3[]): this { this.makeEmpty(); for (const p of ps) this.expandByPoint(p); return this }
-  setFromBufferAttribute(a: { count: number; getX(i: number): number; getY(i: number): number; getZ(i: number): number }): this {
+  setFromBufferAttribute(a: { count: number; itemSize?: number; flat?: Float32Array | null; getX(i: number): number; getY(i: number): number; getZ(i: number): number }): this {
     this.makeEmpty()
+    const f = a.flat
+    if (f) {
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity
+      for (let o = 0, s = a.itemSize ?? 3; o + 2 < f.length; o += s) {
+        const x = f[o], y = f[o + 1], z = f[o + 2]
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z
+      }
+      this.min.set(x0, y0, z0); this.max.set(x1, y1, z1)
+      return this
+    }
     for (let i = 0; i < a.count; i++) this.expandByPoint(_v.set(a.getX(i), a.getY(i), a.getZ(i)))
     return this
   }

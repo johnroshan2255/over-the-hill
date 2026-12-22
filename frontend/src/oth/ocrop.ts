@@ -80,28 +80,39 @@ const L3 = cell()
 const sstep = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
 /** The site at (x, z) (its index, −1 none) and its weights — LW.disc (the site's), LW.road (1 clear of its roads). */
 export const LW = { site: -1, disc: 0, road: 1 }
-const SEGF: Float64Array[] = []
-/** (each site's roads' distance at whole-metre points — the 2 m lattice MapData reads, again and again — kept once worked
- *  out: the same bits; 2026-12-20, the load at a 6× slower CPU: ledgeW was 0.55 s of the main thread in one task) */
-const RDK: Map<number, number>[] = []
+/** Each site's road segments by 16 m cell — those that can come within the shelf's reach of a point in it (none: the road is
+ *  too far to matter, `road` 1 — the least of the ones kept is the least of all wherever it counts: the same numbers).
+ *  (2026-12-22, the load at a slow CPU: every point walked its site's 40 segments, 0.42 s of the main thread; a memo of
+ *  the distances by point before it) */
+const SEGC: (Float64Array | null)[][] = []
+const CW = 16
+function segCells(s: number): (Float64Array | null)[] {
+  const S = LEDGES[s], n = Math.ceil((2 * S.r) / CW), out: (Float64Array | null)[] = [], far = LEDGE_HW + 7 + CW * 0.7072 + 0.01
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const cx = S.x - S.r + (i + 0.5) * CW, cz = S.z - S.r + (j + 0.5) * CW, l: number[] = []
+    for (const [ax, az, bx, bz] of S.seg) {
+      const ux = bx - ax, uz = bz - az, t = Math.max(0, Math.min(1, ((cx - ax) * ux + (cz - az) * uz) / (ux * ux + uz * uz)))
+      if (!(Math.hypot(cx - ax - ux * t, cz - az - uz * t) > far)) l.push(ax, az, bx, bz)
+    }
+    out.push(l.length ? Float64Array.from(l) : null)
+  }
+  return out
+}
 export function ledgeW(x: number, z: number): typeof LW {
   LW.site = -1; LW.disc = 0; LW.road = 1
   for (let s = 0; s < LEDGES.length; s++) {
     const S = LEDGES[s], dx = x - S.x, dz = z - S.z, d2 = dx * dx + dz * dz
     if (d2 >= S.r * S.r) continue
-    // (its roads' segments flat in one array, Math.hypot's own sum written out — the same bits: 2026-12-18, the load —
-    //  every height read in a site walked its 40 segments by an iterator and the built-in, 0.35 s of the main thread)
-    const whole = x === Math.floor(x) && z === Math.floor(z), key = whole ? (x - S.x + 1024) * 4096 + (z - S.z + 1024) : 0, memo = (RDK[s] ??= new Map())
-    let rd = whole ? memo.get(key) ?? -1 : -1
-    if (rd < 0) { rd = 1e9
-    const G = (SEGF[s] ??= Float64Array.from(S.seg.flat()))
-    for (let k = 0; k < G.length; k += 4) {
+    // (its roads' segments flat in one array, Math.hypot's own sum written out — the same bits: 2026-12-18, the load)
+    const C = (SEGC[s] ??= segCells(s)), n = Math.ceil((2 * S.r) / CW)
+    const G = C[Math.min(n - 1, Math.floor((z - S.z + S.r) / CW)) * n + Math.min(n - 1, Math.floor((x - S.x + S.r) / CW))]
+    let rd = 1e9
+    if (G) for (let k = 0; k < G.length; k += 4) {
       const ax = G[k], az = G[k + 1], ux = G[k + 2] - ax, uz = G[k + 3] - az, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz)))
       const ex = Math.abs(x - ax - ux * t), ez = Math.abs(z - az - uz * t), em = ex > ez ? ex : ez
       const d = em > 0 ? Math.sqrt((ex / em) * (ex / em) + (ez / em) * (ez / em)) * em : 0
       if (d < rd) rd = d
     }
-    if (whole) memo.set(key, rd) }
     LW.site = s; LW.disc = 1 - sstep(S.r * 0.6, S.r, Math.sqrt(d2)); LW.road = sstep(LEDGE_HW + 1.5, LEDGE_HW + 7, rd)
     return LW
   }

@@ -13,7 +13,8 @@ import { cellSeed, type Rocks } from './Rocks'
 import type { TerrainShadow } from './TerrainShadow'
 import { gameParams } from '../settings'
 import { smoothLine } from './paths'
-import type { WardenRec } from './wardenRec'
+import { decodeWardens, type WardenRec } from './wardenRec'
+import type { LaidWardens } from './plans'
 import { breather } from './breath'
 
 /**
@@ -2155,6 +2156,16 @@ export async function planWardens(map: MapData, rocks: Rocks, rec?: WardenRec | 
   keepOffOutcrops(plan, map, flat)
   tiltCamps(plan, map)
   return plan
+}
+
+/** THE PLAN AS THE BUILD LAID IT (planBake.ts, plans.ts — 2026-12-22): the finished one, culled and all; what it did to
+ *  the map done again — the alleys laid, the outland's rock let down where it stands (the texels as they came out). */
+export function layWardens(map: MapData, w: LaidWardens): WardenPlan {
+  const { plan, alleys } = decodeWardens(w.plan), out = plan as unknown as WardenPlan
+  for (const [line, to] of alleys) map.addPaths([line], 'alley', to)
+  map.letDown(w.rockAt, w.rock)
+  PLANS.set(map, out)
+  return out
 }
 
 /** A CAMP LIES ON ITS SLOPE (2026-12-14 — the benches: a camp's kit is flat, set at the height of its middle, and the
