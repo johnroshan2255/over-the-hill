@@ -1,4 +1,4 @@
-import { openTask } from '../oth/breath'
+import { openTask, playTurn } from '../oth/breath'
 import { urlParams } from '../devtools'
 import * as GFX from '../oth/gfx'
 const { GLTFLoader, mergeGeometries } = GFX
@@ -249,12 +249,14 @@ function hsv(r: number, g: number, b: number): [number, number, number] {
  * green) while rims, tyres, glass, chrome, seats, lights and rust are greys, blacks, creams, reds. The most
  * common saturated hue wins; pixels within ~25° of it (and saturated / bright enough) are paint. Soft edges.
  */
-function buildPaintMap(tex: GFX.Texture, white = false): GFX.Texture | null {
+function* buildPaintMap(tex: GFX.Texture, white = false): Generator<void, GFX.Texture | null, void> {
   const px = readPixels(tex)
   if (!px) return null
   const { data, w, h } = px
+  yield
   const bins = new Float32Array(48)
   for (let i = 0; i < w * h; i++) {
+    if ((i & 8191) === 8191) yield
     const [hh, sat, val] = hsv(data[i * 4] / 255, data[i * 4 + 1] / 255, data[i * 4 + 2] / 255)
     if (sat > 0.22 && val > 0.18) bins[Math.floor(hh * 48) % 48] += sat
   }
@@ -267,6 +269,7 @@ function buildPaintMap(tex: GFX.Texture, white = false): GFX.Texture | null {
     return t * t * (3 - 2 * t)
   }
   for (let i = 0; i < w * h; i++) {
+    if ((i & 8191) === 8191) yield
     const [hh, sat, val] = hsv(data[i * 4] / 255, data[i * 4 + 1] / 255, data[i * 4 + 2] / 255)
     let dh = Math.abs(hh - h0)
     dh = Math.min(dh, 1 - dh)
@@ -766,9 +769,9 @@ function facesUnder(body: GFX.BufferGeometry, c: [number, number, number], w: nu
  *  its face (within 2 cm of it): its z, its bottom and its top. Taken OFF THE CAR'S MIDDLE (`towOf`: at the side —
  *  clear of a spare wheel, a bull bar's hoop, a plate): there the bumper is what stands out furthest under the body's
  *  panel; under it the chassis is far behind. null: nothing there. */
-function bumperFace(body: GFX.BufferGeometry, x: number, dir: -1 | 1, low: number): { z: number; y0: number; y1: number } | null {
+function* bumperFace(body: GFX.BufferGeometry, x: number, dir: -1 | 1, low: number): Generator<void, { z: number; y0: number; y1: number } | null, void> {
   const ys: number[] = [], zs: (number | null)[] = []
-  for (let y = low + 0.01; y <= low + 0.6; y += 0.01) { ys.push(y); zs.push(surfaceZ(body, x, y, dir)) }
+  for (let y = low + 0.01; y <= low + 0.6; y += 0.01) { ys.push(y); zs.push(surfaceZ(body, x, y, dir)); yield }
   let best = -1
   for (let i = 0; i < zs.length; i++) if (zs[i] !== null && (best < 0 || zs[i]! * dir > zs[best]! * dir + 0.004)) best = i
   if (best < 0) return null
@@ -789,9 +792,9 @@ function bumperFace(body: GFX.BufferGeometry, x: number, dir: -1 | 1, low: numbe
  * two FRONT points on the face at the side, the REAR one and the FAIRLEAD in the middle (a step aside where a spare
  * wheel or a bar stands before the bumper there), the fairlead near the face's top (the hook hangs down it).
  */
-function towOf(body: GFX.BufferGeometry, halfX: number, overhang: { front: number; rear: number }): TowPoints | null {
-  const end = (dir: -1 | 1): { x: number; f: { z: number; y0: number; y1: number } } | null => {
-    for (const k of [0.55, 0.4, 0.25]) { const f = bumperFace(body, halfX * k, dir, dir < 0 ? overhang.front : overhang.rear); if (f) return { x: halfX * k, f } }
+function* towOf(body: GFX.BufferGeometry, halfX: number, overhang: { front: number; rear: number }): Generator<void, TowPoints | null, void> {
+  const end = function* (dir: -1 | 1): Generator<void, { x: number; f: { z: number; y0: number; y1: number } } | null, void> {
+    for (const k of [0.55, 0.4, 0.25]) { const f = yield* bumperFace(body, halfX * k, dir, dir < 0 ? overhang.front : overhang.rear); if (f) return { x: halfX * k, f } }
     return null
   }
   // (a place on the bumper at height y, as near x as the bumper's own face is found: not on what stands before it)
@@ -802,7 +805,7 @@ function towOf(body: GFX.BufferGeometry, halfX: number, overhang: { front: numbe
     }
     return null
   }
-  const F = end(-1), R = end(1)
+  const F = yield* end(-1), R = yield* end(1)
   if (!F || !R) return null
   const fy = (F.f.y0 + F.f.y1) / 2, ry = (R.f.y0 + R.f.y1) / 2
   const l = on(-F.x, fy, -1, F.f.z), r = on(F.x, fy, -1, F.f.z), back = on(0, ry, 1, R.f.z)
@@ -872,7 +875,7 @@ function lampsOf(def: VehicleDef, body: GFX.BufferGeometry, glass: GFX.BufferGeo
  *  gltf loader's promise: a car's model loaded IN PLAY — the wrecker 15 s in, a friend's car as they arrive — was baked
  *  in one task, ~410 ms at a phone's speed). In play (`bakeGently` — main.ts, from the first frame of play) the bake
  *  is cut at its steps: each frame gets what is left of ~11 ms after the game's own work, 3 ms at least, and the bake
- *  goes on in the next (a hidden tab draws no frames: 120 ms and it goes on all the same). Under node: not cut.
+ *  goes on in the next (breath.ts playTurn: one job's turn a frame, a hidden tab's too). Under node: not cut.
  *  SINCE 2026-12-20 BEHIND THE TITLE TOO (the user's picture: Chrome's "Page Unresponsive" over the title on a small
  *  device — the first car's bake was one 1.6 s task at a 6× slower CPU). `?gentle=0`: as before, in one task. */
 let gentle = typeof location !== 'undefined' && urlParams().get('gentle') !== '0'
@@ -883,6 +886,10 @@ let sliceEnd = 0
  *  on in the next TASK instead, 40 ms at a time; the browser still answers between. */
 let hurry = false
 export function bakeHurry(on: boolean): void { hurry = on }
+/** A long step written as a generator, a breath between its pieces. */
+async function stepped<R>(g: Generator<void, R, void>): Promise<R> {
+  for (;;) { const r = g.next(); if (r.done) return r.value; const w = breath(); if (w) await w }
+}
 function breath(): Promise<void> | void {
   if (hurry && gentle) {
     if (performance.now() < sliceEnd) return
@@ -891,20 +898,8 @@ function breath(): Promise<void> | void {
     return openTask().then(() => { sliceEnd = performance.now() + 40 })
   }
   if (!gentle || typeof requestAnimationFrame === 'undefined' || performance.now() < sliceEnd) return
-  return new Promise<void>((res) => {
-    let done = false
-    const go = (t?: number) => {
-      if (done) return
-      done = true
-      clearTimeout(late)
-      const now = performance.now()
-      // (`t`: when this frame began — the game's own callback ran before this one, so now − t is what it took)
-      sliceEnd = Math.max(now + 3, (typeof t === 'number' ? t : now) + 11)
-      res()
-    }
-    const late = setTimeout(() => go(), 120)
-    requestAnimationFrame(go)
-  })
+  // (`t`: when this frame began — the game's own callback ran before this one, so now − t is what it took)
+  return playTurn().then((t) => { const now = performance.now(); sliceEnd = Math.max(now + 3, t + 11) })
 }
 
 async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<VehicleModel, 'hull'>> {
@@ -1165,11 +1160,11 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
   if (cabin && CAB_CUT) {
     await breath()
     let t0 = performance.now()
-    const a = dropHidden(body, cabin)
+    const a = await stepped(dropHidden(body, cabin))
     let ms = performance.now() - t0
     await breath()
     t0 = performance.now()
-    const b = dropHidden(cabin, body, 0.008, false)
+    const b = await stepped(dropHidden(cabin, body, 0.008, false))
     ms += performance.now() - t0
     underCabinLog.push([def.id, a.dropped, a.added, b.dropped, b.added, +ms.toFixed(1)])
   }
@@ -1275,7 +1270,7 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
   if (doors.length) bb.union(outline)
   if (map) map.colorSpace = GFX.SRGBColorSpace
   await breath()
-  const paintMap = map ? buildPaintMap(map, !!def.whitePaint) : null
+  const paintMap = map ? await stepped(buildPaintMap(map, !!def.whitePaint)) : null
   await breath()
   const lamps = lampsOf(def, body, glass, lensTags)
   await breath()
@@ -1285,7 +1280,7 @@ async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<V
   await breath()
   if (map && def.grade) gradeTexture(map, def.grade.sat, def.grade.gain)
   await breath()
-  const tow = towOf(body, (bb.max.x - bb.min.x) / 2, overhang)
+  const tow = await stepped(towOf(body, (bb.max.x - bb.min.x) / 2, overhang))
   await breath()
   const out: Omit<VehicleModel, 'hull'> = {
     id: def.id,

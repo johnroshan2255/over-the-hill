@@ -12,7 +12,7 @@ import { samplePaint } from './noiseTex'
 import { paintGiven } from './paintNoise'
 import { OBARE_T } from './Terrain'
 import { WAYS_ON, useWayAtlas } from './ways'
-import { OCROP_LO, OCROP_ON, ledgeNear, ocropG, ocropW } from './ocrop'
+import { OCROP_LO, OCROP_ON, ledgeAt, ledgeNear, ocropG, ocropW } from './ocrop'
 import { isleOf, onIsle } from './isle'
 import { dryOfA, wetDepth, wetOfA, wetShape, wetV } from './wet'
 import type { WetSheet } from './mapPrep'
@@ -827,7 +827,7 @@ export class MapData {
     const f = this.far, n = f.n, ti = Math.min(n - 2, i >> 2), tj = Math.min(n - 2, j >> 2), a = (tj * n + ti) * 4 + 2, N = f.nb
     if (f.ch !== 4) return h
     const t00 = N[a], t10 = N[a + 4], t01 = N[a + n * 4], t11 = N[a + n * 4 + 4], lo = OCROP_LO * 255
-    if (t00 <= lo && t10 <= lo && t01 <= lo && t11 <= lo && !ledgeNear(x - 2, z - 2, x + 2, z + 2)) return h   // (… nor a ledge — ocrop.ts LEDGES)
+    if (t00 <= lo && t10 <= lo && t01 <= lo && t11 <= lo && !ledgeAt(x, z)) return h   // (… nor a ledge — ocrop.ts LEDGES)
     const c = this.ocChunk(i >> 5, j >> 5, true)
     if (c === null) return h
     if (c === undefined) {

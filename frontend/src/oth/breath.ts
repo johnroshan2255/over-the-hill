@@ -25,3 +25,52 @@ export function breather(ms = 12): () => Promise<void> | null {
     return nextTask().then(() => { t = performance.now() })
   }
 }
+
+/**
+ * ONE TURN A FRAME FOR ALL THAT GOES ON BEHIND PLAY (2026-12-22 — the user: "when user get to see the game after loading, it
+ * must be smooth"; firstlook.mjs): the outland's woods, the marsh, the GPS's obstacles, a car's bake, the map's chart each
+ * took its few ms of EVERY frame, side by side — on a slow CPU five of them in one frame, the first seconds at 14–30 fps.
+ * Now they queue here: each frame the first in line gets its slice; when it hands back (`await playTurn()` again) and the
+ * frame's share (SHARE ms) isn't spent, the next one goes in the same frame — a fast machine loses nothing.
+ * `first`: ahead of the others. Resolves with the frame's own time (rAF's). A hidden tab draws no frames: every 250 ms then.
+ */
+const SHARE = 4
+interface Waiting { go: (t: number) => void; first: boolean }
+const line: Waiting[] = []
+let pumping = false, from = 0, frameT = 0, open = false
+function next(): void {
+  const i = line.findIndex((w) => w.first), w = line.splice(i < 0 ? 0 : i, 1)[0]
+  open = true
+  w?.go(frameT)
+}
+function ask(): void {
+  if (pumping) return
+  pumping = true
+  let done = false
+  const pump = (t: number) => {
+    if (done) return
+    done = true
+    clearInterval(late)
+    pumping = false
+    from = performance.now()
+    frameT = t
+    next()
+    if (line.length) ask()
+  }
+  const late = setInterval(() => { if (document.hidden) pump(performance.now()) }, 250)
+  requestAnimationFrame(pump)
+}
+/** The game is shown (main.ts): what's still being made goes by turns from now on (`turnOr`). */
+let playing = false
+export function playOn(): void { playing = true }
+export const turnOr = (loading: () => Promise<void>): Promise<unknown> => (playing ? playTurn() : loading())
+export function playTurn(first = false): Promise<number> {
+  return new Promise<number>((res) => {
+    // (its slice handed back: what's left of this frame's share to whoever waited before it)
+    const more = open && line.length > 0 && performance.now() - from < SHARE
+    open = false
+    if (more) next()
+    line.push({ go: res, first })
+    ask()
+  })
+}

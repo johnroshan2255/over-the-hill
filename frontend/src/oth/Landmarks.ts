@@ -15,7 +15,7 @@ import {
   houseRuin, mineSite, PAINTS, pondDock, rangerStation, researchCamp, riverShelter, shop, wreck, fuelStation,
 } from './Locations'
 import { C as KC } from './Kit'
-import { breather, nextTask } from './breath'
+import { breather, nextTask, turnOr } from './breath'
 
 /**
  * LANDMARKS (2026-10-27, the user: "add those" — OTH's Canada: fire-watch towers above the forests, remote cabins,
@@ -192,7 +192,7 @@ export class Landmarks {
     if (this.placed.length) void loadPlaces(atmos, shadow, farGrid).then(async (p) => {
       // (those within sight of the start at once, a task each; the rest one a frame)
       this.buildings = new Map()
-      await buildPlaces(p, this.placed, this.group, this.buildings, buildFocus(), (d) => (d < 900 ? nextTask() : new Promise((res) => requestAnimationFrame(() => res()))))
+      await buildPlaces(p, this.placed, this.group, this.buildings, buildFocus(), async (d) => { await turnOr(() => (d < 900 ? nextTask() : new Promise((res) => requestAnimationFrame(() => res())))) })
       this.placed.length = 0
     }).catch((e) => console.warn('the places\' models', e))
     if (footprint) footprint.needsUpdate = true

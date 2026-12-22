@@ -1,6 +1,6 @@
 import { grovesOf } from './Groves'
 import { isleOf, isleTrees } from './isle'
-import { roadPlaces, ROAD_PLACES_ON } from './narrows'
+import { roadPlacesBy, ROAD_PLACES_ON } from './narrows'
 import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 import type { Horizon } from './Horizon'
@@ -1608,7 +1608,7 @@ function* roadWoods(map: MapData, out: number[], part: 'all' | 'box' | 'out', re
     return map.height(x, z)
   }
   let n = 0
-  for (const P of roadPlaces(map)) {
+  for (const P of yield* roadPlacesBy(map)) {
     if (P.kind !== 'forest' && P.kind !== 'burnt') continue
     // (the burnt stands OFF — 2026-12-17: the snag drew as short white stumps, not a burnt wood; ?burnt=1 brings them)
     if (P.kind === 'burnt' && gameParams().get('burnt') !== '1') continue

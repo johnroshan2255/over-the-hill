@@ -127,6 +127,17 @@ export function ledgeNear(x0: number, z0: number, x1: number, z1: number): boole
   }
   return wayNear(x0, z0, x1, z1)
 }
+/** … round one point (2 m about it), asked at every height read out there: a 32 m cell with none in it, 2 m wider all round,
+ *  answers at once — 1 no, 2 ask. (2026-12-22, the whole map driven: up to a tenth of a frame at a slow CPU by the lanes, where a
+ *  64 m cell of the ways' grid is full of chunks. The same answer: the point's box lies in the cell's.) */
+const NEAR = new Uint8Array(512 * 512)
+export function ledgeAt(x: number, z: number): boolean {
+  const i = (x + 8192) >> 5, j = (z + 8192) >> 5
+  if (i < 0 || j < 0 || i >= 512 || j >= 512) return ledgeNear(x - 2, z - 2, x + 2, z + 2)
+  const k = j * 512 + i
+  if (!NEAR[k]) { const x0 = i * 32 - 8192, z0 = j * 32 - 8192; NEAR[k] = ledgeNear(x0 - 2.01, z0 - 2.01, x0 + 34.01, z0 + 34.01) ? 2 : 1 }
+  return NEAR[k] === 2 && ledgeNear(x - 2, z - 2, x + 2, z + 2)
+}
 /** THE BLOCKS (the user: "see the size compared to the car"): a site's benches broken into blocks ~16 m across — the
  *  cells of a jittered grid, the nearest seed's — each its risers shifted and its top a little higher or lower: cracks
  *  between blocks, the benches not one line. Its offset −0.5 … 0.5 (of a step). */

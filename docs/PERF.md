@@ -1269,3 +1269,29 @@ and the others' door indices were off by the pieces removed (`wardenCull.ts`).
 
 THE COST: the download, 20.8 → 27.2 MB to play (`ready.pk` 17.5 MB in place of the raw grids) — over CrazyGames' 20 MB for the
 mobile homepage, and on a 9 Mbit/s line the ~6 MB more is ~6 s: there the download, not the CPU, sets the time.
+
+## 2026-12-22, afternoon — THE FIRST SECONDS OF PLAY (the user: "when user get to see the game after loading, it must be smooth. if not user will say oh lag no fps and they won't play")
+
+`firstlook.mjs` (new): the title, PLAY at once, then every frame from the first one shown — a new game (the film) and CONTINUE
+(W held from the 3rd second); PASS: no frame over 100 ms after the first 0.5 s, every second at 30 fps or more. CPU ×4, 4 cores,
+1080p, ULTRA, frames a second in seconds 1, 2, 3 … (60 the most the display draws):
+
+| | new | continue |
+|---|---|---|
+| the morning's build (2c74d2c) | 14 19 30 32 39 47 56, longest 183 ms | 23 24 34 34 39 37 44, longest 167 ms |
+| the one before it (5bdfe27) | 33 37 29 26 34 52, longest 100 ms | 29 38 32 34 40 32, longest 167 ms |
+| now | 33 52 57 57 60 51 51, longest 67 ms | 34 49 46 50 54 59 57, longest 50 ms |
+| now, the Mac as it is, 8 cores | 60, longest 33 ms | 60, longest 50 ms |
+
+The load is as long as it was (A/B, two rounds: within 0.15 s). What it was, and what went:
+
+- **ONE TURN A FRAME for the work behind play** (`breath.ts playTurn`): the outland's woods, the marsh, the fences, the GPS's
+  obstacles, a car's bake, the chart, the far places' models each took its few ms of EVERY frame, side by side. They queue
+  now; what is left of 4 ms goes to the next in line. The marsh is done sooner than before (34 → 16 s at ×4).
+- **THE LONG STEPS CUT**: `narrows.ts roadPlacesBy` (130 ms at once), `underCabin.dropHidden`, `buildPaintMap`, `towOf`
+  (generators, `stepped`), `gltfParts` and `Character.load` (the companion, 100+ ms), the marsh a builder a tile.
+- **THE SOUND'S GRAPH made while the shaders compile** (`Audio.prepare`), not in the first second of play (~90 ms).
+- **THE REAL HEADLIGHTS' TEST** (LampShadow.ts) — a shader compiled and 3–5 frames of 100–150 ms, 4–8 s in: not on 4 threads
+  (painted, as such a machine always ended), nor where the game's own work leaves no room; elsewhere pairs of 1 + 4 frames.
+- **THE MAP OPENED in the first seconds painted the whole chart there and then: a 4.5 s freeze at ×4** — it fills in while it is
+  open (24 ms a frame), under the fog a new player sees: 60 ms (`MapView.toggle`).

@@ -96,7 +96,7 @@ import { PUSH_ON, TITLE_NAMES, remotePlane, type PlaneGone, type SeatHost } from
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, nextTask, World, type WorldEnv, type WorldId, WORLDS } from './World'
-import { openTask } from './breath'
+import { openTask, playOn, playTurn } from './breath'
 import { Fsr } from './Fsr'
 import { initMouseLook, lockMouse, lookBlocked, lookBy, mouseLocked, onMouseLook, releaseMouse } from './mouseLook'
 import { PerfMarks, type PerfSnap } from './PerfMarks'
@@ -6156,6 +6156,7 @@ async function boot() {
     // (the hidden meshes' buffers: 200 ms a frame when ALL was warmed; only what's seen — a little a frame, the rest in play)
     GFX.warm.hiddenMs = GFX.warm.onlyVisible ? 4 : 200
     const warmCap = Number(q.get('warmcap') ?? 5)
+    if (gateOpened) audio.prepare()   // (while the shaders compile off the thread: at the first frame of play it was ~100 ms of one)
     let t0 = performance.now()
     // (?warmlog=1: the warm's counts each frame — window.__warmLog)
     const warmLog: number[][] | null = q.get('warmlog') === '1' ? ((window as unknown as { __warmLog: number[][] }).__warmLog = []) : null
@@ -6575,12 +6576,13 @@ async function boot() {
   GFX.warm.hiddenMs = null
   GFX.warm.catchUp = false
   // (THE REAL HEADLIGHTS' TEST, if due — LampShadow.background: a few seconds into play, in plain play only)
-  setTimeout(() => void lampShadow.background(() => renderer.render(scene, camera), () => !pause && !garage && !film && !menuStage && !mapView.isOpen), 4000)
+  setTimeout(() => void lampShadow.background(() => renderer.render(scene, camera), () => !pause && !garage && !film && !menuStage && !mapView.isOpen, () => cpuMs), 4000)
   reports()
   dispatchEvent(new Event('overhill:started')) // (the title screen closes)
   // (IN PLAY: a car's model loaded from now on — the wrecker, a friend's — is baked a few ms a frame: loadModels breath)
   bakeHurry(false)
   bakeGently(true)
+  playOn()   // (… and every such job takes turns: breath.ts playTurn)
   // (the outland's part of the map painted from now on — Chart.farGo: not while the world was still building)
   playStarted = true
   chart.farGo = true
@@ -6590,12 +6592,12 @@ async function boot() {
   { const o = new Obstacles(), w = world, end = w.trees.count
     guide.adopt(o)
     gpsFrom = end
-    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    const frame = async () => { await playTurn() }
     void (async () => {
       for (let i = 0; i < end; i++) {
         const d = w.trees.data
         o.add(d[i * TREE_STRIDE], d[i * TREE_STRIDE + 2], 0.6)
-        if (i % 20000 === 19999) await frame()
+        if (i % 4000 === 3999) await frame()
       }
       await frame()
       obstacleRest(w, o)
@@ -6603,11 +6605,11 @@ async function boot() {
   // THE REST OF THE OUTLAND'S WOODS AND BUSHES placed now (World.outlandJob — kept out of the load): a few ms a frame
   // (?obudget=ms), a tile at a time, nearest you first
   { const job = world.outlandJob
-    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    const frame = async () => { await playTurn() }
     if (job) void job(num('obudget', 3), frame, { focus: outlandFocus, onTile: outlandTile }).then(() => { outlandPlaced = true })
     else outlandPlaced = true }
   // WHAT'S MADE AFTER THE GAME IS SHOWN (World.late — the marsh's trees, the roadside fences): ?lbudget= ms a frame (3)
-  { const late = world.late.splice(0), frame = () => new Promise<void>((r) => requestAnimationFrame(() => r())), budget = num('lbudget', 3)
+  { const late = world.late.splice(0), frame = async () => { await playTurn() }, budget = num('lbudget', 3)
     if (late.length) void (async () => {
       for (const j of late) {
         const t0 = performance.now()

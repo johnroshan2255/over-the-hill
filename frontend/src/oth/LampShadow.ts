@@ -185,15 +185,29 @@ export class LampShadow {
         if (kept && kept.key === key) return done({ ...kept, why: `${kept.why} (measured before)` })
       } catch { /* none kept */ }
     }
+    // (FOUR THREADS — 2026-12-22: a small laptop, a Chromebook; none of them holds 150 fps with the lamps' own pass, and
+    //  asking cost it ~100 ms frames six seconds into its first game. An answer kept from before stands)
+    if (sys.threads === 4 && q !== 'test') return done({ real: false, why: '4 CPU threads' })
     this.key = key
     return done({ real: false, due: true, why: 'not measured yet — painted till the test has run, once the game is shown' })
   }
 
   /** THE TEST, IN PLAY (main.ts, once the game is shown — when `ready()`): the pass warmed unseen, then measured into an
    *  image off the screen (`frame` draws one whole frame with the main camera into the renderer's current target). */
-  async background(frame: () => void, ready: () => boolean): Promise<void> {
+  async background(frame: () => void, ready: () => boolean, cpu?: () => number): Promise<void> {
     if (!this.verdict?.due) return
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    // (0) A MACHINE THAT CAN'T PASS ISN'T TESTED (2026-12-22): the game's own work a frame, the lamps off, over the limit
+    //     already — the test only adds to it. It was the longest stutter of a slow machine's first ten seconds (a shader
+    //     compiled, then 3–5 frames of 100–150 ms) for an answer known without it. The least of 2 s of play.
+    if (cpu) {
+      let least = Infinity
+      for (let k = 0; k < 10 || !ready(); k++) { await wait(200); if (ready()) least = Math.min(least, cpu()); else k = 0 }
+      if (least > LIMIT_MS - 1) {   // (1 ms: the lamps' own pass, issued)
+        this.settle({ real: false, why: `the game's own work ${least.toFixed(1)} ms a frame — no room for them in ${LIMIT_MS} ms` })
+        return
+      }
+    }
     const raf = () => new Promise((r) => requestAnimationFrame(() => r(null)))
     const t0 = performance.now()
     // (1) THE PASS'S SHADERS: drawn each frame for a while, never lit — compiled off the thread, a draw whose program is
@@ -219,6 +233,13 @@ export class LampShadow {
     this.real = v.real
     this.update()
     console.info(`[lamps] measured in play: ${v.real ? 'REAL headlights with shadows' : 'painted headlights'} — ${v.why} (warmed ${Math.round(t1 - t0)} ms, measured ${v.testMs} ms)`, this.sys)
+  }
+
+  /** The answer without the whole test: painted, kept. */
+  private settle(v: LampVerdict): void {
+    try { localStorage.setItem(KEY, JSON.stringify({ ...v, key: this.key, at: Date.now() })) } catch { /* private mode */ }
+    this.verdict = v
+    console.info(`[lamps] painted headlights — ${v.why}`, this.sys)
   }
 
   /** The frame's time with the real lights: drawn back to back, GPU-drained, the slope of two runs. */
@@ -280,9 +301,13 @@ export class LampShadow {
         // (WebGL2: the drain a read-back, at once — the slope of a short and a long run, the best of three; a frame of play
         //  between runs: each run ~60–100 ms held, not one long freeze)
         //  (in play the game's own frames share the GPU: each pair back to back, a frame of play between pairs; the MEDIAN of
-        //  the pairs' slopes, a pair out of order (≤ 0) not counted — up to 7 pairs for 3 good ones)
-        const N1 = 4, N2 = 16, sl: number[] = []
-        for (let i = 0; i < 7 && sl.length < 3; i++) {
+        //  the pairs' slopes, a pair out of order (≤ 0) not counted — up to 11 pairs for 7 good ones)
+        //  (1 and 4 frames since 2026-12-22, seven pairs: 4 and 16 held three frames of play ~125 ms each on a machine near
+        //   the limit; one far over it is known by one frame)
+        const N1 = 1, N2 = 4, sl: number[] = []
+        const one = Math.min(await run(true, 1), await run(true, 1))
+        if (one > LIMIT_MS * 4) return { real: false, withMs: +one.toFixed(2), why: `${one.toFixed(1)} ms for one frame` }
+        for (let i = 0; i < 11 && sl.length < 7; i++) {
           await new Promise((res) => requestAnimationFrame(() => res(null)))
           const b1 = await run(true, N1), b2 = await run(true, N2), k = (b2 - b1) / (N2 - N1)
           if (k > 0) sl.push(k)
@@ -293,7 +318,7 @@ export class LampShadow {
       }
       const fps = 1000 / withMs
       const real = withMs > 0 && withMs <= LIMIT_MS
-      return { real, withMs: +withMs.toFixed(2), why: `${withMs.toFixed(2)} ms a frame with them (~${Math.round(fps)} fps) — ${real ? 'within' : 'over'} ${LIMIT_MS} ms` }
+      return { real, withMs: +withMs.toFixed(2), why: `${withMs.toFixed(2)} ms a frame (~${Math.round(fps)} fps) — ${real ? 'within' : 'over'} ${LIMIT_MS} ms` }
     } finally {
       set(false)
       off.dispose()

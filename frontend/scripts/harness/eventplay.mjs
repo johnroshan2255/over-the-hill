@@ -24,6 +24,9 @@ const CHROME = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program
 const ANGLE = process.platform === 'win32' ? 'd3d11' : 'metal'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ok = true
+// (a crash closes its browsers and its server too: thrown out of, the four ran on unseen — seven of them filled the machine's
+//  memory, 2026-12-22)
+for (const ev of ['uncaughtException', 'unhandledRejection', 'SIGTERM']) process.on(ev, async (e) => { console.log(`FAIL  the harness itself: ${e?.stack ?? e}`); await Promise.race([Promise.all(browsers.map((b) => b.close().catch(() => {}))), new Promise((r) => setTimeout(r, 5000))]); try { server.kill('SIGINT') } catch { /* not begun */ } process.exit(1) })
 const check = (c, what) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); if (!c) ok = false; return c }
 const note = (what) => console.log(`  · ${what}`)
 const EV = JSON.parse(fs.readFileSync(new URL('../../../proto/events.json', import.meta.url), 'utf8'))
@@ -72,6 +75,15 @@ const inGame = (p, ms = 180000) => p.waitForFunction(() => window.__oth?.ready &
 const ev = (p) => p.evaluate(() => { const s = window.__oth.events?.state; return s ? { id: s.id, kind: s.kind, phase: s.phase, course: s.course, entrants: s.entrants, hider: s.hider, target: s.target } : null })
 const card = (p) => p.evaluate(() => { const c = document.querySelector('.oth-event:not(.oth-solo)'); return c?.classList.contains('on') ? { title: c.querySelector('b').textContent, line: c.querySelector('span').textContent } : null })
 const phaseAll = (P, want, ms = 30000) => Promise.all(P.map((p) => p.waitForFunction((w) => window.__oth.events?.state?.phase === w, { timeout: ms, polling: 100 }, want).then(() => true, () => false))).then((a) => a.every(Boolean))
+// (the call over and the event begun — a far start's call is longer by the drive, events.rs call_more —, or gone; SAID when it
+//  never ran: a part skipped in silence read as passed, 2026-12-22)
+const runs = async (P, kind) => {
+  const r = await Promise.all(P.map((p) => p.waitForFunction(() => { const e = window.__oth.events?.state; return !e ? 'gone' : e.phase === 'run' ? 'run' : false }, { timeout: 330000, polling: 100 }).then((h) => h.jsonValue(), () => 'no answer')))
+  const ok = r.every((x) => x === 'run')
+  check(ok, `the ${kind} ran (${r.join(', ')})`)
+  if (!ok) note(`why: ${JSON.stringify(await P[0].evaluate(() => ({ said: (window.__toasts ?? []).slice(-6), state: window.__oth.events?.state ?? null, result: window.__oth.events?.lastResult ?? null, at: window.__oth.car.pos })))}`)
+  return ok
+}
 const noEvent = (p, ms = 40000) => p.waitForFunction(() => !window.__oth.events?.state, { timeout: ms, polling: 200 }).then(() => true, () => false)
 const call = (p, kind) => p.evaluate((k) => window.__oth.coop.session.callEvent(k).then(() => 'called', (e) => e.message), kind)
 const sidOf = (p) => p.evaluate(() => window.__oth.coop.session.me.sid)
@@ -84,6 +96,13 @@ const mendAll = (P) => Promise.all(P.map((p) => p.evaluate(() => { const o = win
 
 /** p out of whatever it's in, on foot */
 const out = async (p) => {
+  // (up a tower — the race before ended there: down its ladder first, as a player would; in a part after it he was "on foot"
+  //  at the top, never in his car again)
+  if (await p.evaluate(() => !!window.__oth.climb)) {
+    await waitFor(p, () => !window.__oth.climb || window.__oth.climb.atTop, null, 25000)
+    await p.evaluate(() => { if (window.__oth.climb) window.__oth.foot() })
+    await waitFor(p, () => !window.__oth.climb && !window.__oth.cut, null, 40000)
+  }
   for (let k = 0; k < 6; k++) {
     const s = await p.evaluate(() => ({ foot: window.__oth.onFoot, pas: !!window.__oth.passenger, cut: !!window.__oth.cut }))
     if (s.foot && !s.pas && !s.cut) return true
@@ -138,7 +157,7 @@ const DRIVER = () => {
           const c = sim.controls
           c.boost = false; c.footBrake = 0; c.lift = 0; c.parked = false; c.handbrake = false
           const v = Math.abs(sim.speed), end = pts[pts.length - 1]
-          if (stopping || Math.hypot(end[0] - t.x, end[1] - t.z) <= within) { stopping = true; c.throttle = 0; c.brake = true; c.steer = 0; return true }
+          if (stopping || Math.hypot(end[0] - t.x, end[1] - t.z) <= within) { stopping = true; c.throttle = 0; c.brake = true; c.footBrake = 1; c.steer = 0; return true }   // (footBrake IS the pedal; `brake` alone only coasts: 52 m from 40 km/h, out of the ring again — 2026-12-22)
           if (back > 0) { back -= dt; c.throttle = -1; c.brake = false; c.steer = backSteer; return true }
           const P = pts[Math.min(pts.length - 1, idx + Math.round((5 + 0.55 * v) / 2))]
           let err = Math.atan2(-(P[0] - t.x), -(P[1] - t.z)) - sim.heading
@@ -154,7 +173,7 @@ const DRIVER = () => {
           c.steer = Math.max(-1, Math.min(1, -err * 2.2))
           const over = v - target
           c.throttle = over < 0 ? Math.min(1, -over * 0.4 + 0.35) : 0
-          c.brake = over > 1.5
+          c.brake = over > 1.5; c.footBrake = over > 1.5 ? Math.min(1, over * 0.3) : 0
           return true
         }
         const f = (now) => {
@@ -290,8 +309,11 @@ async function callAndEnter(kind, drivers, speed = 18) {
   const t0 = Date.now()
   const runs = await Promise.all(drivers.map((p, i) => driveVia(p, [[sx + Math.cos(i * 1.6) * 6, sz + Math.sin(i * 1.6) * 6]], speed, 4, 75)))
   runs.forEach((r, i) => note(`${N[P.indexOf(drivers[i])]} into the ring: ${said(r)}`))
+  await sleep(1500)   // (said in, and told back)
   const en = (await ev(A))?.entrants ?? []
   note(`in after ${Math.round((Date.now() - t0) / 1000)} s: ${en.map(sidN).join(', ')}`)
+  // (one who drove in and isn't listed: where they stand, and what the server says to them)
+  for (const p of drivers) if (!en.includes(S[P.indexOf(p)])) note(`${N[P.indexOf(p)]} NOT IN: ${JSON.stringify(await p.evaluate(async (sx, sz) => { const o = window.__oth, e = o.events.state, c = o.car.pos; const said = e ? await o.coop.session.ask({ t: 'enter', event: e.id }).then(() => 'taken', (x) => String(x?.message ?? x)) : 'no event'; return { said, phase: e?.phase, off: +Math.hypot(c.x - sx, c.z - sz).toFixed(1), foot: o.onFoot, pas: !!o.passenger, seen: e?.entrants } }, sx, sz))}`)
   return { e, course, en, runs }
 }
 /** the result as the host has it, once it comes */
@@ -311,7 +333,7 @@ if (PARTS.includes('race')) {
   if (r0) {
     const { course, en } = r0
     check(en.includes(S[2]), `Meera, a passenger in the ring, is entered (${en.includes(S[2]) ? 'yes' : 'no'})`)
-    if (await phaseAll(P, 'run', 20000)) {
+    if (await runs(P, 'race')) {
       const via = [...course.points.slice(0, -1), [course.tower.x + 9, course.tower.z]]
       // the gate seen at each checkpoint: what the racer's screen shows next
       const gates = []
@@ -330,7 +352,9 @@ if (PARTS.includes('race')) {
       const climb = async (p) => {
         await out(p)
         // (the race gone before the ladder: say why — the toasts, the result — rather than throw)
-        const gone = await p.evaluate(() => { const o = window.__oth; return o.events.state ? null : { toasts: window.__toasts.slice(-6), result: o.events.lastResult?.map((r) => `${r.place || '–'} ${r.name} ${r.score.toFixed(2)}`) ?? null } })
+        const gone = await p.evaluate(() => { const o = window.__oth; return o.events.state?.target ? null : { over: !!o.events.state, toasts: window.__toasts.slice(-6), result: o.events.lastResult?.map((r) => `${r.place || '–'} ${r.name} ${r.score.toFixed(2)}`) ?? null } })
+        // (over: the winner up, the thirty seconds for the rest gone by — who is placed is asked of the result below)
+        if (gone?.over) { note(`${N[P.indexOf(p)]} comes to the ladder after it's over`); return }
         if (gone) { check(false, `${N[P.indexOf(p)]}: the race still on at the ladder (gone — toasts ${JSON.stringify(gone.toasts)}, result ${JSON.stringify(gone.result)})`); return }
         await p.evaluate(() => { const o = window.__oth, e = o.events.state, l = o.world.places.find((q) => Math.abs(q.x - e.target.x) < 1 && Math.abs(q.z - e.target.z) < 1) ?? o.world.places.reduce((b, q) => (Math.hypot(q.x - o.hero.pos.x, q.z - o.hero.pos.z) < Math.hypot(b.x - o.hero.pos.x, b.z - o.hero.pos.z) ? q : b)), z = 2.65 + 0.3 + 0.45 + 0.5; o.hero.appear(l.x + z * Math.sin(l.rot), l.z + z * Math.cos(l.rot), l.rot) })
         await sleep(700)
@@ -353,6 +377,9 @@ if (PARTS.includes('climb')) {
   console.log('\n— HILL CLIMB · Asha and Ravi drive up; Kiran flies his plane over the summit —')
   await mendAll(P)
   // Kiran into the air first (a plane is at the field: he takes off, carried to the start and circles over its ring)
+  // (by the plane first, as in the solo part: boarded from kilometres off, the ground under it isn't there yet)
+  await Kp.evaluate(() => { const o = window.__oth, q = o.plane.pos, h = o.plane.heading, x = q.x + Math.cos(h) * 9, z = q.z - Math.sin(h) * 9; o.car.physics.follow(x, z); o.car.placeAt(x, z, h) })
+  await sleep(2500)
   await out(Kp)
   const up = await Kp.evaluate(() => window.__fly.up())
   check(up, 'Kiran airborne in his plane')
@@ -362,11 +389,11 @@ if (PARTS.includes('climb')) {
     const [sx, sz] = course.start, [px, pz] = course.peak
     if (up) await Kp.evaluate((x, z) => window.__fly.to(x, z, 25, 2500), sx, sz)
     await sleep(2500)
-    const en = (await ev(A))?.entrants ?? []
+  const en = (await ev(A))?.entrants ?? []
     note(`entrants: ${en.map(sidN).join(', ')}`)
     // THE LOGIC: a plane over the ring is not "driven into" it (nor any event's)
     check(!en.includes(S[3]), `Kiran, flying over the start ring, not entered (${en.includes(S[3]) ? 'he IS' : 'not'})`)
-    if (await phaseAll(P.slice(0, 2), 'run', 30000)) {
+    if (await runs(P.slice(0, 2), 'climb')) {
       const flyOver = up ? Kp.evaluate((x, z) => window.__fly.to(x, z, 20, 6000), px, pz) : Promise.resolve()
       const [ra, rr] = await Promise.all([driveStraight(A, px, pz, 8, 4, 150), driveStraight(R, (sx + px) / 2, (sz + pz) / 2, 8, 4, 150), flyOver])
       note(`Asha up the hill: ${said(ra)}; Ravi halfway: ${said(rr)}`)
@@ -391,7 +418,7 @@ if (PARTS.includes('king')) {
   await mendAll(P)
   check(await sitIn(M, S[1]), 'Meera sat in Ravi\'s car')
   const r0 = await callAndEnter('king', [A, R, Kp])
-  if (r0 && (await phaseAll(P, 'run', 20000))) {
+  if (r0 && (await runs(P, 'king'))) {
     const [tx, tz] = r0.course.top
     // all three drive up into the ring
     const runs = await Promise.all([driveVia(A, [[tx, tz]], 12, 3, 120), driveVia(R, [[tx + 4, tz]], 12, 3, 120), driveVia(Kp, [[tx - 4, tz]], 12, 3, 120)])
@@ -423,7 +450,7 @@ if (PARTS.includes('hide')) {
   console.log('\n— HIDE & SEEK · the hider drives off by road; the seekers drive after —')
   await mendAll(P)
   const r0 = await callAndEnter('hide', [A, R, Kp])
-  if (r0 && (await phaseAll([A, R, Kp], 'run', 20000))) {
+  if (r0 && (await runs([A, R, Kp], 'hide'))) {
     const e = await ev(A), hi = S.indexOf(e.hider), H = P[hi]
     note(`${N[hi]} hides`)
     const course = r0.course, [sx, sz] = course.start
@@ -452,7 +479,7 @@ if (PARTS.includes('convoy')) {
   await mendAll(P)
   check(await sitIn(M, S[0]), 'Meera sat in Asha\'s car')
   const r0 = await callAndEnter('convoy', [A, R, Kp])
-  if (r0 && (await phaseAll(P, 'run', 20000))) {
+  if (r0 && (await runs(P, 'convoy'))) {
     const via = r0.course.points
     const late = (async () => { await sleep(35000); return driveVia(Kp, via, 13, 8, 500) })()
     const [ra, rr, rk] = await Promise.all([driveVia(A, via, 13, 8, 500), (async () => { await sleep(1500); return driveVia(R, via, 13, 8, 500) })(), late])
@@ -477,7 +504,7 @@ if (PARTS.includes('drop')) {
   if (await phaseAll(P, 'call', 15000)) {
     for (const p of P) { await p.bringToFront(); await p.keyboard.press('KeyY'); await sleep(400) }
     await A.waitForFunction(() => window.__oth.events?.state?.entrants?.length === 4, { timeout: 8000, polling: 100 }).catch(() => {})
-    const en = (await ev(A))?.entrants ?? []
+  const en = (await ev(A))?.entrants ?? []
     check(en.length === 4, `Y on each: all four accepted (${en.map(sidN).join(', ')})`)
     if (await phaseAll(P, 'count', 70000)) {
       await sleep(4500)
@@ -487,7 +514,7 @@ if (PARTS.includes('drop')) {
         const g = course.grid[ents.indexOf(S[i])], off = g ? Math.hypot(at[i].x - g[0], at[i].z - g[1]) : 99
         check(!st[i].foot && !st[i].pas && off < 3, `${N[i]} at the wheel of their own car on their grid slot (${st[i].foot ? 'ON FOOT' : st[i].pas ? 'STILL A PASSENGER' : 'driving'}, ${off.toFixed(1)} m off)`)
       })
-      if (await phaseAll(P, 'run', 20000)) {
+      if (await runs(P, 'drop')) {
         const bx = course.boxes.map((b) => [b[0], b[1]])
         const runs = await Promise.all([driveVia(A, bx, 16, 8, 400), driveVia(R, bx, 21, 8, 400), driveVia(M, bx, 18, 8, 400), driveVia(Kp, bx, 13, 8, 400)])
         note(`through the boxes: ${runs.map((r, i) => `${N[i]} ${said(r)}`).join('; ')}`)

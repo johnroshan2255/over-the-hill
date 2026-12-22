@@ -15,8 +15,9 @@ SERVER=$BE/target/release/overhill-server; [ -x "$SERVER.exe" ] && SERVER=$SERVE
 TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(coopsession coopmenu coophost coopmap coopcrate coopgarage coopgaragepass coophill coopkeepdamage coopplane coopplanedrop coopplane4 coopwalkcar coopwreck cooptouch coopstrangers coopsurvey coopevent coopdrop udpcheck skysync towtest winchtest compwinch coop posejump coopram coopram4 coopdoor coopvanish coopfuel coopchute coopwrecker coophank coopwet coopborrow racegate coopall:3600)
 OWN=" coopall coopdrop coopevent racegate coopstrangers coopsurvey udpcheck "
 mkdir -p "$OUT"
-# (macOS has no coreutils `timeout`: perl's alarm does the same — the test killed after its seconds)
-TO=(timeout); command -v timeout >/dev/null 2>&1 || TO=(perl -e 'alarm shift; exec @ARGV')
+# (macOS has no coreutils `timeout`: perl does the same — the test TERMinated after its seconds, which is
+#  what makes puppeteer shut its browsers: killed outright they ran on, 14 of them, and spoiled every test after — 2026-12-22)
+TO=(timeout); command -v timeout >/dev/null 2>&1 || TO=(perl -e '$t=shift; $p=fork; if(!$p){exec @ARGV} $SIG{ALRM}=sub{kill TERM=>$p; sleep 5; kill KILL=>$p; exit 142}; alarm $t; waitpid $p,0; exit($?>>8 || ($? ? 143 : 0))')
 stop_server() {
   if command -v powershell >/dev/null 2>&1; then powershell -NoProfile -Command "Get-Process overhill-server -EA SilentlyContinue | Stop-Process -Force" >/dev/null 2>&1
   else pkill -x overhill-server 2>/dev/null; fi

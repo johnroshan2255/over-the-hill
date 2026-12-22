@@ -27,7 +27,7 @@ let placesP: Promise<Places> | null = null
 export function loadPlaces(atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4): Promise<Places> {
   return (placesP ??= (async () => {
     const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).loadAsync(placesUrl)
-    const parts = gltfParts(gltf, new Set(Object.keys(PLACES_META.buildings).flatMap((n) => [n, `${n}${FAR}`])))
+    const parts = await gltfParts(gltf, new Set(Object.keys(PLACES_META.buildings).flatMap((n) => [n, `${n}${FAR}`])))
     // (?zeps=: the parts kept for a harness to scan — zfightmodels.mjs)
     if (typeof location !== 'undefined' && urlParams().has('zeps')) ((globalThis as { __othModels?: Record<string, unknown> }).__othModels ??= {}).places = { parts, ms: 0 }
     const mats: Places['mats'] = {}

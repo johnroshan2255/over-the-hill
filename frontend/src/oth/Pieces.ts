@@ -1,6 +1,7 @@
 import { urlParams } from '../devtools'
 import { asset } from '../paths'
 import * as GFX from './gfx'
+import { turnOr } from './breath'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import { group, Groups } from '../physics/PhysicsWorld'
 import type { Atmosphere } from './Atmosphere'
@@ -86,18 +87,21 @@ const PALETTE: Record<string, [number, number, number]> = {
 }
 export type KitMatDef = { k: number; tint: number[]; tex?: string; flat?: number[]; emit?: boolean; clamp?: boolean; cut?: boolean; sway?: boolean }
 /** A model's meshes gathered by the named object each is under (`names`), each with its material's name (model space). */
-export function gltfParts(gltf: { scene: GFX.Object3D }, names: Set<string>): Record<string, { mat: string; geo: GFX.BufferGeometry }[]> {
+export async function gltfParts(gltf: { scene: GFX.Object3D }, names: Set<string>): Promise<Record<string, { mat: string; geo: GFX.BufferGeometry }[]>> {
   const parts: Record<string, { mat: string; geo: GFX.BufferGeometry }[]> = {}
   gltf.scene.updateMatrixWorld(true)
-  gltf.scene.traverse((o: GFX.Object3D) => {
-    const m = o as GFX.Mesh
-    if (!m.isMesh) return
+  const meshes: GFX.Mesh[] = []
+  gltf.scene.traverse((o: GFX.Object3D) => { if ((o as GFX.Mesh).isMesh) meshes.push(o as GFX.Mesh) })
+  let t = performance.now()
+  for (const m of meshes) {
+    // (in play a few ms a frame: breath.ts)
+    if (performance.now() - t > 3) { await turnOr(() => Promise.resolve()); t = performance.now() }
     let p: GFX.Object3D | null = m
     while (p && !names.has(p.name)) p = p.parent
-    if (!p) return
+    if (!p) continue
     const mat = ((Array.isArray(m.material) ? m.material[0] : m.material) as GFX.Material).name.replace(/\.\d+$/, '')
     ;(parts[p.name] ??= []).push({ mat, geo: m.geometry.clone().applyMatrix4(m.matrixWorld) })
-  })
+  }
   return parts
 }
 /** One of the kit's tiling materials (kit.json's table; its textures in textures/kit/), lit as the character is. */
@@ -138,7 +142,7 @@ let kitP: Promise<Kit> | null = null
 export function loadKit(atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4): Promise<Kit> {
   return (kitP ??= (async () => {
     const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).loadAsync(kitUrl)
-    const parts = gltfParts(gltf, new Set(KIT.pieces.flatMap((k) => [k, `${k}__far`])))
+    const parts = await gltfParts(gltf, new Set(KIT.pieces.flatMap((k) => [k, `${k}__far`])))
     const mats: Kit['mats'] = {}
     await Promise.all(Object.entries(KIT.materials).map(async ([name, d]) => { mats[name] = await kitMaterial(d, atmos, shadow, farGrid) }))
     return { parts, mats }

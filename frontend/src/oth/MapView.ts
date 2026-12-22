@@ -2,6 +2,7 @@ import * as GFX from './gfx'
 import { MARSH_NAME, MARSH_POLY } from './lakeland'
 import type { Camp } from '../save'
 import { SECRET } from './Wardens'
+import { playTurn } from './breath'
 import { type Chart, type ClaimMark, claimTag, drawClaim, drawOutPlace, drawPin, drawPlane, drawPaths, drawPlace, drawRoads, drawRoute, drawTracks, ICON, label, onMap, ROUTE, wardenBig } from './Chart'
 import type { Landmarks } from './Landmarks'
 import type { Landmark, MapMeta } from './MapData'
@@ -292,13 +293,21 @@ export class MapView {
     // (the HUD under it hidden — index.html)
     document.body.classList.toggle('oth-map-open', this.open)
     if (this.open) {
-      if (!asIs) { this.o.chart.finish(); this.draw() } else this.drawT = 9   // (nor drawn: it's up for its layers alone)
+      // (NOT PAINTED TO THE END HERE since 2026-12-22 — opened in a slow machine's first seconds that was one 4.5 s freeze:
+      //  it fills in while it's open, a bigger slice a frame — `update`)
+      if (!asIs) this.draw(); else this.drawT = 9   // (nor drawn: it's up for its layers alone)
     }
   }
 
+  /** the chart being painted by turns */
+  private painting: Chart | null = null
   /** Per frame: the chart painted a slice at a time, the compass (10 Hz), the open map (5 Hz). */
   update(dt: number): void {
-    this.o.chart.step(this.o.chart.ready ? 2.5 : 5)   // (the box's own part sooner: the minimap shows it)
+    // (in play by turns with the other work behind it — breath.ts; the box's own part first: the minimap shows it. While it
+    //  loads, here: 5 ms a frame)
+    const c = this.o.chart
+    if (!c.farGo) c.step(5)
+    else if (!c.done && this.painting !== c) { this.painting = c; void (async () => { while (!c.done) { await playTurn(!c.ready || this.open); c.step(this.open ? 24 : 3) } })() }
     // (a region burning open: every frame)
     const burning = this.o.regions?.reveal != null
     // (a burn: 30 times a second — every frame cost a slow phone a third of its rate, and 30 reads as smooth)

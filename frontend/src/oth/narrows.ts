@@ -34,7 +34,9 @@ function hash(a: number, b: number, salt: number): number {
 }
 
 /** Every road's places (made once a map). */
-export function roadPlaces(map: MapData): RoadPlace[] {
+export function roadPlaces(map: MapData): RoadPlace[] { const g = roadPlacesBy(map); for (;;) { const r = g.next(); if (r.done) return r.value } }
+/** … a stretch of road at a time (the outland's woods are placed in play: all at once it was a frame of ~130 ms on a slow CPU). */
+export function* roadPlacesBy(map: MapData): Generator<void, RoadPlace[], void> {
   if (!ROAD_PLACES_ON) return []
   const had = CACHE.get(map)
   if (had) return had
@@ -54,6 +56,7 @@ export function roadPlaces(map: MapData): RoadPlace[] {
   //  every ~95 m and most of them given a kind; the valley's every ~130 m)
   const inBox = (x: number, z: number) => Math.abs(x) < map.half && Math.abs(z) < map.half
   const wet = (x: number, z: number) => map.waterAt(x, z) !== null
+  let seen = 0
   for (const [L, hw] of lines) {
     let t = 0
     for (let i = 1; i < L.length; i++) {
@@ -61,6 +64,7 @@ export function roadPlaces(map: MapData): RoadPlace[] {
       if (l < 1e-3) continue
       const ux = dx / l, uz = dz / l
       for (; t < l; t += inBox(x0 + ux * t, z0 + uz * t) ? 130 : 95) {
+        if (++seen % 8 === 0) yield
         const cx = x0 + ux * t, cz = z0 + uz * t, box = inBox(cx, cz)
         if (Math.max(Math.abs(cx), Math.abs(cz)) > lim || avoid.some(([ax, az, ar]) => (cx - ax) ** 2 + (cz - az) ** 2 < ar * ar)) continue
         const seed = hash(Math.round(cx), Math.round(cz), 91), u = (seed & 0xffff) / 0xffff

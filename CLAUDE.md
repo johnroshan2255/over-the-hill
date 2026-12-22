@@ -60,6 +60,10 @@
 | `docs/ASSETS.md` | every model / image / sound not made here: source, author, licence — add a row with each new one |
 
 - Run each side's commands from its own folder (`cd frontend && npm test`).
+- THE FIRST SECONDS SMOOTH (the user, 2026-12-22 — "when user get to see the game after loading, it must be smooth"): what goes on
+  behind play takes turns — `await playTurn()` (`src/oth/breath.ts`), a few ms at a time, never its own `requestAnimationFrame`
+  loop; a long step is a generator. Check with `node scripts/harness/firstlook.mjs` (a `build:test` preview, a quiet machine;
+  docs/PERF.md, 2026-12-22 afternoon).
 - NOTHING STRETCHED (the user, 2026-12-02 — "stretching is not allowed in this game, that's a rule"): no texture, paint or
   model pulled out of shape — on steep ground the paint is read three ways (`paint.ts paintNoiseTri`), the gorges' walls
   are cut back to ≤ 52° (`scripts/oth/widen_gorges.mjs`); a new surface or bake keeps to it.

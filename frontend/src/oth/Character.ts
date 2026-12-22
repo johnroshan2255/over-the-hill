@@ -1,6 +1,7 @@
 import { asset } from '../paths'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import * as GFX from './gfx'
+import { turnOr } from './breath'
 import { group, Groups } from '../physics/PhysicsWorld'
 import type { Atmosphere } from './Atmosphere'
 import type { Horizon } from './Horizon'
@@ -504,6 +505,10 @@ export class Character {
       ;[buf, tex] = await Promise.all([bytes.then((b) => b.slice(0)), skinTexture()])   // (unpacked: gzipped at build — gfx/gltf.ts)
       gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).parse(buf.slice(0), url)
     }
+    // (loaded IN PLAY — the companion, a friend: a few ms a frame, breath.ts)
+    let since = 0
+    const rest = async (): Promise<void> => { if (performance.now() - since > 3) { await turnOr(() => Promise.resolve()); since = performance.now() } }
+    await rest()
     const { json, bin } = readGlb(buf)
     const skin = json.skins[0], joints: number[] = skin.joints
     const ibm = floats(json, bin, skin.inverseBindMatrices)
@@ -523,6 +528,7 @@ export class Character {
     const skel = json.nodes.find((n: any) => n.extras?.clips)
     const info: Record<string, { loop: boolean; speed: number }> = skel ? JSON.parse(skel.extras.clips) : {}
     for (const a of json.animations ?? []) {
+      await rest()
       const channels: Channel[] = []
       let dur = 0
       for (const c of a.channels) {
@@ -591,6 +597,7 @@ export class Character {
     for (const n of ['walk', 'run', 'sprint']) {
       const c = this.clips.get(n)
       if (!c) continue
+      await rest()
       // (each cycle's start put where its LEFT FOOT is furthest forward: the clips step together)
       let best = 0, bz = 9
       for (let k = 0; k < 24; k++) {
@@ -608,13 +615,15 @@ export class Character {
     // the mesh: every primitive merged (its UVs into the skin), joints / weights as floats
     const pos: number[] = [], nor: number[] = [], uvs: number[] = [], jn: number[] = [], wt: number[] = [], idx: number[] = []
     gltf.scene.updateMatrixWorld(true)
-    gltf.scene.traverse((o: GFX.Object3D) => {
-      const m = o as GFX.Mesh
-      if (!m.isMesh) return
+    await rest()
+    const skins: GFX.Mesh[] = []
+    gltf.scene.traverse((o: GFX.Object3D) => { if ((o as GFX.Mesh).isMesh) skins.push(o as GFX.Mesh) })
+    for (const m of skins) {
       const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, UV = g.attributes.uv, Jn = g.attributes.joints_0, W = g.attributes.weights_0
-      if (!Jn || !W) return
+      if (!Jn || !W) continue
       const base = pos.length / 3
       for (let i = 0; i < P.count; i++) {
+        if ((i & 255) === 255) await rest()
         pos.push(P.getX(i), P.getY(i), P.getZ(i))
         nor.push(N.getX(i), N.getY(i), N.getZ(i))
         uvs.push(UV ? UV.getX(i) : 0, UV ? UV.getY(i) : 0)
@@ -623,8 +632,10 @@ export class Character {
         wt.push(W.getX(i) / s, W.getY(i) / s, W.getZ(i) / s, W.getW(i) / s)
       }
       if (g.index) for (const k of g.index.array) idx.push(base + k)
-    })
+    }
+    await rest()
     this.findEyes(pos, jn, wt)
+    await rest()
     const geo = new GFX.BufferGeometry()
     geo.setAttribute('position', new GFX.Float32BufferAttribute(pos, 3))
     geo.setAttribute('normal', new GFX.Float32BufferAttribute(nor, 3))

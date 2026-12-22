@@ -32,7 +32,8 @@ export class MarshTrees {
   /** Built a tree at a time (World.build's `sliced`: the browser between — 2026-12-20, "Page Unresponsive" on a small
    *  device: one 4.3 s task at a 6× slower CPU), each tile's mesh made in turn. */
   *build(map: MapData, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4): Generator<void, void, void> {
-    const b = new Builder(0x3a25f1), g = (x: number, z: number) => map.height(x, z)
+    let b = new Builder(0x3a25f1)
+    const g = (x: number, z: number) => map.height(x, z)
     const hash = (i: number, j: number, k: number) => {
       let h = Math.imul(i * 374761393 + j * 668265263 + k * 2147483647, 1274126177) >>> 0
       h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0
@@ -49,9 +50,10 @@ export class MarshTrees {
       const key = Math.floor(z / T) * 4096 + Math.floor(x / T), l = tiles.get(key), t: [number, number, number, number] = [x, z, 8 + 10 * hash(i, j, 4), (i * 92821 + j * 68917) >>> 0]
       if (l) l.push(t); else tiles.set(key, [t])
     }
-    const ranges: [number, number][] = []
+    // (a builder a tile — 2026-12-22: one for them all, its growing arrays and its first mesh were 30–45 ms of a frame)
+    const mat = woodMaterial(atmos, shadow, tier, farGrid)
     for (const list of tiles.values()) {
-      const from = b.count
+      b = new Builder(0x3a25f1).takeState(b)
       for (const [x, z, h, seed] of list) {
         const k = 0.85 + 0.3 * hash(seed, 7, 5), bark: RGB = [0.06 * k, 0.055 * k, 0.05 * k]
         if (hash(seed, 3, 9) < 0.25) deadTree(b, x, z, g, h * 0.8, seed, bark)
@@ -60,10 +62,9 @@ export class MarshTrees {
         this.count++
         yield
       }
-      ranges.push([from, b.count])
+      this.parts.push(...splitMeshes(b, [[0, b.count]], mat, this.group))
+      yield
     }
-    const mat = woodMaterial(atmos, shadow, tier, farGrid)
-    for (const r of ranges) { this.parts.push(...splitMeshes(b, [r], mat, this.group)); yield }
   }
 
   /** By the hills, past the reach. */

@@ -18,7 +18,7 @@ import * as GFX from '../oth/gfx'
  * lenses' own vertices, by number) was another: the lenses' light was put on other faces of the body (white slivers by
  * the wheels and the lamps) and every car's lamps were dark from 2026-12-03 to 2026-12-07.
  */
-export function dropHidden(back: GFX.BufferGeometry, front: GFX.BufferGeometry, eps = 0.008, flush = true): { dropped: number; added: number } {
+export function* dropHidden(back: GFX.BufferGeometry, front: GFX.BufferGeometry, eps = 0.008, flush = true): Generator<void, { dropped: number; added: number }, void> {
   const fp = front.attributes.position.array as ArrayLike<number>, fi = front.index?.array as ArrayLike<number> | undefined
   const nF = fi ? fi.length / 3 : fp.length / 9
   // the front's triangles: corners, unit normal, plane offset — in a grid of 0.25 m cells by their box
@@ -26,6 +26,7 @@ export function dropHidden(back: GFX.BufferGeometry, front: GFX.BufferGeometry, 
   const CELL = 0.25, grid = new Map<number, number[]>()
   const key = (x: number, y: number, z: number) => ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512)
   for (let t = 0; t < nF; t++) {
+    if ((t & 1023) === 1023) yield
     const a = fi ? fi[t * 3] : t * 3, b = fi ? fi[t * 3 + 1] : t * 3 + 1, c = fi ? fi[t * 3 + 2] : t * 3 + 2
     const o = t * 13
     for (let k = 0; k < 3; k++) { C[o + k] = fp[a * 3 + k]; C[o + 3 + k] = fp[b * 3 + k]; C[o + 6 + k] = fp[c * 3 + k] }
@@ -67,6 +68,7 @@ export function dropHidden(back: GFX.BufferGeometry, front: GFX.BufferGeometry, 
   const cand: number[] = []
   const SAMPLES = [[1 / 3, 1 / 3, 1 / 3], [0.9, 0.05, 0.05], [0.05, 0.9, 0.05], [0.05, 0.05, 0.9], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]]
   for (let t = 0; t < nB; t++) {
+    if ((t & 63) === 63) yield   // (a breath between, for its caller: 73 ms of one frame on a slow CPU, whole)
     const a = bi[t * 3], b = bi[t * 3 + 1], c = bi[t * 3 + 2]
     const A = [bp[a * 3], bp[a * 3 + 1], bp[a * 3 + 2]], B = [bp[b * 3], bp[b * 3 + 1], bp[b * 3 + 2]], Cc = [bp[c * 3], bp[c * 3 + 1], bp[c * 3 + 2]]
     const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = Cc[0] - A[0], vy = Cc[1] - A[1], vz = Cc[2] - A[2]

@@ -465,7 +465,13 @@ export class OthAudio {
   release(): void {
     this.hold = false
     const ua = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation
-    if (!this.ctx && (ua?.hasBeenActive ?? true)) this.startNow?.()
+    if (!this.ctx) { if (ua?.hasBeenActive ?? true) this.startNow?.() } else if (!document.hidden) void this.ctx.resume()   // (made ahead: `prepare`)
+  }
+  /** The sound's graph made ahead (the end of the load, PLAY pressed); before `release` its context sleeps. */
+  prepare(): void {
+    if (this.ctx || !(navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive) return
+    this.init()
+    if (this.hold) void this.ctx!.suspend()
   }
   private beds: Record<'forest' | 'wind' | 'night' | 'stream' | 'fall' | 'fire' | 'pond', Bed> | null = null
   /** Every campfire (Props.fires — the player's camp's among them, at y −1e5 while it isn't pitched). */
@@ -563,7 +569,7 @@ export class OthAudio {
     })
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return
-      if (document.hidden) { void this.ctx.suspend(); this.music?.pause() } else { void this.ctx.resume(); void this.music?.play().catch(() => {}) }
+      if (document.hidden) { void this.ctx.suspend(); this.music?.pause() } else if (!this.hold) { void this.ctx.resume(); void this.music?.play().catch(() => {}) }
     })
     // iOS: a call, another app — the context left 'interrupted' or 'suspended', and only a touch may wake it
     // (CrazyGames' technical requirements: resume within a user gesture)
