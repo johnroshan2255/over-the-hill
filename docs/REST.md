@@ -9,7 +9,7 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
 
-## 0000000000000000000000000000000 · THE LOAD IN ABOUT 5 SECONDS ON A SLOW CPU (2026-12-22, on the Mac — committed and pushed)
+## 0000000000000000000000000000000 · THE LOAD IN ABOUT 5 SECONDS ON A SLOW CPU (2026-12-22, on the Mac — committed 2c74d2c, pushed (`soft-cars`, `main`), the client DEPLOYED to the box; `web.old` the one before)
 
 What, the numbers, the switches: docs/PERF.md's last section. LEFT: a real Chromebook; the download (27.2 MB, was 20.8 —
 CrazyGames' mobile homepage wants 20; `kestrel.glb`, 0.75 MB, could come after play); the CrazyGames zip made again.
