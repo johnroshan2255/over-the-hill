@@ -38,3 +38,6 @@ release/**/beyond-the-ridge-crazygames.zip
 
 # the cars' review pictures (soft_preview.py renders — made again any time)
 frontend/softcars/review
+
+# (the game unpacked for CrazyGames — the zip beside it holds the same)
+release/crazygames/UPLOAD-THIS-FOLDER/
