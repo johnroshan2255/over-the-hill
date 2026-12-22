@@ -23,6 +23,10 @@ const ANYWHERE: &[&str] = &[
 const WORDS: &[&str] = &[
     "ass", "arse", "cunt", "cock", "dick", "cum", "fag", "fuk", "fuker", "fuking", "sex", "sexy", "rape", "rapist", "tits", "boob", "boobs", "penis", "vagina", "anal", "anus", "kys",
     "nazi", "nazis", "pedo", "paedo", "twat", "wank", "wanker", "gaand", "gaandu", "gandu", "chut", "randi", "lavde", "lawde", "harami",
+    // (2026-12-22 — the plurals and the common runs that slipped through)
+    "asses", "cunts", "cocks", "dicks", "cums", "cumming", "fags", "fukin", "fck", "fcking", "fcuk", "stfu", "gtfo", "rapists", "raped", "tit", "penises", "vaginas",
+    "pedos", "paedos", "pedophile", "paedophile", "twats", "wankers", "wanking", "jackass", "dumbass", "fatass", "dumbasses", "jackasses", "cocksucker", "cocksuckers",
+    "lauda", "lavda", "lawda", "loda", "lodu", "jhant", "jhaant", "randwa", "chutmarike", "gaandfat",
 ];
 
 /// Innocent runs that hold a root — taken out of a word before it's read: "shita" (Yamashita, Takeshita, shiitake).
@@ -30,7 +34,8 @@ const INNOCENT: &[&str] = &["shita"];
 
 /// Is `c` a letter as the filter reads it — or a look-alike of one?
 fn plain(c: char) -> Option<char> {
-    Some(match c.to_ascii_lowercase() {
+    // (lower case first — "FÜCK" too)
+    Some(match c.to_lowercase().next().unwrap_or(c) {
         '0' => 'o',
         '1' | '!' | '|' => 'i',
         '3' => 'e',
@@ -44,6 +49,20 @@ fn plain(c: char) -> Option<char> {
         'ì'..='ï' => 'i',
         'ò'..='ö' => 'o',
         'ù'..='ü' => 'u',
+        // (the full-width letters; the Cyrillic and Greek ones that look Latin)
+        'ａ'..='ｚ' => (b'a' + (c.to_lowercase().next().unwrap_or(c) as u32 - 'ａ' as u32) as u8) as char,
+        'а' | 'α' => 'a',
+        'с' => 'c',
+        'е' | 'ё' | 'ε' => 'e',
+        'і' | 'ї' | 'ι' => 'i',
+        'к' | 'κ' => 'k',
+        'о' | 'ο' => 'o',
+        'р' | 'ρ' => 'p',
+        'ѕ' => 's',
+        'т' | 'τ' => 't',
+        'υ' => 'u',
+        'х' | 'χ' => 'x',
+        'у' => 'y',
         _ => return None,
     })
 }
@@ -136,8 +155,14 @@ fn words(s: &str) -> Vec<String> {
     out
 }
 
+/// The characters nobody sees (zero-width spaces and joiners, soft hyphens, direction marks) taken out: "f<nothing>uck".
+fn seen(s: &str) -> String {
+    s.chars().filter(|c| !matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}' | '\u{feff}')).collect()
+}
+
 /// Does the text hold a word that can't be shown?
 pub fn bad(s: &str) -> bool {
+    let s = &seen(s);
     words(s).iter().any(|w| bad_word(&read(w)))
 }
 
@@ -146,17 +171,46 @@ pub fn mask(s: &str) -> String {
     if !bad(s) {
         return s.to_string();
     }
+    let s = &seen(s);
+    let all = pieces(s);
+    let one = |k: usize| all[k].0 && read(all[k].1).chars().count() == 1;
     let mut out = String::with_capacity(s.len());
     let mut hit = false;
-    for (is_word, piece) in pieces(s) {
+    let mut i = 0;
+    while i < all.len() {
+        // (letters standing apart, one by one: the word they spell starred whole — "you ass, f u c k" too)
+        if one(i) {
+            let (mut end, mut spelt, mut k) = (i, read(all[i].1), i + 1);
+            while k < all.len() && (!all[k].0 || one(k)) {
+                if all[k].0 {
+                    spelt.push_str(&read(all[k].1));
+                    end = k;
+                }
+                k += 1;
+            }
+            let is_bad = bad_word(&read(&spelt));
+            for (_, piece) in &all[i..=end] {
+                if !is_bad {
+                    out.push_str(piece);
+                }
+            }
+            if is_bad {
+                out.push_str("***");
+                hit = true;
+            }
+            i = end + 1;
+            continue;
+        }
+        let (is_word, piece) = all[i];
         if is_word && bad_word(&read(piece)) {
             out.push_str("***");
             hit = true;
         } else {
             out.push_str(piece);
         }
+        i += 1;
     }
-    // (spelt out letter by letter across the words: nothing of it shown)
+    // (bad some other way: nothing of it shown)
     if hit { out } else { "***".into() }
 }
 
@@ -234,6 +288,17 @@ mod tests {
         assert_eq!(mask("you ass, wait"), "you ***, wait");
         assert_eq!(mask("what the FUCK!"), "what the ***!");
         assert_eq!(mask("f u c k"), "***");
+        // (2026-12-22: spelt out beside another; the plurals; unseen characters; capitals with accents; look-alikes)
+        assert_eq!(mask("you ass, f u c k off"), "you ***, *** off");
+        assert_eq!(mask("hey f.u.c.k you"), "hey *** you");
+        assert_eq!(mask("bunch of dicks and wankers"), "bunch of *** and ***");
+        assert_eq!(mask("stfu jackass"), "*** ***");
+        assert_eq!(mask("f\u{200b}uck this"), "*** this");
+        assert_eq!(mask("FÜCK"), "***");
+        assert_eq!(mask("ｆｕｃｋ, ѕhіt"), "***, ***");
+        for ok in ["I am at A 1", "u r gr8", "title", "titan up here", "the lodge, 5 km", "привет, как дела", "नमस्ते", "a b c d", "cocktail", "class pass", "that rock is badly placed"] {
+            assert_eq!(mask(ok), ok);
+        }
         assert!(fallback_name().starts_with("Ranger "));
         // (links starred out; full stops between words, numbers and times kept)
         assert_eq!(unlink("join discord.gg/abc now"), "join *** now");

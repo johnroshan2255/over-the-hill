@@ -6,7 +6,7 @@ import { COOP_ON, coopRequested, requestCoop } from './net/api'
 import { loadSettings } from './settings'
 import { Menu } from './ui/Menu'
 import { fullscreenButton } from './ui/fullscreen'
-import { initPlatform, loadingStart, platform, takeInvite } from './platform'
+import { embedded, initPlatform, loadingStart, platform, takeInvite } from './platform'
 import { HowTo } from './oth/HowTo'
 import { rotateScreen } from './ui/rotate'
 import { mountLoader } from './ui/loader'
@@ -97,7 +97,7 @@ function feedBar(menu: Menu, first: string): { stop(): void } {
   const feed = () => {
     const t = status.textContent ?? ''
     const m = /(\d+)%/.exec(t)
-    menu.loading(t.replace(/[\s…]*\d+%$/, '').replace(/…$/, '') || first, m ? Number(m[1]) / 100 : 0.08)
+    menu.loading(t.replace(/[\s…]*\d+%$/, '').replace(/…$/, '') || first, m ? Number(m[1]) / 100 : NaN)   // (no number — "Getting the valley ready…", the last step: the bar stays; it fell back to 8 %)
   }
   const watch = new MutationObserver(feed)
   watch.observe(status, { childList: true, characterData: true, subtree: true })
@@ -125,7 +125,7 @@ void initPlatform().then(() => {
   // (CrazyGames has its own fullscreen button — "custom in-game fullscreen buttons are prohibited")
   // (a phone or a tablet by CrazyGames' word, or the browser's — never by the pointer's kind: body.touch from here on)
   if (isMobileDevice()) document.body.classList.add('touch')
-  if (platform.onCrazyGames) document.body.classList.add('oth-fs-none')
+  if (platform.onCrazyGames || embedded()) document.body.classList.add('oth-fs-none')
   else fullscreenButton() // (top right, from the title into the game)
   // MULTIPLAYER, CrazyGames' way (docs.crazygames.com/requirements/multiplayer): started from a friend's invite —
   // straight into their session, nothing to click through; from the multiplayer page ("instant multiplayer") —

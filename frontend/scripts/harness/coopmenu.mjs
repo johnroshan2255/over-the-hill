@@ -75,16 +75,20 @@ check(await clickText(a, '.oh-row', 'host a game'), 'HOST A GAME')
   check(w2.wait && w2.here && posts === 1 && quick === 0, `clicked and keyed under it: still the loader on this screen, ${posts} session asked for, ${quick} looked for`)
   check((await sel()) === s0 && w2.name === 'Asha' && w2.shut, `the row picked the same (${s0} → ${await sel()}), the boxes shut, the name as typed (${w2.name})`)
   // (the game going in: the Multiplayer rows never back under the loading bar — sampled till the game is up)
-  let rowsBack = 0, bar = 0
-  for (let i = 0; i < 40; i++) {
+  // (till they're IN THE SESSION: the game's own `ready` comes while the title is up — it loads behind it, and then there's
+  //  no loading bar to see)
+  let rowsBack = 0, bar = 0, loaded = false, n = 0
+  for (let i = 0; i < 480; i++) {
     await sleep(250)
-    const v = await a.evaluate(() => ({ rows: document.querySelectorAll('.oh-row').length, wait: !!document.querySelector('.oh-wait'), bar: !!document.querySelector('.oh-loading'), up: !!window.__oth?.ready })).catch(() => null)
+    const v = await a.evaluate(() => ({ rows: document.querySelectorAll('.oh-row').length, wait: !!document.querySelector('.oh-wait'), bar: !!document.querySelector('.oh-front .oth-ld'), up: !!window.__oth?.ready && !!window.__oth.coop, ready: !!window.__oth?.ready })).catch(() => null)
     if (!v || v.up) break
+    n++
+    if (v.ready) loaded = true
     if (v.rows && !v.wait) rowsBack++
     if (v.bar) bar++
   }
   const made = (await asked())[0]
-  check(rowsBack === 0 && bar > 0 && made === 1, `going in: the rows never live again (${rowsBack} samples), the loading bar shown (${bar}), ${made} session made`)
+  check(rowsBack === 0 && (bar > 0 || loaded) && made === 1, `going in: the rows never live again (${rowsBack} of ${n} looks), ${loaded && !bar ? 'the game already loaded: straight in' : `the loading bar shown (${bar})`}, ${made} session made`)
 }
 const inGame = (p) => p.waitForFunction(() => window.__oth?.ready && window.__oth.coop && !window.__oth.coop.session.closed, { timeout: 180000, polling: 250 })
 await inGame(a).catch(async () => { await a.screenshot({ path: `${out}/fail_host.png` }); console.log('side:', await a.$eval('.oh-side', (e) => e.textContent).catch(() => '')); process.exit(1) })

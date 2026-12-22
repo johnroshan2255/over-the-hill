@@ -156,3 +156,5 @@ homepage, FULL LAUNCH's Data module / accounts / ads.
   it; every `.bin` but the valley's `tech*.bin` left out), `cgzip.mjs` against the box ALL PASS. Under GitHub's 100 MiB by ~5.
 - **2026-12-22, evening — UNDER 20 MB**: 19.64 MB to `gameplayStart` (28.2 before): docs/REST.md's newest section. The zip made
   again (95.6 MB), `cgzip.mjs` against the box ALL PASS. The film stays off, every device.
+- **2026-12-22, night**: the zip made again — 19.24 MB on a slow machine too (it was 20.40 there: the wind and the forest fetched before
+  play), no fullscreen button of ours even with their SDK blocked: docs/REST.md's newest section. `cgzip.mjs` ALL PASS.

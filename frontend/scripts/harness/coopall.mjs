@@ -23,6 +23,8 @@ const out = process.argv[2] ?? 'coopall'
 fs.mkdirSync(out, { recursive: true })
 const PORT = process.env.PORT || 5200, BASE = `http://localhost:${PORT}`
 const SERVER = process.env.SERVER || '../backend/target/release/overhill-server'
+// (GAME_PORT — the game server's: two runs at once, each its own — SESSIONS=private / SESSIONS=public, a preview each with OVERHILL_SERVER)
+const GAME_PORT = process.env.GAME_PORT || 5280
 const CHROME = process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 const ANGLE = process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'
 const SESSIONS = (process.env.SESSIONS || 'private,public').split(',')
@@ -43,9 +45,9 @@ const ADMIN = 'the-harness-admin-token'
 
 // ---- the server (a scratch database)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oth-all-'))
-const server = spawn(SERVER, [], { env: { ...process.env, OVERHILL_ADDR: '127.0.0.1:5280', OVERHILL_DB: path.join(tmp, 'game.db'), OVERHILL_MAPS: path.resolve('public/oth'), OVERHILL_DRAIN_SECS: '0', OVERHILL_ADMIN: ADMIN, RUST_LOG: 'warn' }, stdio: ['ignore', 'inherit', 'inherit'] })
+const server = spawn(SERVER, [], { env: { ...process.env, OVERHILL_ADDR: `127.0.0.1:${GAME_PORT}`, OVERHILL_DB: path.join(tmp, 'game.db'), OVERHILL_MAPS: path.resolve('public/oth'), OVERHILL_DRAIN_SECS: '0', OVERHILL_ADMIN: ADMIN, RUST_LOG: 'warn' }, stdio: ['ignore', 'inherit', 'inherit'] })
 process.on('exit', () => { try { server.kill('SIGKILL') } catch { /* (gone) */ } })
-for (let i = 0; i < 100; i++) { try { if ((await fetch('http://127.0.0.1:5280/health')).ok) break } catch { /* (not up yet) */ } await sleep(100) }
+for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${GAME_PORT}/health`)).ok) break } catch { /* (not up yet) */ } await sleep(100) }
 
 const api = async (method, p, body, token) => {
   const r = await fetch(BASE + p, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined })
@@ -53,7 +55,7 @@ const api = async (method, p, body, token) => {
   if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${JSON.stringify(j)}`)
   return j
 }
-const admin = (body) => fetch('http://127.0.0.1:5280/v1/admin/event', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ADMIN}` }, body: JSON.stringify(body) })
+const admin = (body) => fetch(`http://127.0.0.1:${GAME_PORT}/v1/admin/event`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ADMIN}` }, body: JSON.stringify(body) })
 const errs = [], browsers = []
 const launch = async () => {
   const b = await puppeteer.launch({ executablePath: CHROME, headless: 'new', protocolTimeout: 300000, args: [`--use-angle=${ANGLE}`, '--ignore-gpu-blocklist', '--window-size=960,540', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], defaultViewport: { width: 960, height: 540 } })
@@ -275,7 +277,7 @@ const BODY = {
     const climb = async (p) => {
       // (a checkpoint the teleports went by without its gate seeing the car — the race is the game's to judge: the
       //  car set down in that one again, as a driver who missed it turns back)
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k <= n; k++) { // (one gate missed and every later one is too: as many as the race has — 2026-12-22, four were not enough)
         const tg = await p.evaluate(() => { const o = window.__oth, e = o.events.state, t = e?.target; return t && !o.world.places.some((q) => Math.abs(q.x - t.x) < 1 && Math.abs(q.z - t.z) < 1) ? [t.x, t.z] : null })
         if (!tg) break
         console.log(`   (a checkpoint missed on the way — set down in it again: ${tg.map(Math.round).join(', ')})`)
@@ -304,7 +306,9 @@ const BODY = {
     const sc = sids.map((sid) => rows.find((r) => r.sid === sid)?.score ?? 0), shown = names.map((n) => (n === 'You' ? 2 : S.N.indexOf(n)))
     const ordered = shown.length === 3 && shown.every((k, i) => k >= 0 && (i === 0 || sc[shown[i - 1]] >= sc[k]))
     check(ordered && shown.includes(2), `the standings on the third's screen, 3 s in, best first: ${names.join(', ')} (checkpoints ${S.N.map((n, i) => `${n} ${sc[i]}`).join(', ')})`)
-    check(/Checkpoint \d of \d+ · \d+ m/.test((await card(B))?.line ?? ''), `the second's card: "${(await card(B))?.line}"`)
+    // (on a quick machine B is past the last checkpoint by now — the same card, its next line: as coopevent)
+    const lineB = (await card(B))?.line ?? ''
+    check(/Checkpoint \d of \d+ · \d+ m|To the tower's foot · \d+ m/.test(lineB), `the second's card: "${lineB}"`)
     await racing[0]; await climb(B)
     await racing[1]; await climb(A)
     await racing[2]

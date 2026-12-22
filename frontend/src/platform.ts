@@ -72,6 +72,13 @@ const wanted = (() => {
   } catch { return true } // (a cross-origin parent throws on window.top access in some browsers: framed)
 })()
 
+/** IN ANOTHER SITE'S PAGE, or at CrazyGames' own address — known without their SDK (slow, or stopped by an ad blocker, it
+ *  says nothing): no fullscreen button of ours there (2026-12-22, the user: "make sure fullscreen is off"). */
+export function embedded(): boolean {
+  try { if (window.top !== window.self) return true } catch { return true }
+  return /(^|\.)crazygames\.[a-z.]+$/i.test(location.hostname)
+}
+
 /** Begun at once (main.ts): the script fetched and the SDK started alongside everything else. */
 export function initPlatform(): Promise<void> {
   if (ready) return ready

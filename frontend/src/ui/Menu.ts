@@ -2,11 +2,6 @@ import { DEV_TOOLS, GFX_API } from '../devtools'
 import { GAME_NAME, platform } from '../platform'
 import { MOTO_ON } from '../oth/features'
 import { WEAPONS_ON } from '../oth/features'
-import keyArt from '../assets/ui/key-art.jpg'
-import keyArtSmall from '../assets/ui/key-art-sm.jpg'
-import keyArtAvif from '../assets/ui/key-art.avif'
-import keyArtLargeAvif from '../assets/ui/key-art-lg.avif'
-import keyArtSmallAvif from '../assets/ui/key-art-sm.avif'
 import { loadJournal, NEW_COINS, NEW_KITS, saveJournal, type Journal } from '../journal'
 import { loadProgress, type Progress } from '../save'
 import { DEFAULTS, loadSettings, saveSettings, type CarId, type RideId, type Settings } from '../settings'
@@ -14,6 +9,7 @@ import { type Account, accountSlot, COOP_ON, ApiError, createWorld, defaultName,
 import { DRIVING, Garage, type GarageHost } from './Garage'
 import './menu.css'
 import { makeLoader, type Loader } from './loader'
+import { putTitleArt } from './titleArt'
 
 /**
  * THE FRONT END (GTA-style, square-edged): the TITLE screen (continue / new start / garage / settings) over the key
@@ -155,9 +151,7 @@ export class Menu {
       // given, and for a screen wider than it a LARGE one (2508 px: Lanczos and a light sharpening, made once here —
       // crisper than the browser's own stretch); a browser with no AVIF keeps the JPEG (the first line: the second is
       // ignored there)
-      const small = matchMedia('(max-width: 900px)').matches, wide = innerWidth * Math.min(devicePixelRatio || 1, 2) > 1700
-      art.style.backgroundImage = `url(${small ? keyArtSmall : keyArt})`
-      art.style.backgroundImage = `image-set(url(${small ? keyArtSmallAvif : wide ? keyArtLargeAvif : keyArtAvif}) type("image/avif"), url(${small ? keyArtSmall : keyArt}) type("image/jpeg"))`
+      putTitleArt(art)
       const shade = document.createElement('div')
       shade.className = 'oh-shade'
       this.root.append(art, shade)
@@ -235,7 +229,7 @@ export class Menu {
   private draw(): void {
     if (this.screen === 'main' && this.warn !== null) this.view.replaceChildren(this.warning(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Esc', 'Keep my game']))
     else if (this.screen === 'main') this.view.replaceChildren(...(this.mode === 'title' ? [this.brand(), ...this.legal()] : this.mode === 'camp' ? [this.brand(this.h.heading ?? 'Camp', 'Camp')] : []), this.mainList(), this.hints(['Enter', 'Select'], ...(this.mode !== 'title' ? [['Esc', this.mode === 'camp' ? 'Leave' : 'Resume'] as [string, string]] : [])))
-    else if (this.screen === 'coop') this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Esc', 'Back']))
+    else if (this.screen === 'coop') { const h = this.hints(['← →', 'Choose'], ['Enter', 'Select'], ['Esc', 'Back']); h.classList.add('oh-hints-mp'); this.view.replaceChildren(this.panel(), h) }
     else if (this.screen === 'online') this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['Enter', 'Select'], ['Q E', 'Tabs'], ['Esc', 'Back']))
     else this.view.replaceChildren(this.panel(), this.hints(['↑ ↓', 'Choose'], ['← →', 'Change'], ['Q E', 'Tabs'], ['Esc', 'Back']))
   }
@@ -425,6 +419,12 @@ export class Menu {
       })),
       el('div', 'oh-coins', [`${this.j.coins} ◆`]),
     ])
+    // (MULTIPLAYER: a BACK to press — on a phone the keys' row at the foot isn't shown)
+    if (scr === 'coop') {
+      const back = el('button', 'oh-back', ['‹ Back'])
+      back.addEventListener('click', () => this.key(new KeyboardEvent('keydown', { code: 'Escape' })))
+      head.insertBefore(back, head.lastChild)
+    }
     const [list, side] = this.body()
     const p = el('section', 'oh-panel on', [head, el('div', 'oh-body', [list, side])])
     return p
@@ -506,6 +506,7 @@ export class Menu {
   private openCoop(): Promise<void> {
     this.co.msg = ''
     this.open('coop')
+    this.sel = 1   // (QUICK JOIN picked, never the name's box)
     return this.coopRun('Connecting', async () => {
       await accountSlot()
       const a = loadAccount()
@@ -528,7 +529,7 @@ export class Menu {
     this.render()
     try { await f() } catch (e) {
       this.co.err = true
-      this.co.msg = e instanceof Error ? e.message : 'Something went wrong'
+      this.co.msg = e instanceof Error ? (/no world with that code/i.test(e.message) ? 'No game with that code. Check it with your friend.' : e.message) : 'Something went wrong'
       if (e instanceof ApiError && e.status === 401) this.co.account = null
       this.co.busy = ''
     }
@@ -590,9 +591,11 @@ export class Menu {
    *  will understand"): 0 name · 1 QUICK JOIN · 2 HOST A GAME (a code) · 3 JOIN A FRIEND (the code) · then friends'
    *  games and yours. The closed-friends and solo-on-the-server kinds are no longer offered here (their code kept:
    *  a friends' game still shows in the list to drop into; PLAY on the title is the solo game). */
+  /* THREE CARDS, A BIG BUTTON EACH (2026-12-22, the user: "my friend asked which button should be clicked"): they were rows of a
+   *  table — the name's row lit, the only thing that looked like a button the code's JOIN. [the button, its kind, who with, what] */
   private static readonly HOST: [string, SessionKind, string, string][] = [
-    ['Quick join', 'public', 'Play with anyone', 'Jump into a game with other players online. The fastest way to play together.'],
-    ['Host a game', 'invite', 'Get a code', 'Start your own game. You get a 6-letter code (top right in the game) — send it to your friends so they can join you.'],
+    ['Quick join', 'public', 'Play with anyone', 'Go straight into a game with other players online.'],
+    ['Host a game', 'invite', 'Play with friends', 'Start a game and get a code. Send the code to your friends.'],
   ]
   private static readonly CODE_ROW = 1 + Menu.HOST.length
   private static readonly LIST0 = Menu.CODE_ROW + 1
@@ -615,7 +618,7 @@ export class Menu {
     const co = this.co
     this.sel = Math.min(this.sel, this.coopRows() - 1)
     const pick = (i: number, e: HTMLElement) => {
-      e.addEventListener('pointerenter', (ev) => { if (!co.busy && hover(ev) && this.sel !== i && document.activeElement?.tagName !== 'INPUT') { this.sel = i; this.render() } })
+      e.addEventListener('pointerenter', (ev) => { if (!co.busy && hover(ev) && this.sel !== i && document.activeElement?.tagName !== 'INPUT') { this.sel = i; for (const q of this.view.querySelectorAll('.oh-row.sel')) q.classList.remove('sel'); e.classList.add('sel') } })
       if (e.tagName === 'BUTTON') e.addEventListener('click', () => { if (co.busy) return; this.sel = i; this.coopGo(i) })
       return e
     }
@@ -625,48 +628,46 @@ export class Menu {
       i.value = value; i.placeholder = ph; i.maxLength = max; i.spellcheck = false; i.autocomplete = 'off'
       i.addEventListener('input', () => set(i.value))
       i.addEventListener('click', (e) => e.stopPropagation())
+      // (a phone's keyboard takes half the screen: the box — and JOIN with it — brought back into what's left)
+      const see = () => { if (!i.isConnected) { window.removeEventListener('resize', see); return } (i.closest('.oh-card-foot') ?? i).scrollIntoView({ block: 'center' }) }
+      i.addEventListener('focus', () => { window.addEventListener('resize', see); setTimeout(see, 350) })
+      i.addEventListener('blur', () => window.removeEventListener('resize', see))
       i.disabled = !!co.busy
       return i
     }
     const nameIn = input('oh-in-name', co.name, 'Your name', 20, (v) => (co.name = v))
-    const codeIn = input('oh-in-code', co.code, 'ABC123', 6, (v) => (co.code = v.toUpperCase()))
-    const joinB = el('button', 'oh-btn', ['Join'])
+    const codeIn = input('oh-in-code', co.code, 'ABC123', 6, (v) => { co.code = v.toUpperCase(); joinB.classList.toggle('off', co.code.trim().length !== 6) })
+    codeIn.setAttribute('aria-label', 'Game code'); codeIn.enterKeyHint = 'go'; codeIn.autocapitalize = 'characters'; nameIn.enterKeyHint = 'done'
+    const joinB = el('button', 'oh-btn oh-go' + (co.code.trim().length === 6 ? '' : ' off'), ['Join'])
     joinB.addEventListener('click', (e) => { e.stopPropagation(); if (!co.busy) this.coopJoin() })
     ;(joinB as HTMLButtonElement).disabled = !!co.busy
-    const row = (i: number, kids: (Node | string)[], button = true) => pick(i, el(button ? 'button' : 'div', 'oh-row' + (this.sel === i ? ' sel' : ''), kids))
+    const card = (i: number, title: string, what: string, foot: (Node | string)[], button = true) =>
+      pick(i, el(button ? 'button' : 'div', 'oh-row oh-card' + (this.sel === i ? ' sel' : ''), [el('span', 'oh-card-t', [title]), el('span', 'oh-card-p', [what]), el('span', 'oh-card-foot', foot)]))
     const session = (w: WorldRow, i: number, friend: boolean) => pick(i, el('button', 'oh-row oh-world' + (this.sel === i ? ' sel' : ''), [
       el('span', '', [friend ? w.owner_name || w.name : w.name, el('small', '', [` · ${KIND_NAME[w.visibility] ?? w.visibility}`])]),
-      el('span', 'oh-val', [el('em', 'oh-online' + (w.online ? ' on' : ''), [w.online ? `${w.online} / ${w.rules.max_players}` : 'empty']), ...(friend || w.visibility === 'solo' ? [] : [el('b', 'oh-code', [w.code])])]),
+      el('span', 'oh-val', [el('em', 'oh-online' + (w.online ? ' on' : ''), [w.online ? `${w.online} / ${w.rules.max_players}` : 'empty']), ...(friend || w.visibility === 'solo' ? [] : [el('b', 'oh-code', [w.code])]), el('i', 'oh-go', [friend ? 'Join' : 'Play'])]),
     ]))
+    const joinCard = card(Menu.CODE_ROW, 'Join a friend', 'Type the code your friend sent you.', [codeIn, joinB], false)
+    joinCard.addEventListener('click', () => { if (!co.busy) codeIn.focus() })
     const rows: HTMLElement[] = [
-      row(0, [el('span', '', ['Your name']), el('span', 'oh-val', [nameIn])], false),
-      ...Menu.HOST.map(([label, , note], k) => row(1 + k, [el('span', '', [label]), el('span', 'oh-val', [el('b', '', [note])])])),
-      row(Menu.CODE_ROW, [el('span', '', ['Join a friend']), el('span', 'oh-val', [codeIn, joinB])], false),
+      pick(0, el('div', 'oh-row oh-me' + (this.sel === 0 ? ' sel' : ''), [el('span', '', ['Your name']), nameIn])),
+      ...(!co.busy && co.msg ? [el('p', co.err ? 'oh-note oh-err' : 'oh-note', [co.msg])] : []),
+      el('div', 'oh-cards', [...Menu.HOST.map(([label, , title, what], k) => card(1 + k, title, what, [el('i', 'oh-go', [label])])), joinCard]),
       ...(co.friends.length ? [el('div', 'oh-sub', ['Friends playing']), ...co.friends.map((w, k) => session(w, Menu.LIST0 + k, true))] : []),
       ...(co.worlds.length ? [el('div', 'oh-sub', ['Your games']), ...co.worlds.map((w, k) => session(w, Menu.LIST0 + co.friends.length + k, false))] : []),
     ]
-    // (the side: what the row picked means — a session: its code to share, who's in)
-    const i = this.sel
-    const w = i >= Menu.LIST0 ? (co.friends[i - Menu.LIST0] ?? co.worlds[i - Menu.LIST0 - co.friends.length]) : null
-    const friend = i >= Menu.LIST0 && i < Menu.LIST0 + co.friends.length
-    const side = el('div', 'oh-side', [
-      ...(w ? [el('h4', '', [w.name]), el('p', 'oh-kind', [`${KIND_NAME[w.visibility] ?? ''}${friend ? ` · hosted by ${w.owner_name}` : ''}`]),
-        ...(w.visibility === 'invite' || w.visibility === 'friends' ? [el('div', 'oh-bigcode', [w.code])] : []),
-        el('p', '', [`${w.online ? `${w.online} playing now.` : 'Nobody in right now.'} ${w.visibility === 'invite' ? 'Send this code to your friends — they type it in JOIN A FRIEND.' : ''} Press Enter to play.`])]
-        : i >= 1 && i < Menu.CODE_ROW ? [el('h4', '', [Menu.HOST[i - 1][0]]), el('p', '', [Menu.HOST[i - 1][3]])]
-        : i === Menu.CODE_ROW ? [el('h4', '', ['Join a friend']), el('p', '', ["Got a code from a friend? Type it here and press JOIN. (It's 6 letters and numbers, shown top right in their game.)"])]
-        : [el('h4', '', ['Multiplayer']), el('p', '', ['Drive the valley together with other players — up to 4 in a game. Pick one on the left.'])]),
-      ...(!co.busy && co.msg ? [el('p', co.err ? 'oh-note oh-err' : 'oh-note', [co.msg])] : []),
-    ])
+    // (no side panel: each card says what it is)
+    const side = el('div', 'oh-side oh-none', [])
     // (a step running: the loader over it all, the lists dimmed and dead under it)
-    if (co.busy) { side.classList.add('oh-held'); return [el('div', 'oh-list oh-held', [...rows, this.coopWait()]), side] }
-    return [el('div', 'oh-list', rows), side]
+    if (co.busy) return [el('div', 'oh-list oh-mp oh-held', [...rows, this.coopWait()]), side]
+    return [el('div', 'oh-list oh-mp', rows), side]
   }
 
   private coopKey(e: KeyboardEvent): void {
     // (a step running — the loader up: no key does anything, Esc and the browser's own Tab among them)
     if (this.co.busy) { e.preventDefault(); return }
-    const c = e.code, typing = (e.target as HTMLElement | null)?.tagName === 'INPUT'
+    // (a phone's keyboard: its Enter comes as key 'Enter', the code often empty)
+    const c = e.code || (/^(Enter|Escape)$/.test(e.key) ? e.key : ''), typing = (e.target as HTMLElement | null)?.tagName === 'INPUT'
     // (in a box: letters go to it — the window's capture listener stops the event, not its typing; Enter acts here, as
     //  the box's own listener never hears it)
     if (typing && (c === 'Enter' || c === 'NumpadEnter')) {
@@ -682,8 +683,8 @@ export class Menu {
       if (typing) { (e.target as HTMLElement).blur(); e.preventDefault(); return }
       this.screen = 'main'; this.sel = Math.max(0, this.mainItems().findIndex((it) => it.label === 'Multiplayer')); this.render(); e.preventDefault(); return
     }
-    if (c === 'ArrowDown' || c === 'KeyS') { this.sel = (this.sel + 1) % this.coopRows() }
-    else if (c === 'ArrowUp' || c === 'KeyW') { this.sel = (this.sel + this.coopRows() - 1) % this.coopRows() }
+    if (c === 'ArrowDown' || c === 'KeyS' || c === 'ArrowRight' || c === 'KeyD') { this.sel = (this.sel + 1) % this.coopRows() }
+    else if (c === 'ArrowUp' || c === 'KeyW' || c === 'ArrowLeft' || c === 'KeyA') { this.sel = (this.sel + this.coopRows() - 1) % this.coopRows() }
     else if (c === 'Enter' || c === 'Space') { this.coopGo(this.sel); e.preventDefault(); return }
     else return
     if (typing) (e.target as HTMLElement).blur()
@@ -845,7 +846,7 @@ export class Menu {
       if (c === 'Escape' || c === 'Backspace') { e.preventDefault(); e.stopPropagation(); this.garageWait(); this.render() }
       return
     }
-    if (this.view.querySelector('.oh-loading')) return
+    if (this.view.querySelector('.oth-ld')) return   // (the loader — ui/loader.ts: the list under it takes no key; it asked for the old loader's class from 2026-12-20 to 22)
     e.stopPropagation() // (the game doesn't see keys while a menu is open)
     if (this.screen === 'coop') { this.coopKey(e); return }
     if (this.screen === 'online') { this.onlineKey(e); return }

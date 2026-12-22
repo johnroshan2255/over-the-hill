@@ -1,7 +1,7 @@
-# Beyond the Ridge — CrazyGames submission (2026-12-21; first made 2026-12-10)
+# Beyond the Ridge — CrazyGames submission (2026-12-22; first made 2026-12-10)
 
 ## Files
-- `beyond-the-ridge-game.zip` — the game (index.html at the root; relative paths; 309 files, ~89 MB unpacked, 82 MB
+- `beyond-the-ridge-game.zip` — the game (index.html at the root; relative paths; 314 files, ~106 MB unpacked, 96 MB
   zipped; the big `.bin` grids left out — the game reads their packed `.pk`; the `tech*.bin` KEPT, the game reads them).
   Built WITH the server (`vite.config.ts BOX`): MULTIPLAYER is on the title. Checked as CrazyGames serves it
   (`scripts/harness/cgzip.mjs`, `SERVER=…`): ALL PASS.

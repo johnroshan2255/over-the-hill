@@ -1,5 +1,6 @@
 import { platform } from '../platform'
 import { asset } from '../paths'
+import { onceIn } from '../later'
 import * as GFX from './gfx'
 import type { Atmosphere } from './Atmosphere'
 import { ENGINE_WORKLET, VOICES } from './engineSynth'
@@ -87,8 +88,10 @@ class Bed {
   target = 0
   /** (THE BEDS A MOMENT AFTER THE START — 2026-12-13, the download: the wind's and the forest's streams were 1 MB
    *  of the first seconds' bytes, fetched while the car and the ground still were; they fade in anyway — performance.now()
-   *  before which none starts: Audio.init sets it) */
-  static after = 0
+   *  before which none starts. SINCE 2026-12-22 a moment after the player's IN (later.ts), not after the sound's graph is made:
+   *  that is made in the load now (`prepare`), and a slower machine had the 0.7 MB before gameplayStart — 20.4 MB, over
+   *  CrazyGames' 20) */
+  static after = Infinity
   private level = 0
   private playing = false
   private quiet = 0
@@ -606,9 +609,8 @@ export class OthAudio {
     // (the announcer's lines, the crashes' takes and the ambience's beds a few seconds after the sound begins — the
     //  start of play: nothing of them is wanted in its first seconds, and on a slow line they held the car's and the
     //  ground's bytes back; the engine and the tyres load at once — 2026-12-13, the download under 20 MB)
-    const LATER = 5000
-    Bed.after = performance.now() + LATER
-    setTimeout(() => this.loadLines(), LATER)
+    // (counted from the player's being IN — later.ts, 1.5 s after gameplayStart — not from here: this runs in the load)
+    void onceIn(3500).then(() => { Bed.after = 0; this.loadLines() })
     const amb = (this.amb = ctx.createGain())
     amb.gain.value = 1
     amb.connect(this.master)

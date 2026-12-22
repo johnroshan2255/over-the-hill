@@ -127,11 +127,6 @@
 .oh-hints { position: absolute; left: clamp(12px, 5vw, 72px); right: clamp(12px, 5vw, 72px); bottom: clamp(12px, 3vh, 26px); display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: flex-end; font-size: 14px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--oh-dim); }
 .oh-hints kbd { margin-right: 6px; padding: 1px 6px 0; background: var(--oh-ink); color: var(--oh-sel-ink); font: 700 12px var(--oh-ui); }
 .oh-hints button { display: flex; align-items: center; }
-.oh-loading { position: absolute; left: clamp(20px, 5vw, 72px); bottom: clamp(24px, 6vh, 60px); font-size: 16px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; }
-.oh-loading span { display: inline-block; max-width: min(560px, 80vw); }
-.oh-loading b { margin-left: 12px; color: var(--oh-accent); font-variant-numeric: tabular-nums; }
-.oh-loading i { display: block; width: min(320px, 70vw); height: 4px; margin-top: 8px; background: rgba(244, 239, 230, 0.2); }
-.oh-loading i::after { content: ''; display: block; height: 100%; width: var(--p, 0%); background: var(--oh-accent); transition: width 0.2s; }
 
 /* coins (the garage / journal header), a paint's price, a camp's title */
 .oh-coins { margin-left: auto; padding: 8px 14px 6px; background: var(--oh-panel); color: var(--oh-accent); font-family: var(--oh-title); font-size: clamp(18px, 2vw, 24px); letter-spacing: 0.04em; white-space: nowrap; }
@@ -236,3 +231,40 @@ body.touch .oh-act kbd { display: none; }
 body.touch .oh-side { overflow-y: auto; }
 .oh-legal { position: absolute; left: max(clamp(12px, 3vw, 40px), env(safe-area-inset-left)); bottom: clamp(10px, 2.4vh, 22px); padding: 2px 0; border: 0; background: none; color: rgba(244, 239, 230, 0.72); font: 600 13px var(--oh-ui); letter-spacing: 0.08em; text-transform: uppercase; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
 .oh-legal:hover { color: var(--oh-ink); }
+
+/* THE MULTIPLAYER SCREEN: three cards side by side, a big amber button on each (Menu.coop — 2026-12-22) */
+.oh-none { display: none; }
+.oh-panel:has(.oh-mp) { left: max(clamp(12px, 5vw, 72px), env(safe-area-inset-left)); right: max(clamp(12px, 5vw, 72px), env(safe-area-inset-right)); }
+.oh-back { align-self: stretch; margin: 0 auto 0 4px; padding: 0 18px; background: var(--oh-panel); font-size: 18px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.oh-back:hover { background: var(--oh-sel); color: var(--oh-sel-ink); }
+.oh-panel:has(.oh-mp) .oh-tabs { display: none; }
+body.touch .oh-hints-mp { display: none; }
+body.touch .oh-panel:has(.oh-mp) { bottom: max(8px, env(safe-area-inset-bottom)); }
+body.touch .oh-card .oh-go, body.touch .oh-row.oh-card .oh-in-code { min-height: 44px; }
+body.touch .oh-card button.oh-go, body.touch .oh-card i.oh-go { display: flex; align-items: center; justify-content: center; }
+.oh-mp .oh-world small { font-size: max(12px, 0.7em); }
+.oh-mp { padding: 14px; background: rgba(8, 8, 10, 0.9); }
+.oh-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.oh-row.oh-card { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 8px; min-width: 0; min-height: clamp(168px, 38vh, 290px); padding: 18px 16px 16px; border: 2px solid var(--oh-line); background: rgba(8, 8, 10, 0.55); color: var(--oh-ink); cursor: pointer; }
+.oh-row.oh-card.sel { border-color: var(--oh-ink); background: rgba(8, 8, 10, 0.82); color: var(--oh-ink); }
+.oh-card-t { font-family: var(--oh-title); font-weight: 400; font-size: clamp(20px, 2.3vw, 30px); line-height: 1.1; letter-spacing: 0.03em; }
+.oh-card-p { font-size: clamp(14px, 1.35vw, 17px); font-weight: 500; line-height: 1.3; letter-spacing: 0.02em; text-transform: none; color: rgba(244, 239, 230, 0.82); }
+.oh-card-foot { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+.oh-go { display: block; padding: 10px 12px 9px; background: var(--oh-accent); color: var(--oh-accent-ink); font-style: normal; font-weight: 700; font-size: clamp(18px, 1.9vw, 24px); line-height: 1.1; letter-spacing: 0.08em; text-align: center; text-transform: uppercase; }
+.oh-card.sel i.oh-go, .oh-go:not(.off):hover { background: #ffc062; }
+.oh-go.off { background: rgba(242, 169, 59, 0.38); color: rgba(244, 239, 230, 0.85); }
+.oh-card .oh-in-code, .oh-row.oh-card.sel .oh-in-code { width: 100%; padding: 8px 10px 7px; font-size: clamp(18px, 1.9vw, 24px); color: var(--oh-ink); background: rgba(244, 239, 230, 0.1); border-color: rgba(244, 239, 230, 0.45); }
+.oh-row.oh-card .oh-in-code:focus { border-color: var(--oh-accent); }
+.oh-row.oh-me { justify-content: flex-start; min-height: 0; padding: 0 0 12px; border: 0; background: none; color: var(--oh-ink); font-size: 16px; }
+.oh-row.oh-me.sel .oh-in { color: var(--oh-ink); border-color: var(--oh-accent); background: rgba(244, 239, 230, 0.14); }
+.oh-mp > .oh-note { margin: 0 0 12px; padding: 9px 12px; font-size: 17px; background: rgba(8, 8, 10, 0.8); border-left: 4px solid currentColor; }
+.oh-mp .oh-sub { margin-top: 8px; padding-left: 0; }
+.oh-world .oh-go { padding: 5px 14px 4px; font-size: 16px; margin-left: 12px; }
+@media (max-height: 560px) { .oh-mp { padding: 10px; } .oh-cards { gap: 8px; } .oh-row.oh-card { padding: 12px; min-height: clamp(168px, 48vh, 250px); } .oh-row.oh-me { padding-bottom: 8px; } }
+@media (max-width: 620px) and (orientation: portrait) { .oh-cards { grid-template-columns: 1fr; } .oh-row.oh-card { min-height: 0; } }
+/* (the smallest phones: the title on one line, everything in without a scroll) */
+@media (max-height: 380px) { .oh-card-t { font-size: clamp(16px, 2.9vw, 22px); } .oh-row.oh-card { gap: 5px; padding: 10px; min-height: 0; } .oh-card-foot { gap: 6px; } .oh-mp .oh-in { padding-top: 3px; padding-bottom: 2px; } }
+/* (a phone's keyboard up: only what's being typed in, and its button) */
+@media (max-height: 250px) { .oh-panel:has(.oh-mp) { top: 4px; bottom: 4px; } .oh-panel:has(.oh-mp) .oh-head, .oh-hints-mp, .oh-mp .oh-card-p { display: none; } }
+/* (a phone held upright: the head clear of the notch — under the ROTATE screen there, but never cut) */
+@media (max-aspect-ratio: 1/1) { body.touch .oh-panel:has(.oh-mp) { top: max(clamp(8px, 5vh, 56px), calc(env(safe-area-inset-top) + 8px)); } }

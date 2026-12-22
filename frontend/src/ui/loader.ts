@@ -1,142 +1,158 @@
-// THE LOADER (2026-12-20 — the user's picture, "Beyond the Ridge Loading Screen": "our game has this black loader, change
-// it to this; make sure the car and its tyres are moving and the smoke going"): the valley blurred behind, our orange
-// off-roader on a strip of grass — its wheels turning, its body bobbing, the ground running under it, dust off its back
-// wheel —, the step being loaded, a striped green bar and its percentage. Drawn by the page (SVG + CSS animations: the
-// compositor's work, nothing of the game's frame); its background a 2 KB picture of the valley, inlined by the build.
-// One loader for both ways in: the page's own (#status — src/main.ts mountLoader) and the title's after PLAY
-// (Menu.loading).
+// THE LOADER (2026-12-22 — the user: "it's not suited for our game, make it suited … under the loader we use technical
+// terms, change that to something funny too"; before it, 2026-12-20, a blurred valley, a toy car and a round green bar):
+// THE RIDGE. The title's own painting stays (PLAY goes into it with no jump), a black hill across its foot — pines on it, a
+// lookout tower at the top — and our off-roader, the title's orange, its lamps on, climbs it as the game loads: its wheels
+// turning, dust off the back one, the ridge line amber behind it. In the hill: a line that means nothing and is meant to
+// make you smile (LINES), another every few seconds, and the percentage. What the game says it's doing (map, shaders …) isn't
+// shown; a FAILURE is, word for word. Drawn by the page (SVG + CSS transforms), nothing of the game's frame, no picture of
+// its own. One loader for both ways in: the page's own (#status — src/main.ts mountLoader) and the title's (Menu.loading).
 import './loader.css'
-import bgUrl from '../assets/textures/ui/loading-bg.webp'
+import { putTitleArt } from './titleArt'
 
-const SVGNS = 'http://www.w3.org/2000/svg'
+const LINES = [
+  'Asking a goat for directions',
+  'Kicking the tyres. They kicked back',
+  'Topping up the mud puddles',
+  'Telling the trees to stand still',
+  'Hank is looking for his other boot',
+  'Holding the map upside down',
+  'Packing snacks. Forgot the spare tyre',
+  'Making the hills a bit too steep',
+  'Untangling the winch rope. Again',
+  'The engine wants five more minutes',
+  'Putting the lake back where it was',
+  'Painting the sunset. Do not touch, still wet',
+  'Hiding rocks in the tall grass',
+  'Someone left the handbrake on',
+  'Counting the wheels. Three. No, four',
+  'Teaching the birds to look busy',
+  'The shortcut was not a shortcut',
+  'Washing the truck. What a waste of time',
+  'Warming up the seats',
+  'Moving the bridge. Oh. It was fine before',
+]
+/** (waiting for the garage alone) */
+const GARAGE = [
+  'Hank is tidying the garage. Give him a minute',
+  'The garage door is stuck. It is always stuck',
+  'Looking for the 10 mm spanner. It is not in the garage',
+  'Hiding the bill somewhere in the garage',
+]
+const EVERY = 3200
 
-/** A wheel at (cx, cy): its tyre, tread, rim and spokes — the group turned by CSS about its own middle. */
-function wheel(cx: number, cy: number, r: number, spare = false): string {
-  const spokes = [0, 72, 144, 216, 288].map((a) => {
-    const t = (a * Math.PI) / 180
-    return `<line x1="${cx}" y1="${cy}" x2="${(cx + Math.cos(t) * r * 0.5).toFixed(2)}" y2="${(cy + Math.sin(t) * r * 0.5).toFixed(2)}"/>`
-  }).join('')
-  return `<g class="${spare ? 'ol-spare' : 'ol-wheel'}">
-    <circle cx="${cx}" cy="${cy}" r="${r}" fill="#1c1c1e"/>
-    <circle cx="${cx}" cy="${cy}" r="${r - 1.6}" fill="none" stroke="#38383b" stroke-width="2.2" stroke-dasharray="2.4 2.2"/>
-    <circle cx="${cx}" cy="${cy}" r="${r * 0.56}" fill="#8f969b"/>
-    <circle cx="${cx}" cy="${cy}" r="${r * 0.56}" fill="none" stroke="#5d6368" stroke-width="1"/>
-    <g stroke="#4c5156" stroke-width="1.8" stroke-linecap="round">${spokes}</g>
-    <circle cx="${cx}" cy="${cy}" r="${r * 0.17}" fill="#3e4246"/>
-  </g>`
+// ---- the ridge: 1000 units wide, the width of the screen; a unit is 0.1 vw
+const HILL_H = 112
+const ridge = (x: number): number => 92 - 62 * Math.pow(x / 1000, 1.25) + 4.5 * Math.sin(x / 41) + 2 * Math.sin(x / 17 + 1)
+const LINE = Array.from({ length: 201 }, (_, i) => `${i * 5},${ridge(i * 5).toFixed(1)}`).join(' ')
+const pine = (x: number, h: number): string => {
+  const y = ridge(x) + 2, w = h * 0.24
+  return `<path d="M${x},${(y - h).toFixed(1)} l${w * 0.6},${h * 0.36} h${-w * 0.25} l${w * 0.5},${h * 0.3} h${-w * 0.3} l${w * 0.5},${h * 0.28} H${x + 1} V${y.toFixed(1)} h-2 V${(y - h * 0.06).toFixed(1)} H${x - w * 1.05} l${w * 0.5},${-h * 0.28} h${-w * 0.3} l${w * 0.5},${-h * 0.3} h${-w * 0.25} Z"/>`
 }
-
-/** The off-roader, side on, facing right (it drives right; its dust goes left): 240 × 104 user units. */
-const CAR_SVG = `
-<svg class="ol-car" viewBox="0 -10 240 114" xmlns="${SVGNS}" aria-hidden="true">
-  <defs>
-    <clipPath id="ol-body"><path d="M30,82 L30,24 Q30,19 35,19 L156,19 Q161,19 164,23 L180,49 L207,52 Q212,53 212,58 L212,78 Q212,82 208,82 L189,82 A19,19 0 0 0 151,82 L79,82 A19,19 0 0 0 41,82 Z"/></clipPath>
-    <linearGradient id="ol-paint" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f07a3a"/><stop offset="0.55" stop-color="#e0622a"/><stop offset="1" stop-color="#bf4d1f"/></linearGradient>
-    <linearGradient id="ol-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3e6470"/><stop offset="1" stop-color="#22383f"/></linearGradient>
-  </defs>
-  <g class="ol-bob">
-    <!-- the roof rack and what's on it -->
-    <g class="ol-rack">
-      <rect x="40" y="12" width="118" height="2.6" fill="#232325"/>
-      <rect x="44" y="14" width="3" height="5" fill="#232325"/><rect x="98" y="14" width="3" height="5" fill="#232325"/><rect x="151" y="14" width="3" height="5" fill="#232325"/>
-      <rect x="46" y="-2" width="15" height="14" rx="1.5" fill="#c9332b"/><rect x="50" y="-4.5" width="7" height="3" rx="1" fill="#9e2620"/><line x1="49" y1="1" x2="58" y2="9" stroke="#a52a23" stroke-width="1.2"/>
-      <rect x="64" y="0" width="30" height="12" rx="1.5" fill="#86a83a"/><line x1="79" y1="0" x2="79" y2="12" stroke="#6c8a2c" stroke-width="1.2"/>
-      <rect x="97" y="3" width="24" height="9" rx="1.5" fill="#2f9a93"/><rect x="97" y="6.5" width="24" height="1.4" fill="#237a74"/>
-      <rect x="124" y="4" width="20" height="8" rx="3.5" fill="#6f9a3c"/>
-    </g>
-    <!-- the spare wheel on its back door -->
-    <g>${wheel(23, 52, 13, true)}</g>
-    <!-- the wheel arches' dark insides -->
-    <path d="M41,82 A19,19 0 0 1 79,82 Z M151,82 A19,19 0 0 1 189,82 Z" fill="#242426"/>
-    <!-- the body -->
-    <path d="M30,82 L30,24 Q30,19 35,19 L156,19 Q161,19 164,23 L180,49 L207,52 Q212,53 212,58 L212,78 Q212,82 208,82 L189,82 A19,19 0 0 0 151,82 L79,82 A19,19 0 0 0 41,82 Z" fill="url(#ol-paint)"/>
-    <g clip-path="url(#ol-body)">
-      <rect x="20" y="72" width="200" height="12" fill="#3b3b3e"/>
-      <rect x="20" y="19" width="200" height="1.6" fill="#f7a06a" opacity="0.8"/>
-      <rect x="20" y="62" width="200" height="1.3" fill="#a8441b" opacity="0.7"/>
-    </g>
-    <!-- the windows -->
-    <path d="M36,25 L69,25 L69,48 L36,48 Z" fill="url(#ol-glass)"/>
-    <path d="M74,25 L112,25 L112,48 L74,48 Z" fill="url(#ol-glass)"/>
-    <path d="M117,25 L157,25 L171,48 L117,48 Z" fill="url(#ol-glass)"/>
-    <path d="M40,27 L49,27 L42,46 L38,46 Z M80,27 L89,27 L82,46 L78,46 Z M123,27 L132,27 L125,46 L121,46 Z" fill="#ffffff" opacity="0.13"/>
-    <!-- the doors, handles, mirror, lamps, bumpers -->
-    <g stroke="#9c3f17" stroke-width="1" fill="none"><path d="M71.5,23 L71.5,76"/><path d="M114.5,23 L114.5,76"/><path d="M175,51 L175,76"/></g>
-    <rect x="100" y="55" width="7" height="1.8" rx="0.9" fill="#4a2a1a"/><rect x="143" y="55" width="7" height="1.8" rx="0.9" fill="#4a2a1a"/>
-    <path d="M166,43 L173,41 L174,46 L168,47 Z" fill="#2a2a2c"/>
-    <rect x="206" y="57" width="5" height="5" rx="1" fill="#fff3c4"/>
-    <rect x="30" y="30" width="3" height="10" fill="#d63a2a"/>
-    <rect x="203" y="71" width="14" height="7" rx="1.5" fill="#2b2b2d"/>
-    <rect x="25" y="71" width="10" height="7" rx="1.5" fill="#2b2b2d"/>
-    <!-- the light pods on the bonnet's front -->
-    <circle cx="200" cy="49" r="2.4" fill="#f1ede0"/>
+/** The lookout tower the drive ends at. */
+const tower = (x: number): string => {
+  const y = ridge(x) + 2
+  return `<g transform="translate(${x} ${y.toFixed(1)})"><path d="M-8,0 L-5,-24 H-3.4 L-6,0 Z M8,0 L5,-24 H3.4 L6,0 Z M-6.8,-8 L5.6,-17 L6,-15.6 L-6.6,-6.6 Z M6.8,-8 L-5.6,-17 L-6,-15.6 L6.6,-6.6 Z M-8,-25.4 H8 V-23.4 H-8 Z M-6.4,-34 H-5.2 V-25 H-6.4 Z M5.2,-34 H6.4 V-25 H5.2 Z M-6,-29.4 H6 V-25 H-6 Z M-9,-33.6 L0,-39.6 L9,-33.6 Z"/></g>`
+}
+const HILL = `<svg class="ol-ridge" viewBox="0 0 1000 ${HILL_H}" aria-hidden="true">
+  <g fill="#0b0b0d">
+    ${[[24, 30], [41, 21], [118, 17], [246, 24], [262, 34], [279, 22], [431, 18], [560, 27], [577, 19], [702, 22], [818, 30], [834, 20], [994, 24]].map(([x, h]) => pine(x, h)).join('')}
+    ${tower(972)}
+    <polygon points="0,${HILL_H} ${LINE} 1000,${HILL_H}"/>
   </g>
-  ${wheel(60, 84, 16)}
-  ${wheel(170, 84, 16)}
+  <polyline points="${LINE}" fill="none" stroke="#f4efe6" stroke-opacity="0.35" stroke-width="1.6"/>
+</svg>
+<svg class="ol-ridge ol-done" viewBox="0 0 1000 ${HILL_H}" aria-hidden="true"><polyline points="${LINE}" fill="none" stroke="#f2a93b" stroke-width="3.2"/></svg>`
+
+const wheel = (cx: number): string => `<g class="ol-wheel"><circle cx="${cx}" cy="75" r="15" fill="#0b0b0d"/><circle cx="${cx}" cy="75" r="14" fill="none" stroke="#2c2c30" stroke-width="2.4" stroke-dasharray="4 3.3"/><circle cx="${cx}" cy="75" r="7" fill="#cfc8ba"/><path d="M${cx - 7},75 h14 M${cx},68 v14" stroke="#0b0b0d" stroke-width="2.6"/></g>`
+/** The off-roader, side on, driving right: the title's orange, so it's seen on the painting and on the dark; its lamps on. */
+const TRUCK = `<svg class="ol-truck" viewBox="0 0 220 90" aria-hidden="true">
+  <defs><linearGradient id="ol-beam" x1="0" x2="1"><stop offset="0" stop-color="#ffd98a" stop-opacity="0.85"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></linearGradient></defs>
+  <polygon points="184,51 290,36 290,82 184,57" fill="url(#ol-beam)"/>
+  <g class="ol-bob" fill="#0b0b0d">
+    <path fill="#f26a1b" stroke="#0b0b0d" stroke-width="2.5" fill-rule="evenodd" d="M22,72 V22 H138 L156,43 H180 Q186,43 186,49 V72 Z M30,28 V43 H60 V28 Z M66,28 V43 H98 V28 Z M104,28 V43 H147 L134,28 Z"/>
+    <path d="M30,28 H60 V43 H30 Z M66,28 H98 V43 H66 Z M104,28 H134 L147,43 H104 Z" fill="#22383f"/>
+    <path d="M22,64 H186 V72 H22 Z M33,72 A19,19 0 0 1 71,72 Z M135,72 A19,19 0 0 1 173,72 Z"/>
+    <path d="M30,15 H140 V18 H30 Z M36,18 H39 V23 H36 Z M84,18 H87 V23 H84 Z M130,18 H133 V23 H130 Z M38,3 H52 V15 H38 Z M55,6 H86 V15 H55 Z M90,1 H108 V15 H90 Z M111,8 H130 V15 H111 Z"/>
+    <path d="M10,32 H21 V60 H10 Z M182,60 H198 V70 H182 Z M14,62 H26 V71 H14 Z M150,40 L153,20 H156 L155,43 Z M151,17 H160 V22 H151 Z"/>
+    <rect x="181" y="49" width="5" height="8" fill="#ffe3a3"/><rect x="21" y="46" width="3" height="9" fill="#e2552b"/>
+  </g>
+  ${wheel(52)}${wheel(154)}
 </svg>`
 
-/** Grass tufts and a stone or two along a strip, one tile of the ground that runs under the car. */
-const GROUND_TILE = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="${SVGNS}" width="300" height="24" viewBox="0 0 300 24">
-<rect x="0" y="20" width="300" height="2" fill="#5d6b2c" opacity="0.55"/>
-<g stroke="#9cc63c" stroke-width="1.3" stroke-linecap="round" fill="none">
-<path d="M12,21 L10,13 M14,21 L15,12 M16,21 L19,15"/><path d="M58,21 L57,16 M60,21 L62,14"/>
-<path d="M101,21 L98,12 M104,21 L104,10 M106,21 L110,13 M108,21 L113,17"/><path d="M152,21 L151,15 M155,21 L157,16"/>
-<path d="M199,21 L196,14 M202,21 L203,11 M205,21 L209,15"/><path d="M247,21 L245,15 M250,21 L252,13 M252,21 L256,17"/><path d="M286,21 L285,16 M289,21 L291,15"/>
-</g>
-<g stroke="#c2dd5a" stroke-width="1" stroke-linecap="round" fill="none"><path d="M33,21 L32,17 M35,21 L37,18"/><path d="M128,21 L127,17 M130,21 L132,18"/><path d="M224,21 L223,17 M226,21 L228,18"/></g>
-<ellipse cx="80" cy="20" rx="6" ry="3.2" fill="#b7b3a6"/><ellipse cx="79" cy="19" rx="3" ry="1.3" fill="#d8d4c8"/>
-<ellipse cx="176" cy="20.5" rx="3" ry="1.8" fill="#9c988c"/><ellipse cx="268" cy="20.4" rx="4" ry="2.2" fill="#aaa69a"/>
-</svg>`)}`
+/** Which line shows — one for the page's loader and the title's alike (the one takes over from the other). */
+let order: string[] = [], from: string[] = [], line = '', since = -1e9
+function nextLine(set: string[], now: number): string {
+  if (from !== set || now - since >= EVERY) {
+    if (from !== set || !order.length) {
+      order = [...set]
+      for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]] }
+      if (order.length > 1 && order[order.length - 1] === line) order.reverse()
+    }
+    from = set; line = order.pop()!; since = now
+  }
+  return line
+}
 
 export interface Loader {
   readonly el: HTMLElement
-  /** The step being loaded and how far the whole load is (0 … 1; NaN: the last kept). */
+  /** What the game says it's doing (shown only if it's a failure) and how far the whole load is (0 … 1; NaN: the last kept). */
   set(text: string, f: number): void
 }
 
-/** The loader's scene: the background, the car on its strip, the words, the bar. */
-export function makeLoader(): Loader {
+/** `art`: with the title's painting behind it (the page's own; the title has it already). */
+export function makeLoader(art = false): Loader {
   const el = document.createElement('div')
   el.className = 'oth-ld'
-  el.style.setProperty('--ol-bg', `url("${bgUrl}")`)
-  el.innerHTML = `
-    <div class="ol-bgimg"></div>
-    <div class="ol-mid">
-      <div class="ol-stage">
-        <div class="ol-ground" style="background-image:url('${GROUND_TILE}')"></div>
-        <div class="ol-dust">${'<i></i>'.repeat(7)}</div>
-        ${CAR_SVG}
-      </div>
-      <div class="ol-text"></div>
-      <div class="ol-row"><div class="ol-bar"><i></i></div><b class="ol-pc">0%</b></div>
-    </div>`
-  const text = el.querySelector('.ol-text') as HTMLElement, fill = el.querySelector('.ol-bar i') as HTMLElement, pc = el.querySelector('.ol-pc') as HTMLElement
-  let last = 0
+  if (art) { const b = document.createElement('div'); b.className = 'ol-art'; putTitleArt(b); el.append(b) }
+  el.insertAdjacentHTML('beforeend', `
+    <div class="ol-foot">
+      <div class="ol-hill">${HILL}<div class="ol-drive"><div class="ol-dust">${'<i></i>'.repeat(5)}</div>${TRUCK}</div></div>
+      <div class="ol-words"><span class="ol-text"></span><b class="ol-pc">0%</b></div>
+    </div>`)
+  const text = el.querySelector('.ol-text') as HTMLElement, pc = el.querySelector('.ol-pc') as HTMLElement
+  const drive = el.querySelector('.ol-drive') as HTMLElement, done = el.querySelector('.ol-done') as HTMLElement
+  let last = 0, said = '', timer = 0
+  const show = () => {
+    // (what the game is doing is never shown; anything else it has to say — "Failed: …" — is, as it is)
+    const own = !said || /^(Loading|Getting|Joining)/i.test(said)
+    const t = own ? nextLine(/garage/i.test(said) && /^Getting/i.test(said) ? GARAGE : LINES, performance.now()) : said
+    el.classList.toggle('bad', !own)
+    if (text.textContent !== t) { text.textContent = t; text.classList.remove('in'); void text.offsetWidth; text.classList.add('in') }
+  }
+  // (its own clock: a long step of the load doesn't leave one line up; it stops with the loader)
+  const tick = () => { timer = 0; if (!el.isConnected) return; if (el.style.visibility !== 'hidden') show(); timer = window.setTimeout(tick, 400) }
+  const place = () => {
+    const x = 70 + 860 * last, a = Math.atan2(ridge(x + 34) - ridge(x - 34), 68)
+    drive.style.transform = `translate(calc(${(x / 10).toFixed(2)}vw - 50%), calc(${(ridge(x) / 10).toFixed(2)}vw - 100%)) rotate(${a.toFixed(3)}rad)`
+    done.style.clipPath = `inset(0 ${(100 - x / 10).toFixed(2)}% 0 0)`
+    pc.textContent = `${Math.round(last * 100)}%`
+  }
+  place()
   return {
     el,
     set(t: string, f: number) {
-      if (text.textContent !== t) text.textContent = t
+      said = t
       if (Number.isFinite(f)) last = Math.max(0, Math.min(1, f))
-      const p = Math.round(last * 100)
-      fill.style.width = `${Math.max(2, p)}%`
-      pc.textContent = `${p}%`
+      place()
+      if (el.style.visibility !== 'hidden') show()
+      if (!timer) timer = window.setTimeout(tick, 400)
     },
   }
 }
 
-/** The page's own loader over #status: what the game writes there ("Loading The Valley · the trees… 55%") read into it;
+/** The page's own loader over #status: what the game writes there ("Loading The Valley · … 55%") read into it;
  *  gone with #status (oth/main.ts removes it when play starts), hidden with it (the title's way in). */
 export function mountLoader(status: HTMLElement): HTMLElement {
-  const ld = makeLoader()
+  const ld = makeLoader(true)
   ld.el.id = 'oth-loader'
   status.parentElement?.insertBefore(ld.el, status)
   ld.el.appendChild(status)
   const read = () => {
     const t = status.textContent ?? ''
     const m = /(\d+)%\s*$/.exec(t)
-    ld.set(t.replace(/\s*\d+%\s*$/, '').trim() || 'Loading…', m ? Number(m[1]) / 100 : NaN)
     ld.el.classList.toggle('over-cover', status.classList.contains('over-cover'))
     ld.el.style.visibility = status.style.visibility
+    ld.set(t.replace(/\s*\d+%\s*$/, '').trim(), m ? Number(m[1]) / 100 : NaN)
   }
   new MutationObserver(read).observe(status, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
   // (#status taken away — play has started: the loader with it)

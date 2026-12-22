@@ -28,6 +28,9 @@ p.on('request', (r) => { if (/\/v1\//.test(r.url())) api.push(r.url()) })
 p.on('response', (r) => { if (r.status() >= 400) bad.push(`${r.status()} ${r.url()}`) })
 await p.evaluateOnNewDocument(() => {
   window.__cg = []
+  window.__fsAsked = 0
+  const rf = Element.prototype.requestFullscreen
+  Element.prototype.requestFullscreen = function (...a) { window.__fsAsked++; return rf.apply(this, a) }
   window.CrazyGames = { SDK: { environment: 'crazygames', init: async () => {}, game: new Proxy({}, { get: (_, k) => (typeof k === 'string' && /^(loadingStart|loadingStop|gameplayStart|gameplayStop|happytime|updateRoom|leftRoom)$/.test(k) ? (...a) => window.__cg.push(k) : k === 'settings' ? { muteAudio: false, disableChat: false } : undefined) }), user: { systemInfo: { device: { type: 'desktop' } }, isUserAccountAvailable: false } } }
 })
 await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://sdk.crazygames.com/*' }] })
@@ -39,6 +42,9 @@ await p.screenshot({ path: path.join(OUT, '1_title.png') })
 const items = await p.evaluate(() => [...document.querySelectorAll('button.oh-item')].map((x) => x.firstChild?.textContent ?? x.textContent))
 if (SERVER) check(items.length > 3 && items.some((t) => /co-op|multiplayer/i.test(t)), `the title, CO-OP (MULTIPLAYER) with its server (${items.join(' · ')})`)
 else check(items.length > 3 && !items.some((t) => /co-op|multiplayer/i.test(t)), `the title, no CO-OP without a server (${items.join(' · ')})`)
+// (their rule: no fullscreen button of ours — nor the rotate screen's)
+const fsOff = () => p.evaluate(() => !document.querySelector('.oth-fs') && !document.querySelector('.oth-rotate.can-turn') && document.body.classList.contains('oth-fs-none') && !document.fullscreenElement)
+check(await fsOff(), 'no fullscreen button of ours on the title')
 check(await p.evaluate(() => !!document.querySelector('.oh-legal')), 'PRIVACY & CREDITS on the title')
 await p.evaluate(() => document.querySelector('.oh-legal').click())
 await new Promise((r) => setTimeout(r, 600))
@@ -61,9 +67,18 @@ await new Promise((r) => setTimeout(r, 3000))
 await p.screenshot({ path: path.join(OUT, '4_play.png') })
 const cg = await p.evaluate(() => window.__cg)
 check(cg.includes('gameplayStart'), `PLAY → ${film ? 'the film, SKIP one click → ' : ''}in play; the SDK's calls: ${[...new Set(cg)].join(' · ')}`)
+check((await fsOff()) && !(await p.evaluate(() => window.__fsAsked)), 'nor in play, and full screen never asked for')
 if (SERVER) check(api.every((u) => u.startsWith(SERVER + '/v1/')), `calls to its server only (${api.length}${api.filter((u) => !u.startsWith(SERVER)).slice(0, 2).map((u) => ' · ' + u).join('')})`)
 else check(!api.length, `no call to a server (${api.length})`)
 check(!bad.length, `nothing missing (${bad.slice(0, 4).join(' · ')})`)
 check(!errs.length, `no page error (${errs.slice(0, 2).join(' · ')})`)
+// THEIR SDK STOPPED (an ad blocker): the page has only its address to go by — still no button of ours (2026-12-22)
+{
+  const q = await b.newPage(), c = await q.createCDPSession()
+  await c.send('Network.enable'); await c.send('Network.setBlockedURLs', { urls: ['*sdk.crazygames.com*'] })
+  await q.goto(URL, { waitUntil: 'load' })
+  await q.waitForFunction(() => document.body.classList.contains('oth-fs-none') || document.querySelector('.oth-fs'), { timeout: 60000, polling: 200 }).catch(() => {})
+  check(await q.evaluate(() => !document.querySelector('.oth-fs') && document.body.classList.contains('oth-fs-none')), 'their SDK blocked: no fullscreen button of ours either')
+}
 await b.close()
 console.log(fails ? 'SOME FAILED' : 'ALL PASS')
