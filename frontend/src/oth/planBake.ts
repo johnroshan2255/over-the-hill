@@ -12,6 +12,7 @@ import { SHOPS } from './shopDefs'
 import type { Tier } from './quality'
 import type { LaidWardens, Plans } from './plans'
 import { placeBushes } from './Bushes'
+import { boxGround, roundRows, shortNumbers } from './ready'
 import { cullWardens } from './wardenCull'
 import { planWardens } from './Wardens'
 import { decodeWardens, encodeWardens, type WardenRec } from './wardenRec'
@@ -48,6 +49,7 @@ function near(a: unknown, b: unknown, at: string, seen: Set<unknown>): void {
  * where they stand. Change World.build's order there, change it here: `placedcheck.mjs` compares the two worlds.
  */
 export async function bakePlans(p: PreparedMap, rec: WardenRec): Promise<Plans> {
+  const g = boxGround(p.innerH.slice(), p.meta.inner)   // (the ground as it's read back: the rows' heights stand on it)
   const map = new (MapData as unknown as new (p: PreparedMap) => MapData)(p)
   const run = <R>(g: Generator<void, R, void>): R => { for (;;) { const r = g.next(); if (r.done) return r.value } }
   seatTowers(map)
@@ -61,8 +63,8 @@ export async function bakePlans(p: PreparedMap, rec: WardenRec): Promise<Plans> 
   const b: number[] = []
   run(placeBushes(map, rocks, b, 'box'))
   const placed = run(placeThings(map, rocks, { data, count: data.length / TREE_STRIDE } as unknown as Trees))
-  const things = JSON.stringify(placed)   // (as they were given: what follows may touch them)
+  const things = JSON.stringify(placed, shortNumbers)   // (as they were given: what follows may touch them)
   map.meta.landmarks = [...(map.meta.landmarks ?? []), ...freshTowers(map), ...SHOPS.map((s) => ({ id: s.id, kind: 'shop' as const, name: s.name, x: s.x, z: s.z, y: map.height(s.x, s.z), rot: s.rot, r: 9 }))]
   const sites = await planSites(map, rocks, placed.props, [...(map.meta.landmarks ?? []), ...placed.camps], 1000)
-  return { trees: t.length / TREE_STRIDE, placed: JSON.parse(things), sites, woods: data.slice(), scrub: new Float32Array(b), wardens: await layOut(map, rocks, rec) }
+  return { trees: t.length / TREE_STRIDE, placed: JSON.parse(things), sites, woods: roundRows(data, TREE_STRIDE, g), scrub: roundRows(new Float32Array(b), 7, g), wardens: await layOut(map, rocks, rec) }
 }

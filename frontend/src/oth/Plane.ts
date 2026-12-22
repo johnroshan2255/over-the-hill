@@ -1,6 +1,8 @@
 import * as GFX from './gfx'
 import type * as RAPIER from '@dimforge/rapier3d-compat'
-import kestrelUrl from '../assets/models/vehicles/kestrel.glb?url'
+import kestrelUrl from '../assets/models/vehicles/kestrel.lite.glb?url'
+import paintUrl from '../assets/models/vehicles/kestrel.paint.jpg?url'
+import { onceIn } from '../later'
 import kestrelMUrl from '../assets/models/vehicles/kestrel.m.glb?url'
 import { ATMOS_GLSL, FRAG_OUT, type Atmosphere } from './Atmosphere'
 import { SURF, woodMaterial } from './Bridges'
@@ -168,6 +170,13 @@ export class Plane {
     let paint: GFX.Texture | undefined
     gltf.scene.traverse((o: GFX.Object3D) => { const mm = (o as GFX.Mesh).material as GFX.MeshStandardMaterial | undefined; if (!paint && mm?.map) paint = mm.map })
     const mat = woodMaterial(this.atmos, this.shadow, this.tier, this.farGrid, paint)
+    // (its full paint, 0.53 MB, once the player's in — scripts/oth/planepaint.mjs: a 64² stand-in till then, the plane kilometres off)
+    if (paint && !small) void onceIn(1500).then(async () => {
+      const bmp = await createImageBitmap(await (await fetch(paintUrl)).blob(), { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+      const t = new GFX.Texture(bmp)
+      t.flipY = false; t.colorSpace = GFX.SRGBColorSpace; t.wrapS = paint!.wrapS; t.wrapT = paint!.wrapT; t.anisotropy = paint!.anisotropy; t.needsUpdate = true
+      ;(mat.uniforms.uMap as GFX.IUniform).value = t
+    }).catch((e) => console.warn("the plane's paint", e))
     const plain = paint ? woodMaterial(this.atmos, this.shadow, this.tier, this.farGrid) : mat
     // (the cabin's own parts — the panel, the dials, the yokes, the seats, the frame, the liner: lit as an inside is)
     const inside = woodMaterial(this.atmos, this.shadow, this.tier, this.farGrid, undefined, true)

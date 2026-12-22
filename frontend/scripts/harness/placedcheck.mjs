@@ -1,7 +1,7 @@
 // placedcheck.mjs — THE SHIPPED MAP IS THE MAP (src/oth/ready.ts, plans.ts — 2026-12-22): a production build
 // (`vite build --mode devtools`) loaded twice side by side — as a player gets it (the map prepared and the things placed
 // by the build) and with everything made here (?ready=0&prepcache=0) — and the two worlds compared: the map's grids, the
-// trees and the rocks bit for bit; its data, the small things, the landmarks' solids and the sites to 0.01 mm, the ruins' pieces and solids
+// rocks bit for bit; the trees and the bushes to a millimetre (ready.ts putRows), its data, the small things, the landmarks' solids and the sites to 0.01 mm, the ruins' pieces and solids
 // to a millimetre, the step they're recorded in (the build's
 // Node and Chrome round a sine's last bit differently, and MapData.height's cached outcrops are 32-bit: ≤ 0.4 µm).
 //   npx vite build --mode devtools && npx vite preview --port 4173 &   node scripts/harness/placedcheck.mjs   env: GAME
@@ -37,8 +37,8 @@ const world = async (q) => {
       for (const k of Object.keys(m.meta)) if (!['trailsOrig', 'outland'].includes(k)) d['meta.' + k] = m.meta[k]
       for (const k of Object.keys(m.meta.outland)) if (!['knollsAt', 'knollCells', 'wardensAt'].includes(k)) d['outland.' + k] = m.meta.outland[k]
       const end = W.outlandFirst >= 0 ? W.outlandFirst : W.trees.count   // (the outland's join later, nearest the player first)
-      o.trees = end + ':' + hash(W.trees.data.slice(0, end * 8))
-      { const B = W.bushes, a = Object.entries(B).filter(([, v]) => v instanceof Float32Array && v.length > 5000); for (const [k, v] of a) o['bushes.' + k] = hash(v.slice(0, 27000 * 7)) }   // (the valley's; the outland's tiles join after, at their own pace)
+      o.trees = end; d.trees = Array.from(W.trees.data.slice(0, end * 8))
+      { const B = W.bushes, a = Object.entries(B).filter(([, v]) => v instanceof Float32Array && v.length > 5000); for (const [k, v] of a) d['bushes.' + k] = Array.from(v.slice(0, 27000 * 7)) }   // (the valley's; the outland's tiles join after, at their own pace)
       { const w = W.wardens, n = w.kindOf.length, M = []; for (let i = 0; i < n; i += 7) for (let k = 0; k < 16; k++) M.push(w.mats[i * 16 + k])   // (every seventh of ~80 000 pieces)
         o['ruins.kinds'] = n + ':' + hash(w.kindOf); d['ruins.pieces'] = M; d['ruins.vaults'] = w.vaults; d['ruins.texts'] = w.texts }
       o.rocks = W.rocks.all.length + ':' + hash(W.rocks.all.map((r) => [r.x, r.y, r.z, r.s, r.rot]))
@@ -66,7 +66,7 @@ check('… and made here in the other', !c.ready && !c.plans, `ready ${c.ready},
 const keys = [...new Set([...Object.keys(a.o), ...Object.keys(c.o)])], off = keys.filter((k) => a.o[k] !== c.o[k])
 check(`${keys.length} parts of the world the same to the bit`, !off.length, off.map((k) => `${k} ${a.o[k]} / ${c.o[k]}`).join(', '))
 const D = JSON.parse(a.d), E = JSON.parse(c.d)
-for (const k of new Set([...Object.keys(D), ...Object.keys(E)])) { const out = []; diff(D[k], E[k], '', out, /^(ruins|props|landmarks$)/.test(k) ? 1.1e-3 : TOL); if (out.length || /^(ruins|landmarks|props|places|height|meta.landmarks|outland.places)/.test(k)) check(`${k} the same${Array.isArray(D[k]) ? ` (${D[k].length})` : ''}`, !out.length, out.length ? `${out.length}: ${out.slice(0, 3).join('; ')}` : '') }
+for (const k of new Set([...Object.keys(D), ...Object.keys(E)])) { const out = []; diff(D[k], E[k], '', out, /^(ruins|props|landmarks$|trees|bushes|places|meta.landmarks)/.test(k) ? 1.1e-3 : TOL); if (out.length || /^(ruins|landmarks|props|places|height|meta.landmarks|outland.places)/.test(k)) check(`${k} the same${Array.isArray(D[k]) ? ` (${D[k].length})` : ''}`, !out.length, out.length ? `${out.length}: ${out.slice(0, 3).join('; ')}` : '') }
 check('no page errors', !a.errs.length && !c.errs.length, [...a.errs, ...c.errs].slice(0, 3).join(' | '))
 console.log(`trees ${a.o.trees}, rocks ${a.o.rocks}`)
 process.exit(bad ? 1 : 0)

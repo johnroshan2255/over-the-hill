@@ -5,7 +5,7 @@
  * the results as they come.
  */
 import { LEDGES, ledgeCut, ledgeW } from './ocrop'
-import { setLipKeep, rockyWayLine, WAYS, WAYS_SHAPE, wayAtlas, wayBake, wayLines, wayOf, type WayAtlas } from './ways'
+import { joinTiles, setLipKeep, rockyWayLine, WAYS, WAYS_SHAPE, wayAtlas, wayGround, wayRows, wayBake, wayLines, wayOf, type WayAtlas, type WayGround, type WayTiles } from './ways'
 import { planSlides, stampSlides } from './slides'
 import type { Grid, MapMeta, OutLake } from './MapData'
 import { fetchGrid } from './pack'
@@ -20,7 +20,8 @@ import AIRSTRIPS from './airstrips.json'
 import { OCROP_LO } from './ocrop'
 import { bluffBox, bluffRocks, frame as bluffFrame, footOf as bluffFoot, LEN as BLUFF_LEN, turfOver as bluffTurf, type BluffRock } from './bluff'
 import { readyFile } from './readyName'
-import { unpackReady } from './ready'
+import { getGrid } from './gridCode'
+import { boxGround, unpackReady, type Unpacked } from './ready'
 import type { PrepOptions } from './prepOptions'
 import { keep, kept, keyOf, warmKept, type KeptPrep } from './prepCache'
 import { TECH, TECH_SHAPE, techK } from './technical'
@@ -3304,26 +3305,39 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   if (o.walls !== false) wallsToRock(meta, mask)
   lap('walls')
   const trail = new Uint8Array(t)
-  // (the ways BAKED — ways.ts wayAtlas: the drawn ground's and MapData.height's one copy; the world grid read as MapData.farAt reads it)
+  // (the ways BAKED — ways.ts wayAtlas: the drawn ground's and MapData.height's one copy)
   let wayAt: WayAtlas | null = null
-  if (o.ways !== false && WAYS.length) {
-    const F = meta.far, n = F.n, half = -meta.inner.origin - 16
-    const g = (x: number, z: number) => {
-      let fx = (x - F.origin) / F.step, fz = (z - F.origin) / F.step
-      fx = fx < 0 ? 0 : fx > n - 1.0001 ? n - 1.0001 : fx
-      fz = fz < 0 ? 0 : fz > n - 1.0001 ? n - 1.0001 : fz
-      const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, k = j * n + i
-      const a = farH[k] + (farH[k + 1] - farH[k]) * tx, b = farH[k + n] + (farH[k + n + 1] - farH[k + n]) * tx
-      return a + (b - a) * tz
-    }
-    if (meta.trailsRerouted) setLipKeep(lipKeep(notWays, meta.trails.hw))
-    wayAt = wayAtlas(g, (x, z) => Math.abs(x) < half && Math.abs(z) < half)
-    setLipKeep(null)
-    lap('wayAt')
-  }
+  if (o.ways !== false && WAYS.length) { wayAt = wayAtlas(...wayGround(waysOn(meta, farH))); lap('wayAt') }
   o.bake?.({ key: '', meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry, courts, vales, wetSheets, wetLvBox, wetLvFar, wayAt })   // (the build: scripts/oth/ready.mjs)
   if (useKept) { await keep(base, { key, meta, innerRaw, farRaw, innerH, farH, mask, trail, mud, fields, orock, odry, courts, vales, wetSheets, wetLvBox, wetLvFar, wayAt }); lap('keep') }
   return { meta, innerRaw, farRaw, innerH, farH, innerNormals, farNormals, road, mask, trail, mud, wetSheets, wetLvBox, wetLvFar, fields, water, waterBody, pyramid, courts, vales, wayAt, ms }
+}
+
+const waysOn = (meta: MapMeta, farH: Float32Array): WayGround => ({ farH, n: meta.far.n, step: meta.far.step, origin: meta.far.origin, half: -meta.inner.origin - 16 })
+/** THE WORKERS BESIDE THIS ONE while a prepared map is read (2026-12-22, later — the download under 20 MB): two make the ways'
+ *  atlas (it was 2.9 MB of it), one reads the grids. None (node, an old browser), or one that fails: done here, the same bits. */
+interface Side { grid: (b: Uint8Array) => Promise<Uint8Array | Uint16Array>; ways: (meta: MapMeta, farH: Float32Array) => Promise<WayAtlas>; end: () => void }
+function sideWorkers(): Side | null {
+  if (typeof Worker === 'undefined') return null
+  const all: Worker[] = []
+  const make = () => { const w = new Worker(new URL('./mapSide.worker.ts', import.meta.url), { type: 'module' }); all.push(w); return w }
+  const ask = <T>(w: Worker, m: unknown, t: Transferable[] = []) => new Promise<T>((res, rej) => {
+    w.onmessage = (e: MessageEvent<T>) => res(e.data)
+    w.onerror = (e) => rej(new Error(e.message))
+    w.postMessage(m, t)
+  })
+  try {
+    const reader = make(), makers = [make(), make()]
+    let last: Promise<unknown> = Promise.resolve()
+    return {
+      grid: (b) => { const p = last.then(() => ask<Uint8Array | Uint16Array>(reader, { b })).catch(() => getGrid(b)); last = p; return p },
+      ways: (meta, farH) => {
+        const G = waysOn(meta, farH), at = wayRows(makers.length)
+        return Promise.all(makers.map((w, i) => ask<WayTiles>(w, { G, j0: at[i], j1: at[i + 1] }))).then(joinTiles).catch(() => wayAtlas(...wayGround(G)))
+      },
+      end: () => { for (const w of all) w.terminate() },
+    }
+  } catch { for (const w of all) w.terminate(); return null }
 }
 
 async function fromReady(base: string, leaf: number, given: ArrayBuffer | null, onProgress?: (f: number) => void): Promise<PreparedMap> {
@@ -3345,12 +3359,19 @@ export async function fromReadyFile(file: ArrayBuffer, leaf: number, onProgress?
   const ms: Record<string, number> = {}
   let tl = performance.now()
   const lap = (k: string) => { const t2 = performance.now(); ms[k] = Math.round(t2 - tl); tl = t2 }
-  const k = await unpackReady(file), { meta } = k
+  let farH: Float32Array | null = null, ways: Promise<WayAtlas> | null = null
+  const side = sideWorkers()
+  const k: Unpacked = await unpackReady(file, side ? { grid: side.grid, far: (raw, m, on) => { farH = heightsOf(raw, m.far); if (on) ways = side.ways(m, farH) } } : undefined), { meta } = k
   lap('unpack')
-  const whole: KeptPrep = { ...k, key: '', innerH: finer(heightsOf(k.innerRaw, meta.inner), k.fine), farH: heightsOf(k.farRaw, meta.far), fields: distanceFields(meta) }
+  farH ??= heightsOf(k.farRaw, meta.far)
+  if (k.ways) ways ??= Promise.resolve(wayAtlas(...wayGround(waysOn(meta, farH))))
+  const whole: KeptPrep = { ...k, key: '', innerH: finer(heightsOf(k.innerRaw, meta.inner), k.fine), farH, fields: distanceFields(meta) }
   lap('fields')
   const p = fromKept(whole, leaf, ms, lap, onProgress)
-  p.plans = k.plans
+  if (k.plans) { const { rows, wardens, ...rest } = k.plans; p.plans = { ...rest, ...rows?.(boxGround(whole.innerH, meta.inner)), ...(wardens ? { wardens } : {}) } }
+  p.wayAt = await ways
+  side?.end()
+  lap('ways')
   delete ms.fromKept
   ms.ready = 1
   return p

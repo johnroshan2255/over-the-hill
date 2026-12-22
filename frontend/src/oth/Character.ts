@@ -2,6 +2,7 @@ import { asset } from '../paths'
 import type RAPIER from '@dimforge/rapier3d-compat'
 import * as GFX from './gfx'
 import { turnOr } from './breath'
+import { onceIn } from '../later'
 import { group, Groups } from '../physics/PhysicsWorld'
 import type { Atmosphere } from './Atmosphere'
 import type { Horizon } from './Horizon'
@@ -228,8 +229,11 @@ async function webpTexture(url: string, srgb: boolean): Promise<GFX.Texture> {
   return t
 }
 /** The skin's colour and its normal map (linear). */
+/** (his relief, 0.21 MB, once the player's in — later.ts: flat till then, he's in the car) */
+let skinRelief: Promise<GFX.Texture> | null = null
+const reliefLater = (): Promise<GFX.Texture> => (skinRelief ??= onceIn(500).then(() => webpTexture(skinNormalUrl, false)))
 function skinTexture(): Promise<[GFX.Texture, GFX.Texture]> {
-  return (skinTex ??= Promise.all([webpTexture(skinUrl, true), webpTexture(skinNormalUrl, false)]))
+  return (skinTex ??= webpTexture(skinUrl, true).then((t) => [t, new GFX.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1)]))
 }
 function readGlb(buf: ArrayBuffer): { json: any; bin: ArrayBuffer } {
   const dv = new DataView(buf)
@@ -646,6 +650,7 @@ export class Character {
     geo.computeBoundingSphere()
     this.uniforms.uMap.value = tex[0]
     this.uniforms.uNormalMap.value = tex[1]
+    void reliefLater().then((t) => { for (const u of [this.uniforms, mat.uniforms]) u.uNormalMap.value = t; }).catch((e) => console.warn('the character\'s relief', e))
     // (USE_NORMALMAP_OTH: his muscles and the cloth's weave lit)
     const mat = new GFX.ShaderMaterial({ glslVersion: GFX.GLSL3, uniforms: this.uniforms, defines: { OTH_SPEC: '', MIST_K: '0.45', NO_GRAIN: '', USE_MAP_OTH: '', USE_NORMALMAP_OTH: '', OTH_NEARCUT: '' }, vertexShader: VERT, fragmentShader: VEHICLE_FRAG_SRC() })
     this.mesh = new GFX.Mesh(geo, mat)

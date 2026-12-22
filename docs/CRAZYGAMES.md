@@ -154,3 +154,5 @@ Still open: their Preview tool with the real SDK, the box's `OVERHILL_ORIGINS`, 
 homepage, FULL LAUNCH's Data module / accounts / ads.
 - **2026-12-22, afternoon**: the zip made again (99.6 MB, 321 files — the map prepared in the build, `ready.*.pk`, is 17.5 of
   it; every `.bin` but the valley's `tech*.bin` left out), `cgzip.mjs` against the box ALL PASS. Under GitHub's 100 MiB by ~5.
+- **2026-12-22, evening — UNDER 20 MB**: 19.64 MB to `gameplayStart` (28.2 before): docs/REST.md's newest section. The zip made
+  again (95.6 MB), `cgzip.mjs` against the box ALL PASS. The film stays off, every device.

@@ -107,8 +107,10 @@ function cutOf(x: number, z: number, g: number, segs: Int32Array, ns: number): t
       //  call — 2026-12-18, the load: the atlas's bake asks this of every texel for every segment near its tile, and the
       //  built-in was 1.2 s of the map's first preparation, more on a phone)
       const t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / ll)), ex = Math.abs(x - ax - ux * t), ez = Math.abs(z - az - uz * t), em = ex > ez ? ex : ez
+      // (further than its cut reaches: no leg — and as a leg's neighbour it's the further one, listed or not: one way, one HW)
+      const far = P[i * 8 + 7] + REACH
+      if (ex * ex + ez * ez > far * far + 1) continue
       const dd = em > 0 ? Math.sqrt((ex / em) * (ex / em) + (ez / em) * (ez / em)) * em : 0
-      if (dd > P[i * 8 + 7] + REACH + 30) continue   // (far: neither a leg nor a leg's neighbour that matters)
       if (n < SMAX) { SI[n] = i; SDD[n] = dd; ST[n] = t; SB[n] = (ux * (z - az) - uz * (x - ax)) / Math.sqrt(ll); n++ }
     }
   }
@@ -209,7 +211,7 @@ export function wayLines(): [number, number][][] { return WAYS.filter((w) => w.r
  *  bilinear by hand (four texels): what's drawn is what's driven. */
 export interface WayAtlas { /** RG halves, AW × AH */ data: Uint16Array; aw: number; ah: number; /** a cell's tile (−1 none) and its base: GW × GH RG floats */ ix: Float32Array }
 export const TS = 33, PER = 64   // (a tile's side; tiles a row of the atlas)
-const TSEGS = new Int32Array(4096)
+const TSEGS = new Int32Array(4096), BSEGS = new Int32Array(4096)
 const F32 = new Float32Array(1), U32 = new Uint32Array(F32.buffer)
 function toHalf(v: number): number {
   F32[0] = v
@@ -221,10 +223,14 @@ function toHalf(v: number): number {
 const HALF = new Float32Array(65536)
 for (let h = 0; h < 65536; h++) { const sg = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; HALF[h] = e === 0 ? sg * m * 2 ** -24 : e === 31 ? sg * 65504 : sg * (1 + m / 1024) * 2 ** (e - 15) }
 /** Made in the worker: g the world grid's height (MapData.farAt's), inBox: the valley's box (its own baked grid). */
-export function wayAtlas(g: (x: number, z: number) => number, inBox: (x: number, z: number) => boolean): WayAtlas {
-  const ix = new Float32Array(GW * GH * 2).fill(-1), tiles: Uint16Array[] = []
+export function wayAtlas(g: (x: number, z: number) => number, inBox: (x: number, z: number) => boolean): WayAtlas { return joinTiles([wayTiles(g, inBox)]) }
+/** Some of its tiles (the cells' rows j0 … j1), in the atlas's order: each cell's index and base, their samples one after another. */
+export interface WayTiles { cells: Int32Array; base: Float32Array; data: Uint16Array }
+export function wayTiles(g: (x: number, z: number) => number, inBox: (x: number, z: number) => boolean, j0 = 0, j1 = GH): WayTiles {
+  LIPN = 1   // (every lip whole here)
+  const cells: number[] = [], bases: number[] = [], tiles: Uint16Array[] = []
   const wv = new Float32Array(TS * TS), yv = new Float32Array(TS * TS)
-  for (let cj = 0; cj < GH; cj++) for (let ci = 0; ci < GW; ci++) {
+  for (let cj = j0; cj < j1; cj++) for (let ci = 0; ci < GW; ci++) {
     if (!GRID[(cj * GW + ci) * SLOTS]) continue
     const x0 = G0X + ci * CELL, z0 = G0Z + cj * CELL
     if (inBox(x0, z0) && inBox(x0 + CELL, z0) && inBox(x0, z0 + CELL) && inBox(x0 + CELL, z0 + CELL)) continue
@@ -239,23 +245,64 @@ export function wayAtlas(g: (x: number, z: number) => number, inBox: (x: number,
       }
     }
     if (!ns) continue   // (no segment within reach of this tile)
-    for (let j = 0; j < TS; j++) for (let i = 0; i < TS; i++) {
-      const x = x0 + i * 2, z = z0 + j * 2, c = cutOf(x, z, g(x, z), TSEGS, ns), q = j * TS + i
+    // (by blocks of 5 × 5 samples, each with the segments that can reach it — 2026-12-22, the atlas made on the player's
+    //  machine again (ready.ts): cutOf passes over one further than HW + REACH whatever; the same bits)
+    for (let bj = 0; bj < TS; bj += 5) for (let bi = 0; bi < TS; bi += 5) {
+    const mx = x0 + bi * 2 + 4, mz = z0 + bj * 2 + 4
+    let nb = 0
+    for (let q = 0; q < ns; q++) {
+      const i = TSEGS[q], ax = P[(i - 1) * 8], az = P[(i - 1) * 8 + 1], ux = P[i * 8] - ax, uz = P[i * 8 + 1] - az
+      const t = Math.max(0, Math.min(1, ((mx - ax) * ux + (mz - az) * uz) / (ux * ux + uz * uz))), dx = mx - ax - ux * t, dz = mz - az - uz * t, r = P[i * 8 + 7] + REACH + 6
+      if (!(dx * dx + dz * dz > r * r)) BSEGS[nb++] = i
+    }
+    for (let j = bj; j < bj + 5 && j < TS; j++) for (let i = bi; i < bi + 5 && i < TS; i++) {
+      const x = x0 + i * 2, z = z0 + j * 2, c = cutOf(x, z, g(x, z), BSEGS, nb), q = j * TS + i
       wv[q] = c.w; yv[q] = c.y
       if (c.w > 0) { any = true; base = Math.min(base, c.y) }
+    }
     }
     if (!any) continue
     const t = new Uint16Array(TS * TS * 2)
     for (let q = 0; q < TS * TS; q++) { t[q * 2] = toHalf(wv[q] > 0 ? wv[q] * (yv[q] - base) : 0); t[q * 2 + 1] = toHalf(wv[q]) }
-    ix[(cj * GW + ci) * 2] = tiles.length; ix[(cj * GW + ci) * 2 + 1] = base
+    cells.push(cj * GW + ci); bases.push(base)
     tiles.push(t)
   }
-  const aw = PER * TS, ah = Math.max(1, Math.ceil(tiles.length / PER)) * TS, data = new Uint16Array(aw * ah * 2)
-  tiles.forEach((t, s) => {
-    const ox = (s % PER) * TS, oy = Math.floor(s / PER) * TS
-    for (let j = 0; j < TS; j++) data.set(t.subarray(j * TS * 2, (j + 1) * TS * 2), ((oy + j) * aw + ox) * 2)
-  })
+  const data = new Uint16Array(tiles.length * TS * TS * 2)
+  tiles.forEach((t, s) => data.set(t, s * TS * TS * 2))
+  return { cells: Int32Array.from(cells), base: Float32Array.from(bases), data }
+}
+/** The rows in `n` parts of about as much work each: their ends. */
+export function wayRows(n: number): number[] {
+  const w = new Array<number>(GH).fill(0)
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) for (let q = 0; q < SLOTS && GRID[(j * GW + i) * SLOTS + q]; q++) w[j]++
+  const all = w.reduce((a, b) => a + b, 0), out = [0]
+  for (let j = 0, s = 0; j < GH; j++) { s += w[j]; if (out.length < n && s >= (all * out.length) / n) out.push(j + 1) }
+  while (out.length <= n) out.push(GH)
+  return out
+}
+export function joinTiles(parts: WayTiles[]): WayAtlas {
+  const ix = new Float32Array(GW * GH * 2).fill(-1), n = parts.reduce((a, p) => a + p.cells.length, 0)
+  const aw = PER * TS, ah = Math.max(1, Math.ceil(n / PER)) * TS, data = new Uint16Array(aw * ah * 2)
+  let s = 0
+  for (const p of parts) for (let k = 0; k < p.cells.length; k++, s++) {
+    ix[p.cells[k] * 2] = s; ix[p.cells[k] * 2 + 1] = p.base[k]
+    const ox = (s % PER) * TS, oy = Math.floor(s / PER) * TS, o = k * TS * TS * 2
+    for (let j = 0; j < TS; j++) data.set(p.data.subarray(o + j * TS * 2, o + (j + 1) * TS * 2), ((oy + j) * aw + ox) * 2)
+  }
   return { data, aw, ah, ix }
+}
+/** The world grid's height as MapData.farAt reads it, and the valley's box — what the atlas is made on. */
+export interface WayGround { farH: Float32Array; n: number; step: number; origin: number; half: number }
+export function wayGround(G: WayGround): [(x: number, z: number) => number, (x: number, z: number) => boolean] {
+  const { farH, n, step, origin, half } = G
+  return [(x, z) => {
+    let fx = (x - origin) / step, fz = (z - origin) / step
+    fx = fx < 0 ? 0 : fx > n - 1.0001 ? n - 1.0001 : fx
+    fz = fz < 0 ? 0 : fz > n - 1.0001 ? n - 1.0001 : fz
+    const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, k = j * n + i
+    const a = farH[k] + (farH[k + 1] - farH[k]) * tx, b = farH[k + n] + (farH[k + n + 1] - farH[k + n]) * tx
+    return a + (b - a) * tz
+  }, (x, z) => Math.abs(x) < half && Math.abs(z) < half]
 }
 let AT: WayAtlas | null = null
 /** (the main thread: the prepared map's atlas — MapData, before any height is read) */

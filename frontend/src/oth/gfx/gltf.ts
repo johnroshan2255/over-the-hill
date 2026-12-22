@@ -27,7 +27,13 @@ export class DRACOLoader {
   path = asset('draco/')
   setDecoderPath(p: string): this { this.path = p; return this }
 }
-let dracoUp: string | null = null
+let dracoUp: Promise<void> | null = null
+/** The Draco decoder set up once: its WebAssembly shipped gzipped (draco_decoder.pk — 0.29 MB, 0.09 packed: not every host
+ *  compresses one), handed to PlayCanvas's workers as a blob's address. */
+const dracoOn = (path: string): Promise<void> => (dracoUp ??= (async () => {
+  const wasm = await unpacked(await (await fetch(`${path}draco_decoder.pk`)).arrayBuffer())
+  pc.dracoInitialize({ jsUrl: `${path}draco_wasm_wrapper.js`, wasmUrl: URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' })), numWorkers: 2 })
+})().catch((e) => { dracoUp = null; throw e }))
 
 const NAMES: Record<string, string> = { POSITION: 'position', NORMAL: 'normal', TEXCOORD_0: 'uv', TEXCOORD_1: 'uv1', COLOR_0: 'color', TANGENT: 'tangent' }
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }
@@ -145,8 +151,8 @@ export class GLTFLoader {
       return mat
     }))
     // meshes: one geometry per primitive (Draco ones decoded by PlayCanvas's workers)
+    if (this.draco && (json.meshes ?? []).some((m) => m.primitives.some((p) => p.extensions?.KHR_draco_mesh_compression))) await dracoOn(this.draco.path)
     const decode = (buffer: ArrayBuffer) => new Promise<{ indices: ArrayBuffer; vertices: ArrayBuffer; attributes: { id: number; dataType: number; numComponents: number; offset: number }[]; stride: number }>((resolve, reject) => {
-      if (dracoUp !== this.draco!.path) { dracoUp = this.draco!.path; pc.dracoInitialize({ jsUrl: `${this.draco!.path}draco_wasm_wrapper.js`, wasmUrl: `${this.draco!.path}draco_decoder.wasm`, numWorkers: 2 }) }
       pc.dracoDecode(buffer, (err: unknown, r: never) => (err ? reject(err) : resolve(r)))
     })
     const meshes = await Promise.all((json.meshes ?? []).map((m) => Promise.all(m.primitives.map(async (p) => {

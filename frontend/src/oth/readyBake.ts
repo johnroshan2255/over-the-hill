@@ -5,7 +5,7 @@ import { bakePlans } from './planBake'
 import type { Plans } from './plans'
 import type { KeptPrep } from './prepCache'
 import { prepOptions } from './prepOptions'
-import { addPlans, packReady } from './ready'
+import { addPlans, boxGround, packReady } from './ready'
 import { loadWardens } from './wardenRec'
 
 type Zip = (u: Uint8Array, quick?: boolean) => Uint8Array
@@ -20,6 +20,6 @@ export const read = (file: Uint8Array): Promise<PreparedMap> => fromReadyFile(fi
 export async function place(base: string, file: Uint8Array, gz: Zip, ungz: Zip): Promise<{ file: Uint8Array; plans: Plans }> {
   const rec = await loadWardens(base)
   if (!rec) throw new Error("the Wardens' recorded plan (wardens.pk) could not be read")
-  const plans = await bakePlans(await read(file), rec)
-  return { file: addPlans(file, plans, gz, ungz), plans }
+  const p = await read(file), ground = boxGround(p.innerH.slice(), p.meta.inner), plans = await bakePlans(p, rec)
+  return { file: addPlans(file, plans, ground, gz, ungz), plans }
 }

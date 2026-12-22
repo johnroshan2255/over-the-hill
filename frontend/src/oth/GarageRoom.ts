@@ -1,6 +1,7 @@
 import * as GFX from './gfx'
 import { separateMeshes } from './coplanar'
 import { webpTexture } from './assetMat'
+import { onceIn } from '../later'
 import outsideUrl from '../assets/textures/garage/outside.webp?url'
 import { urlParams } from '../devtools'
 
@@ -591,11 +592,12 @@ export class GarageRoom {
   private readonly mats: GFX.Material[] = []
   private readonly geos: GFX.BufferGeometry[] = []
 
-  constructor() {
+  /** `later`: made ahead, behind the title — its view outdoors not fetched till it's entered (`shown`) or the player's in */
+  constructor(later = false) {
     const mat = new GFX.ShaderMaterial({ uniforms: this.u, vertexShader: VERT, fragmentShader: FRAG })
     // (the picture fetched when the room is first made — 0.22 MB; the doorway its sky's colour till it's in)
     const outU = { uOut: { value: null as GFX.Texture | null } }
-    const shown = webpTexture(outsideUrl, true).then((t) => { t.wrapS = GFX.MirroredRepeatWrapping; t.wrapT = GFX.ClampToEdgeWrapping; t.needsUpdate = true; outU.uOut.value = t })
+    const shown = (later ? Promise.race([onceIn(3000), new Promise<void>((r) => (this.enter = r))]) : Promise.resolve()).then(() => webpTexture(outsideUrl, true)).then((t) => { t.wrapS = GFX.MirroredRepeatWrapping; t.wrapT = GFX.ClampToEdgeWrapping; t.needsUpdate = true; outU.uOut.value = t })
     const out = new GFX.ShaderMaterial({ uniforms: outU, vertexShader: VERT.replace('attribute vec3 aC;', '').replace('attribute float aM;', '').replace('vC = aC; vP = position; vU = aU; vM = aM;', 'vC = vec3(1.0); vP = position; vU = aU; vM = 0.0;'), fragmentShader: OUT_FRAG })
     const room = buildRoom(), table = buildTable(), outside = buildOutside()
     this.geos.push(room, table, outside)
@@ -608,6 +610,8 @@ export class GarageRoom {
     void shown.then(() => (outMesh.visible = true))
     this.group.visible = false
   }
+  /** Gone into: its view is wanted now. */
+  enter: () => void = () => {}
   /** Stood round the car: its floor at (x, y, z), the room facing `heading`; the car's half width and length. */
   place(x: number, y: number, z: number, heading: number, hx: number, hz: number): void {
     this.group.position.set(x, y, z)

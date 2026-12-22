@@ -31,7 +31,7 @@ CC-BY-4.0 needs the credit shown to players too (a credits screen) — not in th
 
 | What | Files | Source | Licence |
 |---|---|---|---|
-| Draco mesh decoder (formations.glb) | `draco_decoder.js`, `draco_decoder.wasm`, `draco_wasm_wrapper.js` | three.js `examples/jsm/libs/draco` (Google Draco) | Apache-2.0 |
+| Draco mesh decoder (formations.glb) | `draco_decoder.js`, `draco_decoder.pk` (the .wasm, gzipped), `draco_wasm_wrapper.js` | three.js `examples/jsm/libs/draco` (Google Draco) | Apache-2.0 |
 
 ## Code — the WebGPU shader translators (`frontend/public/lib/`, `naga-wasm` from npm)
 

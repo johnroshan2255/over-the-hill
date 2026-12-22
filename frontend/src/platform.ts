@@ -11,6 +11,7 @@ import { urlParams } from './devtools'
  * ?sdk=1 — so playing the game directly costs nothing; loaded ASYNC, alongside the game's own loading, never waited on
  * past SDK_WAIT. Every call below does nothing when there's no SDK (or it says 'disabled').
  */
+import { playerIn } from './later'
 type Env = 'none' | 'local' | 'crazygames' | 'disabled'
 type InviteParams = Record<string, string>
 interface CgSettings { muteAudio?: boolean; disableChat?: boolean }
@@ -124,7 +125,7 @@ const call = (f: (s: CgSdk) => void) => { try { if (sdk) f(sdk) } catch { /* (an
 export function loadingStart(): void { if (loadingOn) return; loadingOn = true; pendingLoading = true; call((s) => s.game.loadingStart()) }
 export function loadingStop(): void { if (!loadingOn) return; loadingOn = false; pendingLoading = false; call((s) => s.game.loadingStop()) }
 /** The player in control (in play) / out of it (the pause menu, a full-screen menu). Told only on a change. */
-export function gameplayStart(): void { if (playing) return; playing = true; call((s) => s.game.gameplayStart()) }
+export function gameplayStart(): void { if (playing) return; playing = true; playerIn(); call((s) => s.game.gameplayStart()) }
 export function gameplayStop(): void { if (!playing) return; playing = false; call((s) => s.game.gameplayStop()) }
 // ---- multiplayer (CrazyGames' ROOM DATA: their Join / Invite buttons work from what the game says of its room)
 /** A session's 6-letter code out of an invite's parameters. */

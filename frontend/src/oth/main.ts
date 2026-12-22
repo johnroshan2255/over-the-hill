@@ -97,6 +97,7 @@ import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, nextTask, World, type WorldEnv, type WorldId, WORLDS } from './World'
 import { openTask, playOn, playTurn } from './breath'
+import { onceIn } from '../later'
 import { Fsr } from './Fsr'
 import { initMouseLook, lockMouse, lookBlocked, lookBy, mouseLocked, onMouseLook, releaseMouse } from './mouseLook'
 import { PerfMarks, type PerfSnap } from './PerfMarks'
@@ -538,7 +539,7 @@ async function boot() {
   // (the Kestrel's door — up its step and in, down and out: fight.py SET=plane; after his own skeleton is in, as these)
   void hero.loadClips(planeClipsUrl)
   void hero.loadClips(chuteClipsUrl)
-  void hero.loadClips(restClipsUrl)
+  void onceIn().then(() => hero.loadClips(restClipsUrl))   // (no bench is reached before: the download — later.ts)
   // (its feet on what's solid under them: the terrain or a slab's top)
   // (from the terrain's own height: the slab's top if one stands there, else the terrain — asked from above, it
   //  answered with the height it was asked from)
@@ -3738,6 +3739,7 @@ async function boot() {
     audio.indoors = on
     if (on) {
       const room = (garageRoom ??= new GarageRoom())
+      room.enter()
       const bb = car.bodyBox
       room.place(g.at.x, g.at.y, g.at.z, g.at.heading, bb.hx, bb.hz)
       // (the car's own contact shadow stays out — it lies on the land; the turntable has the car's shadow on it)
@@ -4090,7 +4092,8 @@ async function boot() {
   }
   const openMenuStage = (first: string, quiet = false) => {
     if (menuStage || garage) return null
-    const room = (garageRoom ??= new GarageRoom())
+    const room = (garageRoom ??= new GarageRoom(quiet))
+    if (!quiet) room.enter()
     const scene = (stageScene ??= new GFX.Scene())
     stageCamera ??= new GFX.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 200)
     // (the land's shadows not on it — they're baked for where the world is, not for the room)

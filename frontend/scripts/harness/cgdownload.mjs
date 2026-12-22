@@ -9,7 +9,7 @@ import puppeteer from 'puppeteer-core'
 import zlib from 'node:zlib'
 import fs from 'node:fs'
 import path from 'node:path'
-const PORT = process.env.PORT || 4173, DIST = 'dist'
+const PORT = process.env.PORT || 4173, DIST = process.env.DIST || 'dist'
 const b = await puppeteer.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 900000, args: [`--use-angle=${process.platform === 'win32' ? 'd3d11' : process.platform === 'darwin' ? 'metal' : 'gl'}`, '--ignore-gpu-blocklist', '--mute-audio', '--disable-background-timer-throttling'], defaultViewport: process.env.PHONE ? { width: 915, height: 412, isMobile: true, hasTouch: true } : { width: 1280, height: 720 } })
 const p = await b.newPage(), cdp = await p.createCDPSession()
 if (process.env.PHONE) await p.setUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36')
@@ -48,7 +48,7 @@ for (const r of reqs.values()) {
   if (!r.url || !r.bytes) continue
   try { const f = path.join(DIST, decodeURIComponent(new URL(r.url).pathname)); const buf = fs.readFileSync(f); r.gz = buf[0] === 0x1f && buf[1] === 0x8b ? r.bytes : /\.(js|json|css|html|wasm|pk|bin|svg)$/.test(f) ? Math.min(r.bytes, zlib.gzipSync(buf, { level: 6 }).length) : r.bytes } catch { r.gz = r.bytes }
 }
-const MB = (n) => (n / 1048576).toFixed(2)
+const MB = (n) => (n / 1e6).toFixed(2)
 const a = sum(['title']), b2 = sum(['title', 'play']), c = sum(['title', 'play', 'film']), d = sum(null)
 console.log(`the SDK's calls: ${calls.join(' · ')}`)
 console.log(`the title, the game loaded behind it: ${MB(a.raw)} MB as served (${MB(a.gz)} MB gzipped) — ${(atTitle / 1000).toFixed(0)} s`)

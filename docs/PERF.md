@@ -1267,7 +1267,7 @@ within the committed build's own run-to-run difference (`pixcmp`); firstminute a
 A vault whose door a re-routed road had removed (the first of ten) is gone whole now; its solid stood there unseen,
 and the others' door indices were off by the pieces removed (`wardenCull.ts`).
 
-THE COST: the download, 20.8 → 27.2 MB to play (`ready.pk` 17.5 MB in place of the raw grids) — over CrazyGames' 20 MB for the
+(SINCE THAT EVENING 19.64 MB to `gameplayStart`: docs/REST.md's newest section.) THE COST: the download, 20.8 → 27.2 MB to play (`ready.pk` 17.5 MB in place of the raw grids) — over CrazyGames' 20 MB for the
 mobile homepage, and on a 9 Mbit/s line the ~6 MB more is ~6 s: there the download, not the CPU, sets the time.
 
 ## 2026-12-22, afternoon — THE FIRST SECONDS OF PLAY (the user: "when user get to see the game after loading, it must be smooth. if not user will say oh lag no fps and they won't play")

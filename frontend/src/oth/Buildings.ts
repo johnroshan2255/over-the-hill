@@ -6,7 +6,8 @@ import { type Builder, SURF } from './Bridges'
 import { C } from './Kit'
 import { gltfParts, kitMaterial, type KitMatDef } from './Pieces'
 import type { TerrainShadow } from './TerrainShadow'
-import placesUrl from '../assets/models/places/places.glb?url'
+import farUrl from '../assets/models/places/places.far.glb?url'
+import nearUrl from '../assets/models/places/places.near.glb?url'
 import placesMeta from '../assets/models/places/places.json'
 
 /**
@@ -23,17 +24,29 @@ import placesMeta from '../assets/models/places/places.json'
 export const PLACES_META = placesMeta as unknown as { materials: Record<string, KitMatDef>; buildings: Record<string, { panes: [number, number, number, number, number, number, number, string][] }> }
 
 export interface Places { parts: Record<string, { mat: string; geo: GFX.BufferGeometry }[]>; mats: Record<string, GFX.ShaderMaterial> }
+/** (the far models as the game loads, the near ones — 2.4 of their 3.1 MB, drawn within FAR_M only — once the player's in or by one:
+ *  scripts/oth/splitplaces.mjs) */
+type Part = Places['parts']
+async function partsOf(url: string, suffix: string): Promise<Part> {
+  const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).loadAsync(url)
+  return gltfParts(gltf, new Set(Object.keys(PLACES_META.buildings).map((n) => n + suffix)))
+}
 let placesP: Promise<Places> | null = null
 export function loadPlaces(atmos: Atmosphere, shadow: TerrainShadow, farGrid: GFX.Vector4): Promise<Places> {
   return (placesP ??= (async () => {
-    const gltf = await new GFX.GLTFLoader().setDRACOLoader(new GFX.DRACOLoader().setDecoderPath(asset('draco/'))).loadAsync(placesUrl)
-    const parts = await gltfParts(gltf, new Set(Object.keys(PLACES_META.buildings).flatMap((n) => [n, `${n}${FAR}`])))
-    // (?zeps=: the parts kept for a harness to scan — zfightmodels.mjs)
-    if (typeof location !== 'undefined' && urlParams().has('zeps')) ((globalThis as { __othModels?: Record<string, unknown> }).__othModels ??= {}).places = { parts, ms: 0 }
-    const mats: Places['mats'] = {}
+    const mats: Places['mats'] = {}, far = partsOf(farUrl, FAR)
     await Promise.all(Object.entries(PLACES_META.materials).map(async ([name, d]) => { mats[name] = await kitMaterial(d, atmos, shadow, farGrid, { VCOL_FULL: '' }) }))
-    return { parts, mats }
+    return { parts: await far, mats }
   })())
+}
+let nearP: Promise<void> | null = null
+/** The near models into `p` too. */
+export function loadNear(p: Places): Promise<void> {
+  return (nearP ??= (async () => {
+    Object.assign(p.parts, await partsOf(nearUrl, ''))
+    // (?zeps=: the parts kept for a harness to scan — zfightmodels.mjs)
+    if (typeof location !== 'undefined' && urlParams().has('zeps')) ((globalThis as { __othModels?: Record<string, unknown> }).__othModels ??= {}).places = { parts: p.parts, ms: 0 }
+  })().catch((e) => { nearP = null; throw e }))
 }
 
 /** THE FAR LOD (places.py far_lod: the small parts dropped, decimated to ~12 %): drawn past FAR_M from the camera. */
@@ -83,43 +96,40 @@ function painted(geo: GFX.BufferGeometry, tint: readonly number[] | undefined): 
   return geo
 }
 
-/** Each landmark's buildings merged per material — one group a landmark, holding two: [0] NEAR (the full models) and
- *  [1] FAR (their far LOD); `userData.c` its middle (Landmarks.cull shows one or the other by the camera's distance).
+/** Each landmark's buildings merged per material — one group a landmark, holding two: [0] NEAR (the full models: empty,
+ *  `userData.near` unset, till they're in) and [1] FAR (their far LOD); `userData.c` its middle (Landmarks.cull shows one or the
+ *  other by the camera's distance). `near`: which of the two is made now — the far ones first.
  *  Nearest `from` first (where the game starts), one place at a time with `pace` between — `out` filled as they come: all in
  *  one go it was a task of ~0.5 s on a slow CPU, at the very end of the load. */
-export async function buildPlaces(p: Places, list: PlaceInstance[], parent: GFX.Group, out: Map<number, GFX.Group>, from: { x: number; z: number } | null, pace: (d: number) => Promise<void>): Promise<void> {
+export async function buildPlaces(p: Places, list: PlaceInstance[], near: boolean, parent: GFX.Group, out: Map<number, GFX.Group>, from: { x: number; z: number } | null, pace: (d: number) => Promise<void>): Promise<void> {
   const d = new Map<number, number>()
   for (const it of list) if (!d.has(it.li)) d.set(it.li, from ? Math.hypot(it.m.elements[12] - from.x, it.m.elements[14] - from.z) : d.size)
   const lis = [...d.keys()].sort((a, b) => d.get(a)! - d.get(b)!)
   for (const li of lis) {
     await pace(d.get(li)!)
-    const g = new GFX.Group(), box = new GFX.Box3()
-    for (const suffix of ['', FAR]) {
-      const mm = new Map<string, GFX.BufferGeometry[]>()
-      for (const it of list) {
-        if (it.li !== li) continue
-        for (const part of p.parts[it.name + suffix] ?? p.parts[it.name] ?? []) {
-          let l = mm.get(part.mat)
-          if (!l) mm.set(part.mat, (l = []))
-          const geo = part.geo.clone().applyMatrix4(it.m)
-          l.push(painted(geo, it.tint))
-        }
+    let g = out.get(li)
+    if (!g) { g = new GFX.Group(); g.add(new GFX.Group()); g.add(new GFX.Group()); g.children[0].visible = false; out.set(li, g); parent.add(g) }
+    const box = new GFX.Box3(), mm = new Map<string, GFX.BufferGeometry[]>(), lod = g.children[near ? 0 : 1]
+    for (const it of list) {
+      if (it.li !== li) continue
+      for (const part of p.parts[near ? it.name : it.name + FAR] ?? []) {
+        let l = mm.get(part.mat)
+        if (!l) mm.set(part.mat, (l = []))
+        const geo = part.geo.clone().applyMatrix4(it.m)
+        l.push(painted(geo, it.tint))
       }
-      const lod = new GFX.Group()
-      for (const [mat, geos] of mm) {
-        const geo = GFX.mergeGeometries(geos), material = p.mats[mat]
-        for (const x of geos) x.dispose()
-        if (!geo || !material) continue
-        geo.computeBoundingSphere()
-        if (!suffix) { geo.computeBoundingBox(); box.union(geo.boundingBox!) }
-        geo.releasable = true   // (merged here, its bounds taken, never read again: its arrays go once it's on the GPU — gfx/scene.ts)
-        lod.add(new GFX.Mesh(geo, material))
-      }
-      lod.visible = !suffix
-      g.add(lod)
     }
-    g.userData.c = box.isEmpty() ? new GFX.Vector3() : box.getCenter(new GFX.Vector3())
-    parent.add(g)
-    out.set(li, g)
+    for (const [mat, geos] of mm) {
+      const geo = GFX.mergeGeometries(geos), material = p.mats[mat]
+      for (const x of geos) x.dispose()
+      if (!geo || !material) continue
+      geo.computeBoundingSphere()
+      geo.computeBoundingBox(); box.union(geo.boundingBox!)
+      geo.releasable = true   // (merged here, its bounds taken, never read again: its arrays go once it's on the GPU — gfx/scene.ts)
+      lod.add(new GFX.Mesh(geo, material))
+    }
+    if (!box.isEmpty()) g.userData.c = box.getCenter(new GFX.Vector3())
+    g.userData.c ??= new GFX.Vector3()
+    if (near) g.userData.near = true
   }
 }

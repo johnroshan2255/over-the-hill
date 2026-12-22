@@ -9,7 +9,8 @@ import type { Landmark, MapData } from './MapData'
 import type { Tier } from './quality'
 import type { TerrainShadow } from './TerrainShadow'
 import { tentA as kitTentA } from './Kit'
-import { buildPlaces, FAR_M, hasPlace, loadPlaces, type PlaceInstance } from './Buildings'
+import { onceIn } from '../later'
+import { buildPlaces, FAR_M, hasPlace, loadNear, loadPlaces, type PlaceInstance } from './Buildings'
 import {
   type Ctx, cabin, cabinYard, camp as campOf, type CampStyle, FIRE_AT, fishingHut, garage, ghostHouse, hamlet,
   houseRuin, mineSite, PAINTS, pondDock, rangerStation, researchCamp, riverShelter, shop, wreck, fuelStation,
@@ -192,7 +193,13 @@ export class Landmarks {
     if (this.placed.length) void loadPlaces(atmos, shadow, farGrid).then(async (p) => {
       // (those within sight of the start at once, a task each; the rest one a frame)
       this.buildings = new Map()
-      await buildPlaces(p, this.placed, this.group, this.buildings, buildFocus(), async (d) => { await turnOr(() => (d < 900 ? nextTask() : new Promise((res) => requestAnimationFrame(() => res())))) })
+      const at = buildFocus(), pace = async (d: number): Promise<void> => { await turnOr(() => (d < 900 ? nextTask() : new Promise((res) => requestAnimationFrame(() => res())))) }
+      await buildPlaces(p, this.placed, false, this.group, this.buildings, at, pace)
+      // (the near models: once the player's in, or as the camera comes by a building — `cull`; tried again after a lost line)
+      const soon = new Promise<void>((r) => (this.nearWanted = r))
+      await Promise.race([onceIn(), soon])
+      for (let k = 0; ; k++) { try { await loadNear(p); break } catch (e) { if (k > 5) throw e; await new Promise((r) => setTimeout(r, 4000)) } }
+      await buildPlaces(p, this.placed, true, this.group, this.buildings, this.eye ?? at, pace)
       this.placed.length = 0
     }).catch((e) => console.warn('the places\' models', e))
     if (footprint) footprint.needsUpdate = true
@@ -206,6 +213,7 @@ export class Landmarks {
   cull(cam?: GFX.Vector3): void {
     cullHidden(this.parts, this.horizon)
     if (cam) {
+    ;(this.eye ??= new GFX.Vector3()).copy(cam)
     const R2 = this.reach * this.reach
     for (let i = 0; i < this.parts.length; i++) {
       const p = this.parts[i], l = this.list[i]
@@ -219,11 +227,15 @@ export class Landmarks {
     if (this.buildings) for (const [li, g] of this.buildings) {
       g.visible = this.parts[li]?.obj.visible ?? true
       if (!g.visible || !cam || g.children.length < 2) continue
-      const c = g.userData.c as GFX.Vector3, far = (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2 + (c.y - cam.y) ** 2 > FAR_M * FAR_M
+      const c = g.userData.c as GFX.Vector3, d2 = (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2 + (c.y - cam.y) ** 2, far = d2 > FAR_M * FAR_M || !g.userData.near
+      if (d2 < 200 * 200 && !g.userData.near) this.nearWanted?.()
       g.children[0].visible = !far; g.children[1].visible = far
     }
   }
   private reach = 900
+  private nearWanted: (() => void) | null = null
+  /** (the camera, as last seen) */
+  private eye: GFX.Vector3 | null = null
   /** The modelled buildings to place (Buildings.ts), then each landmark's group of them. */
   private readonly placed: PlaceInstance[] = []
   /** (read by scripts/harness/placecost.mjs) */

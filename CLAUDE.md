@@ -85,8 +85,12 @@
   the map's files changed) → `oth/valley/ready.<v>.pk`, the ground and everything placed on it. A change to World.build's
   placing order goes into `planBake.ts` too; check with `node scripts/harness/placedcheck.mjs` (a `build:test` preview) and
   `npm run test:ready`. A harness against a build: build it with `VITE_SERVER=` or its pages report to the live monitor.
+- UNDER 20 MB TO `gameplayStart` (2026-12-22, CrazyGames' mobile homepage; 19.64 now — docs/REST.md's newest section): what the
+  player can't need in the first seconds waits for `onceIn()` (`src/later.ts`); measure with `cgdownload.mjs`, never with
+  `?intro=1` (the film is off for players). After `places.py`: `node scripts/oth/splitplaces.mjs`; after `plane.py`:
+  `node scripts/oth/planepaint.mjs` — the game reads the files they cut.
 - The first download is measured on the production build: `npx vite build && npx vite preview --port 4173`, then
-  `node scripts/harness/download.mjs` (27.2 MB to play, 2026-12-22); the build gzips its .glb / .wasm itself
+  `node scripts/harness/download.mjs` (19.6 MB to play, 2026-12-22 evening); the build gzips its .glb / .wasm itself
   (`vite.config.ts`), so check a new model path with `scripts/harness/prodcheck.mjs` too, not only on the dev server.
 - Every feature states and measures its cost per quality tier (uncapped 1080p A/B, interleaved, `npm run shot`), and is
   checked visually in headless Chrome (`scripts/shot.mjs`); phones (₹15k) must hold 60 fps.
