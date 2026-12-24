@@ -128,6 +128,20 @@ function prepVersion(): Plugin {
   }
 }
 
+// THE SHELVED CARS NOT SHIPPED (2026-12-23 — CrazyGames: "own the rights to all art"): the G500 (its author never
+// confirmed) and the E30 are developer's models of real brands' cars (catalogue.ts SHELVED, `?car=g500`) — a release
+// build carries neither: their address comes out empty, and an empty one isn't in the catalogue.
+function shelvedCars(): Plugin {
+  let release = false
+  return {
+    name: 'oth-shelved-cars',
+    apply: 'build',
+    enforce: 'pre',
+    configResolved(c) { release = c.env.VITE_DEVTOOLS !== '1' },
+    load(id) { return release && /[\\/](mercedes_g500_4x4|bmw_e30)\.lod0\.glb/.test(id) ? 'export default ""' : null },
+  }
+}
+
 // THE SERVER (2026-12-11 — the user: "use the server as backend, not the local server"): the box's — Caddy on the OVH
 // VPS, backend/README.md "The box and the pipeline". A BUILD talks to it by default (`VITE_SERVER` — src/net/api.ts;
 // `VITE_SERVER=` empty: the page's own origin, as before); the dev / preview servers' `/v1` proxy too with
@@ -142,7 +156,7 @@ export default defineConfig({
   // RELATIVE (2026-11-29 — CrazyGames serves the game from a folder: absolute paths fail to load there): the built page
   // refers to its scripts, chunks, workers and public files relative to itself — src/paths.ts for the rest
   base: './',
-  plugins: [rapierWasm(), packAssets(), prepVersion(), readyMap()],
+  plugins: [shelvedCars(), rapierWasm(), packAssets(), prepVersion(), readyMap()],
   worker: { format: 'es', plugins: () => [prepVersion()] },
   // (naga's version — gfx/core.ts keeps its shader translations by it)
   define: { __NAGA_V__: JSON.stringify(JSON.parse(fs.readFileSync(new URL('node_modules/naga-wasm/package.json', import.meta.url), 'utf8')).version) },

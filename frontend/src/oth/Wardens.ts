@@ -1,3 +1,4 @@
+import { store } from '../store'
 import { START_SPOTS } from './start'
 import { ocropG } from './ocrop'
 import { onAirstrip } from './Airstrips'
@@ -2290,7 +2291,7 @@ export class Wardens {
   /** The vaults opened so far on this map (localStorage `oth.wvaults.<map>`: their sites' ids) — fallen at once. */
   restoreVaults(): void {
     let ids: number[] = []
-    try { ids = JSON.parse(localStorage.getItem(`oth.wvaults.${this.mapId}`) ?? '[]') as number[] } catch { /* (nothing kept) */ }
+    try { ids = JSON.parse(store.getItem(`oth.wvaults.${this.mapId}`) ?? '[]') as number[] } catch { /* (nothing kept) */ }
     for (const v of this.vaults) if (ids.includes(v.site)) this.openVault(v.site, true)
   }
   /** What the WINCH can take (Winch.extra): each sealed vault's keystone — its ring, the vault's site. */
@@ -2309,7 +2310,7 @@ export class Wardens {
     this.pieces.get(v.key)!.y -= 1e4   // (the keystone: gone — on the winch's hook)
     this.place(v.key)
     if (instant) { const d = this.pieces.get(v.door)!; d.tx = v.fallTx; d.y -= v.sink; this.place(v.door); v.fallen.off = false; v.t = -1 }
-    else try { localStorage.setItem(`oth.wvaults.${this.mapId}`, JSON.stringify(this.vaults.filter((q) => q.open).map((q) => q.site))) } catch { /* (not kept) */ }
+    else try { store.setItem(`oth.wvaults.${this.mapId}`, JSON.stringify(this.vaults.filter((q) => q.open).map((q) => q.site))) } catch { /* (not kept) */ }
     this.onColliders?.()
     this.lastPos.x = Number.NaN
     return true

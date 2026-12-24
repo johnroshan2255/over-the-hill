@@ -12,6 +12,7 @@ import { urlParams } from './devtools'
  * past SDK_WAIT. Every call below does nothing when there's no SDK (or it says 'disabled').
  */
 import { playerIn } from './later'
+import { type DataModule, useRemote } from './store'
 type Env = 'none' | 'local' | 'crazygames' | 'disabled'
 type InviteParams = Record<string, string>
 interface CgSettings { muteAudio?: boolean; disableChat?: boolean }
@@ -29,11 +30,13 @@ interface CgSdk {
     inviteLink?(p: InviteParams): string
     addJoinRoomListener?(f: (p: InviteParams) => void): void
   }
+  data?: DataModule
   user?: { systemInfo?: { device?: { type?: 'desktop' | 'tablet' | 'mobile' } }; isUserAccountAvailable?: boolean; getUser?(): Promise<{ username?: string } | null> }
 }
 
 const SDK_URL = 'https://sdk.crazygames.com/crazygames-sdk-v3.js'
-const SDK_WAIT = 4000
+// (8 s, was 4 — 2026-12-23: the title waits for the player's saved progress, store.ts; an ad blocker's refusal ends it at once)
+const SDK_WAIT = 8000
 
 export const platform = {
   env: 'none' as Env,
@@ -41,6 +44,8 @@ export const platform = {
   device: null as 'desktop' | 'tablet' | 'mobile' | null,
   /** CrazyGames' "mute the game" (overrides the game's own Sound setting) */
   muteAudio: false,
+  /** The progress is kept by CrazyGames (their Data module — store.ts), not only by this browser */
+  saves: false,
   /** Told when muteAudio changes */
   onMute: null as ((m: boolean) => void) | null,
   /** CrazyGames' "disable chat" (their requirement for a game with chat: obeyed — no phrases shown or sent) */
@@ -79,17 +84,23 @@ export function embedded(): boolean {
   return /(^|\.)crazygames\.[a-z.]+$/i.test(location.hostname)
 }
 
+/** Their SDK is asked for on this page (framed, ?sdk=1): the player's progress may come with it — main.ts waits. */
+export const sdkWanted = (): boolean => wanted
 /** Begun at once (main.ts): the script fetched and the SDK started alongside everything else. */
 export function initPlatform(): Promise<void> {
   if (ready) return ready
   if (!wanted) return (ready = Promise.resolve())
   ready = new Promise<void>((done) => {
-    const give = setTimeout(done, SDK_WAIT)
+    let late = false
+    const giveUp = () => { late = true; done() }
+    let give = setTimeout(giveUp, SDK_WAIT)
     const s = document.createElement('script')
     s.src = SDK_URL
     s.async = true
     s.onerror = () => { clearTimeout(give); done() }
     s.onload = async () => {
+      // (their SDK is here: the account's data given 12 s — it answers from its own copy after 10)
+      if (!late) { clearTimeout(give); give = setTimeout(giveUp, 12000) }
       try {
         const S = (window as unknown as { CrazyGames?: { SDK?: CgSdk } }).CrazyGames?.SDK
         if (!S) { done(); return }
@@ -97,6 +108,8 @@ export function initPlatform(): Promise<void> {
         platform.env = S.environment
         if (S.environment !== 'disabled') {
           sdk = S
+          // (the player's progress with their account — before anything reads it; come too late, never: store.ts)
+          if (!late && S.data) platform.saves = useRemote(S.data)
           platform.device = S.user?.systemInfo?.device?.type ?? null
           platform.muteAudio = !!S.game.settings?.muteAudio
           platform.disableChat = !!S.game.settings?.disableChat

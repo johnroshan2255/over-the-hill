@@ -220,11 +220,16 @@ vec4 othOutput(vec4 v) {
 }
 `
 
+/** A material's sources and defines alone (its uniforms apart). */
+export interface ShaderSource { defines: Record<string, string>; vertexShader: string; fragmentShader: string }
+
 export interface Layout {
   /** attribute name → PlayCanvas semantic */
   semantics: Record<string, string>
   /** colour outputs (more than one: an MRT shader, e.g. the impostor bake's albedo + normal) */
   outputs: number
+  /** its one output is unsigned integers (`out highp uvec4` — PackBake.ts) */
+  uint: boolean
   /** the sampler uniforms (name → float / uint / int): a null one gets a default texture (WebGPU binds every one) */
   samplers: Record<string, 'f' | 'u' | 'i'>
   /** the converted sources */
@@ -313,6 +318,8 @@ export function convert(vertex: string, fragment: string, defines: Record<string
     outputs = Math.max(outputs, Number(k) + 1)
     return `\n#define ${name} pcFragColor${k}\n`
   })
+  let uint = false
+  fs = fs.replace(/layout\s*\(\s*location\s*=\s*0\s*\)\s*out\s+highp\s+uvec4\s+(\w+)\s*;/g, (_, name: string) => { uint = true; return `\n#define ${name} pcFragColor0\n` })
   // a single unnamed-location output (`out vec4 outColor;`) is PlayCanvas's pcFragColor0
   fs = fs.replace(/(^|[;}\n])\s*out\s+(?:highp\s+|mediump\s+|lowp\s+)?vec4\s+(\w+)\s*;/g, (_, pre: string, name: string) => `${pre}\n#define ${name} pcFragColor0\n`)
   fs = convertIO(fs, 'f')
@@ -336,7 +343,7 @@ export function convert(vertex: string, fragment: string, defines: Record<string
     }
     return p.join('\n')
   }
-  vs = lampPass(vs, 'v', outputs); fs = lampPass(fs, 'f', outputs)
+  vs = lampPass(vs, 'v', uint ? 2 : outputs); fs = lampPass(fs, 'f', uint ? 2 : outputs)
   vs = `${defs}\n${builtins(vs, 'v')}\n${vs}`
   fs = `${defs}\n${builtins(fs, 'f')}\n${/othToneMap|othOutput/.test(fs) ? OTH_OUTPUT_GLSL : ''}\n${fs}`
   // an attribute the geometry doesn't have: a constant at WebGL's default (0, 0, 0, 1) — WebGPU needs every declared
@@ -367,7 +374,7 @@ export function convert(vertex: string, fragment: string, defines: Record<string
   const samplers: Record<string, 'f' | 'u' | 'i'> = {}
   for (const m of (vs + '\n' + fs).matchAll(/uniform\s+(?:highp\s+|mediump\s+|lowp\s+)?(u|i)?sampler2D\s+(\w+)\s*;/g)) samplers[m[2]] = (m[1] as 'u' | 'i') ?? 'f'
   const key = hash(vs + '\u0000' + fs)
-  return { semantics, vs, fs, key, outputs, samplers }
+  return { semantics, vs, fs, key, outputs, uint, samplers }
 }
 
 // ------------------------------------------------------------------------------------------------- materials
@@ -495,7 +502,7 @@ export class ShaderMaterial extends Material {
     let entry = this.layouts.get(sig)
     if (!entry) {
       const layout = convert(this.vertexShader, this.fragmentShader, this.transparent || !this.depthWrite || !this.lampCast ? { ...this.defines, OTH_NOCAST: '' } : this.defines, instanceMatrix, this.vertexColors, new Set(attrs))
-      const m = new OthMaterial({ uniqueName: `oth_${layout.key}`, vertexGLSL: layout.vs, fragmentGLSL: layout.fs, attributes: layout.semantics, ...(layout.outputs > 1 ? { fragmentOutputTypes: Array(layout.outputs).fill('vec4') } : {}) })
+      const m = new OthMaterial({ uniqueName: `oth_${layout.key}`, vertexGLSL: layout.vs, fragmentGLSL: layout.fs, attributes: layout.semantics, ...(layout.uint ? { fragmentOutputTypes: ['uvec4'] } : layout.outputs > 1 ? { fragmentOutputTypes: Array(layout.outputs).fill('vec4') } : {}) })
       m.name = this.name || `oth_${this.id}`
       // (the headlamps' camera leaves it out whole — renderer.lampView's culling)
       ;(m as unknown as { othNoCast: boolean }).othNoCast = this.transparent || !this.depthWrite || !this.lampCast

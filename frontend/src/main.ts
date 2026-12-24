@@ -6,7 +6,7 @@ import { COOP_ON, coopRequested, requestCoop } from './net/api'
 import { loadSettings } from './settings'
 import { Menu } from './ui/Menu'
 import { fullscreenButton } from './ui/fullscreen'
-import { embedded, initPlatform, loadingStart, platform, takeInvite } from './platform'
+import { embedded, initPlatform, loadingStart, platform, sdkWanted, takeInvite } from './platform'
 import { HowTo } from './oth/HowTo'
 import { rotateScreen } from './ui/rotate'
 import { mountLoader } from './ui/loader'
@@ -67,14 +67,18 @@ const url = urlParams()
 const status = document.getElementById('status')!
 // THE LOADER over it (ui/loader.ts — 2026-12-20): the valley, the car driving, the bar; what the game writes to #status read into it
 mountLoader(status)
+// THE PLATFORM (platform.ts — CrazyGames' SDK, framed only): begun now, the load reported. The map's download begins beside
+// it; on CrazyGames the rest WAITS for it (a few tenths of a second; 8 s at most): the player's progress is in it (store.ts)
+const MAP = asset('oth/valley')
+if (url.get('ready') !== '0') fetchReady(MAP) // (the prepared map, over half the first download: begun at once — oth/readyName.ts)
+loadingStart()
+// (nothing of the game's imported before it: some files read the settings as they load — Damage.ts DAMAGE_ON)
+if (sdkWanted()) await initPlatform()
 // (overhill.direct: once, straight in — a setting changed on the title that builds the world differently, oth/main.ts)
 // (a NEW GAME asked for on the title — save.ts: the progress erased before anything reads it, and straight in)
 const erased = eraseRequested()
 const directOnce = (() => { try { const d = sessionStorage.getItem('overhill.direct') === '1'; sessionStorage.removeItem('overhill.direct'); return d } catch { return false } })()
 const direct = ['tier', 'play', 'drive', 'x', 'z', 'hour', 'coop', 'at', 'benchmark'].some((k) => url.has(k)) || continueRequested() || !!coopRequested() || directOnce || erased // (?coop=: into a co-op world)
-
-const MAP = asset('oth/valley')
-if (url.get('ready') !== '0') fetchReady(MAP) // (the prepared map, over half the first download: begun at once — oth/readyName.ts)
 
 
 function preload(): void {
@@ -117,8 +121,6 @@ async function start(resume: boolean, menu: Menu | null): Promise<void> {
 
 // THE ROTATE SCREEN (ui/rotate.ts): a phone held upright — the page shows it by itself, its buttons from here
 rotateScreen()
-// THE PLATFORM (platform.ts — CrazyGames' SDK, framed only): begun now, alongside everything; the load reported
-loadingStart()
 /** (the title screen, when there is one: a friend's invite and "instant multiplayer" go through it) */
 let title: Menu | null = null
 void initPlatform().then(() => {

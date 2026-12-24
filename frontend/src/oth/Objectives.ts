@@ -1,3 +1,4 @@
+import { store } from '../store'
 import * as GFX from './gfx'
 import type { Landmark } from './MapData'
 import type { Regions } from './Regions'
@@ -77,7 +78,7 @@ export class Objectives {
 
   constructor(private readonly h: ObjectiveHost, tips = true) {
     let done = false
-    try { done = localStorage.getItem(KEY) === 'done' } catch { /* (none) */ }
+    try { done = store.getItem(KEY) === 'done' } catch { /* (none) */ }
     this.stage = !tips || done || h.regions.unlocked.size > 0 ? 'off' : 'goto'
     this.line = document.createElement('div')
     this.line.className = 'oth-obj'
@@ -132,7 +133,7 @@ export class Objectives {
   skip(): void { this.end() }
   private end(): void {
     this.stage = 'off'
-    try { localStorage.setItem(KEY, 'done') } catch { /* (not kept) */ }
+    try { store.setItem(KEY, 'done') } catch { /* (not kept) */ }
     this.t = 0
   }
 
@@ -144,7 +145,7 @@ export class Objectives {
     // (the first-game tips ONCE A PLAYER — 2026-12-09, the user: "only shows once per player, in solo or even in
     //  co-op": kept as seen the first frame they're on the screen; this game's go on to their end, no later game
     //  shows them — solo or co-op — but a NEW GAME, which erases the mark (save.ts, since that night))
-    if (!this.marked && this.tutorial && !hidden) { this.marked = true; try { localStorage.setItem(KEY, 'done') } catch { /* (not kept) */ } }
+    if (!this.marked && this.tutorial && !hidden) { this.marked = true; try { store.setItem(KEY, 'done') } catch { /* (not kept) */ } }
     // (the tips' clock stands while they're hidden — how to play up, a scene, the map)
     if (!hidden) this.stageT += dt
     if (this.freshT > 0 && !hidden && (this.freshT -= dt) <= 0) this.line.classList.remove('fresh')

@@ -3,7 +3,8 @@
  * (backend/, `PUT /v1/saves/:player`) takes the same shape when the game moves to it. Saved every 20 s while playing
  * and when the page is hidden or closed (main.ts); the title screen's CONTINUE starts from it.
  */
-import { DEFAULTS, loadSettings, saveSettings, type Settings } from './settings'
+import { store } from './store'
+import { DEFAULTS, DEVICE, loadSettings, saveSettings, type Settings } from './settings'
 
 export interface Progress {
   v: 1
@@ -36,7 +37,7 @@ const KEY = 'overhill.progress.v1'
 
 export function loadProgress(): Progress | null {
   try {
-    const p = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Progress | null
+    const p = JSON.parse(store.getItem(KEY) ?? 'null') as Progress | null
     return p && p.v === 1 && Number.isFinite(p.x) && Number.isFinite(p.z) ? p : null
   } catch {
     return null
@@ -45,7 +46,8 @@ export function loadProgress(): Progress | null {
 
 export function saveProgress(p: Progress): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(p))
+    // (CrazyGames keeps 1 MB a player: the damage once, `saveDamage` — every car wrecked to its limit was 1 073 KB, both copies)
+    store.setItem(KEY, JSON.stringify(store.remote ? { ...p, damage: undefined } : p))
   } catch {
     /* (not kept) */
   }
@@ -62,7 +64,7 @@ export interface CoopPlace { x: number; z: number; heading: number; savedAt: num
 const COOP_PLACE_KEY = 'overhill.coopplace.v1'
 function coopPlaces(): Record<string, CoopPlace> {
   try {
-    const d = JSON.parse(localStorage.getItem(COOP_PLACE_KEY) ?? 'null') as Record<string, CoopPlace> | null
+    const d = JSON.parse(store.getItem(COOP_PLACE_KEY) ?? 'null') as Record<string, CoopPlace> | null
     return d && typeof d === 'object' ? d : {}
   } catch {
     return {}
@@ -78,7 +80,7 @@ export function saveCoopPlace(world: string, p: CoopPlace): void {
   all[world] = p
   const keep = Object.entries(all).sort((a, b) => b[1].savedAt - a[1].savedAt).slice(0, 20)
   try {
-    localStorage.setItem(COOP_PLACE_KEY, JSON.stringify(Object.fromEntries(keep)))
+    store.setItem(COOP_PLACE_KEY, JSON.stringify(Object.fromEntries(keep)))
   } catch {
     /* (not kept) */
   }
@@ -95,15 +97,17 @@ export function saveCoopPlace(world: string, p: CoopPlace): void {
 const DAMAGE_KEY = 'overhill.damage.v1'
 export function loadDamage(): Record<string, unknown> | null {
   try {
-    const d = JSON.parse(localStorage.getItem(DAMAGE_KEY) ?? 'null') as { v?: number; cars?: Record<string, unknown> } | null
+    const d = JSON.parse(store.getItem(DAMAGE_KEY) ?? 'null') as { v?: number; cars?: Record<string, unknown> } | null
     return d && d.v === 1 && d.cars && typeof d.cars === 'object' ? d.cars : null
   } catch {
     return null
   }
 }
+/** (a tenth of a millimetre is enough for a blow: 17 digits a number were most of its size — whole numbers as they are) */
+const short = (_: string, v: unknown): unknown => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v)
 export function saveDamage(cars: Record<string, unknown>): void {
   try {
-    localStorage.setItem(DAMAGE_KEY, JSON.stringify({ v: 1, savedAt: Date.now(), cars }))
+    store.setItem(DAMAGE_KEY, JSON.stringify({ v: 1, ...(store.remote ? {} : { savedAt: Date.now() }), cars }, store.remote ? short : undefined))
   } catch {
     /* (not kept) */
   }
@@ -117,7 +121,7 @@ export function saveDamage(cars: Record<string, unknown>): void {
 const FUEL_KEY = 'overhill.fuel.v1'
 export function loadFuel(): Record<string, number> {
   try {
-    const d = JSON.parse(localStorage.getItem(FUEL_KEY) ?? 'null') as { v?: number; cars?: Record<string, unknown> } | null
+    const d = JSON.parse(store.getItem(FUEL_KEY) ?? 'null') as { v?: number; cars?: Record<string, unknown> } | null
     const out: Record<string, number> = {}
     if (d && d.v === 1 && d.cars && typeof d.cars === 'object') for (const [k, v] of Object.entries(d.cars)) if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.max(0, Math.min(1, v))
     return out
@@ -127,7 +131,7 @@ export function loadFuel(): Record<string, number> {
 }
 export function saveFuel(cars: Record<string, number>): void {
   try {
-    localStorage.setItem(FUEL_KEY, JSON.stringify({ v: 1, cars }))
+    store.setItem(FUEL_KEY, JSON.stringify({ v: 1, cars }))
   } catch {
     /* (not kept) */
   }
@@ -153,12 +157,11 @@ export function saveFuel(cars: Record<string, number>): void {
 // the aids, the companion…; the screen's and the sound's kept (quality, resolution, the grass thinning, the frame limit, the renderer, anti-aliasing, the fps
 // overlay, the rain's drops, sound, the announcer).
 const KEEP = ['overhill.player.v1', 'overhill.bot.v1', 'overhill.slot.', 'overhill.perfmarks.', 'overhill.settings.v1', 'oth.wgslFallback', 'oth.muted']
-const DEVICE: (keyof Settings)[] = ['quality', 'antialias', 'resolution', 'autoGrass', 'fpsCap', 'api', 'fpsOverlay', 'rain', 'sound', 'announcer']
 export function eraseProgress(): void {
   try {
     // (the keys listed FIRST, then removed: an index walked while removing skips some — the order isn't kept)
-    const keys = Object.keys(localStorage).filter((k) => (k.startsWith('overhill.') || k.startsWith('oth.')) && !KEEP.some((p) => k.startsWith(p)))
-    for (const k of keys) localStorage.removeItem(k)
+    const keys = store.keys().filter((k) => (k.startsWith('overhill.') || k.startsWith('oth.')) && !KEEP.some((p) => k.startsWith(p)))
+    for (const k of keys) store.removeItem(k)
     const was = loadSettings(), st: Settings = { ...DEFAULTS, paints: {} }
     for (const k of DEVICE) (st as unknown as Record<string, unknown>)[k] = was[k]
     saveSettings(st)

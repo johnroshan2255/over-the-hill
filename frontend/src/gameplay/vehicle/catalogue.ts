@@ -228,8 +228,8 @@ export const VEHICLES: VehicleDef[] = [
 /** SHELVED (2026-11-10, the user: "rename the G500 and keep it in our code; in the game use our new off-roader" — then
  *  the same for the BMW): kept whole — model, spec, voice — but out of the garage. `?car=g500` / `?car=e30` still load
  *  them (dev links, the A/B of the models' cost). Their old ids — `gwagen`, `bmw` — in a save or setting now give the
- *  off-roader. */
-export const SHELVED: VehicleDef[] = [
+ *  off-roader. Not in a release build at all (vite.config.ts shelvedCars: their files left out, their addresses empty). */
+export const SHELVED: VehicleDef[] = ([
   {
     id: 'g500',
     name: 'G500 4×4²',
@@ -265,7 +265,7 @@ export const SHELVED: VehicleDef[] = [
     stock: { power: 147, force: 11, boost: 2.0, grip: 2.6, suspension: 40, tyre: 1, mass: 1200, paint: '#ffffff' },
     spec: SPECS.e30,
   },
-]
+] as VehicleDef[]).filter((v) => v.url)
 
 /** THE SERVICE VEHICLES (2026-12-12 — docs/WRECKER.md): never in the garage, never bought or owned — parked in the world
  *  for anyone to take (oth/Wrecker.ts). The WRECKER: a 1994 F-350 dually under a light self-loading wrecker body — its

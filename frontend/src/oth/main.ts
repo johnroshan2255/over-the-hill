@@ -1,3 +1,4 @@
+import { store } from '../store'
 import * as GFX from './gfx'
 import { DailyCrate } from './dailyCrate'
 import { Crates } from './Crates'
@@ -120,6 +121,7 @@ type RapierBody = RAPIER_NS.RigidBody
 import { CHUTE, ChuteFlight, ChuteRig, ChuteShops, type ChuteShop } from './Chute'
 import { Arsenal, FPP_ARMED_FOV, Pickups, type WeaponId, weaponMaterial } from './Weapons'
 import { FILM_ON, MOTO_ON, WEAPONS_ON } from './features'
+import { earlyShaders } from './earlyShaders'
 import { aimLodEye, lodEye } from './LodEye'
 import { DRIVE, type Ev, type SkySet, type WireWeapon } from '../net/wire'
 import { Builder, coplanarFocus, coplanarNear, coplanarSettled } from './Bridges'
@@ -195,6 +197,7 @@ async function boot() {
   renderer.toneMappingExposure = num('exp', 1.0)
   renderer.info.autoReset = false
   document.body.appendChild(renderer.domElement)
+  earlyShaders(renderer, tier)   // (Direct3D: the three big ones compiling while the map loads)
 
   // THE WORLD to start in (World.ts): the valley, or where the saved journey was (CONTINUE), or ?world=
   // CO-OP (docs/MULTIPLAYER.md — the title's CO-OP screen, or ?coop=<world>): joined below, once the world is built
@@ -3390,7 +3393,7 @@ async function boot() {
     camera.getWorldDirection(lookFrom).multiplyScalar(60).add(camera.position)
     const fovOf = (p: GFX.Vector3) => GFX.MathUtils.clamp((2 * Math.atan(48 / eye.distanceTo(p)) * 180) / Math.PI, few ? 26 : 14, 48)
     const ease = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * (3 - 2 * x) }
-    const seen = (() => { try { return localStorage.getItem('oth.revealSeen') === '1' } catch { return false } })()
+    const seen = (() => { try { return store.getItem('oth.revealSeen') === '1' } catch { return false } })()
     let tt = 0, skipHeld = 0, shotWas = -1
     cineEl.querySelector('div')!.innerHTML = `<b>${r.name}</b>Surveyed ${by ? `by ${by.replace(/[<>&]/g, '')} ` : ''}from ${l.name}`
     cineOn(true)
@@ -3404,7 +3407,7 @@ async function boot() {
       BEAM.classList.remove('on')
       SKIP.classList.remove('on')
       window.removeEventListener('keydown', kd, true); window.removeEventListener('keyup', ku, true); window.removeEventListener('pointerdown', pd, true)
-      try { localStorage.setItem('oth.revealSeen', '1') } catch { /* (not kept) */ }
+      try { store.setItem('oth.revealSeen', '1') } catch { /* (not kept) */ }
       // (the burn finished at once if it hadn't)
       if (regions.reveal?.id === r.id) regions.reveal.t0 = performance.now() - regions.reveal.ms * 1.2
       audio.chime()
@@ -5551,7 +5554,8 @@ async function boot() {
     if (moved < 5) travelled += moved
     lastPos.copy(ride.pos)
     if (ride.sim && ride.grounded() && map.waterAt(ride.pos.x, ride.pos.z) === null) { safe.x = ride.pos.x; safe.z = ride.pos.z; safe.heading = ride.heading }
-    if ((saveT += dt) > 20) { saveT = 0; save() }
+    // (6 s where CrazyGames keeps it — store.ts: a closed tab's last save can't reach the account, it goes by their page)
+    if ((saveT += dt) > (store.remote ? 6 : 20)) { saveT = 0; save() }
     // the HUD's slow parts (4× a second): the signpost, the camp prompt
     if ((hudTick += dt) > 0.25) {
       hudTick = 0; signHud(); apHud(); callHud()
@@ -6163,6 +6167,13 @@ async function boot() {
     let t0 = performance.now()
     // (?warmlog=1: the warm's counts each frame — window.__warmLog)
     const warmLog: number[][] | null = q.get('warmlog') === '1' ? ((window as unknown as { __warmLog: number[][] }).__warmLog = []) : null
+    // THEN THE HIDDEN, HERE TOO (2026-12-23 — the user, in CrazyGames' Preview: "fps drop at start but it gets smooth after"):
+    // the rain's, the night's, the cabin's, the damage's ~36 programs were linked one a frame from the first frame of play —
+    // two seconds of 25–110 ms frames on a first visit, the houses' near models landing on top (_start: 27 slow frames in
+    // the first 3 s, 7 with them made before it). Off the thread, all at once, HID_WARM ms at most (~1 s of a first load on
+    // this laptop); what a slow machine hasn't made by then goes on in play as before. ?hidwarm=0: none here.
+    const HID_WARM = Number(q.get('hidwarm') ?? 2500)
+    let hidAt = 0
     let p0 = 0
     await new Promise<void>((res) => {
       let n = 0, heldAt = 0
@@ -6173,7 +6184,7 @@ async function boot() {
         //  the first world frame after (Esc, PLAY) made ~60 shaders on the main thread, 0.9–5 s (titleload.mjs). Held
         //  till it shuts, its time not counted, the counts read afresh.)
         if (menuStage) { heldAt ||= performance.now(); n = 0; requestAnimationFrame(tick); return }
-        if (heldAt) { t0 += performance.now() - heldAt; heldAt = 0 }
+        if (heldAt) { const d = performance.now() - heldAt; t0 += d; if (hidAt) hidAt += d; heldAt = 0 }
         n++
         // (only what's seen: the hidden aren't waited for — made in play, a few ms a frame)
         const left = GFX.warm.pending + (GFX.warm.onlyVisible ? 0 : GFX.warm.hidden) + GFX.warm.inflight
@@ -6182,8 +6193,15 @@ async function boot() {
         if (p0 > 0) loading(0.85 + 0.15 * (1 - left / p0))
         // (shown once all are made — or after WARM_CAP s: what's still compiling then is drawn the moment it's ready,
         //  never waited on — scene.ts skips a draw whose pipeline is compiling; ?warmcap= s, 0: wait for all)
-        const cap = warmCap > 0 && GFX.warm.pending + (GFX.warm.onlyVisible ? 0 : GFX.warm.hidden) + GFX.warm.needed === 0 && performance.now() - t0 > warmCap * 1000
-        if ((n > 3 && left === 0 && GFX.warm.count === 0) || cap || performance.now() - t0 > 25000) res(); else requestAnimationFrame(tick)
+        const cap = !hidAt && warmCap > 0 && GFX.warm.pending + (GFX.warm.onlyVisible ? 0 : GFX.warm.hidden) + GFX.warm.needed === 0 && performance.now() - t0 > warmCap * 1000
+        if ((n > 3 && left === 0 && GFX.warm.count === 0) || cap || (hidAt && performance.now() - hidAt > HID_WARM) || performance.now() - t0 > 25000) {
+          if (hidAt || !GFX.warm.onlyVisible || !(HID_WARM > 0) || renderer.backend === 'webgpu' || performance.now() - t0 > 25000) { res(); return }
+          // (what's seen is made: now the hidden)
+          hidAt = performance.now(); n = 0
+          GFX.warm.onlyVisible = false
+          GFX.warm.hiddenMs = 30
+        }
+        requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
     })
@@ -6194,6 +6212,7 @@ async function boot() {
     loadingStop()
     // (the hidden — the rain's, the night's, the cabin's — warmed only once the game is shown: below, at oth:shown;
     //  begun here, their links made the first frames long and the wait for 20 steady ones ~2 s — 2026-12-20)
+    if (hidAt) { GFX.warm.onlyVisible = true; GFX.warm.hiddenMs = 4 }   // (any left: from oth:shown on, as before)
     if (!GFX.warm.onlyVisible) { GFX.warm.hiddenMs = null; GFX.warm.catchUp = false }
     scene.visible = true
     GFX.warm.perFrame = 1
@@ -6322,7 +6341,7 @@ async function boot() {
   // there (and the dawn shot's ground streaming in) while the valley gets ready below; its clock from then
   async function beginFilm(sp: NonNullable<(typeof START_SPOTS)[string]['spawn']>): Promise<void> {
     const { Intro: IntroFilm } = await import('./Intro')
-    if (saving) try { localStorage.setItem('oth.intro', 'seen') } catch { /* (not kept) */ }
+    if (saving) try { store.setItem('oth.intro', 'seen') } catch { /* (not kept) */ }
     // (the game's music held through it — the film has its own score — and not fetched till then: Audio.musicHold)
     audio.musicHold(true)
     // (ITS WEATHER the film's own: clear — its one shower its own shot —, the game's given back after; a pinned
@@ -6545,7 +6564,7 @@ async function boot() {
       //  before its first save doesn't play it again; a NEW GAME erases the mark (save.ts); not a harness's ?save=0
       //  run unless ?intro=1)
       let seen = false
-      try { seen = localStorage.getItem('oth.intro') === 'seen' } catch { /* (none) */ }
+      try { seen = store.getItem('oth.intro') === 'seen' } catch { /* (none) */ }
       // (OFF for players — features.ts FILM_ON, 2026-12-10: CrazyGames wants play at once; ?intro=1 a test's, the benchmark's)
       if (FILM_ON && !saved && ((saving && !seen) || q.get('intro') === '1') && q.get('intro') !== '0') await beginFilm(sp)
     }
@@ -6578,8 +6597,9 @@ async function boot() {
   GFX.warm.onlyVisible = false
   GFX.warm.hiddenMs = null
   GFX.warm.catchUp = false
-  // (THE REAL HEADLIGHTS' TEST, if due — LampShadow.background: a few seconds into play, in plain play only)
-  setTimeout(() => void lampShadow.background(() => renderer.render(scene, camera), () => !pause && !garage && !film && !menuStage && !mapView.isOpen, () => cpuMs), 4000)
+  // (THE REAL HEADLIGHTS' TEST, if due — LampShadow.background, in plain play only: 45 s in, 4 till 2026-12-23 — its 15
+  //  programs and its frames without the limit were a first visit's stutter at 6–8 s; the painted beams till it's known)
+  setTimeout(() => void lampShadow.background(() => renderer.render(scene, camera), () => !pause && !garage && !film && !menuStage && !mapView.isOpen, () => cpuMs), num('lampwait', 45000))
   reports()
   dispatchEvent(new Event('overhill:started')) // (the title screen closes)
   // (IN PLAY: a car's model loaded from now on — the wrecker, a friend's — is baked a few ms a frame: loadModels breath)

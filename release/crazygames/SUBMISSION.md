@@ -1,8 +1,8 @@
-# Beyond the Ridge — CrazyGames submission (2026-12-22; first made 2026-12-10)
+# Beyond the Ridge — CrazyGames submission (2026-12-23; first made 2026-12-10)
 
 ## Files
-- `beyond-the-ridge-game.zip` — the game (index.html at the root; relative paths; 314 files, ~106 MB unpacked, 96 MB
-  zipped; the big `.bin` grids left out — the game reads their packed `.pk`; the `tech*.bin` KEPT, the game reads them).
+- `beyond-the-ridge-game.zip` — the game (index.html at the root; relative paths; 324 files, ~105 MB unpacked, 94 MB
+  zipped; unpacked in `UPLOAD-THIS-FOLDER`; the big `.bin` grids left out — the game reads their packed `.pk`; the `tech*.bin` KEPT, the game reads them).
   Built WITH the server (`vite.config.ts BOX`): MULTIPLAYER is on the title. Checked as CrazyGames serves it
   (`scripts/harness/cgzip.mjs`, `SERVER=…`): ALL PASS.
 - `covers/` — landscape 1920×1080, portrait 800×1200, square 800×800 (PNG; the key art; only the title as text).
@@ -20,7 +20,8 @@
 - **Platforms**: desktop (mobile: not yet tested on a real phone)
 - **SDK**: HTML5 SDK v3 — loadingStart / loadingStop, gameplayStart / gameplayStop, happytime, muteAudio, device type.
 - **Multiplayer**: yes — co-op, up to 4 a room (public, invite-only, friends; CrazyGames' room and invite link).
-- **Progress save**: in the browser (localStorage) — no Data module yet.
+- **Progress save**: pick **"Yes, using the Data Module from the CrazyGames SDK"** (since 2026-12-23: `src/store.ts`). Then check
+  it once in their Preview tool: play, close, open again — Continue.
 - **Ads**: none.
 
 ## Description (suggested)

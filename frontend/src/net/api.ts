@@ -1,3 +1,4 @@
+import { store } from '../store'
 import { urlParams } from '../devtools'
 import type { Bag } from './wire'
 import type { Rules, SessionKind, WorldInfo } from './wire'
@@ -80,7 +81,7 @@ async function claimSlot(): Promise<number> {
 /** A name for a new player here: the first tab's own with this tab's number, or "Driver NN". */
 export function defaultName(): string {
   let first: Account | null = null
-  try { first = JSON.parse(localStorage.getItem(BASE_KEY) ?? 'null') as Account | null } catch { /* (none) */ }
+  try { first = JSON.parse(store.getItem(BASE_KEY) ?? 'null') as Account | null } catch { /* (none) */ }
   if (slot > 0 && first?.name) return `${first.name.slice(0, 17)} ${slot + 1}`
   return `Driver ${Math.floor(10 + Math.random() * 90)}`
 }
@@ -133,7 +134,7 @@ async function call<T>(method: string, path: string, body?: unknown, token?: str
 
 export function loadAccount(): Account | null {
   try {
-    const a = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Account | null
+    const a = JSON.parse(store.getItem(KEY) ?? 'null') as Account | null
     return a && a.id && a.token ? a : null
   } catch {
     return null
@@ -141,7 +142,7 @@ export function loadAccount(): Account | null {
 }
 
 function keep(a: Account): Account {
-  try { localStorage.setItem(KEY, JSON.stringify(a)) } catch { /* (not kept) */ }
+  try { store.setItem(KEY, JSON.stringify(a)) } catch { /* (not kept) */ }
   return a
 }
 

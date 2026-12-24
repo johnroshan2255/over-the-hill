@@ -1,3 +1,4 @@
+import { store } from '../store'
 /**
  * CHAT (2026-12-03 — the user: typed chat for everyone, filtered, GTA Online's way): ENTER in a co-op session with
  * others in opens a line at the left to type in (140 at most); Enter sends it, Esc (or Enter on nothing) puts it away.
@@ -51,7 +52,7 @@ export class Chat {
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation())
     document.body.appendChild(this.root)
     let m: string[] = []
-    try { m = JSON.parse(localStorage.getItem(MUTED_KEY) ?? '[]') } catch { /* a bad entry: nobody muted */ }
+    try { m = JSON.parse(store.getItem(MUTED_KEY) ?? '[]') } catch { /* a bad entry: nobody muted */ }
     this.muted = new Set(Array.isArray(m) ? m.filter((x) => typeof x === 'string') : [])
   }
 
@@ -112,7 +113,7 @@ export class Chat {
   isMuted(id: string): boolean { return this.muted.has(id) }
   setMuted(id: string, on: boolean): void {
     if (on) this.muted.add(id); else this.muted.delete(id)
-    try { localStorage.setItem(MUTED_KEY, JSON.stringify([...this.muted].slice(-500))) } catch { /* full: this session only */ }
+    try { store.setItem(MUTED_KEY, JSON.stringify([...this.muted].slice(-500))) } catch { /* full: this session only */ }
   }
 
   /** Everything said cleared (a new session). */

@@ -1,3 +1,4 @@
+import { store } from '../store'
 import type { Landmark } from './MapData'
 import type { Regions } from './Regions'
 
@@ -97,7 +98,7 @@ export class Survey {
 
   private load(): void {
     try {
-      const s = localStorage.getItem(KEY(this.mapId))
+      const s = store.getItem(KEY(this.mapId))
       if (!s) return
       const b = atob(s)
       // (a save from before the whole country was surveyed — the box's grid, smaller: each cell carried to where it lies)
@@ -121,7 +122,7 @@ export class Survey {
     for (let q = 0; q < this.mine.length; q++) if (this.mine[q]) bytes[q >> 3] |= 1 << (q & 7)
     let s = ''
     for (const v of bytes) s += String.fromCharCode(v)
-    try { localStorage.setItem(KEY(this.mapId), btoa(s)) } catch { /* (not kept) */ }
+    try { store.setItem(KEY(this.mapId), btoa(s)) } catch { /* (not kept) */ }
   }
 
   /** In a co-op room whose survey grid is `side` cells a side (on joining, and again after a reconnect: the room's

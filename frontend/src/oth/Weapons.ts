@@ -1,3 +1,4 @@
+import { store } from '../store'
 import { WEAPONS_ON } from './features'
 import * as GFX from './gfx'
 import DATA from '../../../proto/weapons.json'
@@ -533,7 +534,7 @@ export class Arsenal {
   // ------------------------------------------------------------------------------------------------ what you have
   private load(): void {
     try {
-      const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null
+      const s = JSON.parse(store.getItem(KEY) ?? 'null') as Saved | null
       if (!s) return
       for (const id of s.owned ?? []) if (SPECS[id]) this.owned.add(id)
       for (const [k, v] of Object.entries(s.ammo ?? {})) this.ammo[k] = [v[0] | 0, v[1] | 0]
@@ -541,7 +542,7 @@ export class Arsenal {
   }
   private store(): void {
     if (!this.save) return
-    try { localStorage.setItem(KEY, JSON.stringify({ owned: [...this.owned], ammo: this.ammo } satisfies Saved)) } catch { /* (not kept) */ }
+    try { store.setItem(KEY, JSON.stringify({ owned: [...this.owned], ammo: this.ammo } satisfies Saved)) } catch { /* (not kept) */ }
   }
   /** A weapon found: yours, loaded; again: its rounds filled. */
   give(id: WeaponId): void {
@@ -999,7 +1000,7 @@ export class Pickups {
     const own = landmarks.filter((l) => (l.kind === 'ruin' || l.kind === 'ghost' || l.kind === 'wreck') && inBox(l)).sort(near).slice(0, 4)
     const ruins = [...own, ...landmarks.filter((l) => l.kind === 'warden').sort(near)]
     let seen: string[] = []
-    if (keep) try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[] } catch { /* (none) */ }
+    if (keep) try { seen = JSON.parse(store.getItem(SEEN_KEY) ?? '[]') as string[] } catch { /* (none) */ }
     ruins.slice(0, LAID.length).forEach((l, i) => {
       const weapon = LAID[i], id = `${world}:${l.id}`
       // (a few steps off its middle: clear of a tower's own walls)
@@ -1057,7 +1058,7 @@ export class Pickups {
     if (bd < 60 && !best.seen) {
       best.seen = true
       this.host.toast(`A weapon lies at ${best.place}`, 3500)
-      if (this.keep) try { localStorage.setItem(SEEN_KEY, JSON.stringify(this.sites.filter((s) => s.seen).map((s) => s.id))) } catch { /* (not kept) */ }
+      if (this.keep) try { store.setItem(SEEN_KEY, JSON.stringify(this.sites.filter((s) => s.seen).map((s) => s.id))) } catch { /* (not kept) */ }
     }
     // (its height: what's solid there — asked once you're near enough for the physics to hold that ground)
     if (Number.isNaN(best.y) || bd < 40) best.y = this.host.surface(best.x, best.z)

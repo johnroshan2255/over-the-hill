@@ -37,7 +37,7 @@ import { DIRT_RELIEF_GLSL } from './dirtRelief'
 import type { Tier } from './quality'
 import { SHADOW_GLSL, type TerrainShadow } from './TerrainShadow'
 import { gameParams } from '../settings'
-import { GroundCache } from './GroundCache'
+import { GroundCache, cacheDefines } from './GroundCache'
 import { createPaveTexture, PAVE_FRAME_GLSL } from './paveTex'
 import { urlParams } from '../devtools'
 
@@ -187,23 +187,15 @@ export class Terrain {
       uShore0: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore1: { value: new GFX.Vector4(0, 0, 0, 0) },
       uShore2: { value: new GFX.Vector4(0, 0, 0, 0) }, uShore3: { value: new GFX.Vector4(0, 0, 0, 0) },
     }
-    const defines: Record<string, string> = { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(gameParams().get('painttri') === '0' ? { OTH_PAINT_FLAT: '' } : {}), ...(gameParams().get('wallN') === '0' ? { OTH_WALLN_OFF: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...shapeDefines(), ...rimDefines(), ...farFieldDefines(), ...ocropDefines() }
+    const defines = groundDefines(tier)
     if (tier.groundCache > 0 && gameParams().get('gcache') !== '0') {
-      this.cache = new GroundCache(renderer, tier.groundCache, 2 * map.farHalf, this.uniforms, defines, HEIGHT_GLSL, SURF_GLSL)
+      this.cache = new GroundCache(renderer, tier.groundCache, 2 * map.farHalf, this.uniforms, defines)
       Object.assign(this.uniforms, this.cache.uniforms)
     }
-    // (the places' paving — PAVE_GLSL: the valley's only; the full look on PCs, the texture alone on phones)
-    const pave: Record<string, string> = gameParams().get('pave') === '0' ? {} : { OTH_PAVE: '', ...(tier.paveHi ? { OTH_PAVE_HI: '' } : {}) }
-    // (THE FIELD SEEN FROM ABOVE — OTH_TUFTS in FRAG: OFF since 2026-12-17 — the user, from a hill: "what is that small
-    //  rounds of green and yellow" — each clump dark at its foot and light at its rim read as rings, a pattern over every
-    //  field; ?tufts=1: back, the A/B)
-    const tufts: Record<string, string> = gameParams().get('tufts') === '1' ? { OTH_TUFTS: '' } : {}
     const mat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: this.uniforms,
-      defines: { ...defines, ...(this.cache?.defines ?? {}), ...tcut(), ...pave, ...tufts },
-      vertexShader: VERT,
-      fragmentShader: FRAG,
+      ...terrainShader(tier),
     })
     this.mesh = new GFX.Mesh(this.geo, mat)
     this.mesh.frustumCulled = false // the selection culls per node
@@ -362,6 +354,21 @@ export class Terrain {
 
 /** COST TESTS (docs/PERF.md, scripts/harness/abq.mjs): ?tcut=flat,relief,atmos (… nosurf, surfonly, nonorm, nonb, nobank, nopave: 2026-11-16) — a part of the ground's fragment
  *  shader cut (TC_FLAT: a plain colour, hazed — the floor any paint can reach); nothing is cut without it. */
+/** The ground's own defines (the terrain's shader and the ground cache's bake). */
+export function groundDefines(tier: Tier): Record<string, string> {
+  return { ...(gameParams().get('paths') === '0' ? { OTH_NO_PATH: '' } : {}), ...(gameParams().get('painttri') === '0' ? { OTH_PAINT_FLAT: '' } : {}), ...(gameParams().get('wallN') === '0' ? { OTH_WALLN_OFF: '' } : {}), ...(tier.spec ? { OTH_SPEC: '' } : {}), ...(tier.rockRelief ? { OTH_ROCK_RELIEF: '' } : {}), ...shapeDefines(), ...rimDefines(), ...farFieldDefines(), ...ocropDefines() }
+}
+/** The terrain's shader for this tier — nothing of it from the map (earlyShaders.ts begins it before there is one). */
+export function terrainShader(tier: Tier): GFX.ShaderSource {
+  // (the places' paving — PAVE_GLSL: the valley's only; the full look on PCs, the texture alone on phones)
+  const pave: Record<string, string> = gameParams().get('pave') === '0' ? {} : { OTH_PAVE: '', ...(tier.paveHi ? { OTH_PAVE_HI: '' } : {}) }
+  // (THE FIELD SEEN FROM ABOVE — OTH_TUFTS in FRAG: OFF since 2026-12-17 — the user, from a hill: "what is that small
+  //  rounds of green and yellow" — each clump dark at its foot and light at its rim read as rings, a pattern over every
+  //  field; ?tufts=1: back, the A/B)
+  const tufts: Record<string, string> = gameParams().get('tufts') === '1' ? { OTH_TUFTS: '' } : {}
+  const cached = tier.groundCache > 0 && gameParams().get('gcache') !== '0'
+  return { defines: { ...groundDefines(tier), ...(cached ? cacheDefines() : {}), ...tcut(), ...pave, ...tufts }, vertexShader: VERT, fragmentShader: FRAG }
+}
 function tcut(): Record<string, string> {
   const o: Record<string, string> = {}
   for (const k of (gameParams().get('tcut') ?? '').split(',')) if (k) o[`TC_${k.toUpperCase()}`] = ''
@@ -427,11 +434,33 @@ float terrainHeight(vec2 xz) {
 // dips and shallow hollows we can't tell"): how far xz lies above (+) or below (−) the ground round it (m) — rings at
 // 6 m and 12 m; a plane, however steep, is 0 — only the bumps, dips, hollows and crests. Baked (GroundCache, the
 // grass field), never per pixel: 9 height reads
+#ifdef OTH_HEIGHT_LOOPS
+// (Direct3D's bakes — PackBake.ts: the same reads and sums in the same order, but ONE copy of terrainHeight in a loop
+//  the compiler can't unroll — its count is a uniform's —, not eleven or fifteen pasted: 12 s of a first visit's compile.)
+//  The height at p; rel: groundRelief's; with steep, slope: from the heights 2 m either side, not normalized
+float heightsAt(vec2 p, bool steep, out float rel, out vec3 slope) {
+  float a = 0.0, b = 0.0, m = 0.0;
+  vec4 q = vec4(0.0);
+  int n = uInGrid.x > 0.0 ? (steep ? 13 : 9) : 0;
+  for (int i = 0; i < n; i++) {
+    float s = (i & 1) == 0 ? 1.0 : -1.0;
+    vec2 o = i < 2 ? vec2(6.0 * s, 0.0) : i < 4 ? vec2(0.0, 6.0 * s) : i < 6 ? vec2(8.5 * s, 8.5 * s) : i < 8 ? vec2(8.5 * s, -8.5 * s)
+      : i == 8 ? vec2(0.0) : i < 11 ? vec2(2.0 * s, 0.0) : vec2(0.0, -2.0 * s);
+    float h = terrainHeight(p + o);
+    if (i < 4) a += h; else if (i < 8) b += h; else if (i == 8) m = h;
+    else if (i == 9) q.x = h; else if (i == 10) q.y = h; else if (i == 11) q.w = h; else q.z = h;
+  }
+  rel = m - (a + b) * 0.125;
+  slope = vec3(q.x - q.y, 4.0, q.z - q.w);
+  return m;
+}
+#else
 float groundRelief(vec2 xz) {
   float a = terrainHeight(xz + vec2(6.0, 0.0)) + terrainHeight(xz - vec2(6.0, 0.0)) + terrainHeight(xz + vec2(0.0, 6.0)) + terrainHeight(xz - vec2(0.0, 6.0));
   float b = terrainHeight(xz + vec2(8.5, 8.5)) + terrainHeight(xz - vec2(8.5, 8.5)) + terrainHeight(xz + vec2(8.5, -8.5)) + terrainHeight(xz + vec2(-8.5, 8.5));
   return terrainHeight(xz) - (a + b) * 0.125;
 }
+#endif
 `
 
 /** THE SHAPES' LIGHT (2026-11-06 — the fields read flat: their light is wrapped and S-curved for the soft look, so a

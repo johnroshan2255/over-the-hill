@@ -1,3 +1,4 @@
+import { store } from '../store'
 import { DEV_TOOLS, GFX_API } from '../devtools'
 import { GAME_NAME, platform } from '../platform'
 import { MOTO_ON } from '../oth/features'
@@ -281,10 +282,7 @@ export class Menu {
   private counted(prefix: string): number {
     let n = 0
     try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i)
-        if (k?.startsWith(prefix)) n += (JSON.parse(localStorage.getItem(k) ?? '[]') as unknown[]).length
-      }
+      for (const k of store.keys()) if (k.startsWith(prefix)) n += (JSON.parse(store.getItem(k) ?? '[]') as unknown[]).length
     } catch { /* (none) */ }
     return n
   }
@@ -469,7 +467,7 @@ export class Menu {
   /** The JOURNAL: what's been found and earned (journal.ts, save.ts, Landmarks' discoveries). */
   private journal(): [HTMLElement, HTMLElement] {
     const pr = this.progress, t = this.j.totals ?? {}
-    const found = (w: string) => { try { return (JSON.parse(localStorage.getItem(`oth.found.${w}`) ?? '[]') as number[]).length } catch { return 0 } }
+    const found = (w: string) => { try { return (JSON.parse(store.getItem(`oth.found.${w}`) ?? '[]') as number[]).length } catch { return 0 } }
     const hrs = (pr?.playSeconds ?? 0) / 3600
     const of = (n: number, total?: number) => (total ? `${n} / ${total}` : `${n}`)
     const rows: [string, string][] = [

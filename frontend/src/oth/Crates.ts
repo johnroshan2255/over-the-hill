@@ -1,3 +1,4 @@
+import { store } from '../store'
 import * as GFX from './gfx'
 import { Builder, woodMaterial } from './Bridges'
 import { LOOT_CRATE, lootCrate } from './Kit'
@@ -161,7 +162,7 @@ export class Crates {
     }
     // ---- what this player has had today
     if (h.saving) try {
-      const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { day?: number; got?: number[] } | null
+      const s = JSON.parse(store.getItem(KEY) ?? 'null') as { day?: number; got?: number[] } | null
       if (s && s.day === day && Array.isArray(s.got)) for (const k of s.got) this.taken.add(k)
     } catch { /* (none kept) */ }
     for (const s of this.spots) if (this.taken.has(s.id)) s.state = 3
@@ -268,7 +269,7 @@ export class Crates {
     if (!s || s.state !== 1 || this.h.idle()) return
     s.state = 3
     this.taken.add(s.id)
-    if (this.h.saving) try { localStorage.setItem(KEY, JSON.stringify({ day: this.day, got: [...this.taken] })) } catch { /* (private mode: this page's alone) */ }
+    if (this.h.saving) try { store.setItem(KEY, JSON.stringify({ day: this.day, got: [...this.taken] })) } catch { /* (private mode: this page's alone) */ }
     this.h.puff(s.x, s.y + 0.4, s.z)
     this.hide(s)
     this.at = null

@@ -1,3 +1,4 @@
+import { store } from '../store'
 /**
  * THE FIRST GAME's HELPER (2026-12-09 — the user, with a capture of a calm opening for reference: "make the helper like
  * that, and the quest like that — simple and elegant; we are complicating everything"). Before it (2026-11-29 / 12-03):
@@ -94,7 +95,7 @@ export class Tour {
   }
 
   get isOpen(): boolean { return this.open }
-  static get due(): boolean { try { return localStorage.getItem(SEEN) !== 'done' } catch { return false } }
+  static get due(): boolean { try { return store.getItem(SEEN) !== 'done' } catch { return false } }
   /** (the harness) the beat on now, how many; what the card says; the list's items and which are ticked */
   get step(): { i: number; n: number; say: string; list: { label: string; done: boolean }[] } | null {
     if (!this.open) return null
@@ -103,7 +104,7 @@ export class Tour {
 
   start(): void {
     // (kept as seen the moment it starts — a game left halfway never brings it back; a NEW GAME does — save.ts)
-    try { localStorage.setItem(SEEN, 'done') } catch { /* (not kept) */ }
+    try { store.setItem(SEEN, 'done') } catch { /* (not kept) */ }
     this.beats = script(this.h.touch, this.h.tower())
     this.i = -1
     this.open = true
@@ -188,7 +189,7 @@ export class Tour {
     this.hideList()
     if (!completed) { this.queue = []; this.saying = false; this.card.classList.remove('on') }
     document.body.classList.remove('oth-guide')
-    try { localStorage.setItem(SEEN, 'done') } catch { /* (not kept) */ }
+    try { store.setItem(SEEN, 'done') } catch { /* (not kept) */ }
     this.h.onEnd(completed)
   }
 

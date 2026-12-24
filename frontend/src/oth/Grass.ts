@@ -6,13 +6,14 @@ import { ATMOS_GLSL, FRAG_OUT, type Atmosphere, LOOK } from './Atmosphere'
 import type { MapData } from './MapData'
 import { PAINT_GLSL } from './paint'
 import type { Tier } from './quality'
-import { HEIGHT_GLSL, ROAD_GLSL, SHAPE_GLSL, rimDefines, shapeDefines, type Terrain } from './Terrain'
+import { HEIGHT_GLSL, ROAD_GLSL, SHAPE_GLSL, rimDefines, shapeDefines, terrainShader, type Terrain } from './Terrain'
 import { SHADOW_GLSL } from './TerrainShadow'
 import { PAVE_FRAME_GLSL } from './paveTex'
 import { NFAR_DECL, ocropDefines } from './ocrop'
 import { createClumpTexture } from './leafTexture'
 import { gameParams } from '../settings'
 import { urlParams } from '../devtools'
+import { PackBake, packBakes, packedFrag } from './PackBake'
 
 /**
  * GRASS — the Over-the-Hill carpet: low-poly TUFTS of thick pointed blades (a quad + a tip, 5 vertices; the far ring a
@@ -208,8 +209,7 @@ export class Grass {
       // (the places' paving — the field grows a tuft between its stones now and then: Terrain.ts PAVE_GLSL's own)
       uPave: t.uPave, uPave0: t.uPave0, uPave1: t.uPave1, uPave2: t.uPave2, uPave3: t.uPave3,
     }
-    const paved = (terrain.mesh.material as GFX.ShaderMaterial).defines?.OTH_PAVE !== undefined
-    this.field = new GrassField(renderer, R, uniforms, { ...rimDefines(), ...ocropDefines(), ...(paved ? { OTH_PAVE: '' } : {}), ...(GLADE ? { GLADE: '', ...gladeOff() } : {}), ...gcut() })
+    this.field = new GrassField(renderer, R, uniforms, fieldShader(tier))
     Object.assign(uniforms, this.field.uniforms)
     // (?grass=glade: the cotton the tufts grow out of — the near ring's reach)
     if (GLADE && !FUR && !/cotton/.test(urlParams().get('gladeoff') ?? '')) { this.cotton = new Cotton(uniforms, 0.25 * R, R); this.group.add(this.cotton.mesh) }
@@ -1009,10 +1009,12 @@ class GrassField {
   private readonly scene = new GFX.Scene()
   private readonly cam = new GFX.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private readonly win = new GFX.Vector4()
+  /** (Direct3D) the bake packed into one output, then laid out — PackBake.ts */
+  private readonly pack: PackBake | null
   private wx = NaN
   private wz = NaN
 
-  constructor(private readonly renderer: GFX.WebGLRenderer, radius: number, grass: Record<string, GFX.IUniform>, defines: Record<string, string>) {
+  constructor(private readonly renderer: GFX.WebGLRenderer, radius: number, grass: Record<string, GFX.IUniform>, source: GFX.ShaderSource) {
     // the window: the grass's reach + 2 m of drift + a margin, in whole 16-texel steps
     this.n = Math.ceil((2 * (radius + 6)) / this.t / 16) * 16
     this.rt = new GFX.WebGLRenderTarget(this.n, this.n, { count: 2, type: GFX.UnsignedByteType, depthBuffer: false, minFilter: GFX.LinearFilter, magFilter: GFX.LinearFilter, repeat: true })
@@ -1021,12 +1023,11 @@ class GrassField {
       uFieldB: { value: this.rt.textures[1] },
       uField: { value: new GFX.Vector4(this.n, this.t, 1 / (this.n * this.t), 0) },
     }
+    this.pack = packBakes() ? new PackBake(this.n, 2, this.win) : null
     const mat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: { ...grass, ...this.uniforms, uWin: { value: this.win } },
-      defines: { ...defines },
-      vertexShader: FIELD_VERT,
-      fragmentShader: FIELD_FRAG,
+      ...source,
       depthTest: false,
       depthWrite: false,
       // (NOT CULLED, 2026-11-03: the triangle writes clip space itself, so on WebGPU — where a bottom-origin target is
@@ -1060,12 +1061,19 @@ class GrassField {
     r.autoClear = false
     // (its pipeline compiled off the thread the first time — GFX.asyncDraws: not drawn till it's made, the whole
     //  window baked at the next update)
-    if (GFX.asyncDraws(() => r.render(this.scene, this.cam))) this.wx = NaN
+    const draw = () => r.render(this.scene, this.cam)
+    if (this.pack ? this.pack.run(r, this.rt, draw, n) : GFX.asyncDraws(draw)) this.wx = NaN
     r.setRenderTarget(target)
     r.autoClear = auto
   }
 
   dispose(): void { this.rt.dispose() }
+}
+
+/** The field's bake for this tier — nothing of it from the map (earlyShaders.ts begins it before there is one). */
+export function fieldShader(tier: Tier): GFX.ShaderSource {
+  const paved = terrainShader(tier).defines.OTH_PAVE !== undefined, pack = packBakes()
+  return { defines: { ...rimDefines(), ...ocropDefines(), ...(paved ? { OTH_PAVE: '' } : {}), ...(gladeOn() ? { GLADE: '', ...gladeOff() } : {}), ...gcut(), ...(pack ? { OTH_HEIGHT_LOOPS: '' } : {}) }, vertexShader: FIELD_VERT, fragmentShader: pack ? packedFrag(FIELD_FRAG) : FIELD_FRAG }
 }
 
 const FIELD_VERT = /* glsl */ `
@@ -1152,7 +1160,12 @@ void main() {
   if (X.x == X0.x && X.y == X0.y) discard;
   vec2 root = (X + 0.5) * uField.y;
   // (the grass vertex shader's root, as it was before 2026-11-03)
+#ifdef OTH_HEIGHT_LOOPS
+  float relR; vec3 slope2;
+  float h = heightsAt(root, abs(root.x) > uBoxHalf - uInGrid.y || abs(root.y) > uBoxHalf - uInGrid.y, relR, slope2);
+#else
   float h = terrainHeight(root);
+#endif
   vec4 m; { vec2 t = (root - uMaskGrid.z) / uMaskGrid.y, i = floor(t), f = t - i; m = textureLod(uMask, (i + f * f * (3.0 - 2.0 * f) + 0.5) / uMaskGrid.x, 0.0); }   // (eased in its cell, as Terrain.ts gridUvS)
   // THE GROUND'S OWN NORMAL — the one the terrain paints with where the grass grows: mip 0 (~1 m texels; groundNormal's
   // 0.8 is a BIAS on the automatic level, which up close — a pixel, or a near cache texel, far under a texel — clamps to
@@ -1177,7 +1190,13 @@ void main() {
       // (on a way's cut and banks the slope the ground is LIT and painted with — Terrain.ts VERT's vLedgeN, the drawn heights
       //  2 m either side — not the 8 m grid's: read steep there, the blades were left out as on rock, in dark wedges down
       //  every lane's bank — 2026-12-17, the user's picture: "patches")
-      { float cyG; if (ledgeCut(root, 1e4, cyG) > 0.35) N = normalize(vec3(terrainHeight(root - vec2(2.0, 0.0)) - terrainHeight(root + vec2(2.0, 0.0)), 4.0, terrainHeight(root - vec2(0.0, 2.0)) - terrainHeight(root + vec2(0.0, 2.0)))); }
+      { float cyG; if (ledgeCut(root, 1e4, cyG) > 0.35) 
+#ifdef OTH_HEIGHT_LOOPS
+        N = normalize(slope2);
+#else
+        N = normalize(vec3(terrainHeight(root - vec2(2.0, 0.0)) - terrainHeight(root + vec2(2.0, 0.0)), 4.0, terrainHeight(root - vec2(0.0, 2.0)) - terrainHeight(root + vec2(0.0, 2.0))));
+#endif
+      }
 #endif
       m = outlandMask(root, 1.0 - N.y, h, pn.big, pn.mid); { float st = stonyAt(root, pn.mid.g); m.r = max(m.r, st); m.a *= 1.0 - st; } trail = 99.0; trailT = vec4(0.0, 0.0, gWetO, meadowAt(root, pn.mid.b));
       floorK = onFloor(root);
@@ -1305,6 +1324,9 @@ void main() {
   //  edge (paint.ts) — as the valley's do; they had a colour of their own over a red ground)
   vec3 col0 = g.col;
   col0 = mix(col0, vec3(0.13, 0.2, 0.06), mown * 0.65); // (the mown strip's green)
+#ifndef OTH_HEIGHT_LOOPS
+  float relR = groundRelief(root);
+#endif
   oA = vec4(sqrt(max(col0, vec3(0.0))), clamp(grow * 0.5, 0.0, 1.0));
 #ifdef GCUT_DEBUG
   // (?gcut=debug — what cuts the grass, a blade everywhere at full height: R rock near, G scree near, B under the trees)
@@ -1316,9 +1338,9 @@ void main() {
   //  the noise no longer fetched at every vertex)
   float fieldTall = mix(0.95, 1.45, smoothstep(0.2, 0.8, m.g)) * (0.72 + 0.4 * smoothstep(0.32, 0.68, textureLod(uNoise, root * (1.0 / 23.0) + 0.37, 0.0).g));
   fieldTall *= 1.0 + rockTall;
-  oB = vec4(clamp(approach / 1.15, 0.0, 1.0), clamp((fieldTall - 0.6) / 2.0, 0.0, 1.0), mudB.g, clamp(groundRelief(root) * 0.25 + 0.5, 0.0, 1.0));
+  oB = vec4(clamp(approach / 1.15, 0.0, 1.0), clamp((fieldTall - 0.6) / 2.0, 0.0, 1.0), mudB.g, clamp(relR * 0.25 + 0.5, 0.0, 1.0));
 #else
-  oB = vec4(clamp(approach / 1.15, 0.0, 1.0), m.g, mudB.g, clamp(groundRelief(root) * 0.25 + 0.5, 0.0, 1.0)); // (A: the small shapes, ±2 m)
+  oB = vec4(clamp(approach / 1.15, 0.0, 1.0), m.g, mudB.g, clamp(relR * 0.25 + 0.5, 0.0, 1.0)); // (A: the small shapes, ±2 m)
 #endif
 }
 `

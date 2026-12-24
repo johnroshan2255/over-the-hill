@@ -928,10 +928,11 @@ export class Scene extends Object3D {
   /** this render's counts (the HUD); walked / skipped: the nodes the last sync walked, the hidden subtrees it skipped */
   readonly info = { calls: 0, triangles: 0, walked: 0, skipped: 0 }
 
-  constructor() {
+  /** aside: a pass's own scene even if made before the world's (earlyShaders.ts) — never the world layer */
+  constructor(aside = false) {
     super()
     const G = gfx()
-    if (!scenes.length) this.layer = G.world
+    if (!aside && !scenes.some((s) => s.layer === G.world)) this.layer = G.world
     else {
       this.layer = new pc.Layer({ name: `oth-scene-${this.id}`, opaqueSortMode: pc.SORTMODE_MANUAL, transparentSortMode: pc.SORTMODE_MANUAL })
       G.app.scene.layers.push(this.layer)

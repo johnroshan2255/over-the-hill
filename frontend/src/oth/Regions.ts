@@ -1,3 +1,4 @@
+import { store } from '../store'
 import type { Landmark, MapData } from './MapData'
 
 /**
@@ -122,7 +123,7 @@ export class Regions {
     this.half = map.play
     this.list = map.play > map.half + 100 ? [...VALLEY_REGIONS, ...OUTLAND_REGIONS] : VALLEY_REGIONS
     this.at = this.list.map((r) => { const l = towers.find((t) => t.id === r.tower); return { x: l?.x ?? 0, z: l?.z ?? 0 } })
-    if (keep) try { for (const id of JSON.parse(localStorage.getItem(KEY(map.meta.id)) ?? '[]') as number[]) if (this.list[id]) { this.unlocked.add(id); this.own.add(id) } } catch { /* (nothing kept) */ }
+    if (keep) try { for (const id of JSON.parse(store.getItem(KEY(map.meta.id)) ?? '[]') as number[]) if (this.list[id]) { this.unlocked.add(id); this.own.add(id) } } catch { /* (nothing kept) */ }
   }
 
   /** The region (x, z) is in: the nearest tower's. */
@@ -159,7 +160,7 @@ export class Regions {
     if (!shows && !fresh) return false
     if (fresh) {
       this.own.add(id)
-      if (this.keep) try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.own])) } catch { /* (not kept) */ }
+      if (this.keep) try { store.setItem(KEY(this.map.meta.id), JSON.stringify([...this.own])) } catch { /* (not kept) */ }
     }
     if (shows) {
       this.unlocked.add(id)

@@ -4,6 +4,9 @@ import { PAINT_GLSL } from './paint'
 import { ROCK_RELIEF_GLSL } from './rockRelief'
 import { DIRT_RELIEF_GLSL } from './dirtRelief'
 import { gameParams } from '../settings'
+import { HEIGHT_GLSL, SURF_GLSL, groundDefines } from './Terrain'
+import type { Tier } from './quality'
+import { PackBake, packBakes, packedFrag } from './PackBake'
 
 /** Levels round the camera: the finest texel × 2^k, k = 0 … 7 (ULTRA: 3.1 cm … 4 m; the coarsest reaches ~2 km); a
  *  9th, FAR, holds the whole world (16 km in N texels: ULTRA 16 m) — baked once. */
@@ -46,13 +49,15 @@ export class GroundCache {
   private readonly bake = new GFX.Vector4()
   private readonly wx = new Float64Array(GC_LEVELS).fill(Number.NaN)
   private readonly wz = new Float64Array(GC_LEVELS).fill(Number.NaN)
+  /** (Direct3D) the bake packed into one output, then laid out — PackBake.ts */
+  private readonly pack: PackBake | null
   private far = false
   private readonly tFar: number
   /** Texels baked last frame (the HUD / the harness). */
   baked = 0
 
   /** n: texels a level's side (a multiple of 16); the finest texel scales with it (ULTRA 1024: 1/32 m). */
-  constructor(private readonly renderer: GFX.WebGLRenderer, n: number, world: number, terrain: Record<string, GFX.IUniform>, defines: Record<string, string>, heightGlsl: string, surfGlsl: string) {
+  constructor(private readonly renderer: GFX.WebGLRenderer, n: number, world: number, terrain: Record<string, GFX.IUniform>, defines: Record<string, string>) {
     this.n = n
     this.t0 = (1 / 32) * (1024 / n)
     this.S = n + 4
@@ -66,17 +71,12 @@ export class GroundCache {
       uGC3: { value: this.rt.textures[3] },
       uGC: { value: new GFX.Vector4(n, this.t0, 1 / W, this.tFar) },
     }
-    // GC_BIAS: a level's texel ≈ the pixel (foot ≈ √2 × a pixel's side); GC_STEEP: steeper than ~57°, the paint is
-    // live too (a top-down texel stretches down a wall). The rock's relief is live everywhere (the bake's note)
-    // (?gcsteep= / ?gcbias= / ?gcblend=0: cost and look tests)
-    const q = gameParams(), num = (k: string, d: number) => { const v = Number(q.get(k)); return q.get(k) !== null && Number.isFinite(v) ? v : d }
-    this.defines = { GC_ON: '', GC_LEVELS: `${GC_LEVELS}.0`, GC_BIAS: num('gcbias', 0.6).toFixed(3), GC_STEEP: num('gcsteep', 0.45).toFixed(3), ...(q.get('gcblend') === '0' ? { GC_NOBLEND: '' } : {}) }
+    this.defines = cacheDefines()
+    this.pack = packBakes() ? new PackBake(this.S, 4, this.win) : null
     const mat = new GFX.ShaderMaterial({
       glslVersion: GFX.GLSL3,
       uniforms: { ...terrain, uWin: { value: this.win }, uBake: { value: this.bake } },
-      defines: { ...defines, ...this.defines, GC_BAKE: '' },   // (GC_BAKE: what only the bake reads — surfaceAt's trodden ground)
-      vertexShader: BAKE_VERT,
-      fragmentShader: bakeFrag(heightGlsl, surfGlsl),
+      ...bakeSource(defines),
       depthTest: false,
       depthWrite: false,
       side: GFX.DoubleSide, // (clip space written directly: never culled on either backend — Grass.ts GrassField)
@@ -103,13 +103,14 @@ export class GroundCache {
       this.win.set(wx, wz, all ? wx + 4 * n : ox, all ? wz + 4 * n : oz)
       const slot = L < 0 ? GC_LEVELS : L
       const tx = (slot % 3) * this.S, ty = Math.floor(slot / 3) * this.S
-      this.bake.set(n, t, tx, ty)
+      this.bake.set(n, t, this.pack ? 0 : tx, this.pack ? 0 : ty)
       this.baked += all ? this.S * this.S : (Math.min(Math.abs(wx - ox), n) + Math.min(Math.abs(wz - oz), n)) * this.S
       if (first) { target = r.getRenderTarget(); auto = r.autoClear; r.setRenderTarget(this.rt); r.autoClear = false; first = false }
       this.rt.viewport.set(tx, ty, this.S, this.S)
       // (its pipeline compiled off the thread the first time — GFX.asyncDraws: not drawn till it's made, the level
       //  baked again at the next update)
-      if (GFX.asyncDraws(() => r.render(this.scene, this.cam))) continue
+      const draw = () => r.render(this.scene, this.cam)
+      if (this.pack ? this.pack.run(r, this.rt, draw, n, tx, ty, 2) : GFX.asyncDraws(draw)) continue
       if (L < 0) { this.far = true; continue }
       this.wx[L] = wx
       this.wz[L] = wz
@@ -124,7 +125,25 @@ export class GroundCache {
   /** Forget every window (the next update bakes them all again). */
   invalidate(): void { this.wx.fill(Number.NaN); this.wz.fill(Number.NaN); this.far = false }
 
-  dispose(): void { this.rt.dispose() }
+  dispose(): void { this.rt.dispose(); this.pack?.dispose() }
+}
+
+/** What the cache adds to a shader that reads it (and to its own bake's). */
+export function cacheDefines(): Record<string, string> {
+  // GC_BIAS: a level's texel ≈ the pixel (foot ≈ √2 × a pixel's side); GC_STEEP: steeper than ~57°, the paint is
+  // live too (a top-down texel stretches down a wall). The rock's relief is live everywhere (the bake's note)
+  // (?gcsteep= / ?gcbias= / ?gcblend=0: cost and look tests)
+  const q = gameParams(), num = (k: string, d: number) => { const v = Number(q.get(k)); return q.get(k) !== null && Number.isFinite(v) ? v : d }
+  return { GC_ON: '', GC_LEVELS: `${GC_LEVELS}.0`, GC_BIAS: num('gcbias', 0.6).toFixed(3), GC_STEEP: num('gcsteep', 0.45).toFixed(3), ...(q.get('gcblend') === '0' ? { GC_NOBLEND: '' } : {}) }
+}
+function bakeSource(defines: Record<string, string>): GFX.ShaderSource {
+  const frag = bakeFrag(HEIGHT_GLSL, SURF_GLSL), pack = packBakes()
+  // (GC_BAKE: what only the bake reads — surfaceAt's trodden ground)
+  return { defines: { ...defines, ...cacheDefines(), GC_BAKE: '', ...(pack ? { OTH_HEIGHT_LOOPS: '' } : {}) }, vertexShader: BAKE_VERT, fragmentShader: pack ? packedFrag(frag) : frag }
+}
+/** The bake's shader for this tier (earlyShaders.ts); null: no cache. */
+export function bakeShader(tier: Tier): GFX.ShaderSource | null {
+  return tier.groundCache > 0 && gameParams().get('gcache') !== '0' ? bakeSource(groundDefines(tier)) : null
 }
 
 const BAKE_VERT = /* glsl */ `
@@ -154,7 +173,13 @@ void main() {
   vec2 xz = (X + 0.5) * uBake.y;
   bool box = inTheBox(xz);
   vec3 Ns = groundNormal(xz, box);
-  float h = terrainHeight(xz), t = uBake.y;
+  float t = uBake.y;
+#ifdef OTH_HEIGHT_LOOPS
+  float relR; vec3 slope2;
+  float h = heightsAt(xz, false, relR, slope2);
+#else
+  float h = terrainHeight(xz), relR = groundRelief(xz);
+#endif
   Surf s = surfaceAt(xz, h, Ns, Ns.y, t * 1.41421, false, box, 1.0, 1.0, true);
   // THE RELIEF AND THE RIPPLES as a NORMAL MAP: the light-only detail bent into the normal here, at this level's texel
   // (the relief fades as its creases shrink under a texel, as under a pixel), stored as the change to the smooth
@@ -167,7 +192,7 @@ void main() {
   vec3 N = normalize(Ns + vec3(s.rip.x, 0.0, s.rip.y));
   o0 = vec4(sqrt(max(s.col, vec3(0.0))), s.rock);
   o1 = vec4(s.rough, s.aoB, s.grassy, s.under);
-  o2 = vec4(clamp(groundRelief(xz) * 0.25 + 0.5, 0.0, 1.0), s.trail, s.bog, s.pudN / 1.2); // (the small shapes, ±2 m)
+  o2 = vec4(clamp(relR * 0.25 + 0.5, 0.0, 1.0), s.trail, s.bog, s.pudN / 1.2); // (the small shapes, ±2 m)
   o3 = vec4(s.relief, 0.0, s.dots, s.flower / 0.3);
 }
 `

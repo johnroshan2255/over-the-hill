@@ -1295,3 +1295,44 @@ The load is as long as it was (A/B, two rounds: within 0.15 s). What it was, and
   (painted, as such a machine always ended), nor where the game's own work leaves no room; elsewhere pairs of 1 + 4 frames.
 - **THE MAP OPENED in the first seconds painted the whole chart there and then: a 4.5 s freeze at ×4** — it fills in while it is
   open (24 ms a frame), under the fog a new player sees: 60 ms (`MapView.toggle`).
+
+## 2026-12-23 — A FIRST VISIT ON WINDOWS: 54–60 s → 17–21 s (CrazyGames: "loads and plays in desktop Chrome within 20 seconds")
+
+A first visit has no shaders kept by Chrome: every one is compiled by Direct3D's compiler (FXC, through ANGLE). Traced in
+the GPU process: of the 48 s to play, 31 s was the ground cache's bake (4 outputs) and the grass field's (2) compiled a
+SECOND time — ANGLE compiles a linked program for ONE colour output; the first draw into more compiles the whole pixel
+shader again on the GPU's main thread, everything waiting. Alone: the bake 2.4 + 12.6 s, the field 4.0 + 24.5 s.
+
+- **One output, unpacked by a tiny pass** (`PackBake.ts`): the big shader writes its bytes packed into an RGBA32UI target,
+  a ten-line shader lays them out in the real ones. Direct3D only (`GFX.isD3D`); `?packbake=0`.
+- **One copy of the ground's height** in each bake (`Terrain.ts heightsAt`, `OTH_HEIGHT_LOOPS`): eleven to fifteen pasted
+  copies in a loop whose count is a uniform's (FXC unrolls a constant one).
+- **The three big ones begun while the map loads** (`earlyShaders.ts`, `?earlysh=0`): nothing in their text is the map's
+  (`terrainShader`, `bakeShader`, `fieldShader` — one source for both askers; a different define would compile twice).
+  Its scene is made before the world's: `new GFX.Scene(true)`, or it takes the world's layer.
+
+| release build, PLAY pressed at once | before | after (two runs) |
+|---|---|---|
+| 50 Mbit/s | 53.6 s | 18.9 / 16.8 s |
+| 20 Mbit/s | 60.2 s | 19.3 / 19.0 s |
+| 50 Mbit/s, CPU 4× slower | 56.6 s | 21.2 / 21.4 s |
+
+One laptop (RTX 4050, headless Chrome). The title is up in 0.2–0.6 s. The title's GARAGE pressed at once no longer freezes
+17–41 s (`titleload.mjs` passes). THE LOOK: `packbake.mjs` reads both bakes back, old way and new, at four places — never more
+than 1 / 255 apart; whole pictures vary no more than the old build's own runs do. The first 20 s of play at a 4× slower CPU
+(`firstlook.mjs`): 571 / 605 frames before, 612 / 602 after — it failed its 30 fps mark before and still does.
+
+What's left is the terrain's own shader, ~6 s alone, 11–14 s among the others: FXC hardly runs in parallel (three at once
+each take 2–3× as long), so only less to compile helps. Merging its repeated functions was tried: nothing gained, a loop
+over the headlight's two calls worse.
+
+## The first seconds again (2026-12-23 — the user, in CrazyGames' Preview: "fps drop at start but it get smooth after")
+
+A first visit on this laptop (release code, 144 Hz): 40–75 fps with 25–118 ms frames for 8 s, then 144. Not our scripts (almost no
+long-animation-frame): the GPU process. (1) ~36 HIDDEN programs — the rain's, the night's, the cabin's, the damage's — linked one a
+frame from the first frame of play, the places' near models (~100 MB of buffers, 1.5 s in) landing on top; (2) the real
+headlights' test 4 s in (15 programs, frames without the limit). Now the hidden are warmed in the LOAD, after what's seen, all at
+once, 2.5 s at most (`?hidwarm=` ms, 0 as before), and the lamps' test waits 45 s (`?lampwait=`). Frames over 25 ms in the first
+10 s: ~38 → ~10 (first visit), the first load ~1.5–2 s longer, a return ~0.5–1 s. CPU ×4 (`firstlook.mjs`): CONTINUE's first six
+seconds 13–18 → 18–28 fps; its 30 fps mark is still failed. Tried, no gain, taken out: the reveal held till eight quick frames.
+Left: 4–5 slow frames in the very first second (the longest ~100 ms), three at 4–5 s.

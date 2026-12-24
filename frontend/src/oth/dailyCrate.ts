@@ -1,3 +1,4 @@
+import { store } from '../store'
 import type { Session } from '../net/Session'
 import type { Ev } from '../net/wire'
 import type { Isle } from './IsleBuild'
@@ -24,11 +25,11 @@ let drive: number | null = null
 
 export function hadCrate(day: number, saving: boolean): boolean {
   if (!saving) return drive === day
-  try { return Number(localStorage.getItem(KEY)) === day } catch { return drive === day }
+  try { return Number(store.getItem(KEY)) === day } catch { return drive === day }
 }
 export function markCrate(day: number, saving: boolean): void {
   drive = day
-  if (saving) try { localStorage.setItem(KEY, String(day)) } catch { /* (private mode: this page's alone) */ }
+  if (saving) try { store.setItem(KEY, String(day)) } catch { /* (private mode: this page's alone) */ }
 }
 
 export interface CrateHooks {

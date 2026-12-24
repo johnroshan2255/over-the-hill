@@ -1,3 +1,4 @@
+import { store } from '../store'
 import { MOTO_ON } from './features'
 /**
  * HOW TO PLAY (2026-11-29 — the user: "I don't know what to do"; "the how-to-play thing, they can skip it, like in all
@@ -23,9 +24,10 @@ const CARDS: [string, string, string][] = [
 ]
 
 const PRIVACY = `<h3>Privacy</h3>
-<p>Your game — the journey, money, cars, settings — is saved in this browser only. Playing alone, nothing about you leaves your device.</p>
-<p>In <b>co-op</b> our game server keeps what it needs to run the sessions: the name you play under (your CrazyGames username when you're signed in), your sessions and what you earn in them, the quick phrases you send (filtered), reports players make, and your IP address for a short while to stop abuse. None of it is sold or shared, and nothing is used for advertising.</p>
-<p>NEW GAME erases this browser's save. CrazyGames' own privacy policy covers their site, their account and any ads they show.</p>`
+<p>Your game — the journey, money, cars, settings — is saved in this browser. On CrazyGames, CrazyGames saves it: signed in, with your account, so it follows you to any computer. We don't get a copy.</p>
+<p>In <b>co-op</b> our game server keeps what it needs to run the sessions: the name you play under (your CrazyGames username when you're signed in), your sessions and what you earn in them, the chat you send (typed or quick phrases, filtered) while a session runs, reports players make (with the last lines the reported player typed), and your IP address for a short while to stop abuse. None of it is sold or shared, and nothing is used for advertising.</p>
+<p>So we can fix slow loading, low frame rates and errors, the game sends our server a small <b>performance report</b> about once a minute: loading time, frame rate, errors, where in the valley a slowdown happened, your car, solo or co-op, and your browser, system, graphics card, screen, memory, language and time zone (from which we guess the country). It has no name in it, only a random number made new each time the game loads.</p>
+<p>NEW GAME erases your save. CrazyGames' own privacy policy covers their site, their account and any ads they show.</p>`
 
 const CREDITS = `<h3>Credits</h3>
 <p><b>Engine recordings</b> (CC BY 4.0, freesound.org — cut, levelled and pitch-tracked): "Idle and Rev - Engine" by wikusv · "1951 Mercury — turnover and cold start" and "1953 Studebaker — starts, rev and idle" by lonemonk · "20050821.engine.VWGolf" by dobroide. The other engines (CC0): romanholtwick, Therancher01, inspire153, jodybruchon, craigsmith, kyles, TRP, Ears68, vumseplutten1709, dobrymolodec, Evilmikie, Alex_hears_things; gear levers: mtsmith89, conicity.</p>
@@ -53,7 +55,7 @@ export class HowTo {
 
   get isOpen(): boolean { return this.root.classList.contains('on') }
   /** Not seen yet in this browser (the first game: shown before it starts). */
-  static get due(): boolean { try { return localStorage.getItem(SEEN) !== '1' } catch { return false } }
+  static get due(): boolean { try { return store.getItem(SEEN) !== '1' } catch { return false } }
 
   open(onClose?: () => void): void {
     this.onClose = onClose ?? null
@@ -86,7 +88,7 @@ export class HowTo {
     if (!this.isOpen) return
     this.root.classList.remove('on')
     document.body.classList.remove('oth-howto-open')
-    try { localStorage.setItem(SEEN, '1') } catch { /* (not kept) */ }
+    try { store.setItem(SEEN, '1') } catch { /* (not kept) */ }
     const f = this.onClose
     this.onClose = null
     f?.()

@@ -9,6 +9,19 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
 
+## 00000000000000000000000000000000000 · A FIRST VISIT UNDER ~20 s, NO REAL-BRAND CARS IN THE BUILD (2026-12-23, on the Windows laptop — NOT committed, NOT deployed; the CrazyGames folder and zips made from it)
+
+- **A first visit on Windows Chrome 54–60 s → 17–21 s** (docs/PERF.md, 2026-12-23): `PackBake.ts`, `earlyShaders.ts`,
+  `heightsAt`. Direct3D only; Macs and phones run what they ran. Over 20 s still on a 4× slower CPU (21 s).
+- **The Mercedes G500 and the BMW E30 not shipped** (`vite.config.ts shelvedCars`): the G500's author was never confirmed. Kept
+  in the repo and in `build:test` (`?car=g500`).
+- Checked: `packbake`, `titleload`, `cgzip` (on the live server), `cgdownload` (19.01 MB), `prodcheck` (every car), `coopmenu`,
+  the unit tests.
+- Left: commit, push, the client on the box; a friend's 15–20 min unaided; a first visit on another Windows PC.
+
+**Later that day — progress saved with the player's CrazyGames account** (their Data module, `src/store.ts`; NOT committed): what, how
+and its checks in docs/CRAZYGAMES.md's last entry. Open: a real signed-in account, in their Preview tool.
+
 ## 0000000000000000000000000000000000 · THE WINDOWS CHECK: THE DOWNLOAD, FULL SCREEN, THE CHAT FILTER (2026-12-22, night, on the Windows laptop — committed, pushed to `main`, the client and the server on the box)
 
 - **THE MULTIPLAYER SCREEN: THREE CARDS, A BIG BUTTON EACH** (the user: "my friend asked which button should be clicked"; "responsive for

@@ -1,3 +1,4 @@
+import { store } from './store'
 import { cleanUpgrades, type Upgrades } from './gameplay/vehicle/upgrades'
 
 /**
@@ -57,7 +58,7 @@ const KEY = 'overhill.journal.v1'
 
 export function loadJournal(): Journal {
   try {
-    const j = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Journal | null
+    const j = JSON.parse(store.getItem(KEY) ?? 'null') as Journal | null
     // (totals were the valley's alone before the desert: { places } — then with `crates` beside it)
     const t = j?.totals as Journal['totals'] | { places: number } | undefined
     const totals = t && typeof (t as { places?: unknown }).places === 'number' ? { valley: { places: (t as { places: number }).places } } : (t as Journal['totals'])
@@ -77,7 +78,7 @@ export const NEW_COINS = 100, NEW_KITS = 2, NEW_CANS = 1
 
 export function saveJournal(j: Journal): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(j))
+    store.setItem(KEY, JSON.stringify(j))
   } catch {
     /* (not kept) */
   }

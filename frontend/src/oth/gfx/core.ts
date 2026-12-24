@@ -204,3 +204,6 @@ async function keptWgsl(): Promise<KeptWgsl | null> {
     used,
   }
 }
+
+/** WebGL2 through ANGLE on Direct3D 11 (Chrome, Edge and Firefox on Windows) — its compiles' own costs: PackBake.ts. */
+export function isD3D(): boolean { const d = gfx().device as unknown as { isWebGL2?: boolean; unmaskedRenderer?: string }; return !!d.isWebGL2 && /Direct3D/i.test(d.unmaskedRenderer ?? '') }

@@ -4,7 +4,7 @@ import { depth, reverseProjection } from './depth'
 import { CustomToneMapping, NoToneMapping, outputState, pushGlobals } from './material'
 import { Color, Quaternion, Vector3, Vector4 } from './math'
 import { type Camera, type Object3D, OrthographicCamera, PerspectiveCamera, type Scene, installAsyncWarm, warm } from './scene'
-import { FloatType, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter, RGBAFormat, TargetTexture, UnsignedByteType } from './texture'
+import { UnsignedIntType, FloatType, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter, RGBAFormat, TargetTexture, UnsignedByteType } from './texture'
 
 /**
  * THE RENDERER (docs/MIGRATION.md): three's WebGLRenderer kept as far as the game uses it — pixel ratio, size, clear
@@ -22,7 +22,7 @@ export class RenderTarget {
   pc: pc.RenderTarget
   constructor(public width: number, public height: number, o: { count?: number; type?: number; format?: number; depthBuffer?: boolean; generateMipmaps?: boolean; minFilter?: number; magFilter?: number; samples?: number; repeat?: boolean } = {}) {
     const n = o.count ?? 1, d = gfx().device
-    const fmt = o.type === HalfFloatType ? pc.PIXELFORMAT_RGBA16F : o.type === FloatType ? pc.PIXELFORMAT_RGBA32F : pc.PIXELFORMAT_RGBA8
+    const fmt = o.type === HalfFloatType ? pc.PIXELFORMAT_RGBA16F : o.type === FloatType ? pc.PIXELFORMAT_RGBA32F : o.type === UnsignedIntType ? pc.PIXELFORMAT_RGBA32U : pc.PIXELFORMAT_RGBA8
     const mips = !!o.generateMipmaps && (o.minFilter ?? LinearFilter) === LinearMipmapLinearFilter
     const filt = (f: number | undefined) => (f === NearestFilter ? pc.FILTER_NEAREST : f === LinearMipmapLinearFilter ? (mips ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR) : pc.FILTER_LINEAR)
     const bufs: pc.Texture[] = []

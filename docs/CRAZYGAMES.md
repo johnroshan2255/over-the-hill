@@ -35,7 +35,7 @@ what they measure), `scripts/harness/cgsizes.mjs` (their frame sizes at DPR 1: t
 | the multiplayer flows (room, invite link, instant multiplayer, join listener, usernames shown, `disableChat`, a chat filter) | ✓ built (`platform.ts`, `filter.rs`) — never run against their real SDK or their preview |
 | lobby size | 4 (`MAX_ROOM`) — to be said when the build is uploaded |
 | ads | none — right for Basic Launch ("no external ads") |
-| progress saved to the account (full launch) | ✗ localStorage only |
+| progress saved to the account (full launch) | ✓ their Data module (2026-12-23, `src/store.ts`) |
 | CrazyGames account → our co-op account (full launch) | ✗ the co-op account is a name we make; their username shown, their userId / token not used |
 | privacy notice (we keep names, chat, reports, IPs for the rate limits) | ✗ none |
 | covers: 1920×1080, 800×1200, 800×800, a preview video | ✗ to make (the title's key art the start — no words but the title, no borders, no logos) |
@@ -70,7 +70,7 @@ what they measure), `scripts/harness/cgsizes.mjs` (their frame sizes at DPR 1: t
     already work — the game reads physical keys).
 
 ### For FULL LAUNCH (after Basic Launch's numbers)
-12. **The SDK's Data module** (or their Automatic Progress Save, allowed — no purchases) for the journey, the journal,
+12. (DONE 2026-12-23, `src/store.ts`) **The SDK's Data module** (or their Automatic Progress Save, allowed — no purchases) for the journey, the journal,
     the regions, the cars' damage, the day's crates — the same keys `save.ts` writes.
 13. **Their accounts**: `getUserToken()` checked on our server, the co-op account made from their userId, their
     username and avatar; guests still play; no logging out.
@@ -158,3 +158,27 @@ homepage, FULL LAUNCH's Data module / accounts / ads.
   again (95.6 MB), `cgzip.mjs` against the box ALL PASS. The film stays off, every device.
 - **2026-12-22, night**: the zip made again — 19.24 MB on a slow machine too (it was 20.40 there: the wind and the forest fetched before
   play), no fullscreen button of ours even with their SDK blocked: docs/REST.md's newest section. `cgzip.mjs` ALL PASS.
+- **2026-12-23 — PROGRESS WITH THE PLAYER'S CRAZYGAMES ACCOUNT** (the user: "use theirs" — over our own server): all the player's
+  keys go through `src/store.ts`: `localStorage` everywhere, their DATA MODULE on CrazyGames. Form: "Yes, using the Data Module".
+  The page waits for the SDK before it reads anything (0.3–1 s with the real one; the script 8 s at most, then the account's
+  data 12 s); too late, blocked or switched off: that visit is the browser's, the account's save NEVER written over. The
+  device's own (graphics, sound, a shader fallback) stays in the browser. Saved every 6 s there (20 elsewhere): a closed tab's
+  last save can't reach the account. Their limit is 1 MB: the fullest save there can be is under 600 KB (`test:store`).
+  NOTHING imported by the page before the SDK may read a setting as it loads (`Damage.ts DAMAGE_ON`). A new key of the player's:
+  `store`, never `localStorage`. `npm run test:store`; `cgsave.mjs` (a release build; their real SDK, one account on two
+  computers, off, blocked, late). A real signed-in account checked
+  in their Preview (Continue, the km and the ◆). **"PAGE UNRESPONSIVE" THERE** (the user, that night): their Preview writes a line
+  in its log for every SDK call, and `gameParams()` asked the Data module each time — 28 000 elements in half a minute: the save
+  is HELD in `store.ts` now, the SDK asked once at the start and told only of changes (`cgsave.mjs` counts the calls). The game
+  open in two tabs: their page shows "Conflicting game progress" — theirs, as it should.
+
+## LIVE — BASIC LAUNCH (2026-12-24)
+
+https://www.crazygames.com/game/beyond-the-ridge — Basic Launch 2026-12-24 → 2027-01-14 (game id 270354), desktop only (their Preview
+page says "desktop, mobile, tablet" whatever is ticked: the public page is the one to read). An update: "Submit new version", the
+folder `release/crazygames/UPLOAD-THIS-FOLDER`; live AT ONCE, no review — test it first; never "Restart Basic Launch" for that.
+Locked meanwhile: name, category, tags, the multiplayer options (submissions@crazygames.com). THE SERVER MUST STAY UP, its wire
+in step with the version live there: a `proto/` change needs both, the server first.
+
+The update made that day: the PRIVACY text alone (`HowTo.ts` — the performance report of `net/report.ts` and typed chat, both left
+out before); every other file the same as the live build's but for names.

@@ -1,3 +1,4 @@
+import { store } from '../store'
 import { urlParams } from '../devtools'
 import { type Seat, seatHere, setSeatSink } from './benchSeats'
 import { airstripKit } from './AirstripKit'
@@ -99,7 +100,7 @@ export class Landmarks {
   /** THE PLAYER'S OWN finds — what is kept in this browser. `found` is what SHOWS: the same in solo; in a co-op
    *  session the ROOM'S (`view` — the host's map: Regions.unlocked says why). */
   readonly own = new Set<number>()
-  private keepOwn(): void { try { localStorage.setItem(KEY(this.map.meta.id), JSON.stringify([...this.own])) } catch { /* (not kept) */ } }
+  private keepOwn(): void { try { store.setItem(KEY(this.map.meta.id), JSON.stringify([...this.own])) } catch { /* (not kept) */ } }
   /** What shows, set (a session's: the room's places): nothing kept, nothing told. */
   view(ids: Iterable<number>): void { this.found.clear(); for (const id of ids) this.found.add(id) }
   /** `l` found by other means (a tower climbed; a co-op friend found it) → true when it newly SHOWS. `mine`: the
@@ -119,7 +120,7 @@ export class Landmarks {
 
   constructor(private readonly map: MapData, atmos: Atmosphere, shadow: TerrainShadow, tier: Tier, farGrid: GFX.Vector4, footprint?: GFX.DataTexture) {
     this.list = map.meta.landmarks ?? []
-    try { for (const id of JSON.parse(localStorage.getItem(KEY(map.meta.id)) ?? '[]') as number[]) { this.found.add(id); this.own.add(id) } } catch { /* (private window: nothing kept) */ }
+    try { for (const id of JSON.parse(store.getItem(KEY(map.meta.id)) ?? '[]') as number[]) { this.found.add(id); this.own.add(id) } } catch { /* (private window: nothing kept) */ }
     if (!this.list.length) return
     const b = new Builder(0x51a3c7), ranges: [number, number][] = []
     const fp = footprint?.image.data as Uint8Array | undefined, gi = map.inner

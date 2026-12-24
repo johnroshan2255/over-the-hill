@@ -1,3 +1,4 @@
+import { store } from './store'
 import { urlParams } from './devtools'
 import { WEAPONS_ON } from './oth/features'
 /**
@@ -92,12 +93,23 @@ export const DEFAULTS: Settings = {
 }
 
 const KEY = 'overhill.settings.v1'
+/** THE DEVICE's OWN settings — the screen's and the sound's: a NEW GAME keeps them (save.ts), and where the progress follows
+ *  the account (store.ts, CrazyGames) they don't: a desk PC's ULTRA is not for the laptop. */
+export const DEVICE: (keyof Settings)[] = ['quality', 'antialias', 'resolution', 'autoGrass', 'fpsCap', 'api', 'fpsOverlay', 'rain', 'sound', 'announcer']
+/** What's kept: all of it in this browser, or the player's with their account and the device's here. */
+function readSettings(): Partial<Settings> {
+  const here = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>
+  if (!store.remote) return here
+  const s = JSON.parse(store.getItem(KEY) ?? '{}') as Record<string, unknown>
+  for (const k of DEVICE) { delete s[k]; if (here[k] !== undefined) s[k] = here[k] }
+  return s as Partial<Settings>
+}
 
 export function loadSettings(): Settings {
   try {
     // (every game starts IN THE CAR — 2026-11-05, the user: "the default is the car, not the cycle": the garage's
     //  two-wheeler is for this session, never carried to the next load; ?ride= still starts on one — the harnesses)
-    const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>
+    const stored = readSettings()
     const s: Settings = { ...DEFAULTS, ...stored, ride: 'car' }
     // (a car no longer in the garage — the G500 `gwagen`, the E30 `bmw`, shelved 2026-11-10: the main car, the off-roader)
     if (s.car === 'gwagen' || s.car === 'bmw' || s.car === 'g500' || s.car === 'e30') s.car = DEFAULTS.car
@@ -132,7 +144,12 @@ export function loadSettings(): Settings {
 
 export function saveSettings(s: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s))
+    if (store.remote) {
+      const mine: Partial<Settings> = {}, rest: Partial<Settings> = { ...s }
+      for (const k of DEVICE) { (mine as Record<string, unknown>)[k] = s[k]; delete rest[k] }
+      localStorage.setItem(KEY, JSON.stringify(mine))
+      store.setItem(KEY, JSON.stringify(rest))
+    } else localStorage.setItem(KEY, JSON.stringify(s))
   } catch {
     /* (not kept) */
   }
@@ -146,7 +163,7 @@ let gpCache: { key: string; p: URLSearchParams } | null = null
  *  don't change it.) */
 export function gameParams(): URLSearchParams {
   let raw = ''
-  try { raw = localStorage.getItem(KEY) ?? '' } catch { /* (none) */ }
+  try { raw = (localStorage.getItem(KEY) ?? '') + (store.remote ? store.getItem(KEY) ?? '' : '') } catch { /* (none) */ }
   const key = raw + '|' + location.search
   if (gpCache?.key === key) return gpCache.p
   const s = loadSettings(), p = new URLSearchParams()

@@ -13,6 +13,7 @@
  *  - HANK ON THE RADIO for the words between (the card under the compass, typed out; a click moves him on).
  * Solo, a new game's (main.ts — Tour.due); the pause menu's TUTORIAL plays it again, or skips it.
  */
+import { store } from '../store'
 import { releaseMouse } from './mouseLook'
 
 export interface TutorialHost {
@@ -192,7 +193,7 @@ export class Tutorial {
     document.body.append(this.card, this.doEl, this.spot, this.radio)
   }
 
-  static get due(): boolean { try { return localStorage.getItem(SEEN) !== 'done' } catch { return false } }
+  static get due(): boolean { try { return store.getItem(SEEN) !== 'done' } catch { return false } }
   get isOpen(): boolean { return this.open }
   /** a card is up (main: the keys held back, the mouse free) */
   get carding(): boolean { return this.cardOn }
@@ -212,7 +213,7 @@ export class Tutorial {
   }
 
   start(): void {
-    try { localStorage.setItem(SEEN, 'done') } catch { /* (not kept) */ }
+    try { store.setItem(SEEN, 'done') } catch { /* (not kept) */ }
     this.steps = this.script()
     this.i = -1; this.taskN = 0
     this.open = true
@@ -338,7 +339,7 @@ export class Tutorial {
     this.h.allowHank(false)
     if (!completed) { this.queue = []; this.saying = false; this.radio.classList.remove('on') }
     document.body.classList.remove('oth-guide', 'oth-tutorial')
-    try { localStorage.setItem(SEEN, 'done') } catch { /* (not kept) */ }
+    try { store.setItem(SEEN, 'done') } catch { /* (not kept) */ }
     this.h.onEnd(completed)
   }
   private placeSpot(t: Task): void {

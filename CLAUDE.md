@@ -92,9 +92,15 @@
 - The first download is measured on the production build: `npx vite build && npx vite preview --port 4173`, then
   `node scripts/harness/download.mjs` (19.6 MB to play, 2026-12-22 evening); the build gzips its .glb / .wasm itself
   (`vite.config.ts`), so check a new model path with `scripts/harness/prodcheck.mjs` too, not only on the dev server.
+- A FIRST VISIT ON WINDOWS (2026-12-23, docs/PERF.md's last section; 17–21 s to play): Direct3D compiles a shader with several
+  colour outputs TWICE, the second time with everything waiting — a new big bake goes through `PackBake.ts`; a function used
+  many times in a big shader is pasted each time (one copy in a loop). Check with `scripts/harness/packbake.mjs`.
 - Every feature states and measures its cost per quality tier (uncapped 1080p A/B, interleaved, `npm run shot`), and is
   checked visually in headless Chrome (`scripts/shot.mjs`); phones (₹15k) must hold 60 fps.
 - No code from DARK beyond what's here (the user, 2026-11-02): this is its own game.
 - UI: square edges, condensed upper-case type, near-black panels, the amber accent — GTA-like (`src/ui/menu.css`).
+- THE PLAYER'S PROGRESS GOES THROUGH `src/store.ts` (2026-12-23), never `localStorage` itself: on CrazyGames it is their Data
+  module (the player's account, ≤ 1 MB), elsewhere localStorage; only the device's own facts use localStorage. Check with
+  `npm run test:store` and `cgsave.mjs` (docs/CRAZYGAMES.md, its end).
 - Saves / settings live in localStorage for now (`src/save.ts`, `src/settings.ts`); keep their shapes in step with the
   backend's API.
