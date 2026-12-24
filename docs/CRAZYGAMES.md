@@ -176,7 +176,7 @@ homepage, FULL LAUNCH's Data module / accounts / ads.
 
 https://www.crazygames.com/game/beyond-the-ridge — Basic Launch 2026-12-24 → 2027-01-14 (game id 270354), desktop only (their Preview
 page says "desktop, mobile, tablet" whatever is ticked: the public page is the one to read). An update: "Submit new version", the
-folder `release/crazygames/UPLOAD-THIS-FOLDER`; live AT ONCE, no review — test it first; never "Restart Basic Launch" for that.
+folder `release/crazygames/UPLOAD-THIS-FOLDER`; their FAQ says an update in Basic Launch goes live at once, the portal says their content team reviews it after the QA tool — test it first either way; never "Restart Basic Launch" for that.
 Locked meanwhile: name, category, tags, the multiplayer options (submissions@crazygames.com). THE SERVER MUST STAY UP, its wire
 in step with the version live there: a `proto/` change needs both, the server first.
 
