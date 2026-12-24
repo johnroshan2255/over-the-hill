@@ -124,9 +124,9 @@
 .oh-keys kbd { justify-self: start; padding: 2px 8px 1px; border: 2px solid var(--oh-ink); font: 700 13px var(--oh-ui); letter-spacing: 0.08em; }
 
 /* the hints along the bottom */
-.oh-hints { position: absolute; left: clamp(12px, 5vw, 72px); right: clamp(12px, 5vw, 72px); bottom: clamp(12px, 3vh, 26px); display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: flex-end; font-size: 14px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--oh-dim); }
+.oh-hints { position: absolute; left: clamp(12px, 5vw, 72px); right: clamp(12px, 5vw, 72px); bottom: clamp(12px, 3vh, 26px); display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: flex-end; font-size: 14px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--oh-dim); pointer-events: none; }   /* (the strip lay over PRIVACY & CREDITS: only its buttons take the mouse) */
 .oh-hints kbd { margin-right: 6px; padding: 1px 6px 0; background: var(--oh-ink); color: var(--oh-sel-ink); font: 700 12px var(--oh-ui); }
-.oh-hints button { display: flex; align-items: center; }
+.oh-hints button { display: flex; align-items: center; pointer-events: auto; }
 
 /* coins (the garage / journal header), a paint's price, a camp's title */
 .oh-coins { margin-left: auto; padding: 8px 14px 6px; background: var(--oh-panel); color: var(--oh-accent); font-family: var(--oh-title); font-size: clamp(18px, 2vw, 24px); letter-spacing: 0.04em; white-space: nowrap; }

@@ -138,7 +138,7 @@
       /* HOW TO PLAY (HowTo.ts): four cards, the controls, LET'S GO */
       .oth-howto { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; background: rgba(6, 6, 8, .78); color: #f4efe6; font-family: 'Barlow Condensed', system-ui; }
       .oth-howto.on { display: grid; }
-      .oth-howto .hw-box { width: min(880px, 94vw); max-height: 94vh; overflow: auto; padding: 18px 20px 16px; background: rgba(12, 12, 14, .94); border-top: 4px solid #f2a93b; }
+      .oth-howto .hw-box { box-sizing: border-box; width: min(920px, 97vw); max-height: 97vh; overflow: auto; padding: 18px 20px 16px; background: rgba(12, 12, 14, .94); border-top: 4px solid #f2a93b; }
       .oth-howto h2 { margin: 0 0 12px; font: 400 clamp(26px, 4vw, 40px)/1 'Anton', 'Barlow Condensed', sans-serif; letter-spacing: .03em; text-transform: uppercase; }
       .oth-howto .hw-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
       .oth-howto .hw-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px; background: rgba(244, 239, 230, .06); border-left: 3px solid #f2a93b; }
@@ -146,7 +146,10 @@
       .oth-howto .hw-card svg { width: 40px; height: 40px; fill: none; stroke: #f2a93b; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
       .oth-howto .hw-card b { font-size: 19px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
       .oth-howto .hw-card span { font-size: 15px; line-height: 1.3; color: rgba(244, 239, 230, .78); }
-      .oth-howto .hw-about .hw-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; font-size: 14px; line-height: 1.35; color: rgba(244, 239, 230, .82); }
+      /* (the text scrolls, BACK stays in sight — at CrazyGames' 836×426 it was under the edge) */
+      .oth-howto .hw-about { display: flex; flex-direction: column; overflow: hidden; }
+      .oth-howto .hw-about .hw-go { flex: none; }
+      .oth-howto .hw-about .hw-cols { flex: 0 1 auto; min-height: 0; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; font-size: 14px; line-height: 1.35; color: rgba(244, 239, 230, .82); }
       .oth-howto .hw-about h3 { margin: 0 0 6px; font: 700 16px 'Barlow Condensed', system-ui; letter-spacing: .14em; text-transform: uppercase; color: #f2a93b; }
       .oth-howto .hw-about p { margin: 0 0 8px; }
       .oth-howto .hw-about b { color: #f4efe6; }

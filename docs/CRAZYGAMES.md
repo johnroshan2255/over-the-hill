@@ -182,3 +182,8 @@ in step with the version live there: a `proto/` change needs both, the server fi
 
 The update made that day: the PRIVACY text alone (`HowTo.ts` — the performance report of `net/report.ts` and typed chat, both left
 out before); every other file the same as the live build's but for names.
+
+Found in that update's Preview: PRIVACY & CREDITS on the title could not be CLICKED (the hints' strip, `.oh-hints`, lay over it — in the
+first live version too; `cgzip.mjs` had used `.click()`, which goes through anything), and with the longer text BACK was under the edge at
+836×426. Both fixed (`menu.css`, `index.html`); `scripts/harness/titleclick.mjs` clicks the title and its screens with a real mouse at three sizes:
+run it on every build before an upload.
