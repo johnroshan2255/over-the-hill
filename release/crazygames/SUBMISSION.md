@@ -36,6 +36,6 @@ and night all come and go.
 ## Controls
 - W A S D / arrows — drive · Space — handbrake · F — get out / in (a car, the plane, the tow truck)
 - E — winch (point at a tree, a stump or a friend's car), open a crate · I — the tow truck's lift
-- Mouse — look · Tab — map · J — notes · Q — action wheel · L — lights · P — wipers
+- Mouse — look · M — map · J — notes · Q — action wheel · L — lights · P — wipers
 - Esc or ` — pause
 - Touch: ◀ ▶ steer, GAS / BRAKE, drag to look, the door button to get out
