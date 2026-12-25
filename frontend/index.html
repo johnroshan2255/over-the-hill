@@ -723,6 +723,13 @@
          mark that points to the ring */
       .oth-event { position: fixed; right: calc(14px + env(safe-area-inset-right)); top: calc(136px + env(safe-area-inset-top)); z-index: 4; display: none; grid-template-columns: 1fr auto; align-items: baseline; column-gap: 12px; width: 300px; padding: 6px 10px 6px 12px; background: rgba(8, 8, 10, .72); border-left: 4px solid rgba(244, 239, 230, .35); color: #f4efe6; font: 600 15px/1.25 'Barlow Condensed', system-ui; letter-spacing: .08em; text-transform: uppercase; pointer-events: none; }
       .oth-event.on { display: grid; }
+      /* (SlowCard.ts: the look, changed at the top — left of the corner's buttons; a PC's) */
+      .oth-lookbtn { position: fixed; right: calc(114px + env(safe-area-inset-right)); top: calc(19px + env(safe-area-inset-top)); z-index: 12; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border: 0; border-left: 3px solid #f2a93b; border-radius: 0; background: rgba(8, 8, 10, .62); color: rgba(244, 239, 230, .75); font: 600 13px 'Barlow Condensed', system-ui; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+      .oth-lookbtn em { color: #f4efe6; font-style: normal; }
+      .oth-lookbtn kbd { padding: 0 5px; border: 1px solid currentColor; font: inherit; font-size: 12px; opacity: .8; }
+      body.oth-fs-none .oth-lookbtn { right: calc(64px + env(safe-area-inset-right)); }
+      body.touch .oth-lookbtn { display: none; }
+      body.oth-quest-open .oth-lookbtn, body.oth-map-open .oth-lookbtn, body.oth-film .oth-lookbtn, body:has(.oh-front) .oth-lookbtn { visibility: hidden; }
       .oth-event-acts button:disabled { opacity: .45; cursor: default; }
       .oth-event.oth-pump { top: calc(230px + env(safe-area-inset-top)); }
       .oth-event.mine { border-left-color: #f2a93b; }

@@ -42,6 +42,8 @@ import { markClearOfCard } from './markClear'
 const C = EVENTS.courses
 const RADIUS = 18
 const OFFER_S = 20
+/** (the first tower's race: this much longer on its clock, s — a new player's first is one to win) */
+const FIRST_MORE = 20
 // (2026-12-12 — the user: "events start too soon … it must come randomly": as co-op's one clock — the first at random
 //  6–10 min of driving in, the next 12–20 min after the last ended; never one while one is on)
 const FIRST_S: [number, number] = [360, 600]
@@ -200,14 +202,21 @@ export class SoloRace {
     // (the countdown rolled: the time allowed within ±20 % of it — the distance is what that clock is)
     if (Math.abs(limit - q.target) > q.target * WITHIN + 2.5 || limit > MAX_LIMIT) return false
     const kind = kindOf(limit)
-    this.run = { to: q.to, x: q.x, z: q.z, road: r.length, limit, pay, phase: 'offer', left: OFFER_S, long: kind === 'Long race', kind }
-    this.title.textContent = kind
+    this.run = { to: q.to, x: q.x, z: q.z, road: r.length, limit: this.firstOne ? limit + FIRST_MORE : limit, pay, phase: 'offer', left: this.firstOne ? OFFER_S * 2 : OFFER_S, long: kind === 'Long race', kind }
+    this.title.textContent = this.firstOne ? 'Your first race' : kind
+    this.firstOne = false
     this.lastTo = q.to
     this.hurried = false
     this.hudT = 0
     this.h.chime()
     return true
   }
+
+  /** THE FIRST TOWER'S RACE (2026-12-25 — the user: "when they unlock the first tower give them a race"): offered a few seconds
+   *  after you're next at the wheel with nothing else on (the tutorial's rest done), a short one, its card up twice as long;
+   *  it was 6–10 min of driving to the first, and most of launch day's players had left by then. */
+  first(): void { if (!this.run) { this.firstOne = true; this.trying = null; this.wait = 3 } }
+  private firstOne = false
 
   /** Offer one now, every finish tried in this frame (the harness; `target`: that countdown first, s — else one rolled).
    *  False: none fits from here. */
@@ -290,7 +299,7 @@ export class SoloRace {
         }
       } else if ((this.wait -= dt) <= 0) {
         // THE COUNTDOWN rolled first — then a finish that far
-        this.rolls = this.order(COUNTDOWNS[Math.floor(Math.random() * COUNTDOWNS.length)])
+        this.rolls = this.order(this.firstOne ? 50 : COUNTDOWNS[Math.floor(Math.random() * COUNTDOWNS.length)])
         this.reachAt = null
         this.trying = this.candidates(this.rolls.shift()!)
       }

@@ -1,4 +1,4 @@
-import { gpuName, isMobileDevice, isWeakGpu, phoneGpuClass } from '../rendering/quality/DeviceProfile'
+import { gpuName, isMobileDevice, isWeakGpu, pcClass, phoneGpuClass } from '../rendering/quality/DeviceProfile'
 import { gameParams } from '../settings'
 
 /**
@@ -64,6 +64,8 @@ export interface Tier {
   msaaSamples?: number
   /** (pickTier) a weak GPU — an integrated / phone-class chip (DeviceProfile.ts isWeakGpu): drawn the phones' way */
   weakGpu?: boolean
+  /** a small PC under AUTO: play begins with the grass thinned (main.ts grassK) */
+  lightGrass?: boolean
   /** (pickTier) THE PAVING's full look (Terrain.ts PAVE_GLSL — the places' flagstones): PCs (not phones, not a weak GPU);
    *  else the texture alone. `?pave=2` / `?pave=1` force it either way (`?pave=0`: no paving — Landmarks). */
   paveHi?: boolean
@@ -84,6 +86,12 @@ export function smallMemory(): boolean {
   const m = Number(gameParams().get('mem')) || (navigator as Navigator & { deviceMemory?: number }).deviceMemory || 8
   return m <= 4
 }
+/** THE GRAPHICS DEVICE WAS LOST in this tab, how often (main.ts reloads and notes it): under Auto drawn the light way from then on —
+ *  the full look, MSAA 2×, a smaller ground cache, thinner grass —, HIGH from the second on, or it is only lost again
+ *  (the user: "make sure the user gets the high quality look, but you can reduce MSAA to 2 and the grass") */
+function losses(): number {
+  try { return (JSON.parse(sessionStorage.getItem('overhill.lost') ?? '[]') as number[]).length } catch { return 0 }
+}
 export function pickTier(): Tier {
   const p = gameParams() // (the Graphics settings, under the page's URL)
   const q = p.get('tier') as TierName | null
@@ -94,7 +102,8 @@ export function pickTier(): Tier {
   // (DeviceProfile.ts phoneGpuClass — by the GPU's name, fixed at the start: nothing changes while you play). A level
   // picked by hand is drawn as picked. ?phonegpu=strong / mid / weak: to test it (with ?mobile=1 on a desk).
   const cls = !mobile || (q && TIERS[q]) ? 'strong' : (['strong', 'mid', 'weak'].find((c) => c === p.get('phonegpu')) ?? phoneGpuClass(gpuName()))
-  const t = q && TIERS[q] ? TIERS[q] : cls === 'weak' ? TIERS.low : cls === 'mid' ? TIERS.medium : TIERS.ultra
+  const lost = mobile || (q && TIERS[q]) ? 0 : losses()
+  const t = q && TIERS[q] ? TIERS[q] : lost > 1 ? TIERS.high : cls === 'weak' ? TIERS.low : cls === 'mid' ? TIERS.medium : TIERS.ultra
   const out = { ...t, rockRelief: relief === '1' || (relief !== '0' && t.rockRelief && !mobile) }
   // NO POST PASS by default on every tier (2026-10-27, the user: "remove the post-processing, even on the laptop —
   // ~400 fps there so a small phone holds 60+"): the scene straight to the canvas with its own MSAA, the bloom and the
@@ -130,9 +139,16 @@ export function pickTier(): Tier {
   // 36–56 % fewer pixels; the adaptive resolution, main.ts, goes on from there). ?gpu=full: as a PC; ?gpu=weak: test it.
   // (only under Quality AUTO — 2026-12-10, the user: "proper settings … fixed settings": a level picked by hand is drawn
   //  as picked; ?gpu=weak forces it whatever the level — scripts/harness/chromebook.mjs)
-  if (!mobile && (p.get('gpu') === 'weak' || (!q && isWeakGpu(p.get('gpu'))))) {
-    Object.assign(out, { weakGpu: true, msaa: p.get('aa') !== '0', msaaSamples: Number(p.get('msaa')) || 2, groundCache: Math.min(out.groundCache, 512), dpr: Math.min(out.dpr, 1) })
+  if (!mobile && (p.get('gpu') === 'weak' || (!q && (isWeakGpu(p.get('gpu')) || lost > 0)))) {
+    Object.assign(out, { weakGpu: true, msaa: out.msaa && p.get('aa') !== '0', msaaSamples: Number(p.get('msaa')) || 2, groundCache: Math.min(out.groundCache, 512), dpr: Math.min(out.dpr, 1) })
     if (relief !== '1') out.rockRelief = false
+  }
+  // A SMALL PC UNDER AUTO (2026-12-25 — the user: "in low just make it auto and reduce grass, MSAA to 2×"): built-in graphics and old
+  // cards by name (pcClass), or few threads — the full look, its levels and its resolution as they are, but MSAA 2× and the
+  // game begun with the grass thinned (main.ts grassK — thickened again by itself where it's fast). ?pcgpu= to test it.
+  if (!mobile && !q && (lost > 0 || ((['ultra', 'high', 'medium', 'low'] as const).find((c) => c === p.get('pcgpu')) ?? pcClass(gpuName(), navigator.hardwareConcurrency || 8)) !== 'ultra')) {
+    out.lightGrass = true
+    if (!p.get('msaa')) out.msaaSamples = Math.min(out.msaaSamples ?? 4, 2)
   }
   // SMALL MEMORY (2026-12-13, the user: "a 4 GB RAM Chromebook can play this in ULTRA"): the browser says 4 GB or less
   // (navigator.deviceMemory; ?mem=4 to test) — WHATEVER the level picked, the ground cache's smaller atlas: at ULTRA's 1024

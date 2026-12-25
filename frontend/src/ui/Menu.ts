@@ -67,7 +67,7 @@ export interface MenuHandlers {
   items?: MenuItem[]
 }
 
-export interface MenuItem { label: string; note?: string; disabled?: boolean; go: () => void }
+export interface MenuItem { label: string; note?: string; disabled?: boolean; /** marked: an amber edge and note */ hot?: boolean; go: () => void }
 
 /** A co-op session as the pause menu's ONLINE shows it. */
 export interface OnlineInfo {
@@ -94,7 +94,7 @@ interface Choice<K extends keyof Settings = keyof Settings> { key: K; label: str
 const GRAPHICS: Choice[] = [
   { key: 'quality', label: 'Quality', help: 'How much the world draws: grass, trees, draw distance. Auto: Ultra on a PC and a high-end phone, Medium or Low on a mid-range or entry phone (by its graphics chip), lighter on integrated graphics. A level picked here is kept as picked on every device. Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'low', label: 'Low' }, { v: 'medium', label: 'Medium' }, { v: 'high', label: 'High' }, { v: 'ultra', label: 'Ultra' }] },
   { key: 'antialias', label: 'Anti-aliasing', help: 'Smooth edges (MSAA). Auto: 4× on a PC, 2× on a laptop\'s or Chromebook\'s integrated graphics, off on a phone. 2× is lighter than 4×; Off is fastest, with sharper stair-steps. (WebGPU has only 4×: 2× there draws 4×.) Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'off', label: 'Off' }, { v: '2', label: '2×' }, { v: '4', label: '4×' }] },
-  { key: 'resolution', label: 'Resolution', help: 'The share of the screen\'s pixels the world is drawn at — always this; the game never lowers it by itself. Fewer pixels: faster, softer.', options: [{ v: '100', label: '100%' }, { v: '90', label: '90%' }, { v: '75', label: '75%' }, { v: '67', label: '67%' }, { v: '50', label: '50%' }] },
+  { key: 'resolution', label: 'Resolution', help: 'The share of the screen\'s pixels the world is drawn at — always this; the game never lowers it without asking you. Fewer pixels: faster, softer.', options: [{ v: '100', label: '100%' }, { v: '90', label: '90%' }, { v: '75', label: '75%' }, { v: '67', label: '67%' }, { v: '50', label: '50%' }] },
   { key: 'autoGrass', label: 'Grass thinning', help: 'Auto: when the game runs under ~52 fps the grass gets thinner by itself — fewer tufts, each a little wider, so the ground stays covered — and thick again when it is fast. Nothing else is ever changed by itself. Off: the grass as the Quality draws it, always.', options: [{ v: true, label: 'Auto' }, { v: false, label: 'Off' }] },
   { key: 'fpsCap', label: 'Frame-rate limit', help: 'The most frames a second the game draws. Off: as many as the screen shows. A limit keeps a laptop cooler and quieter and a phone from heating up.', options: [{ v: 'off', label: 'Off' }, { v: '30', label: '30' }, { v: '60', label: '60' }, { v: '120', label: '120' }] },
   ...(GFX_API === 'webgl2' ? [] : [{ key: 'api', label: 'Renderer', help: 'Auto: WebGPU on a desktop, WebGL 2 on phones and integrated graphics. Pick one if the other draws wrongly or slowly on this computer. Changing it restarts the game.', options: [{ v: 'auto', label: 'Auto' }, { v: 'webgpu', label: 'WebGPU' }, { v: 'webgl2', label: 'WebGL 2' }] }] as Choice[]),
@@ -265,10 +265,12 @@ export class Menu {
       ...(p ? [{ label: 'Continue', note: `${(p.travelled / 1000).toFixed(1)} km · ${ago(p.savedAt)}`, go: () => this.h.onPlay?.(true) }]
         : this.hasProgress() ? [{ label: 'Continue', note: `solo · ${this.j.coins.toLocaleString()} ◆ kept`, go: () => this.h.onPlay?.(true) }] : []),
       { label: this.hasProgress() ? 'New game' : 'Play', note: 'The Valley', go: () => { if (this.hasProgress() && this.h.onNewGame) { this.warn = 0; this.render() } else this.h.onPlay?.(false) } },
+      // (right under PLAY and marked — 2026-12-25, the launch day's monitor and the user: "every one playing solo, may be
+      //  they are not seeing multiplayer": it was the fifth line of six, as grey as the JOURNAL)
+      ...(COOP_ON ? [{ label: 'Multiplayer', note: 'with friends or anyone', hot: true, go: () => void this.openCoop() }] : []),
       { label: 'Garage', go: () => this.openGarage() },
       { label: 'Settings', go: () => this.open('settings') },
       { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
-      ...(COOP_ON ? [{ label: 'Multiplayer', note: 'play online', go: () => void this.openCoop() }] : []),
       ...(this.h.onHowTo ? [{ label: 'How to play', go: () => this.h.onHowTo?.() }] : []),
     ]
   }
@@ -317,7 +319,7 @@ export class Menu {
     const items = this.mainItems()
     this.sel = Math.min(this.sel, items.length - 1)
     return el('nav', 'oh-main', items.map((it, i) => {
-      const b = el('button', 'oh-item' + (i === this.sel ? ' sel' : ''), [it.label, ...(it.note ? [el('small', '', [it.note])] : [])])
+      const b = el('button', 'oh-item' + (it.hot ? ' oh-hot' : '') + (i === this.sel ? ' sel' : ''), [it.label, ...(it.note ? [el('small', '', [it.note])] : [])])
       if (it.disabled) b.setAttribute('disabled', '')
       b.addEventListener('pointerenter', (ev) => { if (hover(ev) && !it.disabled && this.sel !== i) { this.sel = i; this.render() } })
       b.addEventListener('click', () => { if (!it.disabled) it.go() })

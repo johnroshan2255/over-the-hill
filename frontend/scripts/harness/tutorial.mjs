@@ -91,6 +91,9 @@ s = await until(async () => { const q = await S(); return q && !/Look around/.te
 if (!s) { console.log('  (the drag not taken as a look — moved for it)', JSON.stringify(await p.evaluate(() => window.__oth.chase.moved))); await p.evaluate(() => { const m = window.__oth.chase.moved; m.left += 200; m.right += 200; m.zin += 1; m.up += 80 }) }
 s = await taskIs(/Wait for Hank|Send Hank/)
 check(!!s, 'looked round → wait for Hank', s?.task)
+// (how long each part of his coming takes, from the call — 2026-12-25: there in ~5 s in the lesson)
+const hk = []; { let was = ''; await until(async () => { const h = await p.evaluate(() => { const i = window.__oth.hank?.info; return i && { s: i.state, age: i.age } }); if (h && h.s !== was) { was = h.s; hk.push(`${h.s} ${h.age}s`) } return h?.s === 'ready' }, 60000, 100) }
+console.log('  Hank, seconds from the call:', hk.join(' · '))
 s = await until(async () => { const q = await S(); return q && /Send Hank/.test(q.task ?? '') ? q : null }, 90000, 500)
 check(!!s, 'Hank comes: his card — send him off', JSON.stringify(await p.evaluate(() => ({ hank: window.__oth.hank?.info }))))
 await sleep(900); await shot('6-hank-here')
@@ -106,6 +109,12 @@ if (TOUCH) await wheelPick('winch'); else await press('KeyE')
 s = await taskIs(/Hook the marked tree/)
 check(!!s, 'aimed → hook the marked tree', s?.task)
 await sleep(600); await shot('8-task-hook')
+// (A RIGHT CLICK PUTS THE POINTER AWAY — the task went on asking for a tree with no pointer to click it, 2026-12-25: back to aiming)
+if (!TOUCH) {
+  await sleep(400); await p.mouse.click(VW / 2, VH / 2, { button: 'right' })
+  const b = await taskIs(/Aim the winch/); check(!!b, 'the pointer put away by a right click → aim again', JSON.stringify(b))
+  await press('KeyE'); check(!!(await taskIs(/Hook/)), 'E again → hook the marked tree')
+}
 // (the nearest tree in reach clicked — the winch's own list)
 let hooked = false
 for (let k = 0; k < 3 && !hooked; k++) {

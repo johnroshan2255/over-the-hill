@@ -93,6 +93,58 @@ export function phoneGpuClass(r: string): 'strong' | 'mid' | 'weak' {
   return 'mid'
 }
 
+/**
+ * A PC'S OR LAPTOP'S GPU BY CLASS — under Quality AUTO all but 'ultra' get MSAA 2× and start with thinner grass (quality.ts
+ * pickTier, lightGrass; the level is ULTRA's for all — the user's choice, SlowCard.ts); 2026-12-25 — CrazyGames' launch day,
+ * the user: "in small PCs and laptops check why it is ultra, it must be auto, high or medium accordingly", then "in low just make it auto and reduce grass, MSAA to 2×"): every one drew
+ * ULTRA; the monitor's own medians there, frames a second:
+ *   'ultra'  — a card of its own (RTX, GTX 950 and up, Radeon RX, Arc A / B), Apple's M, Snapdragon X: 40–140;
+ *   'high'   — the better built-in ones: Iris Xe (36), Radeon 660M / 760M and up, Intel's built-in Arc, a GT 1030 / MX, and a
+ *              name it cannot read;
+ *   'medium' — Intel UHD and HD 5xx / 6xx (30–44), Radeon Graphics (34), Iris, a Chromebook's bigger ARM chip;
+ *   'low'    — HD 4000 / 4600 / 400 / 500 and "HD Graphics" alone (4–23), UHD 600 / 605 (3–23), Radeon Vega 3–11 (6–9), GT 7xx
+ *              (14–29), the small ARM chips, no graphics driver at all (Microsoft Basic Render, 3–6).
+ * Only under AUTO — a level picked by hand is drawn as picked.
+ */
+export type PcClass = 'ultra' | 'high' | 'medium' | 'low'
+export function pcGpuClass(r: string): PcClass {
+  if (!r) return 'high'
+  if (/SwiftShader|llvmpipe|softpipe|Microsoft Basic|Software/i.test(r)) return 'low'
+  if (/Apple/i.test(r) && !/Intel|AMD|Radeon/i.test(r)) return 'ultra'
+  if (/NVIDIA|GeForce|Quadro/i.test(r)) {
+    if (/RTX|TITAN|Quadro/i.test(r)) return 'ultra'
+    const x = /GTX\s*(\d{3,4})/i.exec(r)
+    if (x) return Number(x[1]) >= 950 ? 'ultra' : 'medium'
+    if (/\bMX\s*\d{3}|GT\s*10\d\d/i.test(r)) return 'high'
+    return /\bGT\s*\d{3}\b|GeForce\s*\d{3}|\bNVS\b/i.test(r) ? 'low' : 'high'
+  }
+  if (/Intel/i.test(r)) {
+    if (/Arc(\(TM\))?\s*[AB]\d{3}/i.test(r)) return 'ultra'
+    if (/Arc|Xe\b|\((TGL|ADL|RPL|MTL|LNL|ARL)\b/i.test(r) && !/ADL-N/i.test(r)) return 'high'
+    if (/UHD(\s*Graphics)?\s*60[05]\b/i.test(r)) return 'low'
+    if (/UHD|ADL-N/i.test(r)) return 'medium'
+    const h = /HD(?:\s*Graphics)?\s*(\d{3,4})/i.exec(r)
+    if (h) { const n = Number(h[1]); return (n >= 510 && n < 700) || n === 6000 ? 'medium' : 'low' }
+    return /Iris/i.test(r) ? 'medium' : 'low'
+  }
+  if (/AMD|Radeon|ATI /i.test(r)) {
+    if (/RX\s*(\d{3,4})/i.test(r) || /Vega\s*(56|64)|Radeon VII|Radeon Pro/i.test(r)) return 'ultra'
+    if (/Vega\s*\d{1,2}\b/i.test(r)) return 'low'
+    const m = /\b(\d)(\d)0M\b/i.exec(r)
+    if (m) return Number(m[2]) >= 4 ? 'high' : 'medium'
+    return /\bHD\s*\d{4}|\bR[2-5]\b/i.test(r) ? 'low' : 'medium'
+  }
+  if (/Adreno.*X\d/i.test(r)) return 'ultra'
+  if (/Mali|Immortalis|PowerVR|Imagination|Adreno|Vivante|VideoCore|Mediatek/i.test(r)) { const c = phoneGpuClass(r); return c === 'strong' ? 'high' : c === 'mid' ? 'medium' : 'low' }
+  return 'high'
+}
+/** … and the machine's processor: with 2 threads, or 4 on a chip already drawn MEDIUM, a level lower (the frame there is the CPU's). */
+export function pcClass(gpu: string, threads: number): PcClass {
+  const c = pcGpuClass(gpu)
+  if (threads <= 2 && c !== 'low') return c === 'ultra' ? 'high' : c === 'high' ? 'medium' : 'low'
+  return threads <= 4 && c === 'medium' ? 'low' : c
+}
+
 /** (isWeakGpu's test on a GPU name — kept apart for DeviceProfile.test.ts) */
 export function weakRenderer(r: string): boolean {
   if (!r) return false

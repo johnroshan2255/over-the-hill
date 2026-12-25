@@ -435,11 +435,12 @@ export class Remotes {
    *  the user): not drawn, not solid, not in anyone's way (main.ts: Shops.inBay) */
   inBay: ((x: number, z: number) => boolean) | null = null
   /** WHERE PLAYER `sid` IS (2026-12-09 — a newcomer set down by the host: main.ts joinCoop): where they stand and which
-   *  way they face, in a car or on foot — null till their first pose is in, while they fly, or in a garage's bay. */
-  whereIs(sid: number): { x: number; z: number; heading: number } | null {
+   *  way they face, in a car or on foot — null till their first pose is in, while they fly, or in a garage's bay
+   *  (`any`: there too). */
+  whereIs(sid: number, any = false): { x: number; z: number; heading: number } | null {
     const a = this.avatars.get(sid)
-    if (!a || a.kind < 0 || a.kind === Kind.Plane || !Number.isFinite(a.pos.x + a.pos.z + a.heading)) return null
-    if (this.inBay?.(a.pos.x, a.pos.z)) return null
+    if (!a || a.kind < 0 || (!any && a.kind === Kind.Plane) || !Number.isFinite(a.pos.x + a.pos.z + a.heading)) return null
+    if (!any && this.inBay?.(a.pos.x, a.pos.z)) return null
     return { x: a.pos.x, z: a.pos.z, heading: a.heading }
   }
   /** Where their cars (driven or parked) and walkers stand — a newcomer's car is set down clear of them (main.ts). */

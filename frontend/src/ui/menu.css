@@ -52,6 +52,8 @@
 .oh-main { position: absolute; left: clamp(20px, 5vw, 72px); bottom: clamp(70px, 14vh, 150px); width: min(380px, calc(100vw - 40px)); display: flex; flex-direction: column; gap: 4px; }
 .oh-item { display: flex; align-items: baseline; justify-content: space-between; width: 100%; padding: 9px 16px 8px; background: var(--oh-panel-2); border-left: 4px solid transparent; font-size: clamp(20px, 2.3vw, 27px); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; text-align: left; transition: background 0.08s, color 0.08s; }
 .oh-item small { font-size: max(12px, 0.5em); font-weight: 600; letter-spacing: 0.1em; color: var(--oh-dim); }
+.oh-item.oh-hot { border-left-color: var(--oh-accent); }
+.oh-item.oh-hot:not(.sel) small { color: var(--oh-accent); }
 .oh-item.sel { background: var(--oh-sel); color: var(--oh-sel-ink); border-left-color: var(--oh-accent); }
 .oh-item.sel small { color: rgba(11, 11, 13, 0.6); }
 .oh-item[disabled] { opacity: 0.38; cursor: default; }
@@ -268,3 +270,6 @@ body.touch .oh-card button.oh-go, body.touch .oh-card i.oh-go { display: flex; a
 @media (max-height: 250px) { .oh-panel:has(.oh-mp) { top: 4px; bottom: 4px; } .oh-panel:has(.oh-mp) .oh-head, .oh-hints-mp, .oh-mp .oh-card-p { display: none; } }
 /* (a phone held upright: the head clear of the notch — under the ROTATE screen there, but never cut) */
 @media (max-aspect-ratio: 1/1) { body.touch .oh-panel:has(.oh-mp) { top: max(clamp(8px, 5vh, 56px), calc(env(safe-area-inset-top) + 8px)); } }
+
+/* (the title's list low on the screen: PRIVACY & CREDITS beside its foot, not pressed under its last line — 2026-12-25) */
+.oh-front:has(.oh-main-low) .oh-legal { left: calc(clamp(20px, 5vw, 72px) + min(380px, 100vw - 40px) + 18px); }

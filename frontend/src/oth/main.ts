@@ -10,7 +10,7 @@ import { CHEAT_MONEY, cheatOf, PURSE_MAX, type Cheat } from './cheats'
 import { VEHICLES } from '../gameplay/vehicle/catalogue'
 import { FUEL, fillPrice } from '../gameplay/vehicle/fuel'
 import { SECRET } from './Wardens'
-import { type Camp, continueRequested, loadCoopPlace, loadDamage, loadFuel, loadProgress, requestContinue, saveCoopPlace, saveDamage, saveFuel, saveProgress } from '../save'
+import { type Camp, continueRequested, lastPlace, loadCoopPlace, loadDamage, loadFuel, loadProgress, requestContinue, saveCoopPlace, saveDamage, saveFuel, saveProgress } from '../save'
 import { gameParams, loadSettings, saveSettings, type Settings } from '../settings'
 import { MapFog } from './MapFog'
 import { Survey } from './Survey'
@@ -89,10 +89,11 @@ import { Say } from './Say'
 import { Chat } from './Chat'
 import { CoopEvents } from './Events'
 import { SoloRace } from './SoloRace'
+import { SlowCard } from './SlowCard'
 import { Bench } from './Bench'
 import { PlaceMarks } from './PlaceMarks'
 import { gpuName } from '../rendering/quality/DeviceProfile'
-import { startReports } from '../net/report'
+import { reloadFor, startReports } from '../net/report'
 import { PUSH_ON, TITLE_NAMES, remotePlane, type PlaneGone, type SeatHost } from './Remotes'
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
@@ -789,6 +790,7 @@ async function boot() {
   let coopEvents: CoopEvents | null = null
   /** THE SOLO TIME RACE (SoloRace.ts — 2026-12-06): offered now and then in solo play; made once the tour is (below) */
   let soloRace: SoloRace | null = null
+  let slowCard: SlowCard | null = null
   /** (its waypoint — the GPS's while one runs: set, given back) */
   let soloWp: object | null = null
   const eventPays: number[] = []
@@ -875,7 +877,8 @@ async function boot() {
     if (!S.host) return false
     if (S.host === S.me.sid) return true
     if (!car.sim || onFoot || riding || flying || cut || passenger) return true
-    const h = coop.remotes.whereIs(S.host)
+    // (3 s on and they're still in a garage or in the air: by the garage, on the land under them — never left at the start)
+    const h = coop.remotes.whereIs(S.host) ?? (hostAside && performance.now() - hostSetAt > 3000 ? coop.remotes.whereIs(S.host, true) : null)
     if (!h) {
       // THE HOST'S PLACE NOT KNOWN YET (their first pose not in; or they fly, or are in a garage): everyone who comes
       // starts on one spot — where a game starts — and the host may be standing on it: at once onto a place of our own
@@ -1005,7 +1008,7 @@ async function boot() {
   const winch = new Winch({
     car, camera, canvas: renderer.domElement, map: () => world.map,
     // (a crate in reach: E opens it — Crates.ts — the winch's pointer waits)
-    inCar: () => driving && !onFoot && !riding && !flying && !cut && !pause && !garage && !film && !mapView.isOpen && !!car.sim && !crates?.near,
+    inCar: () => driving && !onFoot && !riding && !flying && !cut && !pause && !garage && !film && !mapView.isOpen && !!car.sim && !crates?.near && !tutorial?.noWinch,
     session: () => (coop && !coop.session.closed ? coop.session : null),
     // (the companion's car too — solo: Companion.towCar; COMP_SID)
     carOf: (sid) => (sid === COMP_SID ? companion?.towCar ?? null : coopWinch?.carOf(sid) ?? null),
@@ -1399,10 +1402,13 @@ async function boot() {
       hero.appear(x0 + tx, z0 + tz, h + tr.yaw, undefined, car.pos.y + 1.5)
       doorTo = car.doorOpen = 0
       // (then he turns to face along the car — GTA's: the camera comes round behind him down its flank, never into it)
+      // (HALF A SECOND AT MOST — 2026-12-25: with W already held the walk turned him the other way and the two fought:
+      //  the cut never ended, and F at a ladder, a car's door, a bench did nothing for ten seconds)
+      let turnT = 0
       cut = (dt) => {
         let dh = h - hero.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh))
         hero.heading += Math.max(-dt * 7, Math.min(dt * 7, dh))
-        if (Math.abs(dh) < 0.02) { cut = null; then?.() }
+        if (Math.abs(dh) < 0.02 || (turnT += dt) > 0.5) { cut = null; then?.() }
       }
     } })
     // IN STEP WITH THE CLIP (the left hand's path in it — 2026-11-05, the user: "the door and the animation aren't
@@ -1687,10 +1693,11 @@ async function boot() {
         // (then turned to face along it, toward the nose — the camera comes round behind him down its flank, as from
         //  the car; never into the wing)
         chase.frame(4.2, 1.45)
+        let turnT = 0 // (half a second at most, as from the car)
         cut = (dt) => {
           let dh = h - hero.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh))
           hero.heading += Math.max(-dt * 6, Math.min(dt * 6, dh))
-          if (Math.abs(dh) < 0.02) { cut = null; look.footYaw = hero.heading }
+          if (Math.abs(dh) < 0.02 || (turnT += dt) > 0.55) { cut = null; look.footYaw = hero.heading }
         }
       } })
       cut = () => {
@@ -2984,11 +2991,30 @@ async function boot() {
     tree: (x, z, r) => { const t = world.trees.nearest(x, z, r); return t ? { x: t.x, z: t.z } : null },
     height: (x, z) => world.map.height(x, z),
     crate: (x, z) => crates?.starter([[x, z, 50]]),
+    rescue: (before) => {
+      const w = tutWay
+      if (!w || !car.sim) { car.reset(); return }
+      const n = w.pts.length / 2, near = (x: number, z: number) => { let b = 0, bd = Infinity; for (let i = 0; i < n; i++) { const d = Math.hypot(w.pts[2 * i] - x, w.pts[2 * i + 1] - z); if (d < bd) { bd = d; b = i } } return { i: b, d: bd } }
+      // (the way's nearest point — 18 m short of what's driven to, if that lies by the way: it's in front again)
+      let i = near(car.pos.x, car.pos.z).i
+      if (before) { const b = near(before.x, before.z); if (b.d < 25) while (i > 0 && w.cum[i] > w.cum[b.i] - 18) i-- }
+      const j = Math.min(n - 1, i + 1), h = j > i ? Math.atan2(-(w.pts[2 * j] - w.pts[2 * i]), -(w.pts[2 * j + 1] - w.pts[2 * i + 1])) : car.sim.heading
+      car.placeAt(w.pts[2 * i], w.pts[2 * i + 1], h)
+      lastPos.copy(car.pos)
+      chase.snap()
+    },
+    astray: () => {
+      if (car.sim && car.sim.axesUp() < 0.6) return true
+      const w = tutWay
+      if (!w) return false
+      for (let i = 0; i < w.pts.length; i += 2) if (Math.hypot(w.pts[i] - car.pos.x, w.pts[i + 1] - car.pos.z) < 5) return false
+      return true
+    },
     hold: (on) => holdCar('tutorial', on),
-    allowHank: (on) => { tutHank = on },
+    allowHank: (on) => { tutHank = on; if (on) hank.prepare(); else if (!hank.active) hank.drop() },
     sound: (k) => { if (k === 'tick') audio.tick(); else if (k === 'radio') audio.radio(); else audio.chime() },
     quest: () => objectives.flash(),
-    onEnd: (completed) => { tutHank = false; if (completed) objectives.finish() },
+    onEnd: (completed) => { tutHank = false; if (!hank.active) hank.drop(); if (completed) objectives.finish() },
   })
   /** the tutorial's run: solo, the valley's world; false — not here (the tour instead) */
   const startTutorial = (): boolean => {
@@ -3002,7 +3028,7 @@ async function boot() {
   // objective's or the player's own (it was accepted), given back after
   soloRace = new SoloRace({
     map: () => world.map, camera, scene, pos: () => ride.pos,
-    canOffer: () => !coop && !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !tour.isOpen && !tutorial?.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
+    canOffer: () => !slowCard?.phase.match(/ask|done/) && !coop && !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !tour.isOpen && !tutorial?.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
     live: () => !coop && !behindTitle,
     driving: () => !onFoot && !flying && !chute && !passenger,
     broken: () => !onFoot && !flying && stranded(),
@@ -3298,7 +3324,8 @@ async function boot() {
       const l = world.places.find((p) => p.id === r.tower)
       if (!l) continue
       const f = ladderFoot(l)
-      if (Math.hypot(f.x - hero.pos.x, f.z - hero.pos.z) < 1.3 && Math.abs(hero.pos.y - f.y) < 3) {
+      // (2.6 m — 1.3 till 2026-12-25: a newcomer running at the ladder was through it in a step, and back, and again)
+      if (Math.hypot(f.x - hero.pos.x, f.z - hero.pos.z) < 2.6 && Math.abs(hero.pos.y - f.y) < 3) {
         // (YOUR OWN DOOR NEARER than the ladder's foot: F is the car's — 2026-12-05: after a race to the tower the car
         //  stands by the ladder, and F at its door climbed the tower again; the nearer of the two wins, as GTA's does)
         if (ownDoorD() < 3.2 && ownDoorD() < Math.hypot(f.x - hero.pos.x, f.z - hero.pos.z)) return null
@@ -3482,6 +3509,7 @@ async function boot() {
   /** (a friend's survey while we are in the session: paid as theirs is — it shows; ours only when we host) */
   let crewPay = false
   regions.onUnlock = (r, fresh) => {
+    if (fresh && !coop && regions.unlocked.size === 1) soloRace?.first()
     // (the tower's own place found with it; the money — each player's, in co-op too: when the region is new to OUR OWN,
     //  or a friend surveyed it with us in the session. A region of ours surveyed again in a room that hadn't it — the
     //  host's map shows there —: for the crew, nothing paid twice)
@@ -4260,9 +4288,9 @@ async function boot() {
       toast(`${g.s.l.name} is ${Math.round(g.d / 10) * 10} m away — GPS set: drive into its yellow circle`, 3600)
       return
     }
-    if (!hank.call(g.at.x, g.at.z)) { toast('Hank can\'t find a road to you — drive nearer one and call again', 3200); return }
+    if (!hank.call(g.at.x, g.at.z, tutHank)) { toast('Hank can\'t find a road to you — drive nearer one and call again', 3200); return }
     audio.radio()
-    toast(`Hank: "On my way from ${g.s.l.name} — about ${Math.max(10, Math.round(hank.eta / 5) * 5)} seconds."`, 4200)
+    toast(`Hank: "On my way from ${g.s.l.name} — ${tutHank ? 'just round the corner.' : `about ${Math.max(10, Math.round(hank.eta / 5) * 5)} seconds.`}"`, 4200)
     hankTxt = ''
   }
   // THE DAMAGE CALL (2026-12-13 — the user: "if damage is like 60 % show an icon to call Hank or repair; for Hank it's
@@ -4875,7 +4903,8 @@ async function boot() {
   // (dprScale stays 1: the resolution is never lowered by the game — 2026-12-10, the user; the automatic step below
   //  thins the GRASS instead: grassK, Grass.thickness)
   const dprScale = 1
-  let grassK = 1, dprT = performance.now() + 4000, dprFrames = 0, dprSlow = 0, dprGood = 0, dprWait = 8, sinceUp = 99
+  // (a small PC under AUTO starts with it thinned — quality.ts lightGrass)
+  let grassK = tier.lightGrass && q.get('adaptive') !== '0' && q.get('dpr') !== 'fixed' ? 0.7 : 1, dprT = performance.now() + 4000, dprFrames = 0, dprSlow = 0, dprGood = 0, dprWait = 8, sinceUp = 99
   // (EVERY device now — 2026-11-07, the user: "do all optimization works, so that even a Chromebook …" — it was phones
   //  only, "turn it off on PC / laptop". It acts only on a SLOW machine: a PC at 500 fps never comes near 52 fps, so its
   //  resolution never moves. The Resolution setting at a fixed % (?dpr=fixed) or ?adaptive=0 turns it off; ?adaptive=1 on)
@@ -4960,7 +4989,7 @@ async function boot() {
     try { sessionStorage.setItem('overhill.lost', JSON.stringify(lost)) } catch { /* (not kept) */ }
     if (lost.length >= 3) { toast('The graphics device keeps failing — close other tabs and reload the page', 3600000); return }
     toast('The graphics device was lost — reloading…', 60000)
-    const go = () => { requestContinue(true); location.reload() }
+    const go = () => { reloadFor(`the graphics device was lost (${tier.name})`); requestContinue(true); location.reload() }
     if (document.hidden) document.addEventListener('visibilitychange', () => { if (!document.hidden) go() })
     else go()
   })
@@ -5045,7 +5074,7 @@ async function boot() {
       const a = loadAccount()
       void (a ? Promise.resolve(a) : signIn(platform.username ?? defaultName()))
         .then((acct) => joinWorld(acct, code))
-        .then((w) => { save(); requestContinue(false); requestCoop(w.id, w.visibility); location.reload() })
+        .then((w) => { save(); requestContinue(false); requestCoop(w.id, w.visibility); reloadFor('into a friend\'s session'); location.reload() })
         .catch((e) => toast(`Co-op: ${e instanceof Error ? e.message : 'no session'}`, 5000))
     }
   }
@@ -5102,7 +5131,7 @@ async function boot() {
     // (a new public session: the server's matchmaking, then the game started again in it)
     const acct = loadAccount()
     if (!acct) return
-    findPublic(acct).then((w) => { requestContinue(false); requestCoop(w.id, 'public'); location.reload() }).catch((e) => toast(`Co-op: ${e instanceof Error ? e.message : 'no session'}`))
+    findPublic(acct).then((w) => { requestContinue(false); requestCoop(w.id, 'public'); reloadFor('into a public session'); location.reload() }).catch((e) => toast(`Co-op: ${e instanceof Error ? e.message : 'no session'}`))
   }
 
   // PAUSE (Esc, or the ❚❚ button): the frame stops entirely — no physics, no clock, no drawing (the last picture stays
@@ -5121,7 +5150,7 @@ async function boot() {
       releaseMouse()
       pause = new Menu('pause', {
         onResume: () => setPaused(false),
-        onRestart: () => { save(); requestContinue(true); location.reload() },
+        onRestart: () => { save(); requestContinue(true); reloadFor('APPLY & RESTART'); location.reload() },
         onQuit: () => { save(); requestContinue(false); requestCoop(null); location.href = location.pathname },
         onHowTo: () => howTo.open(),
         onTutorial: () => { setPaused(false); if (tutorial?.isOpen) tutorial.skip(); else if (tour.isOpen) tour.skip(); else if (!startTutorial()) startTour() },
@@ -5144,7 +5173,7 @@ async function boot() {
       pause?.close()
       pause = null
       // (Quality / Anti-aliasing changed: the world rebuilt with them — saved, and back right here)
-      if (restartPending) { save(); requestContinue(true); location.reload(); return }
+      if (restartPending) { save(); requestContinue(true); reloadFor('a setting changed'); location.reload(); return }
       clock.getDelta() // (no jump: the paused time never reaches the physics)
       perf.hold(3000)
       if (rideAfterMenu) {
@@ -5189,6 +5218,17 @@ async function boot() {
   }
   // MOUSE LOOK (mouseLook.ts): the lock lost to Esc pauses — the browser keeps that Esc, the keydown below never sees it
   initMouseLook(renderer.domElement, () => { if (!pause) setPaused(true) })
+  // GAME FEELING SLOW? (SlowCard.ts) — asked, never done unasked
+  const sc = q.get('slowcard')
+  if (sc !== '0' && (sc === '1' || !navigator.webdriver) && !urlParams().has('scale')) {
+    slowCard = new SlowCard({
+      may: () => !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !film && !menuStage && !tour.isOpen && !tutorial?.carding && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen && !soloRace?.mine && !coopEvents?.mine && !(fpsCap > 0 && fpsCap <= 30),
+      cpuMs: () => cpuMs,
+      resolution: () => loadSettings().resolution,
+      setResolution: (v) => { const st = loadSettings(); st.resolution = v as Settings['resolution']; saveSettings(st); applySettings(st, 'resolution') },
+      toast,
+    }, num('slowfps', 30))
+  }
   window.addEventListener('keydown', (e) => {
     // (Esc — and ` or Pause: on CrazyGames Esc is the browser's own, out of full screen, and may never reach us)
     if ((e.code !== 'Escape' && e.code !== 'Backquote' && e.code !== 'Pause') || e.repeat || pause || document.querySelector('.oth-map.on')) return
@@ -5385,6 +5425,9 @@ async function boot() {
   let benchRest = false
   // (the load waiting on its workers: no game frames meanwhile — below, 'oth:coplanar-wait')
   let loadHold = false
+  // (ONE PHYSICS STEP A FRAME till the world is shown — 2026-12-25: a slow CPU's long frames behind the loading ran the most
+  //  steps each, ~2 of the warm-up's 7 s at a quarter of this laptop's speed; the car settles all the same. ?loadsteps=4: as before)
+  let loadSteps = Number(q.get('loadsteps') ?? 1)
   const frame = () => {
     if (benchRest || (loadHold && !menuStage)) { renderer.drawing = false; return }
     // (the menus' garage up — over the title or the pause menu: its scene drawn, nothing of the world run)
@@ -5430,6 +5473,7 @@ async function boot() {
       }
     }
     if (world.grass.thickness !== grassK) world.grass.thickness = grassK
+    const frameS = (now - last) / 1000
     last = now
     const dt = Math.min(clock.getDelta(), 0.1)
     // (PlayCanvas's idle uniform buffers let go — renderer.trimPools: a few seconds in, then now and then)
@@ -5453,7 +5497,7 @@ async function boot() {
     if (coop && companion) { companion.dispose(); companion = null }
     companion?.update(dt)
     // (in the garage the physics runs only while the car settles onto its wheels — then nothing needs it)
-    if ((garage && !garage.leaving && garage.settle <= 0) || (film && !filmHeld)) { /* paused (the film: the car and the companion stand — once it runs: held, the car settles on its wheels) */ } else physics.pw.advance(dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); plane.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); wrecker.fixed(fdt); trailer?.fixed(fdt) })
+    if ((garage && !garage.leaving && garage.settle <= 0) || (film && !filmHeld)) { /* paused (the film: the car and the companion stand — once it runs: held, the car settles on its wheels) */ } else physics.pw.advance(loadSteps ? Math.min(dt, loadSteps / 60) : dt, (fdt) => { car.fixed(fdt); moto.fixed(fdt); plane.fixed(fdt); hero.fixed(fdt); companion?.fixed(fdt); winch.fixed(fdt); wrecker.fixed(fdt); trailer?.fixed(fdt) })
     car.update(physics.pw.alpha)
     moto.update(physics.pw.alpha, dt)
     plane.update(physics.pw.alpha, dt)
@@ -5508,6 +5552,7 @@ async function boot() {
     coop?.frame(dt, localNow())
     coopEvents?.update(dt)
     soloRace?.update(dt)
+    slowCard?.update(frameS)
     dailyCrate.update(dt)
     carShove(dt)
     garageWatch(dt)
@@ -5827,16 +5872,19 @@ async function boot() {
       {
         const t0 = performance.now()
         hostFrom = car.sim ? { x: car.pos.x, z: car.pos.z } : null; hostAside = false; hostSetAt = 0
-        // BACK WHERE WE WERE IN THIS WORLD (save.ts loadCoopPlace — 2026-12-15, the user: "even in coop u should keep my
-        // position saved"): on a free place of our own there, not by the host — the host's wait skipped (hostFrom null)
-        const back = coopWorld ? loadCoopPlace(coopWorld) : null
-        if (back && car.sim && !onFoot && !riding && !flying && !passenger) {
-          const s = freeSpotFor(back.x, back.z, back.heading, 0)
-          if (s) { setDown(s); hostFrom = null; safe.x = s.x; safe.z = s.z; safe.heading = s.heading }
-        }
+        // THE HOST back where they last were — in this session, else in any other or solo (save.ts; 2026-12-25 — the user: "in co-op
+        // why do I always come back to the beginning": a new room had no place of ours yet). EVERYONE ELSE BY THE HOST, always, on a
+        // free place of their own ("no, in co-op you must spawn near the host, without overlapping") — back in a session too: it was
+        // where they had left it (2026-12-15)
+        const own = (coopWorld ? loadCoopPlace(coopWorld) : null) ?? lastPlace(map.meta.id)
         const tryHost = () => {
           // (driven off: 5 m from where we were put, or rolling — but not the drop onto its wheels of our own set-down)
           if (!hostFrom || !coop || coop.session !== session || performance.now() - t0 > 20000 || Math.hypot(car.pos.x - hostFrom.x, car.pos.z - hostFrom.z) > 5 || (car.speedKmh > 3 && performance.now() - hostSetAt > 2500)) return
+          if (own && session.host === session.me.sid && !onFoot && !riding && !flying && !cut && !passenger) {
+            const s = freeSpotFor(own.x, own.z, own.heading, 0)
+            if (s) { setDown(s); hostFrom = null; safe.x = s.x; safe.z = s.z; safe.heading = s.heading }
+            return
+          }
           if (!byHost()) setTimeout(tryHost, 250)
         }
         tryHost()
@@ -6246,6 +6294,7 @@ async function boot() {
     // (Quality, anti-aliasing, damage, the rain changed on the title: the world is built differently — the page again,
     //  straight in, as APPLY & RESTART does)
     if (st.quality !== was.quality || st.antialias !== was.antialias || st.damage !== was.damage || st.rain !== was.rain) {
+      reloadFor('a setting changed on the title')
       try { sessionStorage.setItem('overhill.direct', '1') } catch { /* private mode: the title again */ }
       location.reload()
       await new Promise<void>(() => {})
@@ -6593,6 +6642,7 @@ async function boot() {
   })
   status.remove()
   performance.mark('oth:shown')
+  loadSteps = 0
   // (now what's hidden is warmed, a little a frame: the rain's, the night's, the cabin's, the damage's — gfx/scene.ts)
   GFX.warm.onlyVisible = false
   GFX.warm.hiddenMs = null
@@ -6823,6 +6873,7 @@ async function boot() {
     /** (the harness — coopevent.mjs) the room's event as this game shows it; (coopcost.mjs MODE=event) shown or not */
     get events() { return coopEvents },
     get soloRace() { return soloRace },
+    get slowCard() { return slowCard },
     /** (the harness) the menus' garage — its car on the turntable */
     get menuStage() { return menuStage },
     /** (the harness) why a shop's garage would not open: what garageWatch asks */

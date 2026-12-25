@@ -111,7 +111,13 @@ export const COOP_ON: boolean = (() => {
   } catch { return true }
 })()
 
-async function call<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+/** A CONNECTION THAT DROPPED, tried again by itself (2026-12-25 — HOST A GAME answered "Can't reach the server" and the next press
+ *  worked: a new player doesn't press twice): twice more, 0.6 s and 1.5 s on; only what may safely be asked twice — a read, a player
+ *  made, a game made (an empty one left over closes by itself) —, never after a timeout (they've waited 15 s). */
+const AGAIN = [600, 1500]
+const mayRepeat = (method: string, path: string) => method === 'GET' || (method === 'POST' && (path === '/v1/players' || path === '/v1/worlds'))
+
+async function call<T>(method: string, path: string, body?: unknown, token?: string, tries = 0): Promise<T> {
   // (15 s, then given up: the Multiplayer screen is shut under its loader while a call runs — Menu.coopWait — and a
   //  server that never answers would keep it shut)
   let res: Response, text: string
@@ -123,7 +129,11 @@ async function call<T>(method: string, path: string, body?: unknown, token?: str
       ...(typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? { signal: AbortSignal.timeout(15000) } : {}),
     })
     text = await res.text()
-  } catch {
+  } catch (e) {
+    if (tries < AGAIN.length && (e as Error)?.name !== 'TimeoutError' && mayRepeat(method, path)) {
+      await new Promise((r) => setTimeout(r, AGAIN[tries]))
+      return call<T>(method, path, body, token, tries + 1)
+    }
     throw new ApiError(0, "Can't reach the server")
   }
   let data: unknown = null

@@ -74,6 +74,12 @@ export function loadCoopPlace(world: string): CoopPlace | null {
   const p = coopPlaces()[world]
   return p && Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.heading) ? p : null
 }
+/** Where you last were, in any session or solo — whichever is the later: a session of your own begins there. */
+export function lastPlace(map: string): CoopPlace | null {
+  const p = loadProgress(), all = Object.values(coopPlaces()).filter((q) => q && Number.isFinite(q.x) && Number.isFinite(q.z) && Number.isFinite(q.heading))
+  if (p && p.map === map && Number.isFinite(p.x) && Number.isFinite(p.z)) all.push({ x: p.x, z: p.z, heading: p.heading, savedAt: p.savedAt })
+  return all.sort((a, b) => b.savedAt - a.savedAt)[0] ?? null
+}
 export function saveCoopPlace(world: string, p: CoopPlace): void {
   const all = coopPlaces()
   delete all[world]

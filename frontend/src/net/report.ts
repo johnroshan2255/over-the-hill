@@ -64,6 +64,13 @@ function site(): string {
 
 const markAt = (name: string): number => performance.getEntriesByName(name)[0]?.startTime ?? 0
 
+/** THE GAME IS ABOUT TO RELOAD ITS OWN PAGE (2026-12-25 — CrazyGames counts a reloaded page as a crash; 13 of the launch day's
+ *  206 games began with one of ours, and nothing said why): told by the next page's first report — a lost graphics device
+ *  among the errors, a setting or a session beside the hitches. */
+export function reloadFor(why: string): void {
+  try { sessionStorage.setItem('overhill.why', why) } catch { /* (not told) */ }
+}
+
 function send(extra: Record<string, unknown> = {}): void {
   const body: Record<string, unknown> = { sid: SID, ...fixed, ...ctx(), ...extra }
   // this stretch's frames
@@ -164,6 +171,11 @@ export function startReports(o: { tier: string; api: string; gpu: string; contex
   } catch { /* (a browser without it: the stall told without what ran) */ }
   document.addEventListener('visibilitychange', () => { last = performance.now(); if (document.visibilityState === 'hidden') send() })
   addEventListener('pagehide', () => send({ end: true }))
+  try {
+    const why = sessionStorage.getItem('overhill.why')
+    sessionStorage.removeItem('overhill.why')
+    if (why && /lost/.test(why)) { errorCount++; errors.push(`the page reloaded itself: ${why}`) } else if (why) { hitchCount++; hitches.push(`the page reloaded itself: ${why}`) }
+  } catch { /* (not told) */ }
   // the first at once (the title's load), then each minute; the first in play after 20 s
   send()
   addEventListener('overhill:started', () => { playing = true; frames = []; since = performance.now(); setTimeout(() => send(), 20_000) }, { once: true })

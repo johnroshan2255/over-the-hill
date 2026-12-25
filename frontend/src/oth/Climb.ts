@@ -44,6 +44,8 @@ export class Climb {
   private s = 0
   private t = 0
   private h0 = 0
+  /** where he stood as he took hold */
+  private readonly from = new GFX.Vector3()
   /** Told when he stands at the top, turned to look out (main.ts: the survey, if the region's still under fog). */
   onTop: (() => void) | null = null
   /** Told when the survey's binoculars are up — the sweep begins (main.ts) — and when it ends. */
@@ -53,6 +55,7 @@ export class Climb {
 
   constructor(readonly tower: Landmark, private readonly hero: Character) {
     this.h0 = hero.heading
+    this.from.set(hero.pos.x, hero.pos.y, hero.pos.z)
     hero.stage(hero.pos.x, hero.pos.y, hero.pos.z, hero.heading)
   }
 
@@ -69,9 +72,9 @@ export class Climb {
     this.t += dt
     switch (this.phase) {
       case 'mount': {
-        // (onto the bottom rungs: from where he stood, a third of a second — the clip faded in at the cycle's start)
-        const k = Math.min(1, this.t / 0.35), p = this.onLadder(0)
-        h.pos.lerp(p, k)
+        // (onto the bottom rungs: from where he stood, a third of a second, longer from further off — the clip faded in at the cycle's start)
+        const p = this.onLadder(0), k = Math.min(1, this.t / Math.max(0.35, this.from.distanceTo(p) / 4))
+        h.pos.lerpVectors(this.from, p, k)
         h.heading = this.h0 + Math.atan2(Math.sin(faceTower(l) - this.h0), Math.cos(faceTower(l) - this.h0)) * k
         h.scrub('ladder_up', 0, 0.3)
         if (k >= 1) this.go('up')

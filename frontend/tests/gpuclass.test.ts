@@ -2,7 +2,7 @@
  * THE WEAK GPU (src/rendering/quality/DeviceProfile.ts weakRenderer): real renderer strings as Chrome reports them —
  * the Chromebooks' and cheap laptops' chips drawn the phones' way (quality.ts), every other GPU as a PC.
  */
-import { phoneGpuClass, strongPhoneGpu, weakRenderer } from '../src/rendering/quality/DeviceProfile'
+import { pcClass, pcGpuClass, phoneGpuClass, strongPhoneGpu, weakRenderer, type PcClass } from '../src/rendering/quality/DeviceProfile'
 
 let failures = 0
 const check = (r: string, weak: boolean) => {
@@ -31,6 +31,23 @@ check('ANGLE (Intel, Intel(R) Arc(TM) Graphics (0x00007D55) Direct3D11 vs_5_0 ps
 check('ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001681) Direct3D11 vs_5_0 ps_5_0, D3D11)', false)
 check('ANGLE (Qualcomm, Qualcomm(R) Adreno(TM) X1-85 GPU Direct3D11 vs_5_0 ps_5_0, D3D11)', false)
 check('', false)
+// A PC'S GPU BY CLASS (pcGpuClass — what Quality AUTO draws on it; 2026-12-25, the names the launch day's players had)
+const pc = (r: string, want: PcClass, threads = 8) => {
+  const got = pcClass(r, threads), ok = got === want
+  console.log(`${ok ? 'PASS' : 'FAIL'}  pc ${want}${ok ? '' : ' (got ' + got + ')'}  ${threads} threads  ${r}`)
+  if (!ok) failures++
+}
+const D = (n: string) => `ANGLE (${n} (0x00001234) Direct3D11 vs_5_0 ps_5_0, D3D11)`
+for (const n of ['NVIDIA, NVIDIA GeForce RTX 3050 Laptop GPU', 'NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU', 'NVIDIA, NVIDIA GeForce GTX 1050 Ti', 'NVIDIA, NVIDIA GeForce GTX 1650', 'NVIDIA, NVIDIA GeForce GTX 980', 'AMD, Radeon RX 570 Series', 'AMD, AMD Radeon RX 6600', 'Intel, Intel(R) Arc(TM) B580 Graphics', 'Qualcomm, Qualcomm(R) Adreno(TM) X1-45 GPU']) pc(D(n), 'ultra')
+pc('ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)', 'ultra'); pc('Apple GPU', 'ultra')
+for (const n of ['Intel, Intel(R) Iris(R) Xe Graphics', 'Intel, Intel(R) Arc(TM) Graphics', 'AMD, AMD Radeon 760M Graphics', 'AMD, AMD Radeon 660M', 'NVIDIA, NVIDIA GeForce GT 1030', 'NVIDIA, NVIDIA GeForce MX450']) pc(D(n), 'high')
+pc('', 'high'); pc('ANGLE (Intel, Mesa Intel(R) Xe Graphics (TGL GT2), OpenGL ES 3.2)', 'high'); pc('ANGLE (Intel, Vulkan 1.3.289 (Intel(R) Graphics (ADL GT2) (0x000046A8)), Intel open-source Mesa driver)', 'high')
+for (const n of ['Intel, Intel(R) UHD Graphics', 'Intel, Intel(R) UHD Graphics 620', 'Intel, Intel(R) UHD Graphics 630', 'Intel, Intel(R) HD Graphics 520', 'Intel, Intel(R) HD Graphics 530', 'Intel, Intel(R) HD Graphics 620', 'AMD, AMD Radeon(TM) Graphics', 'AMD, AMD Radeon(TM) 610M', 'NVIDIA, NVIDIA GeForce GTX 480']) pc(D(n), 'medium')
+pc('ANGLE (Intel Inc., Intel(R) HD Graphics 6000, OpenGL 4.1)', 'medium'); pc('ANGLE (Intel, Vulkan 1.3.289 (Intel(R) Graphics (ADL-N) (0x000046D1)), Intel open-source Mesa driver)', 'medium')
+for (const n of ['Intel, Intel(R) HD Graphics 4000', 'Intel, Intel(R) HD Graphics 4600', 'Intel, Intel(R) HD Graphics', 'Intel, Intel(R) HD Graphics Family', 'Intel, Intel(R) HD Graphics 500', 'Intel, Intel(R) UHD Graphics 600', 'AMD, AMD Radeon(TM) Vega 8 Graphics', 'AMD, AMD Radeon RX Vega 11 Graphics', 'NVIDIA, NVIDIA GeForce GT 710', 'Microsoft, Microsoft Basic Render Driver']) pc(D(n), 'low')
+pc('Mesa DRI Intel(R) HD Graphics 400 (BSW)', 'low'); pc('Intel 945GM, or similar', 'low'); pc('ANGLE (ARM, Mali-G52, OpenGL ES 3.2)', 'low'); pc('Adreno (TM) 610', 'low')
+pc(D('Intel, Intel(R) UHD Graphics'), 'low', 4); pc(D('Intel, Intel(R) Iris(R) Xe Graphics'), 'high', 4); pc(D('NVIDIA, NVIDIA GeForce GTX 1650'), 'high', 2)
+void pcGpuClass
 // A HIGH-END PHONE's GPU (strongPhoneGpu — the rain's drops on the car, oth/Drops.ts): the flagships' chips; the
 // 6-series Snapdragons', the Mali-G5x / G6x, PowerVR and a name it cannot read are not
 const phone = (r: string, strong: boolean) => {

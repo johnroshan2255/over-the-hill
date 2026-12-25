@@ -3,7 +3,9 @@
 //   1 Asha alone in her world: set down far from the start (by the daily crate's island), a few seconds there; the page
 //     RELOADED (as the user did) — back in the session, she's there again (within the free place's reach), not at the start
 //   2 Ravi joins that world for the first time: set down by the host as before (no place of his kept)
-//   3 Ravi reloads: back where he stood, not moved again by the host's
+//   3 Ravi drives off and reloads: by the host again (2026-12-25, the user: "in co-op you must spawn near the host")
+//   4 Asha hosts a NEW session (2026-12-25 — "in co-op why do I always come back to the beginning"): there again, where she
+//     last was — not at the start; Ravi, new to it, by her as before
 // Needs the server (coopsuite.sh starts one on :5280) and the dev server.   env: BASE (http://localhost:5200)
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
@@ -70,8 +72,16 @@ await pb.evaluate((S) => { const o = window.__oth; o.car.sim.place(S.x + 6, o.he
 await sleep(5000)
 const rThere = await at(pb)
 await again(pb)
-const rBack = await at(pb)
-check(d(rBack, rThere) < 25 && d(rBack, await at(pa)) > 100, `back where he stood (${d(rBack, rThere).toFixed(1)} m off), not by the host`)
+const rBack = await at(pb), rh = d(rBack, await at(pa))
+check(rh < 60 && rh > 3, `by the host again, wherever he had left it (${rh.toFixed(1)} m from Asha, ${d(rBack, rThere).toFixed(0)} m from where he was)`)
+console.log('\n— 4 · Asha hosts a new session —')
+const last = await at(pa), W2 = (await api('POST', '/v1/worlds', { name: 'Place test 2', visibility: 'invite' }, A.token)).j
+await api('POST', '/v1/worlds/join', { code: W2.code }, B.token)
+await into(pa, W2.id); await sleep(2000)
+const fresh = await at(pa)
+check(d(fresh, last) < 25 && d(fresh, start) > 100, `in her new session where she last was (${d(fresh, last).toFixed(1)} m off, ${d(fresh, start).toFixed(0)} m from the start)`)
+await into(pb, W2.id); await sleep(3000)
+check(d(await at(pb), await at(pa)) < 60, `Ravi, new to it, by her (${d(await at(pb), await at(pa)).toFixed(1)} m)`)
 await pa.screenshot({ path: `${out}/asha.png` }); await pb.screenshot({ path: `${out}/ravi.png` })
 await Promise.all(browsers.map((b) => b.close()))
 check(errs.length === 0, `no page errors (${errs.length})`)

@@ -49,6 +49,10 @@ export interface TutorialHost {
   height(x: number, z: number): number
   /** the starter crate put on the way (Crates.starter) */
   crate(x: number, z: number): void
+  /** stuck: the car back on the road of the way, facing along it — short of (x, z) if that's on it */
+  rescue(before: { x: number; z: number } | null): void
+  /** the car off the way's road, or over on its side */
+  astray(): boolean
   /** the car held (a card up) */
   hold(on: boolean): void
   /** the wheel offers CALL HANK, anywhere (the lesson's) */
@@ -79,12 +83,16 @@ interface Task {
   nudge?: [number, string]
   /** done anyway after this long (s) — what a player can't make happen (Hank's way blocked) never holds the rest */
   giveUp?: number
+  /** a drive: S when it comes in too fast (`slow`: within this many m), R back onto the road when stuck */
+  drive?: { slow?: number }
   /** undone: back to the step before (off the ladder half way up) */
   back?: () => boolean
 }
 interface Step { hank?: string; card?: Card; task?: Task; end?: true }
 
 const SEEN = 'oth.tour'
+/** stuck: less than this far (m) in this long (s), once it has rolled */
+const STUCK_M = 7, STUCK_S = 5, PUSH_S = 3
 const FACE = '<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" fill="#2a241d"/><path d="M5 48c2-9 10-13 19-13s17 4 19 13z" fill="#3a5878"/><path d="M20 29h8v8h-8z" fill="#a8774f"/><ellipse cx="24" cy="23.5" rx="9.6" ry="11" fill="#c8946a"/><path d="M14.5 23.5c.3 9.5 4.6 13.6 9.5 13.6s9.2-4.1 9.5-13.6c-2.3 4.1-5.6 5.7-9.5 5.7s-7.2-1.6-9.5-5.7z" fill="#a7a197"/><circle cx="20.4" cy="22.2" r="1.15" fill="#2a1d14"/><circle cx="27.6" cy="22.2" r="1.15" fill="#2a1d14"/><path d="M13.6 18.6C13.6 10 18.4 6.6 24 6.6s10.4 3.4 10.4 12z" fill="#f2a93b"/><path d="M12 18.2h24l-1.4 2.6H13.4z" fill="#b87a1c"/></svg>'
 
 const CSS = `
@@ -139,7 +147,7 @@ body.touch .oth-tut-do{bottom:max(58px,13vh);font-size:14px;max-width:52vw;white
 .oth-tut-hank small{display:block;font:500 11px/1 var(--oh-ui);letter-spacing:.16em;color:#f5a623;text-transform:uppercase;margin-bottom:4px}
 .oth-tut-hank p{margin:0;font:500 15px/1.35 var(--oh-ui)}
 body.touch .oth-tut-hank{left:10px;max-width:min(380px,42vw);padding:6px 10px 6px 6px}body.touch .oth-tut-hank i{flex-basis:34px;width:34px;height:34px}body.touch .oth-tut-hank p{font-size:13px}
-.oth-tut-hank.over,.oth-tut-do.over{visibility:hidden}
+body:has(.oh-front) .oth-tut-hank,body:has(.oh-front) .oth-tut-do,body:has(.oh-front) .oth-tut-spot,.oth-tut-hank.over,.oth-tut-do.over{visibility:hidden}
 body.oth-tutorial .oth-obj .skip{display:none}
 .oth-tut-hank.away,.oth-tut-do.away,.oth-tut-spot.away,.oth-tut-card.away{visibility:hidden}
 `
@@ -235,12 +243,25 @@ export class Tutorial {
     return true
   }
 
+  /** the winch not taught yet: E isn't its key till then (main.ts) */
+  get noWinch(): boolean { return this.open && this.steps.findIndex((s) => /^Aim the winch/.test(s.task?.text ?? '')) > this.i }
+  private pastSaid = false
+
   /** Every key first (main.ts keyGate): false — held back (a card up: only its own keys) */
   gate(e: KeyboardEvent): boolean {
+    // (a pedal pressed: they know W — no way made from here on is stuck, not waiting to be told)
+    if (['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown'].includes(e.code)) { if (e.type === 'keydown') { this.pedals.add(e.code); if (this.task?.drive) this.rolled = true } else this.pedals.delete(e.code) }
     if (!this.open || this.h.paused() || this.h.busy()) return true
     if (this.cardOn) {
       if (e.type === 'keydown' && !e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && performance.now() - this.cardAt > 450) { e.preventDefault(); this.closeCard() }
       return e.code === 'Escape'
+    }
+    // (R on a tutorial's drive: back on the road — else it only rights the car where it is)
+    if (e.type === 'keydown' && !e.repeat && e.code === 'KeyR' && this.task?.drive && this.okT < 0 && !this.h.onFoot()) {
+      e.preventDefault(); this.stillT = 0; this.pushT = 0; this.rolled = false
+      const to = this.task.target?.() ?? null
+      this.h.rescue(to && { x: to.x, z: to.z }); this.stillAt = this.h.car()
+      return false
     }
     if (e.type === 'keydown' && !e.repeat && this.saying && (e.code === 'Enter' || e.code === 'NumpadEnter')) this.hurry()
     return true
@@ -279,7 +300,8 @@ export class Tutorial {
     // the spotlight on its button (a phone's — or a PC's own), read 6 times a second
     if (this.okT < 0 && (this.spotT -= dt) <= 0) { this.spotT = 0.16; this.placeSpot(t) }
     if (this.okT >= 0) { if ((this.okT += dt) > 0.75) { this.okT = -1; this.doEl.classList.remove('on', 'ok'); this.task = null; this.next() } return }
-    if (t.nudge && !this.nudged && this.taskT > t.nudge[0]) { this.nudged = true; this.say(t.nudge[1]) }
+    if (t.drive) this.watchDrive(t, dt)
+    if (t.nudge && !this.nudged && this.taskT > t.nudge[0] && !(t.drive && this.rolled)) { this.nudged = true; this.say(t.nudge[1]) }
     if (t.back?.()) { this.task = null; this.taskN -= 2; this.i -= 2; this.next(true); return }
     if (t.done() || (t.giveUp !== undefined && this.taskT > t.giveUp)) {
       this.okT = 0
@@ -298,6 +320,8 @@ export class Tutorial {
     if (this.i >= this.steps.length) { this.end(true); return }
     const s = this.steps[this.i]
     if (s.hank && !quiet) this.say(s.hank)
+    // (already driving while Hank says hello: no card about W over the windscreen — the prompt below says the keys)
+    if (s.card?.title === 'Driving' && !this.h.onFoot() && this.h.speed() > 3) { this.next(quiet); return }
     if (s.card) { this.showCard(s.card); return }
     if (s.task) { this.begin(s.task); return }
     if (s.end) this.end(true)
@@ -305,10 +329,38 @@ export class Tutorial {
   private begin(t: Task): void {
     this.task = t; this.taskN++; this.taskT = 0; this.nudged = false; this.okT = -1
     t.start?.()
-    this.doEl.innerHTML = `${(t.keys ?? []).map((x) => k(x)).join('')}<span>${t.say ?? t.text}</span>`
-    this.doEl.classList.remove('ok', 'on'); void this.doEl.offsetWidth; this.doEl.classList.add('on')
+    this.mode = 'as told'; this.rolled = false; this.stillT = 0; this.pushT = 0; this.stillAt = this.h.car()
+    this.prompt(t.keys ?? [], t.say ?? t.text)
     this.spotT = 0
     this.h.quest()
+  }
+  private prompt(keys: Key[], say: string): void {
+    this.doEl.innerHTML = `${keys.map((x) => k(x)).join('')}<span>${say}</span>`
+    this.doEl.classList.remove('ok', 'on'); void this.doEl.offsetWidth; this.doEl.classList.add('on')
+  }
+  /** A DRIVE WATCHED (2026-12-25 — played as a newcomer: W alone, 60 km/h into the tree by the first crate at 0:15, wedged there, R only
+   *  righting the car where it stood and Hank saying "Hold W"): S asked for while it comes in too fast; no way made in STUCK s
+   *  once it has rolled — R puts it back on the road (always, on these drives). */
+  private mode: 'as told' | 'slow' | 'stuck' = 'as told'
+  private rolled = false
+  private stillT = 0
+  private stillAt = { x: 0, z: 0 }
+  /** the pedals held now; how long they've been pressed with no way made (s) */
+  private readonly pedals = new Set<string>()
+  private pushT = 0
+  private watchDrive(t: Task, dt: number): void {
+    if (this.h.onFoot()) return
+    const c = this.h.car(), v = this.h.speed(), to = t.target?.(), d = to ? Math.hypot(to.x - c.x, to.z - c.z) : Infinity
+    if (v > 3) this.rolled = true
+    if (Math.hypot(c.x - this.stillAt.x, c.z - this.stillAt.z) > STUCK_M) { this.stillAt = c; this.stillT = 0; this.pushT = 0 } else if (this.rolled) { this.stillT += dt; if (this.pedals.size) this.pushT += dt }
+    const slow = d < (t.drive?.slow ?? 0) && v > (this.mode === 'slow' ? 6 : 9)
+    // (stopped on the road to read or look round isn't stuck: off it, or the pedals pressed and nothing come of it)
+    const mode = this.stillT > STUCK_S && (this.pushT > PUSH_S || this.h.astray()) && !this.h.touch ? 'stuck' : slow && !this.h.touch ? 'slow' : 'as told'
+    if (mode === this.mode) return
+    this.mode = mode
+    if (mode === 'stuck') { this.prompt(['R'], 'Stuck? Back on the road'); this.say('Wedged? Press R — back on the road you go.') }
+    else if (mode === 'slow') this.prompt(['S'], 'Brake — slow down')
+    else this.prompt(t.keys ?? [], t.say ?? t.text)
   }
   private showCard(c: Card): void {
     this.cardOn = true; this.cardAt = performance.now()
@@ -409,10 +461,12 @@ export class Tutorial {
       { hank: `Morning, ranger! Hank here — I keep this valley's cars going. ${tw.name} is up the road; let's get you ready for it.` },
       { card: drive },
       fresh
-        ? { task: { text: 'Drive to the yellow circle', sub: 'A crate waits in it', keys: T ? [] : ['W', 'A', 'D'], say: T ? 'Hold GAS — the arrows steer' : 'Drive · steer', spot: '[data-k="gas"]', start: () => { H.crate(crate.x, crate.z); this.crateAt = crate }, target: () => at(this.crateAt, 'Crate'), done: () => H.crateNear(), nudge: [25, T ? 'Hold GAS to get her rolling — the arrows steer.' : 'Hold W to get her rolling — A and D steer.'] } }
+        ? { task: { text: 'Drive to the yellow circle', sub: 'A crate waits in it', drive: { slow: 45 }, keys: T ? [] : ['W', 'A', 'S', 'D'], say: T ? 'Hold GAS — the arrows steer' : 'Drive · brake with S · steer', spot: '[data-k="gas"]', start: () => { if (!this.crateAt) H.crate(crate.x, crate.z); this.crateAt = crate }, target: () => at(this.crateAt, 'Crate'), done: () => H.crateNear(), nudge: [25, T ? 'Hold GAS to get her rolling — the arrows steer.' : 'Hold W to get her rolling — A and D steer.'] } }
         : {},
       fresh
-        ? { hank: 'Crates like that are all over — money for the garage.', task: { text: 'Stop and open the crate', keys: T ? [] : ['S', 'E'], say: T ? 'BRAKE, then tap OPEN CRATE' : 'Brake · open the crate', spot: '.oth-crate-btn', spotPc: '.oth-crate-btn', target: () => at(this.crateAt, 'Crate'), done: () => H.cratesOpened() > 0 } }
+        ? { hank: 'Crates like that are all over — money for the garage.', task: { text: 'Stop and open the crate', keys: T ? [] : ['S', 'E'], say: T ? 'BRAKE, then tap OPEN CRATE' : 'Brake · open the crate', spot: '.oth-crate-btn', spotPc: '.oth-crate-btn', target: () => at(this.crateAt, 'Crate'), done: () => H.cratesOpened() > 0,
+            // (ROLLED PAST IT, out of its reach — 2026-12-25, firstten.mjs: the line still said E, and E was the winch: stuck)
+            back: () => { const past = !H.crateNear() && H.cratesOpened() === 0; if (past && !this.pastSaid) { this.pastSaid = true; this.say(T ? 'You rolled past it — hold REVERSE, back into the circle.' : 'You rolled past it — hold S and back up into the circle.') } return past } } }
         : {},
       { card: wheel },
       { task: { text: 'Call Hank from the wheel', sub: 'He drives out to you', keys: T ? [] : ['Q'], say: T ? 'Tap the wheel, then CALL HANK' : 'Q — then CALL HANK', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="hank"]' : '.oth-menubtn'), spotPc: () => (H.wheelOpen() ? '.oth-wheel [data-id="hank"]' : '.oth-menubtn'), dim: true, start: () => H.allowHank(true), done: () => H.hank() !== 'off', nudge: [20, T ? 'The round button top right — then Call Hank.' : 'Q opens the wheel — pick Call Hank.'] } },
@@ -420,11 +474,14 @@ export class Tutorial {
       { task: { text: 'Wait for Hank', sub: 'He stops behind your car', say: 'Hank is on his way', done: () => H.hank() === 'ready' || H.hank() === 'working' || H.hank() === 'off', giveUp: 150 } },
       { hank: "Here I am. Repairs, petrol, kits, cans — call me anywhere, half the garage's price. Take what you need, then send me off.", task: { text: "Send Hank off", sub: 'Repair if you like — then DONE', keys: T ? [] : ['N'], say: T ? 'Tap DONE on Hank\'s card' : 'N — done', spot: '.oth-hankcall .oth-event-acts button:last-child', spotPc: '.oth-hankcall .oth-event-acts button:last-child', done: () => H.hank() !== 'ready' && H.hank() !== 'working', nudge: [25, T ? 'Tap DONE on my card.' : 'Press N — done.'] } },
       { hank: "One more thing before the tower — the winch. Try it on that tree.", card: winch },
-      { task: { text: 'Aim the winch', keys: T ? [] : ['E'], say: T ? 'Wheel › WINCH' : 'E — aim the winch', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="winch"]' : '.oth-menubtn'), start: () => { this.treeAt = winchTree() }, target: () => at(this.treeAt, 'Tree'), done: () => H.winch().state !== 'stowed', nudge: [20, T ? 'Open the wheel and pick WINCH.' : 'Press E.'] } },
-      { task: { text: 'Hook the marked tree', sub: 'Within 25 m — drive nearer if it says too far', say: T ? 'Tap the tree' : 'Click the tree', target: () => at(this.treeAt, 'Tree'), done: () => { const w = H.winch(); if (w.state === 'hooked') this.hookLen = w.len; return w.state === 'hooked' && (w.on === 'tree' || w.on === 'stump') } } },
-      { task: { text: 'Pull yourself to it', keys: T ? [] : ['E'], say: T ? 'Wheel › WINCH IN' : 'E — pull', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="winch"]' : '.oth-menubtn'), start: () => { this.reelAt = 0 }, done: () => { const w = H.winch(); if (w.reel && !this.reelAt) this.reelAt = performance.now(); return w.state !== 'hooked' || w.len < this.hookLen - 1.5 || (this.reelAt > 0 && performance.now() - this.reelAt > 1200) } } },
-      { task: { text: 'Unhook the winch', keys: T ? [] : ['Hold E'], say: T ? 'Wheel › UNHOOK' : 'Hold E — unhook', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="unhook"]' : '.oth-menubtn'), done: () => H.winch().state === 'stowed' } },
-      { hank: `That's the winch. Now — ${tw.name}. Follow the marker; the GPS has the way.`, task: { text: `Drive to ${tw.name}`, sub: 'Follow the GPS', target: () => at(tw, tw.name, 'tower'), done: () => { const c = H.onFoot() ? H.me() : H.car(); return Math.hypot(c.x - tw.x, c.z - tw.z) < 14 } } },
+      { task: { text: 'Aim the winch', keys: T ? [] : ['E'], say: T ? 'Wheel › WINCH' : 'E — aim the winch', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="winch"]' : '.oth-menubtn'), start: () => { this.treeAt = winchTree() }, target: () => at(this.treeAt, 'Tree'), done: () => H.winch().state !== 'stowed', nudge: [20, T ? 'Open the wheel and pick WINCH.' : 'Press E — in the car.'], giveUp: 60 } },
+      { task: { text: 'Hook the marked tree', sub: 'Within 25 m — drive nearer if it says too far', say: T ? 'Tap the tree' : 'Click the tree', target: () => at(this.treeAt, 'Tree'), done: () => { const w = H.winch(); if (w.state === 'hooked') this.hookLen = w.len; return w.state === 'hooked' && (w.on === 'tree' || w.on === 'stump') },
+        // (the aim put away — a right click, E again: back to the step that says how to aim. Before 2026-12-25 it said
+        //  "click the tree" for ever, with nothing to click with; and never held longer than a minute by it)
+        back: () => H.winch().state === 'stowed', nudge: [15, T ? 'Tap the marked tree — drag to look round to it.' : 'Point at the marked tree and left-click it.'], giveUp: 60 } },
+      { task: { text: 'Pull yourself to it', keys: T ? [] : ['E'], say: T ? 'Wheel › WINCH IN' : 'E — pull', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="winch"]' : '.oth-menubtn'), start: () => { this.reelAt = 0 }, done: () => { const w = H.winch(); if (w.reel && !this.reelAt) this.reelAt = performance.now(); return w.state !== 'hooked' || w.len < this.hookLen - 1.5 || (this.reelAt > 0 && performance.now() - this.reelAt > 1200) }, giveUp: 45 } },
+      { task: { text: 'Unhook the winch', keys: T ? [] : ['Hold E'], say: T ? 'Wheel › UNHOOK' : 'Hold E — unhook', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="unhook"]' : '.oth-menubtn'), done: () => H.winch().state === 'stowed', giveUp: 30 } },
+      { hank: `That's the winch. Now — ${tw.name}. Follow the marker; the GPS has the way.`, task: { text: `Drive to ${tw.name}`, sub: 'Follow the GPS', drive: { slow: 30 }, target: () => at(tw, tw.name, 'tower'), done: () => { const c = H.onFoot() ? H.me() : H.car(); return Math.hypot(c.x - tw.x, c.z - tw.z) < 14 } } },
       { task: { text: 'Get out of the car', keys: T ? [] : ['F'], say: T ? 'Tap the door button' : 'F — get out', spot: '.oth-door', done: () => H.onFoot() } },
       { hank: 'Up you go. From the top you survey the land.', task: { text: `Climb ${tw.name}`, sub: 'Walk to the ladder', keys: T ? [] : ['F'], say: T ? 'Walk to the ladder — tap the button' : 'At the ladder: F — climb', spot: '.oth-door', target: () => at(tw, 'Ladder', 'place'), done: () => H.climb() >= 1 || H.unlocked() } },
       { task: { text: `Climb ${tw.name}`, sub: 'Up the ladder', say: 'Climbing…', done: () => H.climb() === 2 || H.unlocked(), back: () => H.climb() === 0 && !H.unlocked() } },

@@ -36,6 +36,10 @@ import type { Horizon } from './Horizon'
 const V_ROAD = 12, V_OFF = 6, ACC = 3, DEC = 2.6, STOP_GAP = 8.5, R_MIN = 5.5
 /** Where he starts along the route short of you (m) — tried further back while that spot is in view. */
 const START = [300, 380, 470, 560, 700]
+/** THE FIRST GAME'S LESSON (2026-12-25 — launch day's players left while they stood waiting for him; the user: "make Hank
+ *  come faster … spawn Hank near, but only for this first helper section"): started this near (m), where it isn't seen —
+ *  there in ~4 s —, and at a jog to your bonnet (m/s). Every other call as it was. */
+const START_NEAR = [38, 46, 56], JOG = 3.2
 /** He walks at this (m/s); stands this far before your bonnet (m). */
 const WALK = 1.5, BONNET = 1.25
 /** He leaves: you're this far from him (m); out of view and this far off, gone (m); never more than this long (s). */
@@ -243,6 +247,8 @@ export class Hank extends HankDraw {
   age = 0
   /** where he stands at the bonnet, facing it */
   private work = { x: 0, z: 0, h: 0 }
+  /** how fast he walks up to your bonnet (the lesson's: a jog) */
+  private pace = WALK
   constructor(private readonly host: HankHost) { super(host) }
 
   get active(): boolean { return this.state !== 'off' }
@@ -256,20 +262,36 @@ export class Hank extends HankDraw {
 
   /** CALLED: the route from (gx gz) — the garage he comes from — to the car; started where it can't be seen. False: no
    *  way there (nothing done). */
-  call(gx: number, gz: number): boolean {
+  call(gx: number, gz: number, near = false): boolean {
     const t = this.host.target()
     if (!t || this.active) return false
-    const r = this.host.graph().route(gx, gz, t.x, t.z, this.host.map())
-    const n = r.pts.length / 2, L = r.length
+    let r = this.host.graph().route(gx, gz, t.x, t.z, this.host.map())
+    let n = r.pts.length / 2, L = r.length
     if (n < 2 || !Number.isFinite(L) || L < 20) return false
     this.setPath(r.pts, r.off)
     // (his start: ~300 m short of you along it, further back while it's in view — never past the garage)
-    let s = Math.max(0, L - START[0])
-    for (const back of START) {
-      s = Math.max(0, L - back)
-      const [x, z] = this.at(s), y = this.host.map().height(x, z) + 1.5
-      if (!this.host.seen(x, y, z)) break
+    let s = 0
+    const hidden = (starts: number[]): boolean => {
+      for (const back of starts) {
+        s = Math.max(0, L - back)
+        const [x, z] = this.at(s), y = this.host.map().height(x, z) + 1.5
+        if (!this.host.seen(x, y, z)) return true
+      }
+      return false
     }
+    this.seg = 0
+    if (!hidden(near ? START_NEAR : START) && near) {
+      // (the lesson's: the garage's road is before you — up the road behind you instead)
+      const e = this.host.eye(), d = Math.hypot(t.x - e.x, t.z - e.z) || 1
+      const r2 = this.host.graph().route(t.x - (t.x - e.x) / d * 130, t.z - (t.z - e.z) / d * 130, t.x, t.z, this.host.map())
+      if (r2.pts.length >= 4 && Number.isFinite(r2.length) && r2.length > 50) {
+        const was = { r, n, L, s }
+        r = r2; n = r.pts.length / 2; L = r.length
+        this.setPath(r.pts, r.off)
+        if (!hidden(START_NEAR)) { ({ r, n, L, s } = was); this.setPath(r.pts, r.off) }
+      }
+    }
+    this.pace = near ? JOG : WALK
     // (his segment found from the start — project() looks only round the last one: from 0 he was put back by the garage)
     this.s = s; this.seg = 0
     while (this.seg < this.cum!.length - 2 && this.cum![this.seg + 1] < s) this.seg++
@@ -281,6 +303,8 @@ export class Hank extends HankDraw {
     this.make()
     return true
   }
+  /** (the lesson is about to call him) his truck's model and walker fetched ahead — he's there the sooner. */
+  prepare(): void { this.make() }
   /** Sent away (the wheel's "Hank: go home", DONE on his card, you drove off): back in and home. */
   dismiss(): void {
     if (this.state === 'off' || this.state === 'leaving' || this.state === 'back') return
@@ -442,7 +466,7 @@ export class Hank extends HankDraw {
           else { this.state = 'out'; this.climbIn(() => this.goHome()) }
           break
         }
-        const sp = Math.min(WALK, d * 2)
+        const sp = Math.min(this.state === 'walking' ? this.pace : WALK, d * 2)
         this.wx += (dx / d) * sp * dt; this.wz += (dz / d) * sp * dt
         this.wh = Math.atan2(-dx, -dz); this.ws = sp
         break

@@ -187,3 +187,22 @@ Found in that update's Preview: PRIVACY & CREDITS on the title could not be CLIC
 first live version too; `cgzip.mjs` had used `.click()`, which goes through anything), and with the longer text BACK was under the edge at
 836×426. Both fixed (`menu.css`, `index.html`); `scripts/harness/titleclick.mjs` clicks the title and its screens with a real mouse at three sizes:
 run it on every build before an upload.
+
+## The second update (2026-12-25) — the client only, nothing of the server's
+
+Why: the monitor's first day — median 1.5 min played, 29 % stayed 3 min, under 30 fps 20 % did (others 36 %); nobody seen with others.
+
+- **Played as a newcomer** (keys only): W alone put the car in a tree at 0:15 with no way out. A tutorial drive is WATCHED (`Tutorial.watchDrive`):
+  S when it comes in too fast, R BACK ON THE ROAD when stuck (off the road, or the pedals pressed and nothing come of it — `rescue`, `astray`);
+  no DRIVING card over someone already driving; a crate rolled past sends you back to it (`cratepast.mjs`).
+- **F dead up to 10 s after getting out with W held** (live since the first version): the turn to face along the car fought the walk and its cut
+  never ended — half a second at most now (car and plane, `main.ts`). The ladder's reach 1.3 → 2.6 m.
+- Hank within seconds in the lesson; the winch not on E before its lesson; the first race once down from the first tower and back at the wheel
+  (`SoloRace.first`).
+- **Graphics**: ULTRA for every PC; a small one only MSAA 2× and thinner grass (`pcGpuClass`). GAME FEELING SLOW? (`SlowCard.ts`): under 30 fps for
+  10 s, the player's choice — 75 % resolution; `/` or LOOK on the top bar turns it back. A lost graphics device: the lighter way next load.
+- **Co-op**: a host comes back where they were, a joiner always by the host; MULTIPLAYER second on the title; a dropped connection tried twice more
+  (`api.ts AGAIN`: reads, a player made, a game made).
+- Checked on the packed folder: `cgzip`, `cgsave`, `cgdownload` (19.0 MB to `gameplayStart`); `coopmenu`, `tutorial`, `coopplace`, `coophost`.
+- OPEN: `firstlook.mjs` FAILS on this laptop (CPU ×4, ~15 fps the first seconds) — the version before the same, side by side; solo races over
+  1 km not shown winnable; the world's build ~14 s of a slow PC's load.
