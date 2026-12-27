@@ -78,19 +78,9 @@ check(!!s, 'then: call Hank from the wheel')
 await sleep(600); await shot('5-task-callhank')
 if (TOUCH) { await tap('.oth-menubtn'); await sleep(600); await shot('5b-wheel-open'); const at = await p.evaluate(() => { const g = document.querySelector('.oth-wheel [data-id="hank"]'); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }); if (at) await p.touchscreen.tap(at.x, at.y) }
 else { await press('KeyQ'); await sleep(600); await shot('5b-wheel-open'); const at = await p.evaluate(() => { const g = document.querySelector('.oth-wheel [data-id="hank"]'); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }); if (at) { await p.mouse.move(at.x, at.y, { steps: 5 }); await sleep(150); await p.mouse.down(); await sleep(40); await p.mouse.up() } }
-s = await taskIs(/Look around/)
-check(!!s, 'Hank called → look around', JSON.stringify(await p.evaluate(() => ({ hank: window.__oth.hank?.info, ids: window.__oth.wheelIds }))))
-// (the camera turned: a drag across the screen, both ways, and a zoom)
-for (const dx of [260, -520, 260]) {
-  if (TOUCH) { await p.touchscreen.touchStart(VW * 0.5, VH * 0.4); await p.touchscreen.touchMove(VW * 0.5 + dx * 0.6, VH * 0.4); await p.touchscreen.touchMove(VW * 0.5 + dx, VH * 0.35); await p.touchscreen.touchEnd() }
-  else { await p.mouse.move(VW / 2, VH / 2); await p.mouse.down({ button: 'right' }); await p.mouse.move(VW / 2 + dx, VH / 2 - 40, { steps: 8 }); await p.mouse.up({ button: 'right' }) }
-  await sleep(200)
-}
-if (!TOUCH) { await p.mouse.move(VW / 2, VH / 2); await p.mouse.wheel({ deltaY: -300 }); await sleep(200); await p.mouse.wheel({ deltaY: 300 }) }
-s = await until(async () => { const q = await S(); return q && !/Look around/.test(q.task ?? '') ? q : null }, 6000)
-if (!s) { console.log('  (the drag not taken as a look — moved for it)', JSON.stringify(await p.evaluate(() => window.__oth.chase.moved))); await p.evaluate(() => { const m = window.__oth.chase.moved; m.left += 200; m.right += 200; m.zin += 1; m.up += 80 }) }
-s = await taskIs(/Wait for Hank|Send Hank/)
-check(!!s, 'looked round → wait for Hank', s?.task)
+// (no "look around" step since 2026-12-27 — the user: "from helper remove the mouse part")
+s = await taskIs(/Wait for Hank/)
+check(!!s, 'Hank called → wait for Hank', s?.task)
 // (how long each part of his coming takes, from the call — 2026-12-25: there in ~5 s in the lesson)
 const hk = []; { let was = ''; await until(async () => { const h = await p.evaluate(() => { const i = window.__oth.hank?.info; return i && { s: i.state, age: i.age } }); if (h && h.s !== was) { was = h.s; hk.push(`${h.s} ${h.age}s`) } return h?.s === 'ready' }, 60000, 100) }
 console.log('  Hank, seconds from the call:', hk.join(' · '))

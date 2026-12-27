@@ -183,7 +183,6 @@ export class Tutorial {
   private stood = 0
   private saying = false
   private queue: string[] = []
-  private base = { left: 0, right: 0, up: 0, down: 0, zin: 0, zout: 0 }
   private mark = 0
   private treeAt: { x: number; z: number } | null = null
   private crateAt: { x: number; z: number } | null = null
@@ -437,7 +436,6 @@ export class Tutorial {
     const H = this.h, T = H.touch, tw = H.tower()
     const at = (p: { x: number; z: number } | null, label: string, kind: 'tower' | 'place' = 'place') => (p ? { x: p.x, y: H.height(p.x, p.z) + (kind === 'tower' ? 15 : 3), z: p.z, label, kind, near: kind === 'place' } : null)
     const crateMark = () => { const m = at(H.crateSpot() ?? this.crateAt, 'Crate'); return m && { ...m, route: true } }
-    const moved = () => { const m = H.moved(), b = this.base; return { lr: m.left - b.left + m.right - b.right, z: m.zin - b.zin + m.zout - b.zout, ud: m.up - b.up + m.down - b.down } }
     // (the crate on the way: ~70 m along the GPS's line to the tower — a tree within the winch's reach, if one's near)
     let crate = H.along(70), crateD = 70
     // (on open ground — no tree within 7 m: the ring is driven into, not threaded — and one in the winch's reach)
@@ -452,8 +450,8 @@ export class Tutorial {
     const drive: Card = T
       ? { title: 'Driving', art: col(`<div style="display:flex;gap:8px">${pad('◀')}${pad('▶')}</div>`, 'Steer') + `<span class="oth-tut-arrow">·</span>` + col(`<div style="display:flex;gap:8px">${pad('BRAKE', 'sq')}${pad('GAS', 'sq hot')}</div>`, 'Brake · drive'),
         lines: ['Hold <b>GAS</b> to drive. <b>BRAKE</b> stops you — hold it at a stop to reverse.', 'The arrows on the left steer. Drag anywhere else to look around; pinch to zoom.'] }
-      : { title: 'Driving', art: col(`<div class="oth-tut-grid"><span></span>${k('W', 'hot')}<span></span>${k('A')}${k('S')}${k('D')}</div>`, 'Drive · steer') + col(`<div style="display:flex;gap:6px">${k('Mouse')}${k('Wheel')}</div>`, 'Look · zoom'),
-        lines: ['<b>W</b> drives. <b>S</b> brakes — hold it at a stop to reverse. <b>A</b> and <b>D</b> steer.', 'Move the mouse to look round; the mouse wheel zooms.'] }
+      : { title: 'Driving', art: col(`<div class="oth-tut-grid"><span></span>${k('W', 'hot')}<span></span>${k('A')}${k('S')}${k('D')}</div>`, 'Drive · steer'),
+        lines: ['<b>W</b> drives. <b>S</b> brakes — hold it at a stop to reverse. <b>A</b> and <b>D</b> steer.'] }
     const wheel: Card = {
       title: 'The wheel',
       art: col(T ? pad('◎', 'hot') : k('Q', 'hot'), T ? 'The wheel — top right' : 'Opens the wheel') + `<span class="oth-tut-arrow">➜</span>` + col(`<div style="display:flex;gap:6px">${k('Call Hank', 'hot')}${k('Winch')}${k('Car')}</div>`, 'Pick one'),
@@ -482,8 +480,7 @@ export class Tutorial {
         : {},
       { card: wheel },
       { task: { text: 'Call Hank from the wheel', sub: 'He drives out to you', keys: T ? [] : ['Q'], say: T ? 'Tap the wheel, then CALL HANK' : 'Q — then CALL HANK', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="hank"]' : '.oth-menubtn'), spotPc: () => (H.wheelOpen() ? '.oth-wheel [data-id="hank"]' : '.oth-menubtn'), dim: true, start: () => H.allowHank(true), done: () => H.hank() !== 'off', nudge: [20, T ? 'The round button top right — then Call Hank.' : 'Q opens the wheel — pick Call Hank.'] } },
-      { hank: "On my way. Have a look round while I drive over.", task: { text: 'Look around', sub: 'While Hank drives over', keys: T ? [] : ['Mouse', 'Wheel'], say: T ? 'Drag to look · pinch to zoom' : 'Look round · zoom', giveUp: 45, start: () => { this.base = { ...H.moved() } }, done: () => { const m = moved(); return m.lr > 240 || (m.lr > 120 && (m.z > 0 || m.ud > 40)) } } },
-      { task: { text: 'Wait for Hank', sub: 'He comes down the road ahead', say: 'Hank is on his way', done: () => H.hank() === 'ready' || H.hank() === 'working' || H.hank() === 'off', giveUp: 150 } },
+      { hank: "On my way — I'm coming down the road ahead.", task: { text: 'Wait for Hank', sub: 'He comes down the road ahead', say: 'Hank is on his way', done: () => H.hank() === 'ready' || H.hank() === 'working' || H.hank() === 'off', giveUp: 150 } },
       { hank: "Here I am. Repairs, petrol, kits, cans — call me anywhere, half the garage's price. Take what you need, then send me off.", task: { text: "Send Hank off", sub: 'Repair if you like — then DONE', keys: T ? [] : ['N'], say: T ? 'Tap DONE on Hank\'s card' : 'N — done', spot: '.oth-hankcall .oth-event-acts button:last-child', spotPc: '.oth-hankcall .oth-event-acts button:last-child', done: () => H.hank() !== 'ready' && H.hank() !== 'working', nudge: [25, T ? 'Tap DONE on my card.' : 'Press N — done.'] } },
       { hank: "One more thing before the tower — the winch. Try it on that tree.", card: winch },
       { task: { text: 'Aim the winch', keys: T ? [] : ['E'], say: T ? 'Wheel › WINCH' : 'E — aim the winch', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="winch"]' : '.oth-menubtn'), start: () => { this.treeAt = winchTree() }, target: () => at(this.treeAt, 'Tree'), done: () => H.winch().state !== 'stowed', nudge: [20, T ? 'Open the wheel and pick WINCH.' : 'Press E — in the car.'], giveUp: 60 } },

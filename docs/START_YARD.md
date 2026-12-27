@@ -45,3 +45,4 @@ there". Its task's target has `route: true`: the GPS's way and the pin (map and 
 whenever it's left more than 40 m behind unopened (`Objectives.ts`, `main.ts gps keep`); 45 m the wrong way and Hank says so
 (`Tutorial.ts nearest`). The mark is where the crate STANDS (`Crates.starterAt`): it was on the point asked for, up to 14 m off.
 A waypoint the player sets is still theirs. Check: `cratemap.mjs`.
+The lesson has no mouse part since that night (the user: "from helper remove the mouse part"): no "look around" step, no Mouse / Wheel on the DRIVING card.
