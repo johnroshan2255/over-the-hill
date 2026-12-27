@@ -151,6 +151,9 @@ import bmwUrl from '../../assets/models/vehicles/bmw_e30.lod0.glb?url'
  *  numbers by scripts/oth/cars.py + carkit.py (→ <id>.glb, its measures in cars.json), with its own physics
  *  (SPECS[id]). A row: id, name, year, its engine's voice (engineSynth VOICES), its sound's pitch, and a line about it.
  *  Its COLOUR is the real machine's factory colour (cars.py PAINT → cars.json `paint`, `paintName`). */
+/** THE OUTSIDE ONLY of the start's three cars (scripts/oth/showcars.mjs — StartPick.ts): <id>.show.glb, ~0.25 MB each */
+const SHOW_URL = import.meta.glob('../../assets/models/vehicles/*.show.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>
+export const showUrl = (id: string): string | undefined => SHOW_URL[`../../assets/models/vehicles/${id}.show.glb`]
 const KIT_URL = import.meta.glob('../../assets/models/vehicles/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>
 const KIT_ROWS: [id: keyof typeof CARS & keyof typeof SPECS, name: string, year: string, voice: string, pitch: number, blurb: string][] = [
   ['sierra', 'Sierra K', '1984', 'v8', 0.85, 'A square-bodied half-ton pickup: a lazy V8, three gears, leaf springs and an open bed. Light at the back.'],
@@ -216,7 +219,7 @@ export const VEHICLES: VehicleDef[] = [
     // one tailpipe under the back bumper, on the left
     exhaust: [{ at: [-0.45, 0.6, 2.15], dir: [0, 0, 1] }],
     // (its own colour: the rust red it has always worn in the valley — it was a grey here that Vehicle.ts overrode)
-    stock: { power: 310, force: 18, boost: 2.0, grip: 2.8, suspension: 44, tyre: 1, mass: 3000, paint: '#a8573f' },
+    stock: { power: 142, force: 18, boost: 2.0, grip: 2.8, suspension: 44, tyre: 1, mass: 2400, paint: '#a8573f' },
     paintName: 'Rust Red', paintNote: 'our own truck, in its own colour',
     // (its two dials — scripts/oth/offroader.py `dial_0`, `dial_1`: 200 km/h, 7000 rpm with the line at 6000)
     gauges: [{ k: 0, kind: 'speed', r: 0.047, max: 200, unit: 'kmh', a0: 3.927, sweep: -4.7124, face: 'black', red: 0 }, { k: 1, kind: 'rpm', r: 0.047, max: 7000, unit: '', a0: 3.927, sweep: -4.7124, face: 'black', red: 6000 }],

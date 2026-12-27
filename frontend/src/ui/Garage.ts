@@ -180,6 +180,26 @@ const stat = (k: keyof CarNumbers): Stat => STATS.find((st) => st.k === k)!
 /** VEHICLE's four (the car at a glance) */
 const OVERVIEW: (keyof CarNumbers)[] = ['power', 'accel', 'topSpeed', 'offroad']
 
+/** The bars of a car's numbers (`next`: what a part would change them to). */
+function statsBlock(now: CarNumbers, next: CarNumbers | null, keys: (keyof CarNumbers)[]): HTMLElement {
+  const M = maxes()
+  return el('div', 'gx-stats', keys.map(stat).map((st) => {
+    const a = now[st.k], b = next ? next[st.k] : a
+    const fa = clamp01(st.bar(now, M)), fb = clamp01(st.bar(next ?? now, M))
+    const bar = el('i', 'gx-bar')
+    const w = (x: number) => `${Math.max(2, x * 100).toFixed(1)}%`
+    bar.style.setProperty('--w', w(Math.min(fa, fb)))
+    const diff = Math.abs(b - a) > 1e-6
+    if (diff) { bar.style.setProperty('--w2', w(Math.max(fa, fb))); bar.classList.add((b - a) * st.better > 0 ? 'up' : 'down') }
+    const val = el('span', 'gx-val', [st.fmt(now)])
+    if (diff) val.append(el('b', (b - a) * st.better > 0 ? 'up' : 'down', [` → ${st.fmt(next!)}`]))
+    return el('div', 'gx-stat' + (diff ? ' gx-changed' : ''), [el('span', 'gx-lbl', [st.label]), bar, val])
+  }))
+}
+/** (the start's three cars — StartPick.ts) a car at a glance, as VEHICLE shows it: its four bars, and its line */
+export const carGlance = (id: string): HTMLElement => statsBlock(numbers(id, undefined), null, OVERVIEW)
+export const carWords = (id: string): string => carLine(vehicleDef(id))
+
 const TABS_ALL = ['Vehicle', 'Upgrade', 'Paint', 'Repair', 'Driving', 'Ranger'] as const
 /** VEHICLE's quick upgrades (the user's picture): four parts */
 const QUICK: Part[] = ['engine', 'suspension', 'tyres', 'utility']
@@ -452,21 +472,7 @@ export class Garage {
     }
     return el('section', 'gx-left', kids)
   }
-  private statsBlock(now: CarNumbers, next: CarNumbers | null, keys: (keyof CarNumbers)[]): HTMLElement {
-    const M = maxes()
-    return el('div', 'gx-stats', keys.map(stat).map((st) => {
-      const a = now[st.k], b = next ? next[st.k] : a
-      const fa = clamp01(st.bar(now, M)), fb = clamp01(st.bar(next ?? now, M))
-      const bar = el('i', 'gx-bar')
-      const w = (x: number) => `${Math.max(2, x * 100).toFixed(1)}%`
-      bar.style.setProperty('--w', w(Math.min(fa, fb)))
-      const diff = Math.abs(b - a) > 1e-6
-      if (diff) { bar.style.setProperty('--w2', w(Math.max(fa, fb))); bar.classList.add((b - a) * st.better > 0 ? 'up' : 'down') }
-      const val = el('span', 'gx-val', [st.fmt(now)])
-      if (diff) val.append(el('b', (b - a) * st.better > 0 ? 'up' : 'down', [` → ${st.fmt(next!)}`]))
-      return el('div', 'gx-stat' + (diff ? ' gx-changed' : ''), [el('span', 'gx-lbl', [st.label]), bar, val])
-    }))
-  }
+  private statsBlock(now: CarNumbers, next: CarNumbers | null, keys: (keyof CarNumbers)[]): HTMLElement { return statsBlock(now, next, keys) }
 
   /** THE RIGHT: the tab's own panel. */
   private right(): HTMLElement {

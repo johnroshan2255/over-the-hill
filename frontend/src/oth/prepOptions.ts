@@ -15,7 +15,7 @@ export function prepOptions(get: (k: string) => string | null, look = true, ways
     soften: on('soften'), walls: get('walls') !== '1', paths: on('paths'), beds: on('beds'), joins: on('joins'), isle: on('isle'),
     mounds: on('mounds'), outcrops: on('outcrops'), landdry: on('landdry'), wet: on('wet'), sea: on('sea'), terraces: get('terraces') === '1',
     tech: on('tech'), towerramp: on('towerramp'), reroute: on('reroute'), roll: on('roll'), wetriver: on('wetriver'), rgrade: on('rgrade'),
-    grove: on('grove') && on('grovepools'), crown: on('knollpad'), bluff: on('bluff'),
+    grove: on('grove') && on('grovepools'), crown: on('knollpad'), base: on('base'), bluff: on('bluff'),
   }
 }
 export type PrepOptions = ReturnType<typeof prepOptions>

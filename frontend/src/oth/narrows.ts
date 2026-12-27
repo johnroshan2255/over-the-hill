@@ -12,6 +12,7 @@
  */
 import { gameParams } from '../settings'
 import type { MapData } from './MapData'
+import { START_SPOTS } from './start'
 
 export type RoadPlaceKind = 'wet' | 'narrow' | 'gorge' | 'ledge' | 'forest' | 'burnt'
 export interface RoadPlace {
@@ -51,6 +52,8 @@ export function* roadPlacesBy(map: MapData): Generator<void, RoadPlace[], void> 
     ...(map.meta.outland?.places ?? []).map((q) => [q.x, q.z, (q.r ?? 40) + 25] as [number, number, number]),
     ...(map.meta.bridges ?? []).flatMap((b) => [[b.x0, b.z0, 35], [b.x1, b.z1, 35], [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 35]] as [number, number, number][]),
   ]
+  // (the lane of the start's base — start.ts: open, no wood set along the first metres driven)
+  const foot = START_SPOTS[map.meta.id]?.base?.lane.at(-1)
   const lim = map.play - 60
   // (the user: "make sure the entire map is like this — the outland is full of free space, use it there": out there a spot
   //  every ~95 m and most of them given a kind; the valley's every ~130 m)
@@ -58,6 +61,7 @@ export function* roadPlacesBy(map: MapData): Generator<void, RoadPlace[], void> 
   const wet = (x: number, z: number) => map.waterAt(x, z) !== null
   let seen = 0
   for (const [L, hw] of lines) {
+    if (foot && Math.hypot(L[0][0] - foot[0], L[0][1] - foot[1]) < 0.5) continue
     let t = 0
     for (let i = 1; i < L.length; i++) {
       const [x0, z0] = L[i - 1], dx = L[i][0] - x0, dz = L[i][1] - z0, l = Math.hypot(dx, dz)

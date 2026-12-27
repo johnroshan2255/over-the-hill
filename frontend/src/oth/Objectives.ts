@@ -29,7 +29,7 @@ export interface ObjectiveHost {
   /** where a tower is driven to (its ladder's foot — the GPS's end) */
   foot(l: Landmark): { x: number; z: number }
   /** the GPS to (x, z) — null: ours cleared */
-  gps(t: { x: number; z: number; name: string } | null): void
+  gps(t: { x: number; z: number; name: string; keep?: boolean } | null): void
   /** the line clicked or tapped: the quest's details (QuestLog.ts) */
   openQuests(): void
   /** THE TIPS MOVED ON (Hank says what's next — Tour.say, main.ts): at the first tower's region, its notes done, its fog
@@ -40,7 +40,7 @@ export interface ObjectiveHost {
 }
 
 type Stage = 'goto' | 'notes' | 'climb' | 'next' | 'off'
-interface Target { x: number; y: number; z: number; label: string; kind: 'tower' | 'place'; /** shown however near (the tutorial's tree, crate, ladder) */ near?: boolean }
+interface Target { x: number; y: number; z: number; label: string; kind: 'tower' | 'place'; /** shown however near (the tutorial's tree, crate, ladder) */ near?: boolean; /** the GPS's way there too, kept while it's the target (the tutorial's crate) */ route?: boolean }
 const KEY = 'oth.tutorial'
 /** how long the line's detail shows after what to do changes (s) */
 const FRESH_S = 8
@@ -155,8 +155,11 @@ export class Objectives {
     this.target = o.target ?? null
     this.cur = { head: o.head, text: o.text, sub: o.sub, region: o.region ?? -1 }
     // (the GPS to a TOWER aimed at — once a target, never fought with a waypoint the player set: Nav's own)
-    const gk = o.target?.kind === 'tower' ? `${Math.round(o.target.x)},${Math.round(o.target.z)}` : ''
-    if (gk !== this.gpsKey) { this.gpsKey = gk; this.h.gps(o.target && gk ? { x: o.target.x, z: o.target.z, name: o.target.label } : null) }
+    const gk = o.target && (o.target.kind === 'tower' || o.target.route) ? `${Math.round(o.target.x)},${Math.round(o.target.z)}` : ''
+    if (gk !== this.gpsKey) { this.gpsKey = gk; this.h.gps(o.target && gk ? { x: o.target.x, z: o.target.z, name: o.target.label, keep: o.target.route } : null) }
+    // (the tutorial's crate — 2026-12-27, the user: "you can't see the crate, so you may drive to other places and get
+    //  stuck": reached or passed and driven away from, its way is there again)
+    else if (o.target?.route) this.h.gps({ x: o.target.x, z: o.target.z, name: o.target.label, keep: true })
     const key = `${o.head}|${o.text}|${o.sub}|${this.tutorial}`
     // (2026-12-03, the user: "the screen is filled with things" — the line is ONE line: what to do; its detail shows
     //  for a while when that changes, then folds away — hover or the quest log for it after)

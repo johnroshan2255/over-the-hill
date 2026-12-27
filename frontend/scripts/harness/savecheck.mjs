@@ -18,7 +18,7 @@ const api = async (method, path, body, token) => { const r = await fetch(BASE + 
 const browsers = []
 const launch = async () => { const b = await puppeteer.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), headless: 'new', protocolTimeout: 900000, args: [`--use-angle=${process.platform === 'darwin' ? 'metal' : 'd3d11'}`, '--ignore-gpu-blocklist', '--window-size=1280,720', '--mute-audio'], defaultViewport: { width: 1280, height: 720 } }); browsers.push(b); return b }
 const errs = []
-const QS = 'tier=low&weather=clear&intro=0&tour=0&tips=0&companion=off&solorace=0&sound=0&damage=0'
+const QS = 'tier=low&weather=clear&intro=0&tour=0&tips=0&companion=off&solorace=0&sound=0&damage=0&pick=0'
 const inGame = (p, co) => p.waitForFunction((co) => window.__oth?.ready && window.__oth.car?.sim && !document.querySelector('.oh-title') && (!co || (window.__oth.coop && !window.__oth.coop.session.closed)), { timeout: 300000, polling: 400 }, co)
 const state = (p) => p.evaluate(() => {
   const o = window.__oth, pr = JSON.parse(localStorage.getItem('overhill.progress.v1') ?? 'null'), j = JSON.parse(localStorage.getItem('overhill.journal.v1') ?? 'null')

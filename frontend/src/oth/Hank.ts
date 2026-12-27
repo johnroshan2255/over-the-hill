@@ -40,6 +40,12 @@ const START = [300, 380, 470, 560, 700]
  *  come faster … spawn Hank near, but only for this first helper section"): started this near (m), where it isn't seen —
  *  there in ~4 s —, and at a jog to your bonnet (m/s). Every other call as it was. */
 const START_NEAR = [38, 46, 56], JOG = 3.2
+/** … FROM THE FRONT (2026-12-27, the user: "make sure Hank comes from the front side, now he comes from the back so the user
+ *  won't see him"): down the road ahead of you as you look — started this near on it (m), round a bend or behind trees if one
+ *  of these is, else in plain view the last but one off —, stopped this far before you (room for his U-turn home). */
+const START_AHEAD = [50, 56, 62, 68, 76], FRONT_GAP = 12.5
+/** … and at a lick: there ~5 s from the call (m/s, m/s²). */
+const V_LESSON = 18, DEC_LESSON = 5
 /** He walks at this (m/s); stands this far before your bonnet (m). */
 const WALK = 1.5, BONNET = 1.25
 /** He leaves: you're this far from him (m); out of view and this far off, gone (m); never more than this long (s). */
@@ -249,13 +255,15 @@ export class Hank extends HankDraw {
   private work = { x: 0, z: 0, h: 0 }
   /** how fast he walks up to your bonnet (the lesson's: a jog) */
   private pace = WALK
+  /** how far from your car he stops (m) */
+  private gap = STOP_GAP
   constructor(private readonly host: HankHost) { super(host) }
 
   get active(): boolean { return this.state !== 'off' }
   /** On his way: seconds till he's there (by the route left at his pace). */
   get eta(): number {
     if (this.state !== 'coming' || !this.cum) return 0
-    return Math.max(0, (this.cum[this.cum.length - 1] - STOP_GAP - this.s) / V_ROAD) + 2
+    return Math.max(0, (this.cum[this.cum.length - 1] - this.gap - this.s) / (this.gap === FRONT_GAP ? V_LESSON : V_ROAD)) + 2
   }
   /** At your bonnet, waiting for your word. */
   get ready(): boolean { return this.state === 'ready' }
@@ -280,7 +288,15 @@ export class Hank extends HankDraw {
       return false
     }
     this.seg = 0
-    if (!hidden(near ? START_NEAR : START) && near) {
+    this.gap = STOP_GAP
+    // (the lesson's: down the road before you, if there's one)
+    const front = near ? this.ahead(t) : null
+    if (front) {
+      r = front; n = r.pts.length / 2; L = r.length
+      this.setPath(r.pts, r.off)
+      this.gap = FRONT_GAP
+      if (!hidden(START_AHEAD)) s = Math.max(0, L - START_AHEAD[START_AHEAD.length - 2])
+    } else if (!hidden(near ? START_NEAR : START) && near) {
       // (the lesson's: the garage's road is before you — up the road behind you instead)
       const e = this.host.eye(), d = Math.hypot(t.x - e.x, t.z - e.z) || 1
       const r2 = this.host.graph().route(t.x - (t.x - e.x) / d * 130, t.z - (t.z - e.z) / d * 130, t.x, t.z, this.host.map())
@@ -297,11 +313,29 @@ export class Hank extends HankDraw {
     while (this.seg < this.cum!.length - 2 && this.cum![this.seg + 1] < s) this.seg++
     this.age = 0
     const [x, z] = this.at(s), [ax, az] = this.at(Math.min(L, s + 6))
-    this.x = x; this.z = z; this.h = Math.atan2(-(ax - x), -(az - z)); this.v = V_ROAD * 0.7
+    this.x = x; this.z = z; this.h = Math.atan2(-(ax - x), -(az - z)); this.v = front ? V_LESSON * 0.85 : V_ROAD * 0.7
     this.from = { x, z, d: L - s }
     this.state = 'coming'; this.t = 0; this.recheck = 2
     this.make()
     return true
+  }
+  /** A way to the car that comes in from AHEAD, as the player looks (the camera to the car): from a point on up the view, or
+   *  to a side of it: the one whose last 25 and 60 m
+   *  lie the most before the car (a bend in the road: as far round to the front as there is). None: null. */
+  private ahead(t: { x: number; z: number }): ReturnType<ReturnType<HankHost['graph']>['route']> | null {
+    const e = this.host.eye(), a0 = Math.atan2(t.x - e.x, t.z - e.z)
+    let best: ReturnType<ReturnType<HankHost['graph']>['route']> | null = null, bs = 0.3
+    for (const turn of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) for (const far of [130, 90]) {
+      const r = this.host.graph().route(t.x + Math.sin(a0 + turn) * far, t.z + Math.cos(a0 + turn) * far, t.x, t.z, this.host.map())
+      if (r.pts.length < 4 || !Number.isFinite(r.length) || r.length < 60 || r.length > 320) continue
+      this.setPath(r.pts, r.off)
+      const before = (back: number) => { this.seg = 0; const [x, z] = this.at(Math.max(0, r.length - back)), d = Math.hypot(x - t.x, z - t.z) || 1; return ((x - t.x) * Math.sin(a0) + (z - t.z) * Math.cos(a0)) / d }
+      const front = Math.min(before(25), before(56))
+      this.seg = 0
+      if (front > 0.85) return r
+      if (front > bs) { bs = front; best = r }
+    }
+    return best
   }
   /** (the lesson is about to call him) his truck's model and walker fetched ahead — he's there the sooner. */
   prepare(): void { this.make() }
@@ -388,9 +422,10 @@ export class Hank extends HankDraw {
     if (!this.path || !this.cum) return true
     this.project()
     const left = stopAt - this.s
-    const vmax = this.off![Math.min(this.seg, this.off!.length - 1)] ? V_OFF : V_ROAD
-    const want = Math.max(0, Math.min(vmax, Math.sqrt(Math.max(0, 2 * DEC * left))))
-    this.v = this.v < want ? Math.min(want, this.v + ACC * dt) : Math.max(want, this.v - DEC * 2 * dt)
+    const quick = this.gap === FRONT_GAP && this.state === 'coming', dec = quick ? DEC_LESSON : DEC
+    const vmax = this.off![Math.min(this.seg, this.off!.length - 1)] ? V_OFF : quick ? V_LESSON : V_ROAD
+    const want = Math.max(0, Math.min(vmax, Math.sqrt(Math.max(0, 2 * dec * left))))
+    this.v = this.v < want ? Math.min(want, this.v + ACC * dt) : Math.max(want, this.v - dec * 2 * dt)
     if (left < 0.4 && this.v < 0.3) { this.v = 0; return true }
     const look = Math.max(5, this.v * 0.9), [tx, tz] = this.at(Math.min(this.cum[this.cum.length - 1], this.s + look))
     const hw = Math.atan2(-(tx - this.x), -(tz - this.z))
@@ -435,12 +470,12 @@ export class Hank extends HankDraw {
         }
         // (stopped short of the car — the gap measured to it, not the route's end: it may be off the road)
         const L = this.cum![this.cum!.length - 1]
-        let stopAt = L - STOP_GAP
+        let stopAt = L - this.gap
         // (another car on the way in — the companion's parked behind ours, a friend's: short of it, its reach and the
         //  truck's half length off; looked for twice a second, over the last 60 m)
         if ((this.blockT -= dt) <= 0) { this.blockT = 0.5; this.block = this.blockAt(L) }
         stopAt = Math.min(stopAt, this.block)
-        if (tgt) { const d = Math.hypot(tgt.x - this.x, tgt.z - this.z); if (d < STOP_GAP + 4) stopAt = Math.min(stopAt, this.s + Math.max(0, d - STOP_GAP)) }
+        if (tgt) { const d = Math.hypot(tgt.x - this.x, tgt.z - this.z); if (d < this.gap + 4) stopAt = Math.min(stopAt, this.s + Math.max(0, d - this.gap)) }
         if (this.drive(dt, stopAt)) {
           this.v = 0
           this.poseTruck(dt)
@@ -457,6 +492,8 @@ export class Hank extends HankDraw {
           // (before the bonnet, a little to the truck's side, facing it)
           const fx = -Math.sin(tgt.heading), fz = -Math.cos(tgt.heading), side = ((this.x - tgt.x) * fz - (this.z - tgt.z) * fx) >= 0 ? 1 : -1
           gx = tgt.x + fx * (tgt.hz + BONNET) + fz * side * 0.6; gz = tgt.z + fz * (tgt.hz + BONNET) - fx * side * 0.6
+          // (come from the front — the lesson: by the left front wheel, where the car doesn't hide him from the camera behind it)
+          if (this.gap === FRONT_GAP) { gx = tgt.x + fx * (tgt.hz - 0.5) + fz * 2.1; gz = tgt.z + fz * (tgt.hz - 0.5) - fx * 2.1 }
           this.work = { x: gx, z: gz, h: Math.atan2(-(tgt.x - gx), -(tgt.z - gz)) }
         } else { const d = this.doorAt(); if (!d) { this.goHome(); break } gx = d.x; gz = d.z }
         const dx = gx - this.wx, dz = gz - this.wz, d = Math.hypot(dx, dz)

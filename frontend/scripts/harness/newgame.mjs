@@ -39,6 +39,11 @@ const document_film_loaded = await p.evaluate(() => performance.getEntriesByType
 await sleep(1500)
 await p.keyboard.down('Space'); await sleep(900); await p.keyboard.up('Space')
 await p.waitForFunction(() => !window.__oth.intro.on, { timeout: 8000, polling: 100 }).catch(() => {})
+// (2026-12-27: the start's three cars — StartPick.ts; the Offroader taken here, startpick.mjs has the rest)
+check(await p.evaluate(() => !!window.__oth.pick), "the start's three cars to choose from")
+await p.evaluate(() => window.__oth.pick?.pick(1)); await sleep(600)
+await p.evaluate(() => window.__oth.pick?.take())
+await p.waitForFunction(() => !window.__oth.pick, { timeout: 60000, polling: 100 })
 await sleep(2500)
 const s = await p.evaluate(() => {
   const o = window.__oth, j = JSON.parse(localStorage.getItem('overhill.journal.v1') || 'null'), st = JSON.parse(localStorage.getItem('overhill.settings.v1') || '{}')
@@ -62,7 +67,8 @@ check(s.touring, 'the HELPER on the screen after it — Hank on the radio (its m
 check(s.howto === null, "How to play's mark erased")
 // (2026-12-15 — the user: "spawn at the first tower, and Hank tells him how to unlock it": under Fork Lookout at 09:00 —
 //  start.ts spawn; the knoll at 06:57 the one before)
-check(Math.hypot(s.x + 245, s.z + 341) < 3 && Math.abs(s.hour - 9) < 0.25, `the start: under Fork Lookout at 09:00 (${s.x.toFixed(0)}, ${s.z.toFixed(0)}, ${s.hour.toFixed(2)})`)
+//  (2026-12-27: on the base 45 m up the road — start.ts base)
+check(Math.hypot(s.x + 224, s.z + 298) < 3 && Math.abs(s.hour - 9) < 0.25, `the start: under Fork Lookout at 09:00 (${s.x.toFixed(0)}, ${s.z.toFixed(0)}, ${s.hour.toFixed(2)})`)
 check(errs.length === 0, `no page errors${errs.length ? ': ' + errs[0] : ''}`)
 await b.close()
 console.log(ok ? 'ALL PASS' : 'SOME FAILED')

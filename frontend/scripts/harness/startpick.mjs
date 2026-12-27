@@ -1,0 +1,63 @@
+/**
+ * THE START'S THREE CARS, as a new player meets them (StartPick.ts — 2026-12-27): the title's PLAY, the three on the base,
+ * a drag, a car clicked, its card, taken; the helper only then; the car whole, theirs, the other two priced; W drives it
+ * off the base; a reload's CONTINUE — no choosing, the same car. `CAR=0|1|2` (0 the Bronc) · node startpick.mjs <url> [outdir]
+ */
+import puppeteer from 'puppeteer-core'
+const url = process.argv[2] ?? 'http://localhost:4181/', out = process.argv[3], K = Number(process.env.CAR ?? 0), IDS = ['bronc', 'offroader', 'sierra'], [W, H] = (process.env.SIZE ?? '1280x720').split('x').map(Number)
+const b = await puppeteer.launch({ executablePath: process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new', protocolTimeout: 170000, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'], defaultViewport: { width: W, height: H } })
+const p = await b.newPage(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), got = []
+let bad = 0
+const ok = (n, v, x = '') => { if (!v) bad++; console.log(v ? 'PASS' : 'FAIL', n, x) }
+p.on('pageerror', (e) => { bad++; console.log('PAGEERROR', e.message.slice(0, 200)) })
+p.on('response', (r) => { const m = /\/([a-z0-9_]+(?:\.m|\.show)?)[-.][^/]*glb|vehicles\/([^/?]+)\.glb/.exec(r.url()); if (m) got.push(r.url().split('/').pop().split('?')[0]) })
+const shot = (n) => out && p.screenshot({ path: `${out}/sp-${n}.jpg`, type: 'jpeg', quality: 82 })
+const byText = (re) => p.evaluate((s) => { const r = new RegExp(s, 'i'), e = [...document.querySelectorAll('button')].find((x) => r.test(x.textContent.trim()) && x.offsetParent); e?.click(); return !!e }, re)
+const O = (f, ...a) => p.evaluate(f, ...a)
+await p.goto(url, { waitUntil: 'load', timeout: 60000 })
+await p.waitForFunction(() => [...document.querySelectorAll('button')].some((x) => /^play/i.test(x.textContent.trim()) && x.offsetParent), { timeout: 60000 })
+ok('PLAY on the title', await byText('^play'))
+await p.waitForSelector('.sp.on', { timeout: 120000 }); await p.waitForFunction(() => window.__oth?.pick, { timeout: 60000 }); await sleep(2500)
+await shot('1')
+const cars = got.filter((g) => IDS.some((i) => g.startsWith(i)))
+ok('only the outsides downloaded', cars.length === 3 && cars.every((g) => /show/.test(g)), cars.join(' '))
+ok('three names over three cars', (await p.$$eval('.sp-tag', (t) => t.filter((e) => e.style.opacity !== '0').length)) === 3)
+ok('no helper, no speed yet', await O(() => !window.__oth.tutorial && getComputedStyle(document.getElementById('drive')).visibility === 'hidden'))
+await p.keyboard.down('KeyW'); await sleep(1200); await p.keyboard.up('KeyW')
+ok('W does not drive', (await O(() => window.__oth.car.speedKmh)) < 1)
+const cam = () => O(() => window.__oth.camera.position.toArray())
+const c0 = await cam()
+await p.mouse.move(W * 0.3, H * 0.85); await p.mouse.down(); await p.mouse.move(W * 0.5, H * 0.8, { steps: 8 }); await p.mouse.up(); await sleep(800)
+const c1 = await cam()
+ok('a drag looks round', Math.hypot(c1[0] - c0[0], c1[2] - c0[2]) > 2 && await O(() => window.__oth.pick.sel < 0))
+await p.mouse.move(W * 0.5, H * 0.8); await p.mouse.down(); await p.mouse.move(W * 0.3, H * 0.85, { steps: 8 }); await p.mouse.up(); await sleep(900)
+ok('nothing saved while choosing', await O(() => !localStorage.getItem('overhill.progress.v1')))
+const at = await O((k) => { const r = document.querySelectorAll('.sp-tag')[k].getBoundingClientRect(); return [r.x + r.width / 2, r.bottom + innerHeight * 0.055] }, K)
+await p.mouse.click(...at); await sleep(1500)
+ok('the car clicked', (await O(() => window.__oth.pick.sel)) === K)
+ok('its card', await O(() => { const c = document.querySelector('.sp-card'), r = c.getBoundingClientRect(); return getComputedStyle(c).visibility === 'visible' && c.querySelectorAll('.gx-stat').length === 4 && r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth }))
+await shot('2')
+const t0 = Date.now()
+await p.click('.sp-take'); await p.waitForFunction(() => !window.__oth.pick, { timeout: 60000 })
+console.log('  taken in', Date.now() - t0, 'ms'); await sleep(1500); await shot('3')
+const s = await O(() => { const o = window.__oth, j = JSON.parse(localStorage.getItem('overhill.journal.v1')); return { car: o.car.id, whole: !o.car.outside && !!o.car.model.steeringWheel, held: o.camHeld, tut: !!o.tutorial, j, up: o.car.sim.axesUp(), pos: o.car.pos.toArray(), set: JSON.parse(localStorage.getItem('overhill.settings.v1')).car, saved: !!localStorage.getItem('overhill.progress.v1'), left: !!document.querySelector('.sp, .sp-veil') } })
+ok('the whole car, ours', s.car === IDS[K] && s.whole && s.j.starter === IDS[K] && s.set === IDS[K], JSON.stringify([s.car, s.whole, s.j.starter, s.set]))
+ok('stood level on the base', s.up > 0.99)
+ok('the camera ours again, the chooser gone', !s.held && !s.left)
+ok('the helper now', s.tut)
+ok('the journey kept', s.saved)
+ok('◆ 100, no car bought', s.j.coins === 100 && !s.j.cars?.length)
+// the tutorial's first cards read, then W
+const drive = async (secs) => { const t = Date.now(); while (Date.now() - t < secs * 1000) { await byText('^got it'); await p.keyboard.down('KeyW'); await sleep(300) } await p.keyboard.up('KeyW') }
+await drive(7); await shot('4')
+const d = await O((q) => { const c = window.__oth.car; return [Math.hypot(c.pos.x - q[0], c.pos.z - q[2]), c.sim.axesUp()] }, s.pos)
+ok('W drives it off', d[0] > 10 && d[1] > 0.6, d.map((v) => v.toFixed(2)).join(' '))
+await sleep(500)
+await p.goto(url, { waitUntil: 'load', timeout: 60000 })
+await p.waitForFunction(() => [...document.querySelectorAll('button')].some((x) => /^continue/i.test(x.textContent.trim()) && x.offsetParent), { timeout: 60000 })
+await byText('^continue')
+await p.waitForFunction(() => window.__oth?.ready && !document.querySelector('.oh-front'), { timeout: 120000 }); await sleep(1500)
+const c = await O(() => { const o = window.__oth; return { car: o.car.id, pick: !!o.pick, whole: !!o.car.model.steeringWheel } })
+ok('CONTINUE: the same car, no choosing', c.car === IDS[K] && !c.pick && c.whole, JSON.stringify(c))
+await shot('5')
+console.log(bad ? `${bad} FAILED` : 'ALL PASS'); await b.close(); process.exit(bad ? 1 : 0)

@@ -261,6 +261,8 @@ export class Crates {
     s.solid?.(); s.solid = null
   }
 
+  /** (the tutorial) where its crate really stands — up to 14 m from the point asked for; null: not settled yet */
+  get starterAt(): { x: number; z: number } | null { const s = this.spots.find((q) => q.id >= 900000 && !this.taken.has(q.id)); return s && (s.x || s.z) ? { x: s.x, z: s.z } : null }
   /** (the tutorial) a new game's starter crates opened so far */
   get startersOpened(): number { let n = 0; for (const id of this.taken) if (id >= 900000) n++; return n }
   /** The crate in reach opened: paid, gone, kept as taken. */

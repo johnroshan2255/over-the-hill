@@ -1,0 +1,55 @@
+/* THE 7-DAY BONUS (Daily.ts): the game dimmed behind, the name and the seventh day's car, the seven gifts, one button */
+.oth-dailybtn { position: fixed; right: calc(234px + env(safe-area-inset-right)); top: calc(19px + env(safe-area-inset-top)); z-index: 12; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border: 0; border-left: 3px solid #f2a93b; background: rgba(8, 8, 10, 0.6); color: rgba(244, 239, 230, 0.75); font: 700 14px/1 'Barlow Condensed', system-ui; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+.oth-dailybtn svg { width: 17px; height: 17px; color: #f2a93b; }
+.oth-dailybtn kbd { padding: 0 5px; border: 1px solid currentColor; font: inherit; font-size: 12px; opacity: 0.8; }
+.oth-dailybtn.ready { background: #f2a93b; color: #120c04; }
+.oth-dailybtn.ready svg { color: #120c04; }
+.oth-dailybtn:hover { color: #f4efe6; } .oth-dailybtn.ready:hover { background: #f4efe6; color: #0b0b0d; }
+.oth-dailybtn.off { display: none; }
+@media (max-width: 1100px) { .oth-dailybtn span, .oth-dailybtn kbd { display: none; } }
+body.oth-daily .oth-fs { visibility: hidden; }
+body.oth-fs-none .oth-dailybtn { right: calc(184px + env(safe-area-inset-right)); }
+body.touch .oth-dailybtn { top: calc(10px + env(safe-area-inset-top)); right: calc(156px + env(safe-area-inset-right)); width: 40px; height: 40px; padding: 0; justify-content: center; border-left: 0; }
+body.touch.oth-fs-none .oth-dailybtn { right: calc(108px + env(safe-area-inset-right)); }
+body.touch .oth-dailybtn span, body.touch .oth-dailybtn kbd { display: none; }
+body.oth-quest-open .oth-dailybtn, body.oth-map-open .oth-dailybtn, body.oth-film .oth-dailybtn, body.oth-cine-on .oth-dailybtn, body.oth-garage .oth-dailybtn, body.oth-daily .oth-dailybtn, body.oth-behind .oth-dailybtn, body:has(.oh-front) .oth-dailybtn { visibility: hidden; }
+
+.db { position: fixed; inset: 0; z-index: 18; display: grid; place-items: center; padding: 12px; box-sizing: border-box; overflow: auto; background: radial-gradient(ellipse at 50% 45%, rgba(8, 8, 10, 0.62), rgba(8, 8, 10, 0.88)); color: var(--oh-ink, #f4efe6); font-family: var(--oh-ui); user-select: none; -webkit-user-select: none; animation: db-in 0.22s ease-out; }
+@keyframes db-in { from { opacity: 0; } }
+.db * { box-sizing: border-box; }
+.db button { font: inherit; color: inherit; border: 0; border-radius: 0; cursor: pointer; }
+.db-box { position: relative; width: min(980px, 100%); display: grid; justify-items: center; gap: clamp(10px, 2.6vh, 26px); }
+.db-x { position: absolute; right: 0; top: 0; z-index: 2; width: 44px; height: 44px; background: var(--oh-panel); font-size: 30px !important; line-height: 1 !important; }
+.db-x:hover { background: var(--oh-sel); color: var(--oh-sel-ink); }
+.db-head { width: 100%; display: grid; grid-template-columns: 1.15fr 1fr; align-items: center; gap: 28px; padding-right: 58px; }
+.db-name { position: relative; }
+.db-name i { display: block; width: clamp(36px, 6vh, 56px); height: clamp(36px, 6vh, 56px); margin-bottom: 8px; color: var(--oh-accent); }
+.db-name svg { width: 100%; height: 100%; }
+.db-name h2 { margin: 0; font-family: var(--oh-title); font-weight: 400; font-size: clamp(34px, min(6.4vw, 11vh), 76px); line-height: 0.98; letter-spacing: 0.01em; text-transform: uppercase; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.45); }
+.db-name h2 em { display: block; font-style: normal; color: var(--oh-accent); }
+.db-name p { display: inline-block; margin: 12px 0 0; padding: 6px 12px 5px; background: var(--oh-panel); border-left: 4px solid var(--oh-accent); font-size: clamp(14px, 1.5vw, 18px); font-weight: 600; letter-spacing: 0.03em; }
+.db-prize { position: relative; margin: 0; border: 3px solid var(--oh-accent); box-shadow: 0 0 46px rgba(242, 169, 59, 0.45); overflow: hidden; }
+.db-prize img { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 36vh; object-fit: cover; }
+.db-prize figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 12px 5px; background: var(--oh-accent); color: var(--oh-accent-ink); text-transform: uppercase; }
+.db-prize b { font-family: var(--oh-title); font-weight: 400; font-size: clamp(16px, 2vw, 23px); letter-spacing: 0.02em; }
+.db-prize span { font-weight: 700; font-size: clamp(13px, 1.4vw, 17px); letter-spacing: 0.08em; }
+.db-days { width: 100%; margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(6, 1fr) 1.35fr; gap: clamp(5px, 0.9vw, 10px); }
+.db-days li { position: relative; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; align-items: center; height: clamp(84px, 19vh, 138px); padding: 7px 4px 6px; background: var(--oh-panel); border-top: 3px solid var(--oh-line); }
+.db-days small { font-size: clamp(13px, 1.4vw, 16px); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--oh-dim); }
+.db-days i { display: grid; place-items: center; min-height: 0; } .db-days i svg { width: clamp(32px, 5vw, 54px); max-height: 8vh; }
+.db-days b { font-family: var(--oh-title); font-weight: 400; font-size: clamp(17px, 2.1vw, 25px); line-height: 1; letter-spacing: 0.02em; }
+.db-days img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.db-days .car { border-top-color: var(--oh-accent); } .db-days .car small, .db-days .car b { color: var(--oh-accent); }
+.db-days .car b { padding-top: 5px; text-transform: uppercase; }
+.db-days .now { background: var(--oh-accent); border-top-color: var(--oh-ink); color: var(--oh-accent-ink); } .db-days .now small, .db-days .now b { color: var(--oh-accent-ink) !important; }
+.db-days .done > :not(.db-tick) { opacity: 0.38; }
+.db-tick { position: absolute; inset: 0; display: grid; place-items: center; color: var(--oh-accent); } .db-tick svg { width: 46%; max-width: 56px; }
+.db-days .just .db-tick { animation: db-pop 0.4s cubic-bezier(0.2, 1.7, 0.4, 1); }
+@keyframes db-pop { from { transform: scale(0.2); opacity: 0; } }
+.db-go { display: flex; align-items: center; justify-content: center; gap: 14px; min-width: min(400px, 86vw); padding: clamp(10px, 2vh, 17px) 30px clamp(8px, 1.8vh, 15px); background: var(--oh-accent); color: var(--oh-accent-ink) !important; font-family: var(--oh-title) !important; font-size: clamp(22px, 2.9vw, 34px) !important; line-height: 1 !important; letter-spacing: 0.03em; text-transform: uppercase; }
+.db-go svg { width: 1.1em; height: 1.1em; }
+.db-go:hover { background: var(--oh-sel); } .db-go:focus-visible, .db-x:focus-visible { outline: 3px solid var(--oh-ink); outline-offset: 3px; }
+.db-note { margin: 0; font-size: clamp(14px, 1.5vw, 18px); font-weight: 600; letter-spacing: 0.04em; text-align: center; }
+@media (max-height: 520px) { .db-name i { display: none; } .db-name p { margin-top: 6px; } .db-box { gap: 8px; } }
+@media (max-width: 620px) { .db-head { grid-template-columns: 1fr; gap: 14px; } .db-days { grid-template-columns: repeat(3, 1fr); } .db-days .car { grid-column: 1 / -1; } }
+@media (prefers-reduced-motion: reduce) { .db, .db-days .just .db-tick { animation: none; } }

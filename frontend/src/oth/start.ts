@@ -47,6 +47,19 @@ export interface StartSpot {
    *  round the car (orbit and pitch, rad — ChaseCam.hold) till the player drives or turns it. The lake's outpost, its
    *  road and bays stay in the world as they were. */
   spawn?: { x: number; z: number; heading: number; hour: number; orbit: number; pitch: number; dist?: number }
+  /** THE BASE OF THREE CARS (2026-12-27 — the user's picture, its red mark: "a small base, big enough to handle 3 cars …
+   *  made of ground colour and a bit of grass climbs on it"): a level shelf of earth at the hill's foot by the road —
+   *  its middle, the way it looks to the chooser's camera (as a Vehicle's heading), the way its cars stand (`face`), half its length and depth (m), how high over the road it
+   *  stands, the lane down to the road (its points: the last on the road's line) — mapPrep.startBase. The three cars
+   *  stand on it side by side, `gap` apart (StartPick.ts); `spawn` is the middle one. */
+  base?: { x: number; z: number; heading: number; face: number; half: [number, number]; rise: number; lane: [number, number][]; gap: number
+    /** the row's slant: its right end this much of `gap` nearer the camera; THE WORKSHOP (StartYard.ts) in the yard's
+     *  frame — x to the right, z toward the chooser's camera, its turn */
+    skew: number; shed: [number, number, number]
+    /** the tall pines behind it: world x, z, height (Trees.placeTrees) */
+    pines: [number, number, number][] }
+  /** (the same picture's yellow mark: "a bit more raised terrain") THE GROUND LIFTED: x, z, r, h — eased off by the roads */
+  lift?: [number, number, number, number][]
   /** A NEW GAME'S FIRST CRATES (Crates.starter): x, z, ◆ — on the first stretch of the GPS's way from the spawn */
   starters?: [number, number, number][]
   /** THE KNOLL'S PAD (2026-12-11 — co-op newcomers set down round the host on the knoll's rock slid 5–38 m: docs/REST.md
@@ -69,6 +82,15 @@ const BAY_R = 8
 const bay = (ahead: number) => { const [x, z] = at(ahead, BAY_R); return { x, z, heading: +(CAR.heading + Math.PI / 2).toFixed(3) } }
 const BAYS = [bay(36), bay(40.5), bay(31.5), bay(45)]
 
+/** THE YARD's frame (StartYard.ts) to the world: x to the right, z toward the chooser's camera, round (−224, −298) */
+const YARD = { x: -224, z: -298, heading: -2.55 }
+const yard = (x: number, z: number): [number, number] => { const r = YARD.heading + Math.PI, c = Math.cos(r), s = Math.sin(r); return [+(YARD.x + x * c + z * s).toFixed(1), +(YARD.z - x * s + z * c).toFixed(1)] }
+/** The base's frame: a car's place on it, `k` −1 … 1 along the row (k +1 to the cars' right) */
+export function baseSlot(b: NonNullable<StartSpot['base']>, k: number): { x: number; z: number; heading: number } {
+  const c = Math.cos(b.heading), s = Math.sin(b.heading), o = b.gap * k, f = -o * b.skew
+  return { x: b.x + c * o - s * f, z: b.z - s * o - c * f, heading: b.face }
+}
+
 export const START_SPOTS: Record<string, StartSpot> = {
   valley: {
     // (the knoll on the ridge west of the lake — rock, ~170 m up, 790 m WNW of the Lakeside Shack: the car broadside
@@ -80,7 +102,13 @@ export const START_SPOTS: Record<string, StartSpot> = {
     // (2026-12-15 — the user: "right now in solo we spawn at a rock; spawn at the first tower, and Hank tells him how to
     //  unlock it" — Tutorial.ts: on the dirt road 220 m under FORK LOOKOUT, The Fork's tower (the GPS's way there 504 m),
     //  facing down the road it takes, at 09:00. The knoll's view, its pad and its crates were the one before)
-    spawn: { x: -245, z: -341, heading: 1.02, hour: 9, orbit: 0, pitch: 0.16, dist: 12 },
+    // (2026-12-27: on THE BASE, 45 m up the same road on its hill side — its middle car)
+    spawn: { x: -224, z: -298, heading: 0.27, hour: 9, orbit: 0, pitch: 0.2, dist: 11 },
+    // (… the same evening, the user's picture of the place: the cars face the CHOOSER's camera, the mountains behind them;
+    //  the one taken is turned to the way out under the black — main.ts beginPick)
+    base: { ...YARD, face: -1.87, half: [9.6, 8], rise: 1.6, gap: 4.9, skew: 0.28, shed: [-9.8, -4.2, 0.62],
+      pines: [[...yard(-14.5, -8.5), 17], [...yard(-18, -5.5), 20], [...yard(-10.5, -12), 15], [...yard(-19.5, -0.5), 16], [...yard(-15.5, -13.5), 21], [...yard(-22.5, -9), 18]], lane: [[-226, -303], [-228, -311], [-230, -320], [-232, -328]] },
+    lift: [[-212, -339, 20, 4], [-191, -323, 22, 4]],
     // (the first straight AHEAD of the car — it faces WSW, off the knoll onto a bench 8 m down, 40 m on: W alone reaches
     //  it; the second on the natural right-hand sweep back round the knoll's north side (no three-point turn); the third
     //  ~95 m on east along the knoll's north shoulder — the open line the autopilot takes (the hillside straight down to
@@ -118,6 +146,7 @@ export const START_SPOTS: Record<string, StartSpot> = {
     //  the fingerpost, ~40–100 m off, 3–6.5 m; west of the camp, ~2.5 m; the shore east of the bridge, between the road
     //  and the water, ~4 m — clear of the road, the bridge's end, the camp and the bays)
     mounds: [[-519, -1273, 10, 4.6], [-499, -1271, 6, 2.8], [-487, -1268, 4, 2], [-475, -1262, 4, 2], [-481, -1250, 10, 4.8], [-384, -1216, 9, 4.2], [-312, -1219, 6, 3]],
-    flowers: [[...at(33.7, 6.3), 0], [...at(42.7, 6.3), 2], [...at(10, 8), 1], [...at(31, 23), 4], [...at(60, 9), 3], [...at(40, 21), 1], [...at(12, 17), 0]],
+    // (the first six: yellow and white ones in the grass before the yard)
+    flowers: [[...yard(-6.4, 8.9), 1], [...yard(-7.8, 9.4), 1], [...yard(-3.6, 9.6), 0], [...yard(-6.2, 11.2), 1], [...yard(8.6, 7.8), 1], [...yard(10.6, 7.4), 0], [...at(33.7, 6.3), 0], [...at(42.7, 6.3), 2], [...at(10, 8), 1], [...at(31, 23), 4], [...at(60, 9), 3], [...at(40, 21), 1], [...at(12, 17), 0]],
   },
 }

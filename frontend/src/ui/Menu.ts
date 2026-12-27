@@ -33,6 +33,8 @@ export interface MenuHandlers {
   onAbout?: () => void
   /** THE TUTORIAL played again (the pause menu's — Tour.ts) */
   onTutorial?: () => void
+  /** (the pause menu) the 7-day bonus — Daily.ts; its note: a gift to take or not. Left out once it's over. */
+  daily?: () => { note: string; go: () => void } | null
   /** the tutorial running now: the entry SKIPS it instead */
   tutorialOn?: () => boolean
   /** Pause: back to the game. */
@@ -252,6 +254,7 @@ export class Menu {
         //  to you — docs/PLAN_hank.md)
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Journal', note: `${this.j.coins} ◆`, go: () => this.open('journal') },
+        ...((d) => (d ? [{ label: 'Daily bonus', note: d.note, go: d.go }] : []))(this.h.daily?.()),
         ...(this.h.onHowTo ? [{ label: 'How to play', go: () => this.h.onHowTo?.() }] : []),
         ...(this.h.onTutorial ? [this.h.tutorialOn?.() ? { label: 'Skip tutorial', go: () => this.h.onTutorial?.() } : { label: 'Tutorial', note: 'play it again', go: () => this.h.onTutorial?.() }] : []),
         { label: 'Apply & restart', note: 'here', go: () => this.h.onRestart?.() },

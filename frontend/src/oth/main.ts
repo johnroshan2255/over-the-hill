@@ -90,6 +90,7 @@ import { Chat } from './Chat'
 import { CoopEvents } from './Events'
 import { SoloRace } from './SoloRace'
 import { SlowCard } from './SlowCard'
+import { Daily, dailyState } from './Daily'
 import { Bench } from './Bench'
 import { PlaceMarks } from './PlaceMarks'
 import { gpuName } from '../rendering/quality/DeviceProfile'
@@ -127,6 +128,8 @@ import { aimLodEye, lodEye } from './LodEye'
 import { DRIVE, type Ev, type SkySet, type WireWeapon } from '../net/wire'
 import { Builder, coplanarFocus, coplanarNear, coplanarSettled } from './Bridges'
 import { START_SPOTS } from './start'
+import { PICK_CARS, pickDue } from './pickDue'
+import { StartPick } from './StartPick'
 import { setGodRays } from './Glow'
 import { coplanarLog } from '../assets/loadModels'
 import { DEV_TOOLS, GFX_API, urlParams } from '../devtools'
@@ -205,6 +208,11 @@ async function boot() {
   // (behind the title: read again at PLAY)
   let coopWorld = coopRequested()
   let saved = continueRequested() && !coopWorld ? loadProgress() : null
+  /** THE START'S CAR STILL TO BE CHOSEN (StartPick.ts — a new solo game's): three outsides on the base, the car ours only
+   *  once one is taken; nothing saved till then */
+  let picking = !coopWorld && !saved && pickDue()
+  let startPick: StartPick | null = null
+  let pickCars: RemoteCar[] = []
   const settingsAtLoad = loadSettings()
   setGodRays(settingsAtLoad.godRays)   // (SETTINGS › GRAPHICS › God rays — Glow.ts; live after: applySettings)
   if (!behindTitle) requestContinue(false)
@@ -231,7 +239,8 @@ async function boot() {
   bakeHurry(true)   // (the car's bake goes on between the build's steps, not a frame at a time — off as play begins)
   // (… and asked for now: the title asks before this, a game started without it — CONTINUE, an invite — did only once the world was built)
   carDetailFor(tier)
-  void loadVehicle(q.get('car') ?? DEFAULT_VEHICLE).catch(() => {})
+  if (picking) for (const id of PICK_CARS) void loadVehicle(id, undefined, true).catch(() => {})
+  else void loadVehicle(q.get('car') ?? DEFAULT_VEHICLE).catch(() => {})
   performance.mark('oth:map-start')
   // (the hero's file fetched and unpacked meanwhile — Character.prefetch; parsed at hero.load below)
   Character.prefetch(charUrl)
@@ -471,7 +480,7 @@ async function boot() {
   //  co-op alike — save.ts `loadDamage`; an older save's own list where none is kept yet)
   //  (behind the title the car is built whole, as ever — its damage put on it at PLAY, below: once)
   if (saving && !titleGate) car.keepLogs(loadDamage() ?? saved?.damage)
-  await car.setCar(q.get('car') ?? DEFAULT_VEHICLE)
+  await car.setCar(q.get('car') ?? DEFAULT_VEHICLE, picking)
   performance.mark('oth:car')
   // (the cars cost ◆ now — docs/PLAN_explore.md §6: the one a journey was already in is kept, bought or not)
   if (car.id && !owns(journal, car.id)) { journal.cars = [...(journal.cars ?? []), car.id]; keepJournal() }
@@ -791,6 +800,8 @@ async function boot() {
   /** THE SOLO TIME RACE (SoloRace.ts — 2026-12-06): offered now and then in solo play; made once the tour is (below) */
   let soloRace: SoloRace | null = null
   let slowCard: SlowCard | null = null
+  let daily: Daily | null = null
+  const dailyFirst = (then: () => void) => { if (daily && !coop && !coopWorld && (q.get('daily') === '1' || (saving && !navigator.webdriver))) daily.first(then); else then() }
   /** (its waypoint — the GPS's while one runs: set, given back) */
   let soloWp: object | null = null
   const eventPays: number[] = []
@@ -2907,6 +2918,13 @@ async function boot() {
     gps: (t) => {
       if (guide.waypoint && guide.waypoint !== objWp) return
       if (!t) { if (guide.waypoint && guide.waypoint === objWp) guide.set(null); objWp = null; return }
+      if (t.keep) {
+        // (asked again while it's the target: its way stands, or it's near — the guide lets go at 25 m —, or the way's made)
+        if ((guide.waypoint && guide.waypoint === objWp && objWp && Math.hypot(guide.waypoint.x - t.x, guide.waypoint.z - t.z) < 1) || Math.hypot(t.x - ride.pos.x, t.z - ride.pos.z) < 40) return
+        guide.set({ world: world.id, x: t.x, z: t.z, name: t.name }, ride.pos)
+        objWp = guide.waypoint
+        return
+      }
       // (already there — no route to plan: the marker says it)
       if (Math.hypot(t.x - ride.pos.x, t.z - ride.pos.z) < 60) { if (guide.waypoint === objWp && objWp) guide.set(null); objWp = null; return }
       guide.set({ world: world.id, x: t.x, z: t.z, name: t.name }, ride.pos)
@@ -2938,7 +2956,7 @@ async function boot() {
     sound: (k) => { if (k === 'tick') audio.tick(); else audio.radio() },
     onEnd: (completed) => { if (completed) objectives.taught() },
   })
-  keyGate = (e) => (tutorial ? tutorial.gate(e) : true) && tour.gate(e)
+  keyGate = (e) => startPick ? startPick.key(e) : (tutorial ? tutorial.gate(e) : true) && tour.gate(e)
   // (its state: the region taught and its tower, the GPS's way there from where it began, the lesson's Hank, teleports)
   let tutHank = false, teleports = 0, tutRegion = -1
   let tutTower: { name: string; x: number; z: number } | null = null
@@ -2991,6 +3009,7 @@ async function boot() {
     tree: (x, z, r) => { const t = world.trees.nearest(x, z, r); return t ? { x: t.x, z: t.z } : null },
     height: (x, z) => world.map.height(x, z),
     crate: (x, z) => crates?.starter([[x, z, 50]]),
+    crateSpot: () => crates?.starterAt ?? null,
     rescue: (before) => {
       const w = tutWay
       if (!w || !car.sim) { car.reset(); return }
@@ -3028,7 +3047,7 @@ async function boot() {
   // objective's or the player's own (it was accepted), given back after
   soloRace = new SoloRace({
     map: () => world.map, camera, scene, pos: () => ride.pos,
-    canOffer: () => !slowCard?.phase.match(/ask|done/) && !coop && !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !tour.isOpen && !tutorial?.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
+    canOffer: () => !daily?.isOpen && !slowCard?.phase.match(/ask|done/) && !coop && !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !tour.isOpen && !tutorial?.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
     live: () => !coop && !behindTitle,
     driving: () => !onFoot && !flying && !chute && !passenger,
     broken: () => !onFoot && !flying && stranded(),
@@ -4149,16 +4168,19 @@ async function boot() {
     const bring = async (id: string, onProgress?: (f: number) => void) => {
       if (menuStage !== st || st.id === id) return
       try {
-        await loadVehicle(id, onProgress)
+        // (warmed behind the title for a player about to choose the start's car: its outside, already there — the whole one
+        //  is 0.7 MB more before play, and CrazyGames counts them: ≤ 20)
+        const outside = quiet && picking && (PICK_CARS as readonly string[]).includes(id)
+        await loadVehicle(id, onProgress, outside)
         if (menuStage !== st) return
-        await show.setCar(id, paintOf(id))
+        await show.setCar(id, paintOf(id), outside)
       } catch (e) { console.error('garage: the car would not load', e); carFailed(id); return }
       if (menuStage !== st || show.id !== id || !show.model) return
       st.id = id
       const m = show.model
       cam.setCar(m.half.x, m.half.z, Math.max(1.2, Math.min(3.2, m.half.y * 2)), wheelOf(m))
       room.place(0, 0, 0, 0, m.half.x, m.half.z)
-      releaseVehicles()
+      if (!(quiet && picking)) releaseVehicles()
     }
     void bring(first)
     return {
@@ -4954,7 +4976,7 @@ async function boot() {
   /** (co-op) the metres and seconds of this session already added to the journey */
   const coopKept = { m: 0, s: 0 }
   const save = () => {
-    if (behindTitle || !saving) return
+    if (behindTitle || !saving || picking) return
     // (THE CARS' DAMAGE first, and in co-op too — the journey below is solo's alone: save.ts `saveDamage`)
     saveDamage(car.damageLogs())
     if (car.id && !car.foreign && !car.stowed) { fuelLevels[car.id] = car.fuel; saveFuel(fuelLevels) }
@@ -5155,6 +5177,8 @@ async function boot() {
         onHowTo: () => howTo.open(),
         onTutorial: () => { setPaused(false); if (tutorial?.isOpen) tutorial.skip(); else if (tour.isOpen) tour.skip(); else if (!startTutorial()) startTour() },
         tutorialOn: () => tour.isOpen || !!tutorial?.isOpen,
+        // (the class first: closing the menu asks for the mouse, and the bonus wants the cursor)
+        daily: () => { const s = daily && dailyState(journal); return !s || s.over || flying ? null : { note: s.ready ? 'a gift to claim' : `day ${s.taken + 1} tomorrow`, go: () => { document.body.classList.add('oth-daily'); setPaused(false); daily!.open() } } },
         // (the car chosen: swapped as the menu closes, behind a fade — 2026-11-28: built while the menu was open, a new car
         //  froze it ~600 ms)
         onVehicle: (r, carId) => { rideAfterMenu = { r, carId } },
@@ -5218,6 +5242,16 @@ async function boot() {
   }
   // MOUSE LOOK (mouseLook.ts): the lock lost to Esc pauses — the browser keeps that Esc, the keydown below never sees it
   initMouseLook(renderer.domElement, () => { if (!pause) setPaused(true) })
+  // THE 7-DAY BONUS (Daily.ts): opened as a solo game starts with a gift to take, before the helper; the button, 0
+  if (q.get('daily') !== '0') {
+    daily = new Daily({
+      journal: () => journal,
+      may: () => !pause && !picking && !behindTitle && !film && !cut && !garage && !flying && !mapView.isOpen && !document.querySelector('.oh-front'),
+      onOpen: () => { holdCar('daily', true); releaseMouse(); chat.close() },
+      onClose: () => { holdCar('daily', false); lockMouse() },
+      taken: (n, id) => { keepJournal(); if (n) readouts.coins(journal.coins, n); if (id) audio.chime(); else audio.tick() },
+    })
+  }
   // GAME FEELING SLOW? (SlowCard.ts) — asked, never done unasked
   const sc = q.get('slowcard')
   if (sc !== '0' && (sc === '1' || !navigator.webdriver) && !urlParams().has('scale')) {
@@ -5804,6 +5838,7 @@ async function boot() {
     crates?.update(dt, view)
     benches?.update(dt)
     placeMarks?.update(dt, view)
+    for (const rc of pickCars) rc.cull(view, world.horizon, true)
     if (filmCar) { const dc = camera.position.distanceTo(filmCar.root.position); filmCar.near = dc < 25; filmCar.close = dc < 7; filmCar.cull(view, world.horizon, !!film && filmCarOn) }
     for (let i = 0; i < filmFriends.length; i++) {
       const f = filmFriends[i], dc = camera.position.distanceTo(f.root.position); f.near = dc < 25; f.close = dc < 7; f.cull(view, world.horizon, !!film && filmFriendOn[i])
@@ -6330,7 +6365,11 @@ async function boot() {
       if (mine && car.damage && !('meshes' in mine)) { car.damage.replay(mine); car.dented.delete(car.id) }
     }
     performance.mark('oth:play-settings')
-    if (st.car !== car.id) await applyRide('car', st.car)
+    // (a journey kept, or a friend's session: no choosing — the whole car)
+    if (picking && (coopWorld || saved)) picking = false
+    if (picking) car.retune()
+    else if (st.car !== car.id) await applyRide('car', st.car)
+    else if (car.outside) await car.setCar(car.id)
     else car.retune()
     performance.mark('oth:play-ride')
     // CONTINUE: back where the journey was saved, at its hour, its camp pitched
@@ -6444,7 +6483,7 @@ async function boot() {
         film = null
         camHold = null
         chase.hold(sp.orbit, sp.pitch, sp.dist)
-        if (tourDue() && !startTutorial()) { startTour(); firstSteps() }
+        dailyFirst(() => { if (tourDue() && !startTutorial()) { startTour(); firstSteps() } })
         gameplayStart()
       },
     })
@@ -6598,6 +6637,65 @@ async function boot() {
       wet: (on) => { rc.wipers = on; rc.lit = on; if (on) rc.rain.settle() },
     }
   }
+  // THE START'S THREE CARS (StartPick.ts — 2026-12-27): the middle one our own car, its outside only; the other two drawn as
+  // another player's; the camera the chooser's. One taken: its whole model ours, where it stood; the others gone
+  function beginPick(sp: NonNullable<(typeof START_SPOTS)[string]['spawn']>): void {
+    const base = START_SPOTS[world.map.meta.id]?.base
+    if (!base) { picking = false; void car.setCar(car.id); return }
+    const others = PICK_CARS.map((id) => {
+      if (id === car.id) return null
+      const rc = new RemoteCar(map, atmos, shadow, env.farGrid)
+      scene.add(rc.root, rc.shadow)
+      rc.setCar(id, factoryPaint(id), true).catch((e) => console.warn('the start\'s cars', e))
+      return rc
+    })
+    pickCars = others.filter((rc) => !!rc)
+    const pick = (startPick = new StartPick({
+      camera, base, height: (x, z) => map.height(x, z),
+      half: (k) => (others[k] ? others[k]!.model?.half : car.model?.half) ?? null,
+      paused: () => !!pause, tick: () => audio.tick(),
+      take: async (_k, id, _at, onProgress) => {
+        await loadVehicle(id, onProgress)
+        await pick.dark()
+        car.paint = null
+        await car.setCar(id)
+        for (const rc of pickCars) { scene.remove(rc.root, rc.shadow); rc.dispose() }
+        pickCars = []
+        // (under the black: set at the yard's middle, facing its way out — start.ts spawn; the cars faced the camera)
+        car.placeAt(sp.x, sp.z, sp.heading)
+        lastPos.copy(car.pos)
+        // (THEIRS from here: the others are the garage's to sell — journal.ts `owns`)
+        journal.starter = id; keepJournal()
+        if (saving) { const st = loadSettings(); st.car = id as Settings['car']; st.ride = 'car'; saveSettings(st) }
+        return true
+      },
+      done: () => {
+        startPick = null; picking = false; camHold = null
+        document.body.classList.remove('oth-cine-on')
+        hero.root.visible = true
+        holdCar('pick', false)
+        releaseVehicles(1)
+        chase.hold(sp.orbit, sp.pitch, sp.dist)
+        dailyFirst(() => { if (tourDue() && !startTutorial()) { startTour(); firstSteps() } })
+        save()
+      },
+    }))
+    document.body.classList.add('oth-cine-on')
+    { const s = pick.slots[PICK_CARS.indexOf(car.id as (typeof PICK_CARS)[number])] ?? pick.slots[1]; car.placeAt(s.x, s.z, s.heading) }
+    holdCar('pick', true)
+    const q4: [number, number, number, number] = [0, 0, 0, 1]
+    camHold = (dt) => {
+      hero.root.visible = false
+      others.forEach((rc, k) => {
+        if (!rc?.model) return
+        const s = pick.slots[k]
+        q4[1] = Math.sin(s.heading / 2); q4[3] = Math.cos(s.heading / 2)
+        rc.pose([s.x, map.height(s.x, s.z), s.z], q4, 0, dt)
+      })
+      pick.update(dt)
+    }
+    camHold(0)
+  }
   // A NEW GAME's FIRST VIEW (start.ts spawn — 2026-12-09, the user's screenshot: "the exact view, the sunlight and
   // all"): the car on the ridge's knoll, the hour put back to the spawn's (the clock ran under the title), the chase
   // camera off the car's side as in the picture — held there till the player drives or turns it (ChaseCam.hold)
@@ -6612,10 +6710,11 @@ async function boot() {
       // (THE OPENING FILM first — Intro.ts: a new solo game's, once — kept as seen the moment it starts, so a game left
       //  before its first save doesn't play it again; a NEW GAME erases the mark (save.ts); not a harness's ?save=0
       //  run unless ?intro=1)
+      if (picking) beginPick(sp)
       let seen = false
       try { seen = store.getItem('oth.intro') === 'seen' } catch { /* (none) */ }
       // (OFF for players — features.ts FILM_ON, 2026-12-10: CrazyGames wants play at once; ?intro=1 a test's, the benchmark's)
-      if (FILM_ON && !saved && ((saving && !seen) || q.get('intro') === '1') && q.get('intro') !== '0') await beginFilm(sp)
+      if (FILM_ON && !picking && !saved && ((saving && !seen) || q.get('intro') === '1') && q.get('intro') !== '0') await beginFilm(sp)
     }
   }
   // (the loading's black cover down only now: the film's own black is up, or there is none and the game is to be seen)
@@ -6736,7 +6835,8 @@ async function boot() {
     filmHeld = false
     loadingStop()
   } else {
-    if (tourDue() && !startTutorial()) { startTour(); firstSteps() }
+    // (the start's car first, the helper once it's taken — beginPick)
+    if (!picking) dailyFirst(() => { if (tourDue() && !startTutorial()) { startTour(); firstSteps() } })
     // (CrazyGames: the player's in control — the initial download is measured to here)
     loadingStop()
     gameplayStart()
@@ -6844,6 +6944,8 @@ async function boot() {
     // (what the events have paid, each pay as it came — coopall.mjs: the pay in once, whatever else was found meanwhile)
     eventPays,
     get camHeld() { return !!camHold },
+    /** (startpick.mjs) the start's three cars, while one is being chosen */
+    get pick() { return startPick },
     get mapOpen() { return mapView.isOpen },
     mapAt: (x: number, z: number) => mapView.clientOf(x, z),
     get lastRepair() { return lastRepair },
@@ -6873,7 +6975,7 @@ async function boot() {
     /** (the harness — coopevent.mjs) the room's event as this game shows it; (coopcost.mjs MODE=event) shown or not */
     get events() { return coopEvents },
     get soloRace() { return soloRace },
-    get slowCard() { return slowCard },
+    get slowCard() { return slowCard }, get daily() { return daily },
     /** (the harness) the menus' garage — its car on the turntable */
     get menuStage() { return menuStage },
     /** (the harness) why a shop's garage would not open: what garageWatch asks */
@@ -6907,7 +7009,7 @@ async function boot() {
     },
     hank: {
       get info() { return hank.info },
-      call: () => callHank(),
+      call: (lesson = false) => { if (lesson) tutHank = true; callHank() },   // (lesson: the tutorial's — started near, from the front)
       dismiss: () => hank.dismiss(),
       reset: () => hank.reset(),
       get card() { return hankCard.classList.contains('on') ? hankCard.innerText.replace(/\s+/g, ' ') : null },

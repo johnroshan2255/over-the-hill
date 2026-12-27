@@ -49,6 +49,8 @@ export interface TutorialHost {
   height(x: number, z: number): number
   /** the starter crate put on the way (Crates.starter) */
   crate(x: number, z: number): void
+  /** where it really stands (settled on flat, open ground near that point) */
+  crateSpot(): { x: number; z: number } | null
   /** stuck: the car back on the road of the way, facing along it — short of (x, z) if that's on it */
   rescue(before: { x: number; z: number } | null): void
   /** the car off the way's road, or over on its side */
@@ -76,7 +78,7 @@ interface Task {
   dim?: boolean
   /** on a PC too */
   spotPc?: string | (() => string)
-  target?: () => { x: number; y: number; z: number; label: string; kind: 'tower' | 'place'; near?: boolean } | null
+  target?: () => { x: number; y: number; z: number; label: string; kind: 'tower' | 'place'; near?: boolean; route?: boolean } | null
   start?: () => void
   done: () => boolean
   /** Hank's word when it's slow (s) */
@@ -171,6 +173,8 @@ export class Tutorial {
   private taskN = 0
   private taskT = 0
   private nudged = false
+  /** the nearest it's been to what's driven to (m) */
+  private nearest = Infinity
   private okT = -1
   private spotT = 0
   // Hank's line typed out
@@ -211,7 +215,7 @@ export class Tutorial {
     return { i: this.i, n: this.steps.length, task: this.task?.text ?? null, card: this.cardOn ? this.steps[this.i]?.card?.title ?? null : null, hank: this.line }
   }
   /** THE QUEST LINE while it runs (Objectives' lesson): TUTORIAL · n / N, what to do, its marker */
-  lesson(): { head: string; text: string; sub: string; target?: { x: number; y: number; z: number; label: string; kind: 'tower' | 'place'; near?: boolean } } | null {
+  lesson(): { head: string; text: string; sub: string; target?: { x: number; y: number; z: number; label: string; kind: 'tower' | 'place'; near?: boolean; route?: boolean } } | null {
     if (!this.open) return null
     // (a card up before the first task: the line is the tutorial's already, never the tips')
     if (!this.task) return this.lastLesson ?? { head: 'Tutorial', text: 'Hank is on the radio', sub: '' }
@@ -302,6 +306,13 @@ export class Tutorial {
     if (this.okT >= 0) { if ((this.okT += dt) > 0.75) { this.okT = -1; this.doEl.classList.remove('on', 'ok'); this.task = null; this.next() } return }
     if (t.drive) this.watchDrive(t, dt)
     if (t.nudge && !this.nudged && this.taskT > t.nudge[0] && !(t.drive && this.rolled)) { this.nudged = true; this.say(t.nudge[1]) }
+    // (THE WRONG WAY: 45 m further off than it's been — Hank says so; again only another 45 m on)
+    const aim = t.target?.()
+    if (aim?.route) {
+      const c = this.h.car(), d = Math.hypot(aim.x - c.x, aim.z - c.z)
+      if (d < this.nearest) this.nearest = d
+      else if (d > this.nearest + 45 && !this.saying) { this.nearest = d; this.say("You're going away from the crate — follow the line on the map back to it.") }
+    }
     if (t.back?.()) { this.task = null; this.taskN -= 2; this.i -= 2; this.next(true); return }
     if (t.done() || (t.giveUp !== undefined && this.taskT > t.giveUp)) {
       this.okT = 0
@@ -327,7 +338,7 @@ export class Tutorial {
     if (s.end) this.end(true)
   }
   private begin(t: Task): void {
-    this.task = t; this.taskN++; this.taskT = 0; this.nudged = false; this.okT = -1
+    this.task = t; this.taskN++; this.taskT = 0; this.nudged = false; this.nearest = Infinity; this.okT = -1
     t.start?.()
     this.mode = 'as told'; this.rolled = false; this.stillT = 0; this.pushT = 0; this.stillAt = this.h.car()
     this.prompt(t.keys ?? [], t.say ?? t.text)
@@ -425,12 +436,13 @@ export class Tutorial {
   private script(): Step[] {
     const H = this.h, T = H.touch, tw = H.tower()
     const at = (p: { x: number; z: number } | null, label: string, kind: 'tower' | 'place' = 'place') => (p ? { x: p.x, y: H.height(p.x, p.z) + (kind === 'tower' ? 15 : 3), z: p.z, label, kind, near: kind === 'place' } : null)
+    const crateMark = () => { const m = at(H.crateSpot() ?? this.crateAt, 'Crate'); return m && { ...m, route: true } }
     const moved = () => { const m = H.moved(), b = this.base; return { lr: m.left - b.left + m.right - b.right, z: m.zin - b.zin + m.zout - b.zout, ud: m.up - b.up + m.down - b.down } }
     // (the crate on the way: ~70 m along the GPS's line to the tower — a tree within the winch's reach, if one's near)
     let crate = H.along(70), crateD = 70
     // (on open ground — no tree within 7 m: the ring is driven into, not threaded — and one in the winch's reach)
     for (const d of [70, 80, 60, 90, 100, 110, 120, 130]) { const p = H.along(d); if (H.tree(p.x, p.z, 7)) continue; if (H.tree(p.x, p.z, 18)) { crate = p; crateD = d; break } }
-    // (the tree to winch to: AHEAD, up the road — Hank parks behind the car, and a pull back to a tree there drew it into him)
+    // (the tree to winch to: AHEAD, up the road — Hank is sent off home first)
     const winchTree = () => {
       const c = H.car()
       for (const ah of [14, 20, 8, 26]) { const a = H.along(crateD + ah), tr = H.tree(a.x, a.z, 12); if (tr && Math.hypot(tr.x - c.x, tr.z - c.z) < 23 && Math.hypot(tr.x - c.x, tr.z - c.z) > 5) return tr }
@@ -461,17 +473,17 @@ export class Tutorial {
       { hank: `Morning, ranger! Hank here — I keep this valley's cars going. ${tw.name} is up the road; let's get you ready for it.` },
       { card: drive },
       fresh
-        ? { task: { text: 'Drive to the yellow circle', sub: 'A crate waits in it', drive: { slow: 45 }, keys: T ? [] : ['W', 'A', 'S', 'D'], say: T ? 'Hold GAS — the arrows steer' : 'Drive · brake with S · steer', spot: '[data-k="gas"]', start: () => { if (!this.crateAt) H.crate(crate.x, crate.z); this.crateAt = crate }, target: () => at(this.crateAt, 'Crate'), done: () => H.crateNear(), nudge: [25, T ? 'Hold GAS to get her rolling — the arrows steer.' : 'Hold W to get her rolling — A and D steer.'] } }
+        ? { task: { text: 'Drive to the yellow circle', sub: 'A crate waits in it — follow the line on the map', drive: { slow: 45 }, keys: T ? [] : ['W', 'A', 'S', 'D'], say: T ? 'Hold GAS — the arrows steer' : 'Drive · brake with S · steer', spot: '[data-k="gas"]', start: () => { if (!this.crateAt) H.crate(crate.x, crate.z); this.crateAt = crate }, target: () => crateMark(), done: () => H.crateNear(), nudge: [25, T ? 'Hold GAS to get her rolling — the arrows steer.' : 'Hold W to get her rolling — A and D steer.'] } }
         : {},
       fresh
-        ? { hank: 'Crates like that are all over — money for the garage.', task: { text: 'Stop and open the crate', keys: T ? [] : ['S', 'E'], say: T ? 'BRAKE, then tap OPEN CRATE' : 'Brake · open the crate', spot: '.oth-crate-btn', spotPc: '.oth-crate-btn', target: () => at(this.crateAt, 'Crate'), done: () => H.cratesOpened() > 0,
+        ? { hank: 'Crates like that are all over — money for the garage.', task: { text: 'Stop and open the crate', keys: T ? [] : ['S', 'E'], say: T ? 'BRAKE, then tap OPEN CRATE' : 'Brake · open the crate', spot: '.oth-crate-btn', spotPc: '.oth-crate-btn', target: () => crateMark(), done: () => H.cratesOpened() > 0,
             // (ROLLED PAST IT, out of its reach — 2026-12-25, firstten.mjs: the line still said E, and E was the winch: stuck)
             back: () => { const past = !H.crateNear() && H.cratesOpened() === 0; if (past && !this.pastSaid) { this.pastSaid = true; this.say(T ? 'You rolled past it — hold REVERSE, back into the circle.' : 'You rolled past it — hold S and back up into the circle.') } return past } } }
         : {},
       { card: wheel },
       { task: { text: 'Call Hank from the wheel', sub: 'He drives out to you', keys: T ? [] : ['Q'], say: T ? 'Tap the wheel, then CALL HANK' : 'Q — then CALL HANK', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="hank"]' : '.oth-menubtn'), spotPc: () => (H.wheelOpen() ? '.oth-wheel [data-id="hank"]' : '.oth-menubtn'), dim: true, start: () => H.allowHank(true), done: () => H.hank() !== 'off', nudge: [20, T ? 'The round button top right — then Call Hank.' : 'Q opens the wheel — pick Call Hank.'] } },
       { hank: "On my way. Have a look round while I drive over.", task: { text: 'Look around', sub: 'While Hank drives over', keys: T ? [] : ['Mouse', 'Wheel'], say: T ? 'Drag to look · pinch to zoom' : 'Look round · zoom', giveUp: 45, start: () => { this.base = { ...H.moved() } }, done: () => { const m = moved(); return m.lr > 240 || (m.lr > 120 && (m.z > 0 || m.ud > 40)) } } },
-      { task: { text: 'Wait for Hank', sub: 'He stops behind your car', say: 'Hank is on his way', done: () => H.hank() === 'ready' || H.hank() === 'working' || H.hank() === 'off', giveUp: 150 } },
+      { task: { text: 'Wait for Hank', sub: 'He comes down the road ahead', say: 'Hank is on his way', done: () => H.hank() === 'ready' || H.hank() === 'working' || H.hank() === 'off', giveUp: 150 } },
       { hank: "Here I am. Repairs, petrol, kits, cans — call me anywhere, half the garage's price. Take what you need, then send me off.", task: { text: "Send Hank off", sub: 'Repair if you like — then DONE', keys: T ? [] : ['N'], say: T ? 'Tap DONE on Hank\'s card' : 'N — done', spot: '.oth-hankcall .oth-event-acts button:last-child', spotPc: '.oth-hankcall .oth-event-acts button:last-child', done: () => H.hank() !== 'ready' && H.hank() !== 'working', nudge: [25, T ? 'Tap DONE on my card.' : 'Press N — done.'] } },
       { hank: "One more thing before the tower — the winch. Try it on that tree.", card: winch },
       { task: { text: 'Aim the winch', keys: T ? [] : ['E'], say: T ? 'Wheel › WINCH' : 'E — aim the winch', spot: () => (H.wheelOpen() ? '.oth-wheel [data-id="winch"]' : '.oth-menubtn'), start: () => { this.treeAt = winchTree() }, target: () => at(this.treeAt, 'Tree'), done: () => H.winch().state !== 'stowed', nudge: [20, T ? 'Open the wheel and pick WINCH.' : 'Press E — in the car.'], giveUp: 60 } },

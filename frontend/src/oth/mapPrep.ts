@@ -11,7 +11,7 @@ import type { Grid, MapMeta, OutLake } from './MapData'
 import { fetchGrid } from './pack'
 import { pathField, planPaths } from './paths'
 import { gradeJoins, planJoins } from './roadjoin'
-import { START_SPOTS } from './start'
+import { START_SPOTS, type StartSpot } from './start'
 import { isleBox, isleBridge, isleHeight, isleMask, isleOf, isleRoads } from './isle'
 import { OUTLAND_REGIONS, VALLEY_REGIONS } from './Regions'
 import { SHOPS } from './shopDefs'
@@ -607,11 +607,12 @@ function joinDeadEnds(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array
  * The box's grid only: the spot is well inside it.
  */
 
-function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array, mounds = true, crown = true): void {
+function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array, mounds = true, crown = true, base = true): void {
   const S = START_SPOTS[meta.id], g = meta.inner
   if (!S) return
   if (mounds && S.mounds?.length) startMounds(meta, S.mounds, innerRaw, innerH, mask)
   if (crown && S.crown) knollPad(meta, S.crown, innerRaw, innerH)
+  if (base && S.base) startBase(meta, S, innerRaw, innerH, mask)
   // the road: smoothed, every 4 m, its profile the ground's eased
   let L = S.road.map(([x, z]) => [x, z] as [number, number])
   for (let it = 0; it < 2; it++) {
@@ -642,6 +643,54 @@ function startGround(meta: MapMeta, innerRaw: Uint16Array, innerH: Float32Array,
   gradeJoins([pts, pad], [prof, pad.map(() => level)], hw, g, innerRaw, innerH, () => true)
   // (the road laid as a road; the pad only levelled — the cars stand in the grass)
   if (O) (O.trails ??= { hw, lines: [] }).lines.push(pts)
+}
+
+/** THE START'S BASE AND ITS LIFT (start.ts `base`, `lift` — 2026-12-27, the user's picture): the ground across the road
+ *  raised (domes, nothing within 4 m of a road, full from 11); then the base — a rectangle of ground LEVEL, `rise` over the
+ *  road at the lane's foot, eased into the hill behind and down to the grass before it —, the lane down to the road; both
+ *  laid as one of the outland's roads (its earth, the grass creeping over its edges, no tree or bush on it, the GPS's
+ *  way), any rock paint on them cleared. The box's grid; at load, nothing a frame. */
+function startBase(meta: MapMeta, S: StartSpot, innerRaw: Uint16Array, innerH: Float32Array, mask: Uint8Array): void {
+  const g = meta.inner, n = g.n, k = 65535 / g.range, B = S.base!, O = meta.outland
+  const put = (q: number, y: number) => { innerRaw[q] = Math.max(0, Math.min(65535, Math.round((y - g.min) * k))); innerH[q] = innerRaw[q] / k + g.min }
+  const each = (x0: number, z0: number, r: number, f: (x: number, z: number, q: number) => void) => {
+    for (let j = Math.max(0, Math.floor((z0 - r - g.origin) / g.step)); j <= Math.min(n - 1, Math.ceil((z0 + r - g.origin) / g.step)); j++)
+      for (let i = Math.max(0, Math.floor((x0 - r - g.origin) / g.step)); i <= Math.min(n - 1, Math.ceil((x0 + r - g.origin) / g.step)); i++) f(g.origin + i * g.step, g.origin + j * g.step, j * n + i)
+  }
+  // the roads near by
+  const near: [number, number, number, number][] = []
+  for (const L of [...meta.trails.lines, ...(O?.trails?.lines ?? [])]) for (let i = 1; i < L.length; i++) if (Math.hypot(L[i][0] - B.x, L[i][1] - B.z) < 110) near.push([L[i - 1][0], L[i - 1][1], L[i][0], L[i][1]])
+  const road = (x: number, z: number) => { let d = 99; for (const [ax, az, bx, bz] of near) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-9))); d = Math.min(d, hyp(x - ax - t * dx, z - az - t * dz)) } return d }
+  // the lift
+  const up = new Map<number, number>()
+  for (const [mx, mz, r, h] of S.lift ?? []) each(mx, mz, r, (x, z, q) => { const d = hyp(x - mx, z - mz); if (d < r) up.set(q, Math.max(up.get(q) ?? 0, h * (0.5 + 0.5 * Math.cos((Math.PI * d) / r)) * sm(4, 11, road(x, z)))) })
+  for (const [q, y] of up) put(q, innerH[q] + y)
+  // the base: level within its rectangle, eased out over 7 m
+  const foot = B.lane[B.lane.length - 1], low = sampleGrid(innerH, g, foot[0], foot[1]), level = low + B.rise
+  const c = Math.cos(B.heading), s = Math.sin(B.heading), [hu, hv] = B.half, EDGE = 7
+  // (… and round the workshop at its side — StartYard.ts)
+  const [sx, sz] = [B.x - c * B.shed[0] - s * B.shed[1], B.z + s * B.shed[0] - c * B.shed[1]]
+  const out = (x: number, z: number) => { const dx = x - B.x, dz = z - B.z; return Math.min(Math.max(0, hyp(x - sx, z - sz) - 5), hyp(Math.max(0, Math.abs(dx * c - dz * s) - hu), Math.max(0, Math.abs(-dx * s - dz * c) - hv))) }
+  each(B.x, B.z, hu + hv + EDGE + 4, (x, z, q) => { const w = (1 - sm(0, EDGE, out(x, z))) * sm(3.5, 7, road(x, z)); if (w > 0) put(q, innerH[q] + (level - innerH[q]) * w) })
+  // the lane
+  const at = [0]
+  for (let i = 1; i < B.lane.length; i++) at.push(at[i - 1] + hyp(B.lane[i][0] - B.lane[i - 1][0], B.lane[i][1] - B.lane[i - 1][1]))
+  gradeJoins([B.lane], [at.map((d) => level + (low - level) * (d / at[at.length - 1]))], 2.2, g, innerRaw, innerH, () => true)
+  // its earth: the lane from the road, then round the base's floor
+  const w = (u: number, v: number): [number, number] => [B.x + c * u - s * v, B.z - s * u - c * v]
+  const hw = O?.trails?.hw ?? meta.trails.hw, iu = hu - hw + 0.6, iv = Math.max(0.4, hv - hw + 0.4)
+  if (O) (O.trails ??= { hw, lines: [] }).lines.push([...[...B.lane].reverse(), w(0, iv), w(iu, iv), w(iu, -iv), w(-iu, -iv), w(-iu, iv), w(0, iv), w(0, -iv)])
+  // (no rock paint on it)
+  const M = meta.mask
+  if (mask.length < M.n * M.n * 4) return
+  const R = hu + hv + 10
+  for (let j = Math.max(0, Math.floor((B.z - R - M.origin) / M.step)); j <= Math.min(M.n - 1, Math.ceil((B.z + R - M.origin) / M.step)); j++)
+    for (let i = Math.max(0, Math.floor((B.x - R - M.origin) / M.step)); i <= Math.min(M.n - 1, Math.ceil((B.x + R - M.origin) / M.step)); i++) {
+      const keep = sm(3, 8, out(M.origin + i * M.step, M.origin + j * M.step)), q = (j * M.n + i) * 4
+      if (keep < 1) mask[q] = Math.round(mask[q] * keep)
+      // (its earth the GOLDEN one — paint.ts reads the dryness)
+      mask[q + 1] = Math.max(mask[q + 1], Math.round(163 * (1 - sm(0, 3, out(M.origin + i * M.step, M.origin + j * M.step)))))
+    }
 }
 
 /** THE KNOLL'S PAD (start.ts `crown` — 2026-12-11): the crown BROADENED, its top kept — within r of (cx, cz) the ground
@@ -1955,6 +2004,7 @@ export function rockOutcrops(meta: MapMeta, innerRaw: Uint16Array, innerH: Float
   for (const b of meta.bridges ?? []) { keep.push([b.x0, b.z0, 14]); keep.push([b.x1, b.z1, 14]) }
   const S = START_SPOTS[meta.id]
   if (S) for (const [x, z] of [...S.road, ...S.pad]) keep.push([x, z, 16])
+  if (S?.base) keep.push([S.base.x, S.base.z, S.base.half[0] + 12])
   if (S?.crown && crown) keep.push([S.crown[0], S.crown[1], S.crown[2] + 2])   // (the knoll's pad: the outcrops back over its edge)
   const I = isleOf(meta.id), X = I ? isleBox() : null
   // (the keeps by a 64 m grid: a sample asks only its own cell's)
@@ -3235,7 +3285,7 @@ export async function prepareMap(base: string, leaf: number, onProgress?: (f: nu
   if (o.landdry !== false) landDryness(meta, innerH, mask)   // (the gold and the green by the land — before the start's and the island's own; ?landdry=0 the A/B)
   lap('landdry')
   // (where a new game starts — start.ts: its road to the main track and its bays' pad laid and graded)
-  startGround(meta, innerRaw, innerH, mask, o.mounds !== false, o.crown !== false)   // (?mounds=0: the start's shore without its mounds — the A/B; ?knollpad=0: the knoll's crown as it was)
+  startGround(meta, innerRaw, innerH, mask, o.mounds !== false, o.crown !== false, o.base !== false)   // (?base=0: the start without its base and its lift — the A/B; ?mounds=0: the start's shore without its mounds — the A/B; ?knollpad=0: the knoll's crown as it was)
   // (the island in the lake — isle.ts: its ground, roads, mask and broken bridge; after the start's road, before the water's beds)
   if (o.isle !== false) isleGround(meta, innerRaw, innerH, mask)   // (?isle=0: the lake as it was — the A/B)
   // (THE GREY BANK — bluff.ts: the bank behind its wall raised to the rocks' tops, its grass gold; before the outcrops, which

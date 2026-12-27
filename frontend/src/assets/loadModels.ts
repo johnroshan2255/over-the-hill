@@ -3,7 +3,7 @@ import { urlParams } from '../devtools'
 import * as GFX from '../oth/gfx'
 const { GLTFLoader, mergeGeometries } = GFX
 import hullUrl from './models/vehicles/boat_hull.lod0.glb?url'
-import { vehicleDef, type VehicleDef } from '../gameplay/vehicle/catalogue'
+import { showUrl, vehicleDef, type VehicleDef } from '../gameplay/vehicle/catalogue'
 import { bodyHulls, triangles } from '../gameplay/vehicle/hulls'
 import { collisionMesh, collisionReady } from '../gameplay/vehicle/collisionMesh'
 import { dropHidden } from './underCabin'
@@ -387,19 +387,33 @@ async function separateGently(geos: (GFX.BufferGeometry | null | undefined)[], g
   return d.pairs ?? 0
 }
 
-export function loadVehicle(id: string, onProgress?: (f: number) => void): Promise<VehicleModel> {
-  const def = vehicleDef(id)
+/** (a `.show.glb` — scripts/oth/showcars.mjs) its 16-bit positions and 8-bit normals back in metres, as the bake reads them */
+function inMetres(scene: GFX.Group): void {
+  const q = scene.userData.q as number | undefined
+  if (!q) return
+  const done = new Set<GFX.BufferGeometry>()
+  scene.traverse((o) => {
+    const g = (o as GFX.Mesh).isMesh ? (o as GFX.Mesh).geometry : null
+    if (!g || done.has(g)) return
+    done.add(g)
+    for (const [name, k] of [['position', q / 32767], ['normal', 1 / 127]] as [string, number][]) g.setAttribute(name, new GFX.BufferAttribute(Float32Array.from(g.getAttribute(name).array as ArrayLike<number>, (v) => v * k), 3))
+  })
+}
+/** `show`: THE OUTSIDE ONLY (the start's three cars — StartPick.ts), where the car has that file. */
+export function loadVehicle(id: string, onProgress?: (f: number) => void, show = false): Promise<VehicleModel> {
+  const def = vehicleDef(id), outside = show ? showUrl(def.id) : undefined
   // (kept per detail: the title's preload guesses the tier — a different one in play loads its own)
-  const key = `${def.id}|${detail.small ? 's' : 'f'}${detail.maxTexture}`
+  const key = `${def.id}|${outside ? 'x' : detail.small ? 's' : 'f'}${detail.maxTexture}`
   let p = vehicleCache.get(key)
   if (!p) {
     let total = def.bytes
-    const car = new GLTFLoader().loadAsync(detail.small && def.urlSmall ? def.urlSmall : def.url, (e) => {
+    const car = new GLTFLoader().loadAsync(outside ?? (detail.small && def.urlSmall ? def.urlSmall : def.url), (e) => {
       if (e.lengthComputable) total = e.total
       onProgress?.(Math.min(1, e.loaded / total))
     })
     // (the collider's simplifier with it — collisionMesh: the model's `collider` is made when the car is built)
     p = Promise.all([car, loadHull(), collisionReady()]).then(async ([g, hull]) => {
+      inMetres(g.scene)
       const m = await bakeVehicle(g.scene, def)
       // (the paint mask has read the full image: now the size this device draws)
       if (m.map && detail.maxTexture) m.map = downscaleTexture(m.map, detail.maxTexture)

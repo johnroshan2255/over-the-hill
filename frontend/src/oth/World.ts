@@ -2,8 +2,10 @@ import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { prepareLeafTextures } from './leafTexture'
 import { asset } from '../paths'
 import { Isle } from './IsleBuild'
+import { StartYard } from './StartYard'
 import { MarshTrees } from './MarshBuild'
 import { isleOf } from './isle'
+import { START_SPOTS } from './start'
 import * as GFX from './gfx'
 import { type Atmosphere, LOOK } from './Atmosphere'
 import { Birds } from './Birds'
@@ -116,6 +118,8 @@ export class World {
   wardens: Wardens | null = null
   /** THE LAKE'S ISLAND's things and its daily crate (IsleBuild.ts — isle.ts; null: a world without one, ?isle=0) */
   isle: Isle | null = null
+  /** THE START'S YARD (StartYard.ts; ?yard=0: null) */
+  yard: StartYard | null = null
   /** GREYWATER MARSH's dead trees (MarshBuild.ts; null: ?marshtrees=0, or a map without the marsh) */
   marshTrees: MarshTrees | null = null
   /** what's made AFTER the game is shown (World.build — main.ts runs each a slice a frame, then its `done`) */
@@ -368,6 +372,9 @@ export class World {
     // THE LAKE'S ISLAND (isle.ts): its hut, wrecks and daily crate — run into as the landmarks are
     const isle = isleOf(id) && gameParams().get('isle') !== '0' ? await step('isle', () => new Isle(map, atmos, shadow, tier, env.farGrid, rocks.footprint)) : null
     if (isle) { isle.horizon = horizon; landmarks.colliders.push(...isle.colliders) }
+    // THE START'S YARD (StartYard.ts): the workshop, the banner, the fences round the three cars
+    const yard = START_SPOTS[id]?.base && gameParams().get('yard') !== '0' && gameParams().get('base') !== '0' ? await step('yard', () => new StartYard(map, atmos, shadow, tier, env.farGrid, rocks.footprint)) : null
+    if (yard) { yard.horizon = horizon; landmarks.colliders.push(...yard.colliders) }
     // (BUILT AFTER PLAY — 2026-12-20, the user: "only load needed things … then using workers render things in the
     //  background": the marsh's trees (1.2 s of a load) and the roadside fences (0.8 s) made a slice a frame once the game
     //  is shown — World.late, main.ts runs it; ?late=0: made here, as before)
@@ -513,6 +520,7 @@ export class World {
     w.group.add(props.group, landmarks.group, terrain.mesh, grass.group, rocks.group, trees.group, bushes.group, water.group, falls.group, bridges.group)
     if (airstrips) { w.airstrips = airstrips; w.group.add(airstrips.group) }
     if (isle) { w.isle = isle; w.group.add(isle.group) }
+    if (yard) { w.yard = yard; w.group.add(yard.group) }
     if (marshTrees) { w.marshTrees = marshTrees; w.group.add(marshTrees.group) }
     if (marshOn && lateOk) {
       const m = new MarshTrees(tier)
@@ -617,6 +625,7 @@ export class World {
     this.falls.cull()
     this.airstrips?.cull()
     this.isle?.cull(camera.position)
+    this.yard?.cull(camera.position)
     this.marshTrees?.cull(camera.position)
   }
 }

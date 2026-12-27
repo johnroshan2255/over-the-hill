@@ -1,6 +1,7 @@
 import { grovesOf } from './Groves'
 import { isleOf, isleTrees } from './isle'
 import { roadPlacesBy, ROAD_PLACES_ON } from './narrows'
+import { START_SPOTS } from './start'
 import * as GFX from './gfx'
 import { lodEye } from './LodEye'
 import type { Horizon } from './Horizon'
@@ -1393,14 +1394,21 @@ export function* placeTrees(map: MapData, rocks: Rocks, out: number[], part: 'al
   //  one. Taken off AFTER the box's placement, so its one shared random sequence is as it was: no other tree moves)
   // (… nor in a NARROW WAY — paths.ts: 1.4 m clear of its edge, the crowns still meeting over it)
   if (part !== 'out' && map.roadHalf > 1) {
+    // (… nor over the start's yard, before the chooser's camera — start.ts `base`)
+    const B = START_SPOTS[map.meta.id]?.base, on = !!B && gameParams().get('base') !== '0'
+    const bx = on ? B.x - Math.sin(B.heading) * 6 : 0, bz = on ? B.z - Math.cos(B.heading) * 6 : 0
     let w = 0
     for (let k = 0; k < out.length; k += 8) {
+      if (on && (out[k] - bx) ** 2 + (out[k + 2] - bz) ** 2 < 14.5 * 14.5) continue
       if (map.roadEdge(out[k], out[k + 2]) < 2.2 || map.pathEdge(out[k], out[k + 2]) < 1.4) continue
       if (w !== k) for (let c = 0; c < 8; c++) out[w + c] = out[k + c]
       w += 8
     }
     out.length = w
   }
+  // (the pines behind the start's workshop — start.ts `base`; after the box's own: no tree above moves)
+  const SB = part !== 'out' && gameParams().get('base') !== '0' ? START_SPOTS[map.meta.id]?.base : undefined
+  for (const [x, z, H] of SB?.pines ?? []) out.push(x, map.height(x, z) - 0.3, z, H, hash01(x, z) * Math.PI * 2, 0, hash01(x + 0.3, z), hash01(x, z + 0.7))
   // THE LAKE'S ISLAND'S TREES (isle.ts isleTrees — 2026-12-05, the user: "add some trees in the island"): after the box's
   // own, each spot hashed — no tree above moves (?isle=0: none)
   const isle = isleOf(map.meta.id)

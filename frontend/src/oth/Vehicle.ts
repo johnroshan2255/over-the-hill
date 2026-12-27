@@ -369,6 +369,7 @@ export class Vehicle {
     const def = vehicleDef(id)
     let truck: TruckModel
     try { truck = await loadVehicle(def.id) } catch (e) { this.loading = false; throw e }
+    this.outside = false
     try { this.paint = paint; this.incoming = f; this.putCar(def, truck) } finally { this.loading = false; this.incoming = null }
   }
   /** Its state as another game needs it to drive it on (the keys — Foreign), and where it stands. */
@@ -409,8 +410,10 @@ export class Vehicle {
   }
 
   /** Load car `id` and put it where the old one was (or on the map's first track at the start). */
-  async setCar(id: string): Promise<void> {
-    if (this.loading || id === this.id) return
+  /** The car's OUTSIDE ONLY (the start, till one is chosen — StartPick.ts): the full one is given over it, same id. */
+  outside = false
+  async setCar(id: string, outside = false): Promise<void> {
+    if (this.loading || (id === this.id && outside === this.outside)) return
     this.loading = true
     // (2026-12-06 — the user: "when i switch back … game stuck, car was not showing, in garage no cars showing": a model
     //  that failed to load left `loading` set for good — every change of car after it ignored — and threw into the
@@ -418,7 +421,8 @@ export class Vehicle {
     //  it's in; failed, we stay in it and the caller is told (it throws); `loading` let go whatever happens)
     const def = vehicleDef(id)
     let truck: TruckModel
-    try { truck = await loadVehicle(def.id) } catch (e) { this.loading = false; throw e }
+    try { truck = await loadVehicle(def.id, undefined, outside) } catch (e) { this.loading = false; throw e }
+    this.outside = outside
     try { this.putCar(def, truck) } finally { this.loading = false }
   }
   private putCar(def: ReturnType<typeof vehicleDef>, truck: TruckModel): void {
@@ -2473,14 +2477,14 @@ export class RemoteCar {
   /** (what its last build made — freed by the next and by dispose()) */
   private made: Made | null = null
   /** Car `id` (the catalogue's: offroader; a shelved one's: g500, e30) in `paint` — its model loaded once (loadModels caches it). */
-  async setCar(id: string, paint: string): Promise<void> {
+  async setCar(id: string, paint: string, outside = false): Promise<void> {
     if (id === this.id) { (this.uniforms.uPaint.value as GFX.Color).set(paint); return }
     const was = this.id
     this.id = id
     const def = vehicleDef(id)
     // (a model that failed to load: this one as it was — asked for again, tried again)
     let truck: TruckModel
-    try { truck = await loadVehicle(def.id) } catch (e) { if (this.id === id) this.id = was; throw e }
+    try { truck = await loadVehicle(def.id, undefined, outside) } catch (e) { if (this.id === id) this.id = was; throw e }
     if (this.id !== id) return
     holdVehicle(truck, 1); holdVehicle(this.model, -1)
     this.model = truck

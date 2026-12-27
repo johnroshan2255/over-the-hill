@@ -16,6 +16,9 @@ export interface Journal {
   paints: string[]
   /** How many there are to find in each world (the game writes them; the title screen's journal shows x / n). */
   totals?: Record<string, { places: number }>
+  /** THE CAR CHOSEN AT THE START (2026-12-27 — StartPick.ts: one of three, free; the other two only bought). None: a
+   *  journey from before it — the Offroader, everyone's then, still is. */
+  starter?: string
   /** THE CARS OWNED (2026-11-28 — docs/PLAN_explore.md §6: bought in the GARAGE with ◆; the Offroader is everyone's). */
   cars?: string[]
   /** REPAIR KITS carried (2026-11-29 — the user: "when the car is damaged too much the user can buy a repair kit and
@@ -28,6 +31,8 @@ export interface Journal {
   chutes?: number
   /** THE GARAGE'S UPGRADES (2026-12-03 — docs/GARAGE.md): each car's parts, fitted and bought (gameplay/vehicle/upgrades.ts). */
   upgrades?: Record<string, Upgrades>
+  /** THE 7-DAY BONUS (2026-12-27 — oth/Daily.ts): how many gifts taken, and the (local) day of the last. */
+  daily?: { n: number; day: number }
 }
 
 /** A NEW PAINT at the garage (2026-12-03 — the user: "colour change … each needs money"; free from 2026-11-16 till
@@ -48,11 +53,11 @@ export const CHUTE_BUY = { price: 150, carry: 1 } as const
 export const REWARD = { place: 60, camp: 30, hidden: 100, tower: 250, tow: 25 } as const
 
 /** WHAT EACH CAR COSTS in the GARAGE (◆ — docs/PLAN_explore.md §6): the small ones, the pickups and boxes, the big
- *  ones; the Offroader is yours from the start. */
+ *  ones. The one chosen at the start is yours (`starter`). */
 const SMALL = ['steppe', 'lynx', 'scoutling', 'eightyeight'], BIG = ['wayfarer', 'grandwagon', 'boar', 'woodbox']
-export function carPrice(id: string): number { return id === 'offroader' ? 0 : SMALL.includes(id) ? 400 : BIG.includes(id) ? 1500 : 800 }
-/** Is car `id` owned? (the Offroader always; and whichever car a journey was already in before the prices came) */
-export function owns(j: Journal, id: string): boolean { return carPrice(id) === 0 || !!j.cars?.includes(id) }
+export function carPrice(id: string): number { return SMALL.includes(id) ? 400 : BIG.includes(id) ? 1500 : 800 }
+/** Is car `id` owned? (the start's — the Offroader where none was chosen —, those bought; and whichever car a journey was already in before the prices came) */
+export function owns(j: Journal, id: string): boolean { return id === (j.starter ?? 'offroader') || !!j.cars?.includes(id) }
 
 const KEY = 'overhill.journal.v1'
 
@@ -65,7 +70,7 @@ export function loadJournal(): Journal {
     if (j && j.v === 1) {
       const upgrades: Record<string, Upgrades> = {}
       for (const [car, u] of Object.entries(j.upgrades ?? {})) { const c = cleanUpgrades(u); if (Object.keys(c).length) upgrades[car] = c }
-      return { v: 1, coins: j.coins | 0, paints: j.paints ?? [], totals, cars: j.cars ?? [], kits: Math.max(0, Math.min(KIT.carry, j.kits ?? 0) | 0), cans: Math.max(0, Math.min(CAN.carry, j.cans ?? 0) | 0), chutes: Math.max(0, Math.min(CHUTE_BUY.carry, j.chutes ?? 0) | 0), upgrades }
+      return { v: 1, coins: j.coins | 0, paints: j.paints ?? [], totals, ...(typeof j.starter === 'string' ? { starter: j.starter } : {}), ...(j.daily && j.daily.n > 0 ? { daily: { n: Math.min(7, j.daily.n | 0), day: j.daily.day | 0 } } : {}), cars: j.cars ?? [], kits: Math.max(0, Math.min(KIT.carry, j.kits ?? 0) | 0), cans: Math.max(0, Math.min(CAN.carry, j.cans ?? 0) | 0), chutes: Math.max(0, Math.min(CHUTE_BUY.carry, j.chutes ?? 0) | 0), upgrades }
     }
   } catch {
     /* (fresh) */

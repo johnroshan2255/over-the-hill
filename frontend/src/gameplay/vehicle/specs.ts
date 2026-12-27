@@ -51,7 +51,13 @@ export const SPECS = {
   // (its CENTRE OF MASS its own — 2026-12-20, the user: "our first car's centre of gravity, I feel it's not correct": the
   //  G500 4×4²'s 0.95 m sat on this model's narrower track, 1.64 m — a stability factor of 0.86, top-heavy, leaning 6–12°
   //  in a hard turn at 55; 0.82 m: 1.0, a stock SUV's — _rolltest.mjs)
-  offroader: { ...G500, mass: { ...G500.mass, comHeight: 0.82 } },
+  // (ITS POWER THE OTHERS' — 2026-12-27, the user: "reduce the power of Overlander, it's too much, make it comparable to the
+  //  other cars": the 4×4²'s 416 hp and 3 t beside the start's Sierra K, 165, and Bronc, 147 — now a plain V8, 190 hp in
+  //  2.4 t: as much a tonne as theirs; its lockers, low range and tyres kept)
+  offroader: {
+    ...G500, published: { zeroTo100: 12, topSpeed: 165, turningCircle: 13.6 }, mass: { ...G500.mass, kerb: 2400, comHeight: 0.82 },
+    power: { kind: 'petrol', peakPower: 142, powerRpm: 4600, peakTorque: 390, torqueRpm: [2000, 3400], redline: 6000, idle: 650 },
+  },
   // (the G500 itself: shelved — catalogue.ts SHELVED — kept and tested)
   g500: G500,
   // BMW E30 M3 (1986, European): S14 2.3 L four, 147 kW at 6750 rpm, 240 N·m at 4750 rpm, 7250 redline; Getrag 265

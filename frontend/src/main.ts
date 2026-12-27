@@ -9,6 +9,7 @@ import { fullscreenButton } from './ui/fullscreen'
 import { embedded, initPlatform, loadingStart, platform, sdkWanted, takeInvite } from './platform'
 import { HowTo } from './oth/HowTo'
 import { rotateScreen } from './ui/rotate'
+import { PICK_CARS, pickDue } from './oth/pickDue'
 import { mountLoader } from './ui/loader'
 import { isMobileDevice } from './rendering/quality/DeviceProfile'
 
@@ -86,7 +87,7 @@ function preload(): void {
   idle(() => {
     void import('./physics/PhysicsWorld').then((m) => m.PhysicsWorld.load())
     // (the car, at the size this device will draw it: the tier as the game will pick it — phones their own file)
-    void Promise.all([import('./assets/loadModels'), import('./oth/quality')]).then(([m, q]) => { m.carDetailFor(q.pickTier()); return m.loadVehicle(loadSettings().car) }).catch(() => {})
+    void Promise.all([import('./assets/loadModels'), import('./oth/quality')]).then(([m, q]) => { m.carDetailFor(q.pickTier()); return Promise.all(pickDue() ? PICK_CARS.map((id) => m.loadVehicle(id, undefined, true)) : [m.loadVehicle(loadSettings().car)]) }).catch(() => {})
     // (the valley's map itself — fetched AND prepared in its worker: ~2 s of the load done while the title is up)
     void Promise.all([import('./oth/MapData'), import('./oth/quality')]).then(([m, q]) => m.MapData.preload(MAP, q.pickTier().terrainLeaf)).catch(() => {})
   })

@@ -1,7 +1,7 @@
 // THE FIRST GAME'S TUTORIAL (Tutorial.ts — 2026-12-15): a new solo game played through it, step by step, with the
 // keys and the mouse (TOUCH=1: an emulated phone held sideways — the pads, the wheel, the door button, tapped) — each
 // card closed, each task done as a player does it (the long drives shortened: the car set down near where it goes).
-// Pictures of each card and of the spotlight.   node scripts/harness/tutorial.mjs [outdir]   env: PORT (5200), TOUCH, W, H
+// Pictures of each card and of the spotlight.   node scripts/harness/tutorial.mjs [outdir]   env: PORT (5200), TOUCH, W, H, CAR
 import puppeteer from 'puppeteer-core'
 import fs from 'node:fs'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -38,11 +38,11 @@ const wheelPick = async (id) => {
   return true
 }
 
-await p.goto(`http://localhost:${PORT}/?tier=low&time=0&save=0&dpr=fixed&weather=clear&sound=0&tour=1&intro=0&companion=off&solorace=0`, { waitUntil: 'load', timeout: 180000 })
+await p.goto(`http://localhost:${PORT}/?tier=low&time=0&save=0&dpr=fixed&weather=clear&sound=0&tour=1&intro=0&companion=off&solorace=0${process.env.CAR ? `&car=${process.env.CAR}` : ""}`, { waitUntil: 'load', timeout: 180000 })
 await p.waitForFunction(() => window.__oth?.ready, { timeout: 300000, polling: 250 })
 await sleep(1500)
 const t0 = await p.evaluate(() => ({ car: [window.__oth.car.pos.x, window.__oth.car.pos.z].map(Math.round), tower: window.__oth.tutTower, hour: window.__oth.atmos.hour }))
-check(Math.hypot(t0.car[0] + 245, t0.car[1] + 341) < 8 && t0.tower?.name === 'Fork Lookout', `a new game starts on the road under ${t0.tower?.name} (${t0.car}, ${t0.hour?.toFixed?.(1)} h)`)
+check(Math.hypot(t0.car[0] + 224, t0.car[1] + 298) < 8 && t0.tower?.name === 'Fork Lookout', `a new game starts on the road under ${t0.tower?.name} (${t0.car}, ${t0.hour?.toFixed?.(1)} h)`)
 
 let s
 if (process.env.FROM === 'tower') { await cardIs(/Driving/); await p.evaluate(() => window.__oth.tutJump('^Drive to (?!the)')) } else {
@@ -60,7 +60,7 @@ await sleep(700); await shot('2-task-drive')
 // (driven a little for real, then set down at the circle)
 if (TOUCH) { const g = await p.evaluate(() => { const r = document.querySelector('[data-k="gas"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }); await p.touchscreen.touchStart(g.x, g.y); await sleep(1500); await p.touchscreen.touchEnd() }
 else { await p.keyboard.down('KeyW'); await sleep(1500); await p.keyboard.up('KeyW') }
-check(await p.evaluate(() => window.__oth.car.speedKmh > 3 || Math.hypot(window.__oth.car.pos.x + 245, window.__oth.car.pos.z + 341) > 3), 'it drives')
+check(await p.evaluate(() => window.__oth.car.speedKmh > 3 || Math.hypot(window.__oth.car.pos.x + 224, window.__oth.car.pos.z + 298) > 3), 'it drives')
 const cr = await p.evaluate(() => { const c = window.__oth.crates; const sp = c?.spots?.find((q) => q.id >= 900000); return sp ? { x: sp.x || sp.tx, z: sp.z || sp.tz } : null })
 check(!!cr, 'a starter crate was put on the way', JSON.stringify(cr))
 if (cr) await p.evaluate((c) => { const o = window.__oth; o.physics.follow(c.x, c.z); o.car.placeAt(c.x + 2.5, c.z + 2.5, o.car.sim.heading) }, cr)
@@ -128,7 +128,7 @@ for (let k = 0; k < 3 && !hooked; k++) {
     await sleep(900)
     if (await p.evaluate(() => window.__oth.winch.state === 'hooked')) { hooked = true; break }
   }
-  if (!hooked) { await p.evaluate(() => { const o = window.__oth; o.chase.hold?.(k * 1.2, 0.2) }); await sleep(500) }
+  if (!hooked) { await p.evaluate((k) => { const o = window.__oth; o.chase.hold?.(k * 1.2, 0.2) }, k); await sleep(500) }
 }
 check(hooked, 'a click on the tree: hooked', JSON.stringify(await p.evaluate(() => window.__oth.winch.hooked)))
 s = await taskIs(/Pull/)

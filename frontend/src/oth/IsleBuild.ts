@@ -11,7 +11,34 @@ import { DAILY_CRATE, isleKing, isleOf } from './isle'
 
 const V = (x: number, y: number, z: number) => new GFX.Vector3(x, y, z)
 const Y = new GFX.Vector3(0, 1, 0)
-type Col = { c: GFX.Vector3; h: GFX.Vector3; q: GFX.Quaternion; ground: boolean }
+export type PlacedCol = { c: GFX.Vector3; h: GFX.Vector3; q: GFX.Quaternion; ground: boolean }
+
+/** A PART built in its own frame (its ground's height at y 0, its front +z) at world (x, z) turned rot — into `b`, its
+ *  colliders into `colliders`, the grass kept off what it clears. (The island's, the start's yard — StartYard.ts.) */
+export function partsOn(map: MapData, b: Builder, colliders: PlacedCol[], footprint?: GFX.DataTexture): (x: number, z: number, rot: number, f: (c: Ctx) => void, seed?: number) => void {
+  const fp = footprint?.image.data as Uint8Array | undefined, gi = map.inner
+  return (x: number, z: number, rot: number, f: (c: Ctx) => void, seed = 1) => {
+    const y0 = map.height(x, z), cr = Math.cos(rot), sr = Math.sin(rot), from = b.count, cols: [GFX.Vector3, GFX.Vector3, boolean][] = []
+    const wx = (lx: number, lz: number) => x + lx * cr + lz * sr, wz = (lx: number, lz: number) => z - lx * sr + lz * cr
+    const clear = (cx: number, cz: number, hx: number, hz: number, r = 0) => {
+      if (!fp) return
+      const x0 = wx(cx, cz), z0 = wz(cx, cz), a = rot + r, ca = Math.cos(a), sa = Math.sin(a), R = Math.hypot(hx, hz) + 1
+      const i0 = Math.max(0, Math.floor((x0 - R - gi.origin) / gi.step)), i1 = Math.min(gi.n - 1, Math.ceil((x0 + R - gi.origin) / gi.step))
+      const j0 = Math.max(0, Math.floor((z0 - R - gi.origin) / gi.step)), j1 = Math.min(gi.n - 1, Math.ceil((z0 + R - gi.origin) / gi.step))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const dx = gi.origin + i * gi.step - x0, dz = gi.origin + j * gi.step - z0
+        const u = Math.abs(dx * ca - dz * sa) - hx, v = Math.abs(dx * sa + dz * ca) - hz
+        const k = j * gi.n + i, v8 = Math.round(255 * Math.min(1, Math.max(0, 1 - Math.max(u, v) / 0.8)))
+        if (v8 > fp[k]) fp[k] = v8
+      }
+    }
+    f({ b, g: (lx, lz) => map.height(wx(lx, lz), wz(lx, lz)) - y0, col: (cx, cy, cz, hx, hy, hz, ground = false) => cols.push([V(cx, cy, cz), V(hx, hy, hz), ground]), clear, seed })
+    const m = new GFX.Matrix4().compose(V(x, y0, z), new GFX.Quaternion().setFromAxisAngle(Y, rot), V(1, 1, 1))
+    b.transform(from, m)
+    const q = new GFX.Quaternion().setFromAxisAngle(Y, rot)
+    for (const [c, h, ground] of cols) colliders.push({ c: c.applyMatrix4(m), h, q, ground })
+  }
+}
 
 /**
  * WHAT STANDS ON THE LAKE'S ISLAND (isle.ts — 2026-12-04): a ruined log hut on the knoll, its yard's fence fallen in
@@ -25,7 +52,7 @@ type Col = { c: GFX.Vector3; h: GFX.Vector3; q: GFX.Quaternion; ground: boolean 
  */
 export class Isle {
   readonly group = new GFX.Group()
-  readonly colliders: Col[] = []
+  readonly colliders: PlacedCol[] = []
   horizon: Horizon | null = null
   private parts: CullPart[] = []
   private crateObj: GFX.Object3D | null = null
@@ -36,30 +63,9 @@ export class Isle {
     this.reach = tier.rockReach + 150
     const I = isleOf(map.meta.id)
     if (!I) return
-    const b = new Builder(0x15e1a7), fp = footprint?.image.data as Uint8Array | undefined, gi = map.inner
+    const b = new Builder(0x15e1a7)
     const W = (u: number, v: number): [number, number] => [I.x + u, I.z + v]
-    /** A PART built in its own frame (its ground's height at y 0, its front +z) at world (x, z) turned rot. */
-    const part = (x: number, z: number, rot: number, f: (c: Ctx) => void, seed = 1) => {
-      const y0 = map.height(x, z), cr = Math.cos(rot), sr = Math.sin(rot), from = b.count, cols: [GFX.Vector3, GFX.Vector3, boolean][] = []
-      const wx = (lx: number, lz: number) => x + lx * cr + lz * sr, wz = (lx: number, lz: number) => z - lx * sr + lz * cr
-      const clear = (cx: number, cz: number, hx: number, hz: number, r = 0) => {
-        if (!fp) return
-        const x0 = wx(cx, cz), z0 = wz(cx, cz), a = rot + r, ca = Math.cos(a), sa = Math.sin(a), R = Math.hypot(hx, hz) + 1
-        const i0 = Math.max(0, Math.floor((x0 - R - gi.origin) / gi.step)), i1 = Math.min(gi.n - 1, Math.ceil((x0 + R - gi.origin) / gi.step))
-        const j0 = Math.max(0, Math.floor((z0 - R - gi.origin) / gi.step)), j1 = Math.min(gi.n - 1, Math.ceil((z0 + R - gi.origin) / gi.step))
-        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-          const dx = gi.origin + i * gi.step - x0, dz = gi.origin + j * gi.step - z0
-          const u = Math.abs(dx * ca - dz * sa) - hx, v = Math.abs(dx * sa + dz * ca) - hz
-          const k = j * gi.n + i, v8 = Math.round(255 * Math.min(1, Math.max(0, 1 - Math.max(u, v) / 0.8)))
-          if (v8 > fp[k]) fp[k] = v8
-        }
-      }
-      f({ b, g: (lx, lz) => map.height(wx(lx, lz), wz(lx, lz)) - y0, col: (cx, cy, cz, hx, hy, hz, ground = false) => cols.push([V(cx, cy, cz), V(hx, hy, hz), ground]), clear, seed })
-      const m = new GFX.Matrix4().compose(V(x, y0, z), new GFX.Quaternion().setFromAxisAngle(Y, rot), V(1, 1, 1))
-      b.transform(from, m)
-      const q = new GFX.Quaternion().setFromAxisAngle(Y, rot)
-      for (const [c, h, ground] of cols) this.colliders.push({ c: c.applyMatrix4(m), h, q, ground })
-    }
+    const part = partsOn(map, b, this.colliders, footprint)
     // THE HUT by the east road, its door toward it: logs, its roof sagging and holed, windows broken and boarded
     part(...W(...I.hut), 0, (c) => cabin(c, { walls: 'log', roof: C.shingleGrey, state: 'ruin', w: 6.5, d: 5, chimney: 'stone', porch: false }), 3)
     // its yard: a fence round the back and sides, fallen in places; a woodpile by its side, a collapsed tent behind
