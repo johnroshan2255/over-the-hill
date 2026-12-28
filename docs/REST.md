@@ -9,6 +9,21 @@ push each other — built, checked, committed 8a85b5f and pushed). Everything th
 git: over GitHub's 100 MB, rebuild it with `zip -0` from those files). How it was made and checked: docs/CRAZYGAMES.md,
 its last section (`promo.mjs` on a virtual clock, `promocut.py`, `cgzip.mjs`, `cgdownload.mjs`, `cgsizes.mjs`).
 
+## 000000000000000000000000000000000000 · A SHORT START, HANK AT HALF DAMAGE, KEYS WHEN NEEDED (2026-12-28, on the Mac — NOT committed, NOT deployed)
+
+CrazyGames' first numbers (13 / 20: 4 min 27 s a play, 2.1 % back the next day, 71 % play a minute and 9 % ten) and the user's word.
+
+- **The first game** (`Tutorial.ts`): the crate, the tower, the map — no cards, no Hank, wheel, winch or teleport lesson. W A S D
+  only for someone who hasn't moved for 4 s. The rescue (R) on its drives, the three cars and the 7-day bonus as they were.
+- **Damage** (`main.ts` dcDraw): any damage — a spanner top right (5: pay, a kit); from 50 % (`DMG_CALL_AT`, `?dmgcall=`) the whole panel,
+  opened by itself once, CALL HANK first (the garage's GPS within 500 m of one). The wheel's CALL HANK by the same mark, or stranded, or
+  petrol at 15 %. The panel drops under a race's / event's card on a PC (it lay on ACCEPT).
+- **Hints** (`Hints.ts`, `oth.hints`): the pedal held 5 s and going nowhere — E, the winch (a tree within 22 m), else R; over on its side — R.
+- **Solo races** (`SoloRace.ts`): the next 3–5 min after the last (was 12–20); a returning player's first at 1½–3 min.
+- Checked in a real browser, by keys: the first game whole, the damage at 3 / 45 / 49 / 51 %, Hank called, the hint, the first race; every
+  `test:*`. OPEN: co-op, a real phone, the frame rate; the harnesses that close the old cards (`tutorial.mjs`, `firstten.mjs`,
+  `startpick.mjs`, `cratepast.mjs`) don't fit the short start yet.
+
 ## 00000000000000000000000000000000000 · A FIRST VISIT UNDER ~20 s, NO REAL-BRAND CARS IN THE BUILD (2026-12-23, on the Windows laptop — NOT committed, NOT deployed; the CrazyGames folder and zips made from it)
 
 - **A first visit on Windows Chrome 54–60 s → 17–21 s** (docs/PERF.md, 2026-12-23): `PackBake.ts`, `earlyShaders.ts`,

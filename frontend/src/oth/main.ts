@@ -1,6 +1,7 @@
 import { store } from '../store'
 import * as GFX from './gfx'
 import { DailyCrate } from './dailyCrate'
+import { Hints } from './Hints'
 import { Crates } from './Crates'
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { gameplayStart, gameplayStop, happytime, initPlatform, inviteLink, loadingStop, platform } from '../platform'
@@ -2957,8 +2958,8 @@ async function boot() {
     onEnd: (completed) => { if (completed) objectives.taught() },
   })
   keyGate = (e) => startPick ? startPick.key(e) : (tutorial ? tutorial.gate(e) : true) && tour.gate(e)
-  // (its state: the region taught and its tower, the GPS's way there from where it began, the lesson's Hank, teleports)
-  let tutHank = false, teleports = 0, tutRegion = -1
+  // (its state: the region taught and its tower, the GPS's way there from where it began, Hank called near — the harness's alone)
+  let tutHank = false, tutRegion = -1
   let tutTower: { name: string; x: number; z: number } | null = null
   let tutWay: { pts: ArrayLike<number>; cum: number[] } | null = null
   const tutFirst = () => {
@@ -2987,15 +2988,10 @@ async function boot() {
     car: () => ({ x: car.pos.x, z: car.pos.z }),
     onFoot: () => onFoot,
     me: () => ({ x: hero.pos.x, z: hero.pos.z }),
-    moved: () => chase.moved,
     crateNear: () => !!crates?.near,
     cratesOpened: () => crates?.startersOpened ?? 0,
-    hank: () => hank.state,
-    hankEta: () => hank.eta,
-    winch: () => ({ state: winch.state, len: winch.len, reel: winch.reel, on: winch.hooked?.kind ?? null }),
     climb: () => (climb ? (climb.atTop ? 2 : 1) : 0),
     unlocked: () => tutRegion >= 0 && regions.unlocked.has(tutRegion),
-    teleports: () => teleports,
     tower: () => tutTower ?? { name: 'the tower', x: car.pos.x, z: car.pos.z },
     along: (d) => {
       const w = tutWay
@@ -3029,11 +3025,9 @@ async function boot() {
       for (let i = 0; i < w.pts.length; i += 2) if (Math.hypot(w.pts[i] - car.pos.x, w.pts[i + 1] - car.pos.z) < 5) return false
       return true
     },
-    hold: (on) => holdCar('tutorial', on),
-    allowHank: (on) => { tutHank = on; if (on) hank.prepare(); else if (!hank.active) hank.drop() },
-    sound: (k) => { if (k === 'tick') audio.tick(); else if (k === 'radio') audio.radio(); else audio.chime() },
+    sound: (k) => { if (k === 'tick') audio.tick(); else audio.radio() },
     quest: () => objectives.flash(),
-    onEnd: (completed) => { tutHank = false; if (!hank.active) hank.drop(); if (completed) objectives.finish() },
+    onEnd: (completed) => { if (completed) objectives.finish() },
   })
   /** the tutorial's run: solo, the valley's world; false — not here (the tour instead) */
   const startTutorial = (): boolean => {
@@ -3062,6 +3056,17 @@ async function boot() {
     },
     left: () => (soloWp && guide.waypoint === soloWp && guide.route ? guide.remaining : null),
   })
+  // A KEY WHEN IT'S NEEDED (Hints.ts): the winch or the reset, when stuck
+  const carUp = new GFX.Vector3()
+  const hints = new Hints({
+    touch: isMobileDevice(),
+    blocked: () => !!pause || behindTitle || !!garage || !!cut || !!film || onFoot || riding || flying || !!passenger || !driving || !car.sim || stranded() || !!daily?.isOpen || !!startPick || mapView.isOpen || howTo.isOpen || questLog.isOpen || tour.isOpen || !!tutorial?.isOpen || document.body.classList.contains('oth-wheel-open'),
+    pedal: () => car.pedalHeld,
+    speed: () => Math.abs(car.speedKmh) / 3.6,
+    over: () => carUp.set(0, 1, 0).applyQuaternion(car.root.quaternion).y < 0.35,
+    tree: () => !!world.trees.nearest(car.pos.x, car.pos.z, 22),
+    winch: () => ({ state: winch.state, reel: winch.reel }),
+  }, saving)
   const startTour = () => { note.close(); tour.start() }
   /** THE NOTE'S MOMENTS (twice a second): the tracker for the region you're in while its note's open; a locked region's
    *  tower reached — however you came, car, bike or on foot — its note shown, the first time each visit (40 m). */
@@ -3942,7 +3947,6 @@ async function boot() {
     seatDriver()
     chase.frame(9, 1.6); chase.snap()
     toast('Teleported', 2000)
-    teleports++
     audio.chime()
     return null
   }
@@ -4293,8 +4297,9 @@ async function boot() {
    *  (or his tow) is half the garage's; mended on the spot by yourself, double. */
   const HANK_SHARE = 0.5, NOW_SHARE = 2
   const hankPrice = (cost: number) => Math.ceil(cost * HANK_SHARE)
-  /** What makes him worth calling: the car hurt, or under a third of a tank. */
-  const hankNeeded = () => (!!car.damage && !car.damage.whole) || car.fuel < 0.35
+  /** What makes him worth calling: the car badly hurt — half its damage, the panel's own mark (2026-12-28, the user: "it must
+   *  show when the car gets damage like 50 %, not on 1 %") —, unable to go on, or the tank low. */
+  const hankNeeded = () => (car.damage?.percent ?? 0) >= DMG_CALL_AT || stranded() || (car.fuelOn && car.fuel <= FUEL.lowAt)
   /** We may call him now: in our own car (not a wrecker, not a friend's), free to act, in the valley's world. */
   const hankMay = () => driving && !riding && !flying && !passenger && !cut && !garage && !film && !!car.sim && !car.stowed && !borrow && !wrecker.driving && car.id !== WRECKER && (!onFoot || hero.pos.distanceTo(car.pos) < 30)
   /** The car can't be driven to a garage: its engine dead, a burnt-out shell, the tank dry — Hank comes however near
@@ -4327,7 +4332,7 @@ async function boot() {
   // a phone it stays three rows tall, clear of the pedals. A car that can't move (the engine dead, a shell, the tank
   // dry) gets Hank however near a garage is (callHank). Gone while Hank is out, a menu, the map, the wheel, a cut.
   // (LATER — the user: "show ad to repair / to fill the tank": one more choice in dcRepair / dcPetrol.)
-  const DMG_CALL_AT = num('dmgcall', 0.6)
+  const DMG_CALL_AT = num('dmgcall', 0.5)
   const SPANNER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.3-.4-.4-2.3z"/></svg>'
   const dmgCall = document.createElement('div')
   dmgCall.className = 'oth-dmgcall'
@@ -4356,19 +4361,25 @@ async function boot() {
   /** which button's choices are open */
   let dcOpen: '' | 'repair' | 'petrol' = ''
   const dcRepairOn = () => { const dm = car.damage; return !!dm && dm.percent >= DMG_CALL_AT }
+  /** ANY DAMAGE (2026-12-28 — the user: "when damage comes a repair icon shows on top so any user will click it; at 50 % first
+   *  tell them to call Hank"): under half, the spanner alone — a kit or paying behind it, no Hank; from half on the whole
+   *  panel, opened by itself once, Hank first. */
+  const dcHurt = () => !!car.damage && !car.damage.whole
+  let dcTold = false
   const dcPetrolOn = () => car.fuelOn && car.dry && !pumpAt
-  const dcShown = () => (dcRepairOn() || dcPetrolOn()) && hankMay() && !hank.active && !kitBusy && !canBusy && !pause && !mapView.isOpen
+  const dcShown = () => (dcHurt() || dcPetrolOn()) && hankMay() && !hank.active && !kitBusy && !canBusy && !pause && !mapView.isOpen
   /** REPAIR's choices: pay here, a kit from the boot, Hank */
   const dcRepair = (): DcOpt[] => {
     const dm = car.damage!, kits = journal.kits ?? 0, moving = Math.abs(car.speedKmh) > 5, past = dm.wrecked || dm.burning
     const pay = Math.ceil(dm.cost * NOW_SHARE), half = hankPrice(dm.cost)
     const g = nearestGarage(car.pos.x, car.pos.z), drive = !!g && g.d < HANK_FAR && !tutHank && !stranded()
+    const bad = dcRepairOn(), hankOpt: DcOpt = !g ? { key: '9', label: 'Call Hank — no garage here', off: true, go: callHank }
+      : drive ? { key: '9', label: `Garage ${Math.round(g.d / 10) * 10} m · GPS`, off: false, go: callHank }
+        : { key: '9', label: `Call Hank · ${dm.wrecked || dm.dead ? 'tow ' : ''}${half} ◆`, off: journal.coins < half, go: callHank }
     return [
+      ...(bad ? [hankOpt] : []),
       { key: '7', label: dm.burning ? 'Pay — on fire, get out' : dm.wrecked ? 'Pay — wrecked: Hank only' : `${moving ? 'Stop · pay' : 'Pay'} · ${pay} ◆`, off: past || moving || journal.coins < pay, go: repairHere },
       { key: '8', label: kits > 0 ? `${moving && !past ? 'Stop · use kit' : 'Use kit'} · ${kits} left` : 'Use kit · none left', off: past || moving || kits <= 0, go: useKit },
-      !g ? { key: '9', label: 'Call Hank — no garage here', off: true, go: callHank }
-        : drive ? { key: '9', label: `Garage ${Math.round(g.d / 10) * 10} m · GPS`, off: false, go: callHank }
-        : { key: '9', label: `Call Hank · ${dm.wrecked || dm.dead ? 'tow ' : ''}${half} ◆`, off: journal.coins < half, go: callHank },
     ]
   }
   /** PETROL's choices: a can from the boot, Hank */
@@ -4386,18 +4397,33 @@ async function boot() {
   const dcDraw = () => {
     const on = dcShown()
     dmgCall.classList.toggle('on', on)
+    if (!dcRepairOn()) dcTold = false
     if (!on) { dcTxt = ''; dcOpen = ''; return }
-    const rep = dcRepairOn(), pet = dcPetrolOn()
+    // (an event's, a race's or a pump's card in the same corner: under it, never over its buttons — a phone hides it, index.html)
+    if (dcKeys) {
+      let under = 0
+      for (const e of document.querySelectorAll('.oth-event.on')) under = Math.max(under, e.getBoundingClientRect().bottom)
+      dmgCall.style.top = under ? `${Math.round(under + 8)}px` : ''
+    }
+    const rep = dcHurt(), pet = dcPetrolOn(), mini = !dcRepairOn() && !pet
+    // (half damage, just now: the choices opened by themselves — Hank's first)
+    if (dcRepairOn() && !dcTold) {
+      dcTold = true; dcOpen = 'repair'
+      const g = nearestGarage(car.pos.x, car.pos.z), near = !!g && g.d < HANK_FAR && !stranded()
+      audio.radio()
+      toast(`The car is badly damaged — ${near ? 'the garage is close: GPS' : 'call Hank'}${dcKeys ? ' (9)' : ''}, top right`, 5200)
+    }
     if ((dcOpen === 'repair' && !rep) || (dcOpen === 'petrol' && !pet)) dcOpen = ''
-    const opts = dcNow(), pct = rep ? `${Math.round(car.damage!.percent * 100)} %` : ''
-    const key = `${rep}|${pet}|${pct}|${dcOpen}|${opts.map((o) => `${o.label}${o.off ? '-' : '+'}`).join('|')}`
+    const opts = dcNow(), pc = rep ? Math.round(car.damage!.percent * 100) : 0, pct = pc ? `${pc} %` : ''
+    const key = `${mini}|${rep}|${pet}|${pct}|${dcOpen}|${opts.map((o) => `${o.label}${o.off ? '-' : '+'}`).join('|')}`
     if (key === dcTxt) return
     dcTxt = key
     dcHead.textContent = rep ? 'Damage' : 'Out of petrol'
     dcPct.textContent = pct
     dcIcon.setAttribute('d', rep ? DC_SPANNER : ICONS.can)
     dmgCall.classList.toggle('open', !!dcOpen)
-    dcRows.innerHTML = (rep ? `<button data-a="repair"${dcOpen === 'repair' ? ' class="sel"' : ''}>${dcKbd('5')}<span>Repair</span><i></i></button>` : '')
+    dmgCall.classList.toggle('mini', mini)
+    dcRows.innerHTML = (rep ? `<button data-a="repair" title="Repair"${dcOpen === 'repair' ? ' class="sel"' : ''}>${dcKbd('5')}${mini ? SPANNER : ''}<span>Repair</span><i></i></button>` : '')
       + (pet ? `<button data-a="petrol"${dcOpen === 'petrol' ? ' class="sel"' : ''}>${dcKbd('6')}<span>Petrol</span><i></i></button>` : '')
     dcOpts.innerHTML = opts.map((o, n) => `<button data-o="${n}"${o.off ? ' disabled' : ''}>${dcKbd(o.key)}<span>${o.label}</span></button>`).join('')
     // (the choices beside the button they belong to)
@@ -4417,7 +4443,7 @@ async function boot() {
   })
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !dcShown() || (e.target as HTMLElement | null)?.tagName === 'INPUT') return
-    if (e.code === 'Digit5' && dcRepairOn()) { e.preventDefault(); dcToggle('repair') }
+    if (e.code === 'Digit5' && dcHurt()) { e.preventDefault(); dcToggle('repair') }
     else if (e.code === 'Digit6' && dcPetrolOn()) { e.preventDefault(); dcToggle('petrol') }
     else if (dcOpen && (e.code === 'Digit7' || e.code === 'Digit8' || e.code === 'Digit9')) { e.preventDefault(); dcPick(dcNow().find((o) => o.key === e.code.slice(5))) }
   })
@@ -5256,7 +5282,7 @@ async function boot() {
   const sc = q.get('slowcard')
   if (sc !== '0' && (sc === '1' || !navigator.webdriver) && !urlParams().has('scale')) {
     slowCard = new SlowCard({
-      may: () => !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !film && !menuStage && !tour.isOpen && !tutorial?.carding && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen && !soloRace?.mine && !coopEvents?.mine && !(fpsCap > 0 && fpsCap <= 30),
+      may: () => !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !film && !menuStage && !tour.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen && !soloRace?.mine && !coopEvents?.mine && !(fpsCap > 0 && fpsCap <= 30),
       cpuMs: () => cpuMs,
       resolution: () => loadSettings().resolution,
       setResolution: (v) => { const st = loadSettings(); st.resolution = v as Settings['resolution']; saveSettings(st); applySettings(st, 'resolution') },
@@ -5600,6 +5626,7 @@ async function boot() {
     objectives.update(dt, behindTitle || !driving || !!camHold || !!pause || howTo.isOpen || questLog.isOpen || mapView.isOpen || (!!climb && !onFoot))
     tour.update(dt)
     tutorial?.update(dt)
+    hints.update(dt)
     note.update(dt)
     // (the map's fog made a slice a frame once the world's in — its first opening pays nothing: Regions.warm)
     if (!fogWarm && shadowReady && q.get('fogwarm') !== '0') fogWarm = regions.warm(3)
@@ -5680,9 +5707,9 @@ async function boot() {
       {
         const dm = car.damage
         if (dm?.whole) hurtSaid = false
-        else if (dm && !hurtSaid && !dm.dead && !onFoot && !riding && !flying && !cut && (dm.smoke >= 2 || dm.wheels.some((w) => w.jam || w.off) || dm.wheels.filter((w) => w.flat).length >= 2)) {
+        else if (dm && !hurtSaid && dm.percent < DMG_CALL_AT && !onFoot && !riding && !flying && !cut && (dm.smoke >= 2 || dm.wheels.some((w) => w.jam || w.off) || dm.wheels.filter((w) => w.flat).length >= 2)) {
           hurtSaid = true
-          toast(dm.percent >= DMG_CALL_AT ? 'The car is badly damaged — call Hank (half price) or repair it here (double), on the right' : `The car is badly damaged — menu › ${(journal.kits ?? 0) > 0 ? 'Use a repair kit' : `Repair kit (${KIT.price} ◆)`}, or a repair shop`, 5200)
+          toast(`The car is damaged — the spanner${dcKeys ? ' (5)' : ''}, top right, mends it`, 5200)
         }
       }
     }
@@ -6849,6 +6876,7 @@ async function boot() {
     /** (tutorial.mjs) the tutorial: its step, its card, Hank's line; the tower it teaches */
     get tutorial() { return tutorial?.step ?? null }, get tutTower() { return tutTower },
     tutJump: (re: string) => tutorial?.jump(new RegExp(re, 'i')) ?? false,
+    hints,
     get tutMark() { return tutorial?.lesson()?.target ?? null },
     /** (introshots.mjs, introcheck.mjs) the opening film: on, its clock, a second of it drawn (seek), held (pause) */
     intro: { get on() { return !!film }, get t() { return film?.t ?? -1 }, seek: (t: number) => film?.seek(t), set paused(v: boolean) { filmPaused = v },

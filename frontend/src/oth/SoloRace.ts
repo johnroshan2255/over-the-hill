@@ -13,7 +13,7 @@ import { markClearOfCard } from './markClear'
  * within it. and u will get a reward. but in coop we will have multiple events"). Solo play only — co-op has the
  * room's events (Events.ts).
  *
- * - THE OFFER, now and then while you drive (the first ~2 min into the game, then 4–7 min after the last one ended):
+ * - THE OFFER, now and then while you drive (the first ~2 min into the game, then 3–5 min after the last one ended):
  *   the event card, top right — "TIME RACE · to Veil Falls · 1.5 km", the pay and the time it allows, Y / a tap
  *   accepts, N / ✕ declines; unanswered, it goes after 20 s. Nothing is taken from you for declining.
  * - ACCEPTED: the clock starts at once. The place's road point (the drop races' finish there — proto/events.json, so
@@ -46,8 +46,9 @@ const OFFER_S = 20
 const FIRST_MORE = 20
 // (2026-12-12 — the user: "events start too soon … it must come randomly": as co-op's one clock — the first at random
 //  6–10 min of driving in, the next 12–20 min after the last ended; never one while one is on)
-const FIRST_S: [number, number] = [360, 600]
-const EVERY_S: [number, number] = [720, 1200]
+// (2026-12-28 — launch's plays last 4½ min on average: a player back gets one 1½–3 min in, the next 3–5 min after the last)
+const FIRST_S: [number, number] = [90, 180]
+const EVERY_S: [number, number] = [180, 300]
 /** THE COUNTDOWNS an offer rolls among (s), and how near the time allowed must come to the one rolled (±) */
 const COUNTDOWNS = [25, 50, 90, 180, 300]
 const WITHIN = 0.2
@@ -243,7 +244,7 @@ export class SoloRace {
   /** (the harness) called off quietly, whatever its phase */
   callOff(): void { if (this.run) this.end('off') }
 
-  /** Over: the card, the ring, the mark gone; the GPS given back; the next offer in 12–20 min. */
+  /** Over: the card, the ring, the mark gone; the GPS given back; the next offer in 3–5 min. */
   private end(why: 'won' | 'late' | 'broken' | 'declined' | 'lapsed' | 'off'): void {
     const r = this.run
     // (how far short — the GPS's road, read before it's given back)

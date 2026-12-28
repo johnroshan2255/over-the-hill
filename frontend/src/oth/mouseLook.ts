@@ -30,7 +30,7 @@ export function mouseLocked(): boolean { return !!canvas && document.pointerLock
  *  winch's pointer (Winch.ts). */
 export function lookBlocked(): boolean {
   const c = document.body.classList
-  return !!document.querySelector('.oh-front, .oth-map.on') || c.contains('oth-wheel-open') || c.contains('oth-build') || c.contains('oth-cursor') || c.contains('oth-quest-open') || c.contains('oth-winch-aiming') || c.contains('oth-tut-carding')
+  return !!document.querySelector('.oh-front, .oth-map.on') || c.contains('oth-wheel-open') || c.contains('oth-build') || c.contains('oth-cursor') || c.contains('oth-quest-open') || c.contains('oth-winch-aiming')
     || c.contains('oth-daily') // (the 7-day bonus — Daily.ts)
     || c.contains('oth-pick') // (the start's three cars: clicked — StartPick.ts)
     || c.contains('oth-film') // (the opening film: the cursor kept for its SKIP button — CrazyGames' one click)

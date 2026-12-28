@@ -68,9 +68,15 @@
       .oth-dmgcall .opts { position: absolute; right: calc(100% + 4px); top: 0; display: none; }
       .oth-dmgcall.open .opts { display: flex; }
       .oth-dmgcall .opts button { border-left-color: #f4efe6; }
+      /* (under half damage: the spanner alone) */
+      .oth-dmgcall.mini { min-width: 0; align-items: flex-end; }
+      .oth-dmgcall.mini .h, .oth-dmgcall.mini .rows span, .oth-dmgcall.mini .rows i { display: none; }
+      .oth-dmgcall .rows svg { width: 20px; height: 20px; flex: none; color: #f2a93b; }
+      .oth-dmgcall .rows button:hover svg, .oth-dmgcall .rows .sel svg { color: inherit; }
       .oth-dmgcall kbd { padding: 0 5px; background: #f4efe6; color: #0b0b0d; font: 700 12px/16px 'Barlow Condensed', system-ui; }
       body.oth-cine-on .oth-dmgcall, body.oth-map-open .oth-dmgcall, body.oth-wheel-open .oth-dmgcall, body.oth-note-open .oth-dmgcall { visibility: hidden; }
       body.touch .oth-dmgcall { top: 96px; right: 10px; min-width: 190px; font-size: 13px; }
+      body.touch .oth-dmgcall.mini { min-width: 0; }
       body.touch .oth-dmgcall button { padding: 9px 10px; }
       /* THE SURVEY NOTES as a HUD PANEL (2026-11-29 — SurveyNote.ts; the user: "like the notes used in games, not a paper
          note"): the HUD's own look — near-black, square, condensed caps, amber; at the side, never over the road */
