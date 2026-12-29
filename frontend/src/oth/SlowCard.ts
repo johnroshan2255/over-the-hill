@@ -217,7 +217,7 @@ export class SlowCard {
       if (this.check < CHECK - 1) { this.ct += s; this.cn++ }
       if ((this.check -= s) <= 0 && this.was / ((this.ct / this.cn) * 1000) < GAIN) {
         this.h.setResolution(this.from); this.phase = 'off'; this.last = 'no help'
-        this.h.toast('That didn\'t make it faster — the best look is back', 4500)
+        this.h.toast(`That didn't make it faster — ${this.from === '100' ? 'the best look is back' : 'the picture is back as it was'}`, 4500)
       } else if (this.check <= 0) this.last = 'helped'
       return
     }

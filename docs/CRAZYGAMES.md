@@ -253,3 +253,8 @@ a real browser, the processor ÷ 4 and a graphics card stood in for (a cost for 
 - The packed folder itself then played the same way, by keys (the crate, R when stuck, the tower, the map, damage at 67 % → Hank, the race's finish
   and pay): all fine at 22–28 fps. Seen, older and left: hairline gaps in the ground of the steep bank by the lake west of the start (~ −480, −300),
   at 100 % too — trees hidden, still there.
+- **Checked again that evening** (a test build of `2dc548e`): the start played by keys, the first race driven by the autopilot (won, ~65 s left);
+  `slowcard` 17/17; `stillslow.mjs` (new: STILL SLOW? — Y, N, no faster) ALL PASS; `levels.mjs`: 14 of 15 (no graphics card: unplayable, as before),
+  the same fps as the build before (143 strong, 69 / 42 / 32 / 31 by class; phones 72 / 31 / 22). Fixed: 50 % no faster went back to 67 % but said
+  "the best look is back". The upload made again: 327 files, 19.52 MB to `gameplayStart`; cgzip, cgsave, titleclick ALL PASS.
+- A laptop gone slow (every figure halved for half an hour, `test:moto`'s 25 µs step at 65) read as a slower build: run the build before beside it.
