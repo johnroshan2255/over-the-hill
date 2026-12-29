@@ -236,3 +236,20 @@ From the launch's numbers (13 / 20, 14 needed; 39 % of games under 30 fps, 22 % 
 - The first race driven for real from the tower by the autopilot: won with ~65 s left. `solorace.mjs` FAILS one step ("there in time") when its
   second offer is a 25-30 s sprint begun off the road (the autopilot does 8 km/h there) - the build before does the same; `dmgcall.mjs` still
   expects the damage panel as it was before 2026-12-28.
+
+## The slow PC played by hand (2026-12-29, later) — the client only, nothing of the server's
+
+The user: "reduce CPU and GPU and check … make sure the player won't think, oh, a low-res game". `9a677c2` played from PLAY to the first race in
+a real browser, the processor ÷ 4 and a graphics card stood in for (a cost for each pixel drawn). Found and changed:
+
+- **Never under 67 % by itself** (`SlowCard.ts`): at 50 % the car, its wheels and the trees show their pixels; at 75 % nothing is seen, at 67 % a
+  little softer. Still under 20 fps at 67 %: ASKED (STILL SLOW? — FASTER 50 % / KEEP THIS LOOK).
+- **GAME FEELING SLOW? came up in the middle of its own look** and held it at the full resolution (14 fps) till answered: it waits now.
+- **A stale figure** (`breath.ts turnMs`): the last background job's time never cleared once the jobs were over — taken for the processor's, so the
+  resolution was never tried. A turn is its own frame's now, cleared when there's nothing left to do. (Not in the version live: `3e01228`.)
+- The message says "Smoother game on", not "Resolution lowered".
+- Measured: 14 → 21–26 fps on the drive, the tower, the map, the race (won); a normal PC stays at 100 %. NOT checked: a real weak PC, a phone, co-op;
+  `levels.mjs`, `slowcard.mjs` not run again since.
+- The packed folder itself then played the same way, by keys (the crate, R when stuck, the tower, the map, damage at 67 % → Hank, the race's finish
+  and pay): all fine at 22–28 fps. Seen, older and left: hairline gaps in the ground of the steep bank by the lake west of the start (~ −480, −300),
+  at 100 % too — trees hidden, still there.

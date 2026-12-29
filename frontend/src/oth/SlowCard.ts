@@ -14,7 +14,8 @@
  * BY ITSELF (2026-12-29 — launch: 22 % of games under 15 fps, a quarter of them past 3 minutes; the user's yes to a lower
  * resolution there, and "if a system has power then it must get high at 60 or ultra at 60"): only the resolution, no reload,
  * never where the player has answered the card, pressed LOOK or set a resolution:
- *   under AUTO_FPS (20), any PC      67 %, then 50 % if still under it
+ *   under AUTO_FPS (20), any PC      67 %, never lower: at 50 % the car, its wheels and the trees show their pixels (looked at side by
+ *                                    side, 2026-12-29 — the user: "the player may think, oh, a low-res game"). Still under it: ASKED (STILL SLOW?)
  *   a STRONG PC short of 60          90 %, then 75 % — its level (ULTRA) as it is, never lower than that
  * Each step looked at AFTER s later, then the bigger one put back 3 s: only where that's slower again is it kept; else left
  * alone for this visit. LOOK · BEST undoes it for good.
@@ -56,6 +57,8 @@ export class SlowCard {
   private n = 0
   private busy = 0
   private left = 0
+  /** what SMOOTHER sets: 75 %, or 50 % where 67 % by itself wasn't enough */
+  private to = TO
   /** the frame time asked at (ms), the resolution before, and the check after it (s to it, its seconds and frames) */
   private was = 0
   private from = '100'
@@ -129,14 +132,15 @@ export class SlowCard {
     this.h.toast(to ? 'Smoother game — press / for the best look' : 'Best look — press / for a smoother game', 2500)
   }
 
-  ask(): void {
-    this.phase = 'ask'; this.left = SHOWN
-    this.say('Game feeling slow?', 'A little softer picture, a faster game', 'Smoother', 'Keep best look')
+  ask(deep = false): void {
+    this.phase = 'ask'; this.left = SHOWN; this.to = deep ? '50' : TO
+    if (deep) this.say('Still slow?', 'A much softer picture, a faster game', 'Faster', 'Keep this look')
+    else this.say('Game feeling slow?', 'A little softer picture, a faster game', 'Smoother', 'Keep best look')
   }
   private accept(): void {
     if (this.phase === 'done') { this.phase = 'off'; return }
     this.from = this.h.resolution()
-    this.h.setResolution(TO)
+    this.h.setResolution(this.to)
     this.last = 'smoother'; this.keep('smoother')
     this.phase = 'done'; this.left = DONE; this.paintT = 0
     this.check = CHECK; this.ct = this.cn = 0
@@ -172,7 +176,7 @@ export class SlowCard {
       if (ms / this.aLow < AUTO_GAIN) { this.none(); return }
       this.last = 'helped'
       this.step(to)
-      if (first) this.h.toast(`Resolution lowered for a smoother game — ${document.body.classList.contains('touch') ? 'SETTINGS › GRAPHICS to change it' : 'press / for the best look'}`, 4000)
+      if (first) this.h.toast(`Smoother game on — ${document.body.classList.contains('touch') ? 'SETTINGS › GRAPHICS to change it' : 'press / for the best look'}`, 4000)
       return
     }
     if (this.aWas) {
@@ -193,7 +197,7 @@ export class SlowCard {
     // (the processor's time: fewer pixels wouldn't help)
     if (cpu > ms * 0.6) return
     const slow = ms > 1000 / this.autoFps
-    const to = slow ? (Number(now) > 67 ? '67' : '50') : this.h.strong?.() && ms > 1000 / SMOOTH_FPS ? (now === '100' ? '90' : '75') : ''
+    const to = slow ? (Number(now) > 67 ? '67' : '') : this.h.strong?.() && ms > 1000 / SMOOTH_FPS ? (now === '100' ? '90' : '75') : ''
     if (!to || Number(to) >= Number(now)) return
     this.aFrom = now; this.aWas = ms; this.aPrev = 0
     this.step(to)
@@ -217,13 +221,17 @@ export class SlowCard {
       } else if (this.check <= 0) this.last = 'helped'
       return
     }
-    if (this.last || (this.rest -= s) > 0) return
+    // (67 % by itself, and it was some use: only its own question — 50 % — is left to ask)
+    const deep = this.ours && this.h.resolution() === '67' && (!this.last || this.last === 'helped')
+    if ((this.last && !deep) || (this.rest -= s) > 0) return
+    // (never in the middle of its own look — 2026-12-29: the card came up a moment before the answer and held it at 14 fps)
+    if (this.aWas || this.aTo) { this.t = this.n = this.busy = 0; return }
     this.t += s; this.n++; this.busy += this.h.cpuMs()
     if (this.t < SECS) return
     const ms = (this.t / this.n) * 1000, cpu = this.busy / this.n
     this.t = this.n = this.busy = 0
-    if (ms < 1000 / this.slowFps || cpu > ms * 0.75 || Number(this.h.resolution()) <= 75 || this.answered) return
+    if (ms < 1000 / (deep ? this.autoFps : this.slowFps) || cpu > ms * 0.75 || (!deep && Number(this.h.resolution()) <= 75) || this.answered) return
     this.was = ms
-    this.ask()
+    this.ask(deep)
   }
 }

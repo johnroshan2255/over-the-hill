@@ -71,9 +71,13 @@ function ask(): void {
     turnMs += (used - turnMs) * 0.1; used = 0
     from = performance.now()
     frameT = t
+    // (a turn is its own frame's: a job that ended without handing back, or went off to wait for a file, isn't at work — 2026-12-29:
+    //  its last "slice" was counted to whenever the next job came, seconds later, and the figure stood there for good: 67 ms a
+    //  frame at 75 fps, SlowCard took the processor for the limit and never helped a slow graphics card)
+    open = false
     const went = next()
-    if (line.length && (went || !held)) ask()
-    else if (!line.length && !went) turnMs = 0
+    if (went || (line.length && !held)) ask()
+    else turnMs = 0
   }
   const late = setInterval(() => { if (document.hidden) pump(performance.now()) }, 250)
   requestAnimationFrame(pump)
