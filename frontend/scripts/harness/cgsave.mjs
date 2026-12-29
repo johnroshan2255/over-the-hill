@@ -33,7 +33,15 @@ async function open(ctx, mode, cloud, seedLocal) {
 const items = (p) => p.evaluate(() => [...document.querySelectorAll('.oh-item')].map((e) => e.textContent.trim()))
 const press = (p, re) => p.evaluate((s) => { const e = [...document.querySelectorAll('.oh-item, .oh-warn button, button')].find((q) => new RegExp(s, 'i').test(q.textContent)); if (!e) throw new Error('no ' + s); e.click() }, re)
 const inPlay = (p) => p.waitForFunction(() => performance.getEntriesByName('oth:shown').length && !document.querySelector('.oh-front'), { timeout: 150000, polling: 200 })
-const drive = async (p, s) => { await wait(1500); await p.keyboard.down('KeyW'); await wait(s * 1000); await p.keyboard.up('KeyW'); await wait(500) }
+/** (a new player's first minute, since 2026-12-27: one of the three cars taken — nothing is saved before that —, then the 7-day bonus claimed and shut) */
+const settle = async (p) => {
+  const shown = (q, ms) => p.waitForSelector(q, { timeout: ms, visible: true }).then(() => true, () => false)
+  if (!await shown('.sp.on .sp-tag', 4000)) return
+  await wait(2500); await p.evaluate(() => document.querySelectorAll('.sp-tag')[0].click())
+  await wait(900); await p.evaluate(() => document.querySelector('.sp-take').click())
+  if (await shown('.db .db-go', 40000)) for (let i = 0; i < 2; i++) { await wait(900); await p.evaluate(() => document.querySelector('.db-go')?.click()) }
+}
+const drive = async (p, s) => { await settle(p); await wait(1500); await p.keyboard.down('KeyW'); await wait(s * 1000); await p.keyboard.up('KeyW'); await wait(500) }
 /** (played on for a save at least — 6 s apart: a closed tab's own can't be counted on) */
 const leave = async (p) => { await wait(1000); await p.goto('about:blank'); await wait(400) }
 const local = (p, k) => p.evaluate((q) => localStorage.getItem(q), k)

@@ -38,10 +38,26 @@ const SHARE = 4
 interface Waiting { go: (t: number) => void; first: boolean }
 const line: Waiting[] = []
 let pumping = false, from = 0, frameT = 0, open = false
-function next(): void {
-  const i = line.findIndex((w) => w.first), w = line.splice(i < 0 ? 0 : i, 1)[0]
+/** ONLY WHAT'S `first` GETS A TURN while held (2026-12-29 — the start's car, taken, came 17 s later on a slow CPU: its bake
+ *  waited its turn behind the woods, the chart and the GPS): the rest wait where they are. */
+let held = false, letGo: ReturnType<typeof setTimeout> | undefined
+export function holdTurns(on: boolean): void {
+  held = on
+  clearTimeout(letGo)
+  // (never for good: what's waited on may itself wait on one held)
+  if (on) letGo = setTimeout(() => holdTurns(false), 6000)
+  else if (line.length) ask()
+}
+/** ms of a frame these jobs take now (smoothed — SlowCard's question of what makes it slow) */
+export let turnMs = 0
+let used = 0
+function next(): boolean {
+  const i = line.findIndex((w) => w.first)
+  if (i < 0 && (held || !line.length)) return false
+  const w = line.splice(i < 0 ? 0 : i, 1)[0]
   open = true
-  w?.go(frameT)
+  w.go(frameT)
+  return true
 }
 function ask(): void {
   if (pumping) return
@@ -52,10 +68,12 @@ function ask(): void {
     done = true
     clearInterval(late)
     pumping = false
+    turnMs += (used - turnMs) * 0.1; used = 0
     from = performance.now()
     frameT = t
-    next()
-    if (line.length) ask()
+    const went = next()
+    if (line.length && (went || !held)) ask()
+    else if (!line.length && !went) turnMs = 0
   }
   const late = setInterval(() => { if (document.hidden) pump(performance.now()) }, 250)
   requestAnimationFrame(pump)
@@ -67,6 +85,7 @@ export const turnOr = (loading: () => Promise<void>): Promise<unknown> => (playi
 export function playTurn(first = false): Promise<number> {
   return new Promise<number>((res) => {
     // (its slice handed back: what's left of this frame's share to whoever waited before it)
+    if (open) used = performance.now() - from
     const more = open && line.length > 0 && performance.now() - from < SHARE
     open = false
     if (more) next()

@@ -1,7 +1,7 @@
-# Beyond the Ridge — CrazyGames submission (2026-12-23; first made 2026-12-10)
+# Beyond the Ridge — CrazyGames submission (2026-12-29; first made 2026-12-10)
 
 ## Files
-- `beyond-the-ridge-game.zip` — the game (index.html at the root; relative paths; 324 files, ~105 MB unpacked, 94 MB
+- `beyond-the-ridge-game.zip` — the game (index.html at the root; relative paths; 327 files, ~105 MB unpacked, 95 MB
   zipped; unpacked in `UPLOAD-THIS-FOLDER`; the big `.bin` grids left out — the game reads their packed `.pk`; the `tech*.bin` KEPT, the game reads them).
   Built WITH the server (`vite.config.ts BOX`): MULTIPLAYER is on the title. Checked as CrazyGames serves it
   (`scripts/harness/cgzip.mjs`, `SERVER=…`): ALL PASS.
@@ -39,3 +39,9 @@ and night all come and go.
 - Mouse — look · M — map · J — notes · Q — action wheel · L — lights · P — wipers
 - Esc or ` — pause
 - Touch: ◀ ▶ steer, GAS / BRAKE, drag to look, the door button to get out
+
+## Update notes (2026-12-29)
+- Smoother on slower computers: the game lowers its resolution by itself where that helps. Press / for the best look.
+- Your first car is ready sooner after you choose it.
+- After your first tower: a short first race to Hank's garage.
+- A bar under your money shows how close you are to the next car.

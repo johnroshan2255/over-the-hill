@@ -27,6 +27,8 @@ export interface PickHost {
   tick: () => void
   /** The one taken: loaded whole and put where it stands (0 … 1: how far) — false: it wouldn't load, chosen again. */
   take: (k: number, id: string, at: { x: number; z: number; heading: number }, onProgress: (f: number) => void) => Promise<boolean>
+  /** One looked at (its card up a moment): its whole model may be fetched now, before it's taken. */
+  ready?: (id: string) => void
   /** Given: the black still over it, the game may begin. */
   done: () => void
 }
@@ -48,6 +50,7 @@ export class StartPick {
   private side = 0; private touched = false; private t = 0
   private readonly fingers = new Map<number, { x: number; y: number }>()
   private moved = 0; private pinch = 0
+  private readyT = 0
   private readonly v = new GFX.Vector3(); private readonly m = new GFX.Matrix4()
 
   constructor(private readonly h: PickHost) {
@@ -92,6 +95,8 @@ export class StartPick {
     this.h.tick()
     this.tags.forEach((b, i) => b.classList.toggle('sel', i === k))
     this.ui.classList.toggle('card', k >= 0)
+    clearTimeout(this.readyT)
+    if (k >= 0) this.readyT = window.setTimeout(() => this.h.ready?.(PICK_CARS[k]), 350)
     if (k >= 0) {
       const id = PICK_CARS[k], d = vehicleDef(id)
       const take = el('button', 'sp-take', ['Take this car']), all = el('button', '', ['See all three'])
@@ -108,7 +113,9 @@ export class StartPick {
     this.busy = true
     const k = this.sel, b = this.card.querySelector<HTMLButtonElement>('.sp-take')!
     b.disabled = true
-    const say = (f: number) => { b.textContent = `Getting it ready… ${Math.round(f * 100)}%` }
+    clearTimeout(this.readyT)
+    // (the download's share while there's one; then what's made of it)
+    const say = (f: number) => { b.textContent = f > 0 && f < 1 ? `Getting it ready… ${Math.round(f * 100)}%` : 'Getting it ready…' }
     say(0)
     let ok = false
     try { ok = await this.h.take(k, PICK_CARS[k], this.slots[k], say) } catch (e) { console.error('the start\'s car', e) }

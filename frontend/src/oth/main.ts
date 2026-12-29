@@ -5,7 +5,7 @@ import { Hints } from './Hints'
 import { Crates } from './Crates'
 import { isMobileDevice } from '../rendering/quality/DeviceProfile'
 import { gameplayStart, gameplayStop, happytime, initPlatform, inviteLink, loadingStop, platform } from '../platform'
-import { CAN, CHUTE_BUY, KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
+import { CAN, carPrice, CHUTE_BUY, KIT, loadJournal, owns, REWARD, saveJournal } from '../journal'
 import { Owned } from './Owned'
 import { CHEAT_MONEY, cheatOf, PURSE_MAX, type Cheat } from './cheats'
 import { VEHICLES } from '../gameplay/vehicle/catalogue'
@@ -100,7 +100,7 @@ import { PUSH_ON, TITLE_NAMES, remotePlane, type PlaneGone, type SeatHost } from
 import EVENTS from '../../../proto/events.json'
 import { PHRASES } from '../net/phrases'
 import { liveMap, nextTask, World, type WorldEnv, type WorldId, WORLDS } from './World'
-import { openTask, playOn, playTurn } from './breath'
+import { holdTurns, openTask, playOn, playTurn, turnMs } from './breath'
 import { onceIn } from '../later'
 import { Fsr } from './Fsr'
 import { initMouseLook, lockMouse, lookBlocked, lookBy, mouseLocked, onMouseLook, releaseMouse } from './mouseLook'
@@ -3027,7 +3027,7 @@ async function boot() {
     },
     sound: (k) => { if (k === 'tick') audio.tick(); else audio.radio() },
     quest: () => objectives.flash(),
-    onEnd: (completed) => { if (completed) objectives.finish() },
+    onEnd: (completed) => { if (completed) { objectives.finish(); setTimeout(sayNext, 1500) } },
   })
   /** the tutorial's run: solo, the valley's world; false — not here (the tour instead) */
   const startTutorial = (): boolean => {
@@ -3041,13 +3041,14 @@ async function boot() {
   // objective's or the player's own (it was accepted), given back after
   soloRace = new SoloRace({
     map: () => world.map, camera, scene, pos: () => ride.pos,
+    garage: () => { const g = nearestGarage(ride.pos.x, ride.pos.z); return g ? { name: g.s.l.name ?? 'the garage', x: g.at.x, z: g.at.z } : null },
     canOffer: () => !daily?.isOpen && !slowCard?.phase.match(/ask|done/) && !coop && !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !tour.isOpen && !tutorial?.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen,
     live: () => !coop && !behindTitle,
     driving: () => !onFoot && !flying && !chute && !passenger,
     broken: () => !onFoot && !flying && stranded(),
     toast, chime: () => audio.chime(), tick: () => audio.tick(),
     say: (l) => { if (audio.announcer) audio.say(l); else if (/^[123]$/.test(l)) audio.tick(); else if (l !== 'hurry_up') audio.chime() },
-    pay: (n) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n) },
+    pay: (n) => { journal.coins += n; keepJournal(); readouts.coins(journal.coins, n); setTimeout(sayNext, 4400) },
     gps: (t) => {
       if (!t) { if (soloWp && guide.waypoint === soloWp) guide.set(null); soloWp = null; if (!guide.waypoint) objectives.gpsAgain(); return }
       if (guide.waypoint === objWp) objWp = null
@@ -3056,6 +3057,22 @@ async function boot() {
     },
     left: () => (soloWp && guide.waypoint === soloWp && guide.route ? guide.remaining : null),
   })
+  // THE NEXT CAR (2026-12-29 — launch: 35 % past 3 minutes, 9 % past 10: nothing said what the money was for): the cheapest one
+  // not owned, how far the purse is from it — a bar under the money, and said after the first tower and each race won
+  const nextCar = () => {
+    let id = '', p = Infinity
+    for (const v of VEHICLES) if (!owns(journal, v.id) && carPrice(v.id) < p) { p = carPrice(v.id); id = v.id }
+    return id ? { name: vehicleDef(id).name, price: p } : null
+  }
+  let nextT = 0
+  const nextBar = () => { const n = nextCar(); readouts.next(n ? Math.min(1, journal.coins / n.price) : -1) }
+  const sayNext = () => {
+    const n = nextCar()
+    if (!n || coop || behindTitle) return
+    if (camHold || mapView.isOpen) { setTimeout(sayNext, 1000); return } // (a tower's film, the map: after it)
+    const g = nearestGarage(ride.pos.x, ride.pos.z), left = n.price - journal.coins
+    toast(left > 0 ? `Next car: ${n.name} — ${left} ◆ to go` : `You can buy the ${n.name} now — ${g ? `garage ${g.d < 1000 ? `${Math.round(g.d / 10) * 10} m` : `${(g.d / 1000).toFixed(1)} km`} away, on the map` : 'in any garage'}`, 5000)
+  }
   // A KEY WHEN IT'S NEEDED (Hints.ts): the winch or the reset, when stuck
   const carUp = new GFX.Vector3()
   const hints = new Hints({
@@ -5278,16 +5295,17 @@ async function boot() {
       taken: (n, id) => { keepJournal(); if (n) readouts.coins(journal.coins, n); if (id) audio.chime(); else audio.tick() },
     })
   }
-  // GAME FEELING SLOW? (SlowCard.ts) — asked, never done unasked
+  // GAME FEELING SLOW? (SlowCard.ts) — asked; done by itself only under 20 fps, or to hold a strong PC at 60
   const sc = q.get('slowcard')
   if (sc !== '0' && (sc === '1' || !navigator.webdriver) && !urlParams().has('scale')) {
     slowCard = new SlowCard({
       may: () => !behindTitle && !pause && driving && !onFoot && !flying && !passenger && !garage && !cut && !climb && !film && !menuStage && !tour.isOpen && !mapView.isOpen && !questLog.isOpen && !howTo.isOpen && !note.isOpen && !soloRace?.mine && !coopEvents?.mine && !(fpsCap > 0 && fpsCap <= 30),
-      cpuMs: () => cpuMs,
+      strong: () => !!tier.strongPc,
+      cpuMs: () => cpuMs + turnMs,
       resolution: () => loadSettings().resolution,
       setResolution: (v) => { const st = loadSettings(); st.resolution = v as Settings['resolution']; saveSettings(st); applySettings(st, 'resolution') },
       toast,
-    }, num('slowfps', 30))
+    }, num('slowfps', 30), num('autofps', 20))
   }
   window.addEventListener('keydown', (e) => {
     // (Esc — and ` or Pause: on CrazyGames Esc is the browser's own, out of full screen, and may never reach us)
@@ -5627,6 +5645,7 @@ async function boot() {
     tour.update(dt)
     tutorial?.update(dt)
     hints.update(dt)
+    if ((nextT -= dt) <= 0) { nextT = 1; nextBar() }
     note.update(dt)
     // (the map's fog made a slice a frame once the world's in — its first opening pays nothing: Regions.warm)
     if (!fogWarm && shadowReady && q.get('fogwarm') !== '0') fogWarm = regions.warm(3)
@@ -6681,11 +6700,16 @@ async function boot() {
       camera, base, height: (x, z) => map.height(x, z),
       half: (k) => (others[k] ? others[k]!.model?.half : car.model?.half) ?? null,
       paused: () => !!pause, tick: () => audio.tick(),
+      ready: (id) => { void loadVehicle(id).catch(() => { /* (taken: tried again, and said) */ }) },
       take: async (_k, id, _at, onProgress) => {
-        await loadVehicle(id, onProgress)
-        await pick.dark()
-        car.paint = null
-        await car.setCar(id)
+        // (NOTHING ELSE BEHIND IT — 2026-12-29: a player waits on this one; the woods, the chart, the GPS go on after)
+        holdTurns(true); bakeHurry(true)
+        try {
+          await loadVehicle(id, onProgress)
+          await pick.dark()
+          car.paint = null
+          await car.setCar(id)
+        } finally { holdTurns(false); bakeHurry(false) }
         for (const rc of pickCars) { scene.remove(rc.root, rc.shadow); rc.dispose() }
         pickCars = []
         // (under the black: set at the yard's middle, facing its way out — start.ts spawn; the cars faced the camera)
@@ -7257,6 +7281,10 @@ function gameHud(coins0: number) {
   coins.className = 'oth-coins'
   // (THE REPAIR KITS CARRIED beside the money — 2026-11-29, the user: "show the repair kits on screen, how many you have")
   coins.innerHTML = `<span class="c">${coins0} ◆</span><span class="k none" title="Repair kits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18v10H3z M8 9V6h8v3 M3 13h18 M10 12v2 M14 12v2"/></svg><b>0</b></span><span class="k p none" title="Parachute"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a9 6 0 0 1 18 0z M3 10l9 10 M21 10l-9 10 M9 10l3 10 M15 10l-3 10"/></svg></span><span class="k n none" title="Petrol cans"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5h8l4 4v12H6z M8 5V2.5h4V5 M9.5 11.5l5 5 M14.5 11.5l-5 5"/></svg><b>0</b></span>`
+  const bar = document.createElement('i')
+  bar.className = 'nx'
+  bar.style.transform = 'scaleX(0)'
+  coins.append(bar)
   const coinsN = coins.querySelector('.c') as HTMLElement, kitsEl = coins.querySelector('.k') as HTMLElement, kitsN = kitsEl.querySelector('b') as HTMLElement
   const cansEl = coins.querySelector('.n') as HTMLElement, cansN = cansEl.querySelector('b') as HTMLElement
   const chuteEl = coins.querySelector('.p') as HTMLElement
@@ -7285,6 +7313,8 @@ function gameHud(coins0: number) {
       kitsN.textContent = String(n)
       kitsEl.classList.toggle('none', n <= 0)
     },
+    /** How far the purse is to the next car (0 … 1; under 0: none left to buy) — the thin bar under it. */
+    next(k: number) { bar.style.transform = `scaleX(${Math.max(0, k).toFixed(3)})`; coins.classList.toggle('full', k >= 1) },
     coins(n: number, delta: number) {
       coinsN.textContent = `${n} ◆`
       if (!delta) return // (set quietly: no pop)

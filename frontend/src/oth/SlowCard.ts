@@ -11,6 +11,15 @@
  * THE BUTTON AT THE TOP (the user: "put our new button on top as well, if they want best look"): LOOK · BEST / SMOOTH by the
  * corner's buttons, on a PC — / or a click changes it any time (the mouse is the camera's in play: the key).
  *
+ * BY ITSELF (2026-12-29 — launch: 22 % of games under 15 fps, a quarter of them past 3 minutes; the user's yes to a lower
+ * resolution there, and "if a system has power then it must get high at 60 or ultra at 60"): only the resolution, no reload,
+ * never where the player has answered the card, pressed LOOK or set a resolution:
+ *   under AUTO_FPS (20), any PC      67 %, then 50 % if still under it
+ *   a STRONG PC short of 60          90 %, then 75 % — its level (ULTRA) as it is, never lower than that
+ * Each step looked at AFTER s later, then the bigger one put back 3 s: only where that's slower again is it kept; else left
+ * alone for this visit. LOOK · BEST undoes it for good.
+ * A weak PC at 20–30 fps is still asked, as before.
+ *
  * Not asked where the time is the processor's own (`cpuMs` most of the frame: fewer pixels wouldn't help), nor under
  * another card, a race, a menu, the tutorial's cards. Costs a few additions a frame. `?slowcard=0` never,
  * `?slowcard=1` under automation too (`?slowfps=` the threshold); slowcard.mjs.
@@ -18,12 +27,15 @@
 export interface SlowCardHost {
   /** driving, nothing else on the screen */
   may: () => boolean
+  /** a PC with the power for 60 (its GPU by name — quality.ts) */
+  strong?: () => boolean
   /** the frame's own work on the processor (ms, smoothed) */
   cpuMs: () => number
   resolution: () => string
   setResolution: (v: string) => void
   toast: (t: string, ms?: number) => void
 }
+const AUTO_FPS = 20, SMOOTH_FPS = 54, AUTO_REST = 4, AUTO_SECS = 4, AFTER = 5, AUTO_GAIN = 1.08, SETTLED = 0.93, BACK_SECS = 2.5
 const SECS = 10, REST = 20, SHOWN = 25, DONE = 9, CHECK = 8, GAIN = 1.1, TO = '75', KEY = 'overhill.slowcard'
 const el = (tag: string, cls: string, text = '') => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e }
 
@@ -52,8 +64,23 @@ export class SlowCard {
   private cn = 0
   /** (the harness) how it ended */
   last: 'smoother' | 'undone' | 'kept' | 'lapsed' | 'no help' | 'helped' | null = null
+  // by itself: s to go before it looks, its seconds, frames and processor's share; the step being looked at (its frame before, ms)
+  private aRest = AUTO_REST
+  private at = 0
+  private an = 0
+  private aBusy = 0
+  private aWas = 0
+  /** the seconds before these: their frame (ms) */
+  private aPrev = 0
+  /** faster at this one: the bigger one back for a moment, to be sure of it; its frame (ms) */
+  private aTo = ''
+  private aLow = 0
+  private aFrom = '100'
+  private aOff = false
+  /** (the harness) the steps it took by itself */
+  readonly steps: string[] = []
 
-  constructor(private readonly h: SlowCardHost, private readonly slowFps = 30) {
+  constructor(private readonly h: SlowCardHost, private readonly slowFps = 30, private readonly autoFps = AUTO_FPS) {
     const acts = el('div', 'oth-event-acts')
     acts.append(this.yes, this.no)
     this.card.append(this.title, this.line, acts)
@@ -74,8 +101,11 @@ export class SlowCard {
     }, true)
   }
 
-  private get answered(): boolean { try { return localStorage.getItem(KEY) !== null } catch { return false } }
-  private keep(v: string): void { try { localStorage.setItem(KEY, v) } catch { /* (asked again next time) */ } }
+  private get word(): string | null { try { return localStorage.getItem(KEY) } catch { return null } }
+  private get answered(): boolean { const w = this.word; return w !== null && !w.startsWith('auto') }
+  /** the resolution now is the one it set by itself (`auto:67`) — any other, the player's */
+  private get ours(): boolean { return this.word === `auto:${this.h.resolution()}` }
+  private keep(v: string | null): void { try { if (v === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, v) } catch { /* (asked again next time) */ } }
   /** (another card in this place — a race's, a pump's, Hank's) */
   private other(): boolean { return !!document.querySelector('.oth-event.on:not(.oth-slow)') }
   private say(title: string, line: string, yes: string, no: string): void {
@@ -83,7 +113,7 @@ export class SlowCard {
     this.yes.replaceChildren(el('kbd', '', 'Y'), yes); this.no.replaceChildren(el('kbd', '', 'N'), no)
   }
 
-  private get smooth(): boolean { return Number(this.h.resolution()) <= 75 }
+  private get smooth(): boolean { return Number(this.h.resolution()) < 100 }
   private paint(): void {
     const w = this.smooth ? 'Smooth' : 'Best'
     if (w === this.topIs) return
@@ -118,11 +148,63 @@ export class SlowCard {
     this.phase = 'off'; this.paintT = 0
   }
 
+  private step(to: string): void {
+    this.h.setResolution(to); this.keep(`auto:${to}`); this.steps.push(to); this.paint()
+    this.aRest = AFTER - AUTO_SECS
+  }
+  /** no use here: left as it is for this visit */
+  private none(): void { this.aOff = true; this.last = 'no help'; this.steps.push(`back ${this.aFrom}`) }
+
+  /** BY ITSELF: a step down where it's needed, looked at after, put back where it was no use. */
+  private auto(s: number): void {
+    if (this.aOff || this.answered || this.phase !== 'off' || this.check > 0) return
+    // (set in SETTINGS since: the player's, left alone from now on)
+    if (this.word ? !this.ours : this.h.resolution() !== '100') { this.aOff = true; this.aWas = 0; if (this.word) this.keep('best'); return }
+    if ((this.aRest -= s) > 0) return
+    this.at += s; this.an++; this.aBusy += this.h.cpuMs()
+    if (this.at < (this.aTo ? BACK_SECS : AUTO_SECS)) return
+    const ms = (this.at / this.an) * 1000, cpu = this.aBusy / this.an, now = this.h.resolution()
+    this.at = this.an = this.aBusy = 0
+    // (the last question's answer: back at the bigger one it was slower again — the smaller one it is)
+    if (this.aTo) {
+      const to = this.aTo, first = now === '100'
+      this.aTo = ''
+      if (ms / this.aLow < AUTO_GAIN) { this.none(); return }
+      this.last = 'helped'
+      this.step(to)
+      if (first) this.h.toast(`Resolution lowered for a smoother game — ${document.body.classList.contains('touch') ? 'SETTINGS › GRAPHICS to change it' : 'press / for the best look'}`, 4000)
+      return
+    }
+    if (this.aWas) {
+      const helped = this.aWas / ms >= AUTO_GAIN
+      this.aWas = 0
+      // (FASTER — BUT BY ITSELF? the start's yard left behind, the first seconds over: 18 → 28 fps on a Chromebook's processor
+      //  whatever the resolution. So the bigger one back for a moment: as fast there, it stays — levels.mjs)
+      if (helped) { this.aTo = now; this.aLow = ms }
+      this.h.setResolution(this.aFrom); this.keep(this.aFrom === '100' ? null : `auto:${this.aFrom}`); this.paint()
+      if (helped) this.aRest = 0.5; else this.none()
+      return
+    }
+    // (SETTLED FIRST: the first ~20 s speed up by themselves on a slow processor — 18 → 28 fps on a Chromebook's; judged then,
+    //  the resolution got the credit and it stayed at 50 % for nothing — levels.mjs)
+    const prev = this.aPrev
+    this.aPrev = ms
+    if (!prev || ms < prev * SETTLED) return
+    // (the processor's time: fewer pixels wouldn't help)
+    if (cpu > ms * 0.6) return
+    const slow = ms > 1000 / this.autoFps
+    const to = slow ? (Number(now) > 67 ? '67' : '50') : this.h.strong?.() && ms > 1000 / SMOOTH_FPS ? (now === '100' ? '90' : '75') : ''
+    if (!to || Number(to) >= Number(now)) return
+    this.aFrom = now; this.aWas = ms; this.aPrev = 0
+    this.step(to)
+  }
+
   /** Each frame of play: its real length (s). */
   update(s: number): void {
     // (its word read again now and then — SETTINGS may have changed it — not every frame: it's read from the browser's store)
     if ((this.paintT -= s) <= 0) { this.paintT = 1; this.paint() }
     const may = this.h.may() && !this.other()
+    if (this.h.may() && s < 1) this.auto(s)
     this.card.classList.toggle('on', this.phase !== 'off' && may)
     if (!may || s > 0.4) { if (this.phase === 'off') this.t = this.n = this.busy = 0; return }
     if (this.phase !== 'off' && (this.left -= s) <= 0) { if (this.phase === 'ask') this.last = 'lapsed'; this.phase = 'off' }

@@ -66,6 +66,8 @@ export interface Tier {
   weakGpu?: boolean
   /** a small PC under AUTO: play begins with the grass thinned (main.ts grassK) */
   lightGrass?: boolean
+  /** a PC whose graphics have the power for 60 fps (SlowCard.ts: held there by the resolution alone, 75 % at the lowest) */
+  strongPc?: boolean
   /** (pickTier) THE PAVING's full look (Terrain.ts PAVE_GLSL — the places' flagstones): PCs (not phones, not a weak GPU);
    *  else the texture alone. `?pave=2` / `?pave=1` force it either way (`?pave=0`: no paving — Landmarks). */
   paveHi?: boolean
@@ -150,6 +152,7 @@ export function pickTier(): Tier {
     out.lightGrass = true
     if (!p.get('msaa')) out.msaaSamples = Math.min(out.msaaSamples ?? 4, 2)
   }
+  if (!mobile) out.strongPc = ['ultra', 'high'].includes((['ultra', 'high', 'medium', 'low'] as const).find((c) => c === p.get('pcgpu')) ?? pcClass(gpuName(), navigator.hardwareConcurrency || 8))
   // SMALL MEMORY (2026-12-13, the user: "a 4 GB RAM Chromebook can play this in ULTRA"): the browser says 4 GB or less
   // (navigator.deviceMemory; ?mem=4 to test) — WHATEVER the level picked, the ground cache's smaller atlas: at ULTRA's 1024
   // its four targets are 152 MB of the GPU's memory, the system's own RAM on these machines (512: 38 MB; the finest texel

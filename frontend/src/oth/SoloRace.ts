@@ -51,6 +51,11 @@ const FIRST_S: [number, number] = [90, 180]
 const EVERY_S: [number, number] = [180, 300]
 /** THE COUNTDOWNS an offer rolls among (s), and how near the time allowed must come to the one rolled (±) */
 const COUNTDOWNS = [25, 50, 90, 180, 300]
+/** (THE FIRST ONE, 2026-12-29: offered under the first tower, 110 m of slow hillside from the track — every short course was
+ *  refused for its average and the "short" first race came out 1.5 km and 4:45; m/s) */
+const FIRST_AVG = 3.5
+/** (its clock at the most, to the garage; further — a short one near by, s) */
+const FIRST_MAX = 220
 const WITHIN = 0.2
 /** never more than 5 minutes on the clock */
 const MAX_LIMIT = 300
@@ -74,6 +79,8 @@ export interface SoloRaceHost {
   scene: GFX.Scene
   /** where our player is */
   pos(): { x: number; y: number; z: number }
+  /** the nearest garage: THE FIRST RACE ends by it — its pay is spent there, on the next car */
+  garage?(): { name: string; x: number; z: number } | null
   /** may one be offered now (solo, playing, driving our car, nothing else on) */
   canOffer(): boolean
   /** may one go on (solo, not behind the title) — false: called off quietly */
@@ -193,15 +200,24 @@ export class SoloRace {
     return out
   }
   /** One finish tried: its route planned from here — offered if its time allowed comes near its countdown (true). */
+  /** THE FIRST ONE'S FINISH (2026-12-29): the track by the nearest garage — a node of it, so the ring is never in its yard. */
+  private byGarage(): Finish[] {
+    const G = this.firstOne ? this.h.garage?.() : null
+    if (!G) return []
+    const g = RoadGraph.of(this.h.map().meta)
+    let bi = -1, bd = NAME_R
+    for (let i = 0; i < g.x.length; i++) { const d = Math.hypot(g.x[i] - G.x, g.z[i] - G.z); if (d > 18 && d < bd) { bd = d; bi = i } }
+    return bi < 0 ? [] : [{ to: G.name, x: g.x[bi], z: g.z[bi], target: 0 }]
+  }
   private tryPlace(q: Finish): boolean {
     const p = this.h.pos(), map = this.h.map()
     const r = RoadGraph.of(map.meta).route(p.x, p.z, q.x, q.z, map)
     // (a race on the tracks: never one whose way is mostly a rock crawl or off the road — the GPS's average under
     //  29 km/h: Lookout Peak's last 400 m are a crawl at 9 km/h, a race of 8 minutes at walking pace)
-    if (!(r.length >= ROAD_MIN) || !Number.isFinite(r.time) || r.length / r.time < MIN_AVG) return false
+    if (!(r.length >= ROAD_MIN) || !Number.isFinite(r.time) || r.length / r.time < (this.firstOne ? FIRST_AVG : MIN_AVG)) return false
     const limit = Math.ceil((r.time * SLACK_K + SLACK) / 5) * 5, pay = 50 + Math.round((r.length / 1000) * 9) * 10
     // (the countdown rolled: the time allowed within ±20 % of it — the distance is what that clock is)
-    if (Math.abs(limit - q.target) > q.target * WITHIN + 2.5 || limit > MAX_LIMIT) return false
+    if (q.target ? Math.abs(limit - q.target) > q.target * WITHIN + 2.5 || limit > MAX_LIMIT : limit > FIRST_MAX) return false
     const kind = kindOf(limit)
     this.run = { to: q.to, x: q.x, z: q.z, road: r.length, limit: this.firstOne ? limit + FIRST_MORE : limit, pay, phase: 'offer', left: this.firstOne ? OFFER_S * 2 : OFFER_S, long: kind === 'Long race', kind }
     this.title.textContent = this.firstOne ? 'Your first race' : kind
@@ -302,7 +318,8 @@ export class SoloRace {
         // THE COUNTDOWN rolled first — then a finish that far
         this.rolls = this.order(this.firstOne ? 50 : COUNTDOWNS[Math.floor(Math.random() * COUNTDOWNS.length)])
         this.reachAt = null
-        this.trying = this.candidates(this.rolls.shift()!)
+        const home = this.byGarage()
+        this.trying = home.length ? home : this.candidates(this.rolls.shift()!)
       }
       return
     }

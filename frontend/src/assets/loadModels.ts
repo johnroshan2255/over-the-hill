@@ -913,7 +913,8 @@ function breath(): Promise<void> | void {
   }
   if (!gentle || typeof requestAnimationFrame === 'undefined' || performance.now() < sliceEnd) return
   // (`t`: when this frame began — the game's own callback ran before this one, so now − t is what it took)
-  return playTurn().then((t) => { const now = performance.now(); sliceEnd = Math.max(now + 3, t + 11) })
+  // (`true`: ahead of the woods, the chart, the GPS — a player may be waiting on this car: breath.ts holdTurns)
+  return playTurn(true).then((t) => { const now = performance.now(); sliceEnd = Math.max(now + 3, t + 11) })
 }
 
 async function bakeVehicle(scene: GFX.Object3D, def: VehicleDef): Promise<Omit<VehicleModel, 'hull'>> {

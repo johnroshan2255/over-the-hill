@@ -206,3 +206,33 @@ Why: the monitor's first day — median 1.5 min played, 29 % stayed 3 min, under
 - Checked on the packed folder: `cgzip`, `cgsave`, `cgdownload` (19.0 MB to `gameplayStart`); `coopmenu`, `tutorial`, `coopplace`, `coophost`.
 - OPEN: `firstlook.mjs` FAILS on this laptop (CPU ×4, ~15 fps the first seconds) — the version before the same, side by side; solo races over
   1 km not shown winnable; the world's build ~14 s of a slow PC's load.
+
+## The upload made again (2026-12-28) — the client only, nothing of the server's
+
+From `3e01228` (the short start, Hank at half damage) on top of 2026-12-27's start (the three cars, the 7-day bonus): 327 files, 95.2 MB
+zipped, 19.57 MB gzipped to `gameplayStart`. On the packed folder: `cgzip`, `titleclick`, `cgsave` ALL PASS; on a test build of the same
+source `startpick`, `daily` ALL PASS, the short start and the damage panel played by keys. `cgsave.mjs` takes a car and the bonus now
+(nothing is saved before a car is taken). `dmgcall.mjs` still expects the panel of before (nothing under 60 %, never open by itself).
+
+## Slow PCs, the first car, a goal after the first tower (2026-12-29) — the client only, nothing of the server's
+
+From the launch's numbers (13 / 20, 14 needed; 39 % of games under 30 fps, 22 % under 15; 35 % past 3 minutes). The user's yes to all three, and
+"if a system has power then must get high at 60 or ultra at 60".
+
+- **THE RESOLUTION BY ITSELF** (`SlowCard.ts auto`; it was only ever asked): under 20 fps 67 %, then 50 %; a STRONG PC (`quality.ts strongPc`: its
+  GPU's class ultra / high) short of 54 fps 90 %, then 75 %, its level never lowered. Only once the frame rate has settled, never where the processor
+  is the limit; each step is checked, then the bigger picture put back 3 s — kept only where that is slower again (a slow processor speeds up by
+  itself as the start's yard is left: 18 → 28 fps, and the resolution got the credit). LOOK · BEST (/), a card answered or a resolution set in
+  SETTINGS: never again. 20–30 fps on a weak PC: asked, as before.
+- **THE CAR TAKEN COMES IN ~3 s, not ~17** (CPU ÷ 4, 4 cores): fetched as its card opens, and nothing else goes on behind it (`breath.ts holdTurns`).
+  The first 10 s of driving are NOT faster (~18–20 fps there): mostly the start's yard itself — driven back to later, 25 fps against 32 further out.
+- **THE FIRST RACE** ends by the nearest garage (798 m, 3:10 from Fork Lookout; it was always the 5-minute kind there: every short course was refused
+  for the slow hillside down from the tower). **THE NEXT CAR**: a thin bar under the money, green when it can be bought; said after the first tower
+  and each race won (`main.ts nextCar / sayNext`).
+- Cost: no draw, nothing a frame but a few sums; to `gameplayStart` 19.57 MB, as before.
+- Checked: `levels.mjs` (fourteen systems, strong PC to entry phone: all pass; the ultra PC 137–143 fps at 1080p and 4K, untouched), graphics-limited
+  (an 8K picture) 41 → 80–97 fps; the tower → car → race → next car played by keys; the zip: cgzip, cgsave, titleclick, cgdownload. NOT checked: a real
+  weak PC, a real phone, co-op between players. No graphics card at all (software drawing): not playable, before or after.
+- The first race driven for real from the tower by the autopilot: won with ~65 s left. `solorace.mjs` FAILS one step ("there in time") when its
+  second offer is a 25-30 s sprint begun off the road (the autopilot does 8 km/h there) - the build before does the same; `dmgcall.mjs` still
+  expects the damage panel as it was before 2026-12-28.
